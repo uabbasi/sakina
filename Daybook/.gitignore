@@ -13,3 +13,5 @@ keystore.properties.example
 release/screenshots/
 release/signing/
 .agent/
+
+!gradle/wrapper/gradle-wrapper.jar
