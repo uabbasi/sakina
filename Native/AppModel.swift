@@ -77,8 +77,15 @@ final class AppModel: ObservableObject {
     private var workspace: Workspace
     private var root: URL?
     @Published private(set) var phoneDevices: [PhoneServer.PairedPhone] = []
-    @Published var phoneShareMemory = false { didSet { phoneHistory.removeAll() } }
-    @Published var phoneSharedScopes = Set<String>() { didSet { phoneHistory.removeAll() } }
+    let phoneCloud = PhoneCloudQuestions()
+    @Published var phoneShareCloud = false { didSet { phoneCloud.reset() } }
+    private(set) var phoneSourceRevision = UUID()
+    @Published var phoneShareMemory = false {
+        didSet { phoneSourceRevision = UUID(); phoneHistory.removeAll() }
+    }
+    @Published var phoneSharedScopes = Set<String>() {
+        didSet { phoneSourceRevision = UUID(); phoneHistory.removeAll(); phoneCloud.reset() }
+    }
     var phoneHistory: [UUID: [String: [String]]] = [:]
     func revokePhone(_ id: UUID) { server?.revokePhone(id) }
     var phoneQuestion: ((UUID, String, String) async -> PhoneAnswer?)?
@@ -595,11 +602,18 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(path)
     }
 
+    func phonePassage(_ question: String) async -> Passage? {
+        let current = workspace
+        let first = try? await current.search(question).first
+        return current === workspace && !Task.isCancelled ? first : nil
+    }
+
     func answerPairedVault(_ question: String, scope: String) async -> PhoneAnswer? {
         let current = workspace
         let revision = inferenceRevision
+        let sourceRevision = phoneSourceRevision
         @MainActor func allowed() -> Bool {
-            phoneSharedScopes.contains(scope) && current === workspace && !samples &&
+            sourceRevision == phoneSourceRevision && phoneSharedScopes.contains(scope) && current === workspace && !samples &&
                 scope == CoachDirectory.scopeID("paired-vault", identity: coachVaultScope.uuidString)
         }
         guard allowed(), let matches = try? await current.search(question), allowed(), !Task.isCancelled else { return nil }
@@ -623,15 +637,26 @@ final class AppModel: ObservableObject {
         phoneStarting = true
         let newServer = PhoneServer(service: workspace)
         newServer.onPairingsChanged = { [weak self] devices in
-            if let self, devices.count > self.phoneDevices.count { self.phoneCode = nil }
-            self?.phoneDevices = devices
-            self?.phoneHistory = self?.phoneHistory.filter { id, _ in devices.contains { $0.id == id } } ?? [:]
+            guard let self else { return }
+            if devices.count > self.phoneDevices.count { self.phoneCode = nil }
+            let ids = Set(devices.map(\.id))
+            self.phoneDevices = devices
+            self.phoneCloud.retainDevices(ids)
+            self.phoneHistory = self.phoneHistory.filter { ids.contains($0.key) }
         }
         newServer.answerQuestion = { [weak self] device, scope, question in
             guard let self, self.phoneSharedScopes.contains(scope),
                   let reply = await self.phoneQuestion?(device, scope, question),
                   self.phoneSharedScopes.contains(scope) else { return nil }
             return reply
+        }
+        newServer.cloudReview = { [weak self] device, scope, question, excerpt in
+            guard let self else { return nil }
+            return await self.phoneCloud.review(model: self, device: device, scope: scope, question: question, excerpt: excerpt)
+        }
+        newServer.cloudSend = { [weak self] device, id in
+            guard let self else { return nil }
+            return try await self.phoneCloud.send(model: self, device: device, id: id)
         }
         newServer.sharedSections = { [weak self] in
             guard let self else { return [] }
@@ -669,6 +694,7 @@ final class AppModel: ObservableObject {
     func stopPhone() {
         server?.stop()
         server = nil
+        phoneShareCloud = false
         phoneShareMemory = false
         phoneSharedScopes.removeAll()
         phoneStarting = false

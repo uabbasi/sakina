@@ -51,9 +51,11 @@ public struct PhoneSection: Codable, Equatable, Sendable {
     public let source: String
     public let lines: [String]
     public let example: Bool
+    public let allowsCloudReview: Bool?
     public let conversationID: String?
 
-    public init(title: String, source: String, lines: [String], example: Bool, conversationID: String? = nil) {
+    public init(title: String, source: String, lines: [String], example: Bool, conversationID: String? = nil, allowsCloudReview: Bool = false) {
+        self.allowsCloudReview = allowsCloudReview ? true : nil
         self.conversationID = conversationID
         self.title = title
         self.source = source

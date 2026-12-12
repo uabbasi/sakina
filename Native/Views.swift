@@ -187,7 +187,7 @@ struct RootView: View {
             model.showSetup = false
             openSettings()
         }
-        .onAppear {
+        .onAppear { [model, google, apple, reminders, tiller, news, canvas, trello] in
             if trello.connected { trello.refresh() }
             model.phoneQuestion = { [weak model, weak google, weak apple, weak reminders, weak tiller, weak news, weak canvas, weak trello] device, scope, question in
                 guard let model, let google, let apple, let reminders, let tiller, let news, let canvas, let trello else { return nil }
@@ -200,17 +200,21 @@ struct RootView: View {
                 let supportsMemory = !profile.id.hasPrefix("paired-")
                 let useMemory = supportsMemory && model.phoneShareMemory && !profile.example
                 let vault = model.coachVaultScope
+                let revision = model.phoneSourceRevision
+                @MainActor func stillShared() -> Bool {
+                    !Task.isCancelled && model.phoneSourceRevision == revision && model.coachVaultScope == vault &&
+                        model.phoneSharedScopes.contains(scope) && model.phoneDevices.contains(where: { $0.id == device }) &&
+                        currentProfile()?.scope == scope
+                }
                 let memory = useMemory ? (try? await model.coachMemory(profile.id)) : ""
-                guard let memory, model.phoneSharedScopes.contains(scope) else { return nil }
+                guard let memory, stillShared() else { return nil }
                 // When reflections are shared, read the current file each time so edits or deletions take effect.
                 let history = useMemory ? [] : model.phoneHistory[device]?[scope] ?? []
                 let response = await CoachAnswer.reply(profile: profile, question: question, history: history, memory: memory,
                                                        model: model, memoryAvailable: useMemory || profile.example)
-                guard currentProfile()?.scope == scope, model.coachVaultScope == vault, model.phoneSharedScopes.contains(scope),
-                      model.phoneDevices.contains(where: { $0.id == device }),
-                      (supportsMemory && model.phoneShareMemory && !profile.example) == useMemory else { return nil }
+                guard stillShared() else { return nil }
                 if useMemory {
-                    guard (try? await model.coachMemory(profile.id)) == memory else { return nil }
+                    guard (try? await model.coachMemory(profile.id)) == memory, stillShared() else { return nil }
                 } else {
                     model.phoneHistory[device, default: [:]][scope] = Array((history + ["You: " + question, "Sakina: " + String(response.text.prefix(450))]).suffix(6))
                 }
@@ -228,7 +232,8 @@ struct RootView: View {
                         lines = CoachDirectory.financeFacts(statement.map(FinanceTransaction.from) ?? [], portfolio?.balances ?? [])
                     }
                     return PhoneSection(title: profile.title, source: profile.source,
-                                        lines: lines.isEmpty ? [profile.subtitle] : lines, example: profile.example, conversationID: profile.scope)
+                                        lines: lines.isEmpty ? [profile.subtitle] : lines, example: profile.example, conversationID: profile.scope,
+                                        allowsCloudReview: profile.id == "paired-vault" && model.phoneShareCloud && model.ai.route.allowsCloud && model.chatGPT.activeAccount?.canUsePlan == true)
                 }
             }
         }

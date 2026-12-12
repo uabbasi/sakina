@@ -1,5 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#endif
 #if canImport(SakinaCore)
 import SakinaCore
 #endif
@@ -9,31 +12,75 @@ final class DaybookStore: ObservableObject {
     static let shared = DaybookStore()
     @Published private(set) var journal = DaybookJournal.fresh
     @Published var message: String?
-    private var readable = true
+    @Published private(set) var loadIssue: String?
     private let url: URL
+    private let protectedDataAvailable: () -> Bool
+    private var existingFileRequired = false
 
-    private init() {
+    private convenience init() {
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         #if SAKINA_APP_TESTING || SAKINA_UI_TESTING
-        url = directory.appendingPathComponent("Sakina-Testing/Daybook/journal.json")
+        let url = directory.appendingPathComponent("Sakina-Testing/Daybook/journal.json")
         #else
-        url = directory.appendingPathComponent("Sakina/Daybook/journal.json")
+        let url = directory.appendingPathComponent("Sakina/Daybook/journal.json")
         #endif
-        do {
-            let data = try Data(contentsOf: url)
-            journal = try JSONDecoder().decode(DaybookJournal.self, from: data)
-        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
-            // A new journal is first written when the user saves something.
-        } catch {
-            readable = false
-            message = "The saved journal could not be opened. Your file is at \(url.path)."
+        self.init(url: url) {
+            #if os(iOS)
+            UIApplication.shared.isProtectedDataAvailable
+            #else
+            true
+            #endif
         }
     }
 
-    @discardableResult func change(_ update: (inout DaybookJournal) throws -> Void) -> Bool {
-        guard readable else { message = "The saved journal is unreadable. Keep a copy before recovering it."; return false }
+    init(url: URL, protectedDataAvailable: @escaping () -> Bool) {
+        self.url = url
+        self.protectedDataAvailable = protectedDataAvailable
+        load()
+    }
+
+    func markLocked() {
+        loadIssue = "Unlock this iPhone to open your Daybook journal."
+    }
+
+    func retryLoadingIfNeeded() {
+        if !protectedDataAvailable() { markLocked() }
+        else if loadIssue != nil { load() }
+    }
+
+    private func load() {
+        guard protectedDataAvailable() else { markLocked(); return }
+        let previousIssue = loadIssue
         do {
-            var next = journal
+            let data = try Data(contentsOf: url)
+            existingFileRequired = true
+            let decoded = try JSONDecoder().decode(DaybookJournal.self, from: data)
+            guard (3...4).contains(decoded.schemaVersion) else { throw DaybookError("Unsupported journal version.") }
+            journal = decoded
+            loadIssue = nil
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError && !existingFileRequired {
+            // On an unlocked device, a genuinely new journal can be created by the first save.
+            loadIssue = nil
+        } catch {
+            existingFileRequired = true
+            #if os(iOS)
+            loadIssue = "Daybook could not read your saved journal. Keep Sakina installed and tap Try again. If you have a Daybook backup, you can restore it on another device in Daybook settings under Import records."
+            #else
+            loadIssue = "Daybook could not read your saved journal. In Finder, choose Go → Go to Folder and open " + url.deletingLastPathComponent().path + ". Keep a copy of journal.json before restoring a known-good copy, then choose Try again."
+            #endif
+        }
+        if loadIssue == nil, let previousIssue, message == previousIssue { message = nil }
+    }
+
+    func readJournal() throws -> DaybookJournal {
+        retryLoadingIfNeeded()
+        if let loadIssue { throw DaybookError(loadIssue) }
+        return journal
+    }
+
+    @discardableResult func change(_ update: (inout DaybookJournal) throws -> Void) -> Bool {
+        do {
+            var next = try readJournal()
             try update(&next)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try next.backup()
@@ -42,6 +89,7 @@ final class DaybookStore: ObservableObject {
             #else
             try data.write(to: url, options: .atomic)
             #endif
+            existingFileRequired = true
             journal = next
             DaybookFolderBackup.shared.save(data)
             DaybookReminders.refresh(next)
@@ -85,6 +133,24 @@ struct DaybookView: View {
     var book: DaybookJournal { store.journal }
 
     var body: some View {
+        Group {
+            if let issue = store.loadIssue {
+                ContentUnavailableView {
+                    Label("Journal unavailable", systemImage: "lock.doc")
+                } description: {
+                    Text(issue)
+                } actions: {
+                    Button("Try again") { store.retryLoadingIfNeeded() }
+                }
+            } else { journalContent }
+        }
+        .onChange(of: store.loadIssue) { _, issue in
+            if issue != nil { sheet = nil }
+        }
+        .navigationTitle("Daybook")
+    }
+
+    private var journalContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("Daybook section", selection: $section) {
                 ForEach(DaybookScreen.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -113,7 +179,6 @@ struct DaybookView: View {
         .alert("Daybook", isPresented: Binding(get: { store.message != nil && sheet == nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") { store.message = nil }
         } message: { Text(store.message ?? "") }
-        .navigationTitle("Daybook")
     }
 
     var today: some View {
@@ -251,7 +316,7 @@ struct DaybookView: View {
                             let when = DaybookDate.date(entry.date, minute: entry.minuteOfDay)?.formatted(date: .abbreviated, time: .shortened) ?? entry.date
                             Text("\(names[entry.moodUid] ?? "Mood") · \(when)\(entry.favorite ? " ★" : "")").font(.headline)
                             if !entry.noteTitle.isEmpty { Text(entry.noteTitle) }
-                            if !entry.noteHtml.isEmpty { Text(daybookPlainNote(entry.noteHtml)).lineLimit(2) }
+                            if !entry.noteHtml.isEmpty { DaybookRichNote(html: entry.noteHtml).lineLimit(2) }
                             if !entry.activityUids.isEmpty { Text(entry.activityUids.compactMap { activities[$0] }.joined(separator: " · ")).font(.caption) }
                         }
                     }.buttonStyle(.plain)

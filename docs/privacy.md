@@ -28,7 +28,7 @@ ChatGPT sign-in, token refresh, model discovery and sign-out record their operat
 
 Your AI routing preferences live on this Mac. AI settings let you export those preferences as JSON or forget them. The AI choices apply to the same notes and modules when you switch models. Local vault files remain under your control. Signing out of ChatGPT removes local tokens and attempts to revoke the provider grant. Old API key records from an earlier preview can be removed explicitly in AI settings.
 
-The ChatGPT integration uses a narrow part of the CaMeL runtime. Before every text submission, the recipient must have permission for the exact question and excerpt authorized by the selected route. The app also checks the active policy and account. [Implementation and upstream comparison](camel-inference.md)
+The ChatGPT integration uses a narrow part of the CaMeL runtime. Before every text submission, the recipient must have permission for the exact question and excerpt authorized by the selected route. The app also checks the active policy and account. [Sakina’s authorization checks](../Sources/SakinaCore/CamelCloudPermit.swift)
 
 ## Module help
 
@@ -39,3 +39,11 @@ Open **Settings → Module help**, or choose **Ask about this module** while set
 Each conversation uses its selected sources and the text you saved for it. Threads and unsent drafts stay in the running Mac app. Choosing **Remember…** opens an editable preview before writing to the selected vault. Each conversation has its own Markdown note. **Make a to-do…** saves a standard checkbox in `Sakina Tasks.md`. The fictional workspace uses its own conversations.
 
 **Settings → Messaging** offers Signal, Telegram and WhatsApp. Pairing connects one Sakina conversation to one private chat. A linked Signal device receives account traffic. Sakina routes only questions beginning with `/ask` or the older `/coach` in Note to Self. Telegram and WhatsApp deliver messages through their own services. Incoming questions appear in Sakina for you to open. Sending a reply requires reviewing the recipient and exact text. A send receipt appears in **Settings → AI & cloud activity**.
+
+## Daybook and the phone apps
+
+Daybook stores your journal on each device. The iPhone journal uses file protection and can be included in device backups according to your Apple backup settings. You can review and import a backup on another device. The Apple apps can also write backups to a folder you select. If that folder belongs to a cloud drive, the drive handles synchronization. Scheduled uploads to a private receiver require approval on each Apple device. Including moods is a separate choice. In Android Daybook, the original backup and account settings continue to govern what goes to Drive or your private receiver.
+
+On iPhone, Ask can use Apple Intelligence when available. On Android, **Ask on this phone** uses an available Gemini Nano model to read the question and the passage you picked. The passage stays visible when the model is unavailable. You can inspect and clear prompts and answers in Settings on the device that ran the model. Android keeps its latest 30 local attempts. [Google's on-device model documentation](https://developers.google.com/ml-kit/genai/prompt/android/get-started)
+
+**Pair with a Mac** opens that Mac’s workspace. The Mac owner chooses additional sources for all paired phones and can remove each phone separately. Saved reflections and reviewed ChatGPT questions each have their own switch. For a cloud question, the phone shows the destination and the exact text. Send authorizes that message once. Its receipt on the Mac identifies the phone and the reviewed recipient. Disconnecting the listener ends its pairings and clears its sharing choices. Pairing does not copy or merge your Daybook journal.

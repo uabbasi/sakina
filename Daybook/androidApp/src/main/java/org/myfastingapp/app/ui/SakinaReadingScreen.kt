@@ -3,6 +3,7 @@ package org.myfastingapp.app.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,7 @@ internal fun SakinaReadingScreen(page: String) {
     var busy by remember { mutableStateOf(false) }
     var message by remember(page) { mutableStateOf("") }
     var newQuotes by remember { mutableStateOf(emptyList<Quote>()) }
+    var pendingModule by remember { mutableStateOf<ReadingModule?>(null) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var address by remember { mutableStateOf("") }
     fun runAction(failure: String, action: suspend () -> Unit) {
@@ -51,6 +53,15 @@ internal fun SakinaReadingScreen(page: String) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
         catch (_: ActivityNotFoundException) { message = "Install a browser to open the source." }
     }
+    val modulePicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) runAction("Choose a Sakina quote module, up to 128 KB.") {
+            pendingModule = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                requireNotNull(context.contentResolver.openInputStream(uri)).use {
+                    readQuoteModule(it.readNBytes(128 * 1024 + 1))
+                }
+            }
+        }
+    }
     val pick = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) runAction("Choose a UTF-8 Markdown quote collection up to 256 KB.") {
             val note = PhoneSources(context).review(uri, ImportKind.Markdown)
@@ -58,16 +69,46 @@ internal fun SakinaReadingScreen(page: String) {
             if (newQuotes.isEmpty()) message = "Begin each quote with > and leave a blank line between quotes."
         }
     }
+    val catalog = remember(context) {
+        context.assets.open("preset-readings.json").use { readQuoteModule(it.readBytes(), builtIn = true) }
+    }
+    val presets = state.readingModule ?: catalog
+    val today by produceState(LocalDate.now()) {
+        while (true) {
+            value = LocalDate.now()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    val feedTime by produceState(System.currentTimeMillis(), page) {
+        while (page == "Feeds") {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(60_000L - value % 60_000L)
+        }
+    }
     LazyColumn(contentPadding = PaddingValues(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle(page) }
         when (page) {
             "Quotes" -> {
-                val quotes = state.quotes.ifEmpty { includedQuotes }
-                val quote = quotes[Math.floorMod(LocalDate.now().toEpochDay(), quotes.size.toLong()).toInt()]
-                item { Text("“${quote.text}”", style = MaterialTheme.typography.headlineSmall); StillBody(quote.credit) }
+                val quotes = when {
+                    state.quotes.isEmpty() -> presets.quotes
+                    state.mixQuotes -> presets.quotes + state.quotes
+                    else -> state.quotes
+                }
+                val quote = quotes[Math.floorMod(today.toEpochDay() + 719_163, quotes.size.toLong()).toInt()]
+                item { DailyReading(quote, landscape = !presets.readingPage) }
                 quote.link?.let { url -> item { TextButton(onClick = { open(url) }) { Text("Read source") } } }
                 item { StillButton("Choose quote collection", enabled = !busy, kind = StillButtonKind.Secondary,
                     onClick = { pick.launch(arrayOf("*/*")) }) }
+                item { StillBody("Readings · " + presets.name) }
+                item { TextButton(onClick = { modulePicker.launch(arrayOf("*/*")) }) { Text("Choose a quote module…") } }
+                if (state.readingModule != null) item { TextButton(onClick = {
+                    runAction("Couldn't change readings.") { feeds.setModule(null) }
+                }) { Text("Restore Sakina’s 50 readings") } }
+                if (state.quotes.isNotEmpty()) item {
+                    TextButton(onClick = { runAction("Couldn't change readings.") { feeds.mixQuotes(!state.mixQuotes) } }) {
+                        Text(if (state.mixQuotes) "Use only my collection" else "Mix my collection with these readings")
+                    }
+                }
                 if (state.quotes.isNotEmpty()) item { TextButton(onClick = { runAction("Couldn't change the quote collection.") { feeds.setQuotes(emptyList()) } }) { Text("Use included quotes") } }
             }
             "News" -> {
@@ -99,18 +140,41 @@ internal fun SakinaReadingScreen(page: String) {
                 }
             }
             "Feeds" -> {
-                item { StillBody("Connect a private calendar link to read upcoming Trello cards or Canvas assignments on this phone.") }
+                item { StillBody("Connect a Trello board or a personal calendar feed to see upcoming cards and Canvas assignments.") }
                 for (kind in listOf("Trello", "Canvas")) {
                     val feed = state.calendars[kind]
                     item { Text(kind, style = valueStyle) }
                     if (feed == null) item { StillButton("Connect $kind", onClick = { editing = kind; address = "" }, kind = StillButtonKind.Secondary, enabled = !busy) }
                     else {
-                        item { StillBody("Updated " + readTime(feed.readAt)) }
-                        val upcoming = upcoming(feed.events, System.currentTimeMillis())
-                        if (upcoming.isEmpty()) item { StillBody("No upcoming dated items.") }
-                        upcoming.take(25).forEach { event -> item { StillBody(eventText(event)) } }
+                        item {
+                            if (kind == "Trello" && trelloBoardAddress(feed.url) != null) StillBody("Public Trello board")
+                            StillBody("Updated " + readTime(feed.readAt))
+                        }
+                        if (kind == "Canvas") {
+                            val rows = feed.upcomingCanvas(feedTime, ZoneId.systemDefault())
+                            item { CanvasCoursePicker(feed, busy) { course ->
+                                runAction("Couldn't change the selected course.") { feeds.selectCanvasCourse(feed.url, course) }
+                            } }
+                            if (feed.selectedCourse != null && rows.isNotEmpty()) item { CanvasStudyPlan(feed, feedTime) }
+                            if (rows.isEmpty()) item { StillBody("No upcoming assignments in this feed for the current selection.") }
+                            rows.take(200).forEach { event -> item {
+                                val source = event.canvas
+                                val url = source?.assignmentUrl(feed.url)
+                                val label = eventText(event) + if (feed.selectedCourse == null && source != null) " · " + source.courseName else ""
+                                if (url == null) StillBody(label)
+                                else TextButton(onClick = { open(url) }) { Text(label) }
+                            } }
+                            if (rows.size > 200) item { StillBody("Showing the next 200 assignments.") }
+                        } else {
+                            val upcoming = upcoming(feed.events, feedTime)
+                            if (upcoming.isEmpty()) item { StillBody("No upcoming dated items.") }
+                            upcoming.take(25).forEach { event -> item { StillBody(eventText(event)) } }
+                        }
                         item { Row {
-                            TextButton(enabled = !busy, onClick = { runAction("Couldn't refresh the $kind calendar. Your previous download is available.") { feeds.connect(kind, feed.url, feed.url) } }) { Text("Refresh") }
+                            TextButton(enabled = !busy, onClick = { runAction("Couldn't refresh the $kind calendar. Your previous download is available.") {
+                                try { feeds.connect(kind, feed.url, feed.url) }
+                                catch (e: TrelloBoardProblem) { message = e.message.orEmpty() + " Showing the previous download." }
+                            } }) { Text("Refresh") }
                             TextButton(enabled = !busy, onClick = { runAction("Couldn't disconnect $kind.") { feeds.forget(kind) } }) { Text("Disconnect") }
                         } }
                     }
@@ -120,21 +184,32 @@ internal fun SakinaReadingScreen(page: String) {
         if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (message.isNotBlank()) item { StillBody(message, ink = Palette.Danger) }
     }
+    pendingModule?.let { module ->
+        StillDialog("Use “" + module.name + "” for readings?", onDismiss = { pendingModule = null },
+            confirm = StillAction("Use module", { runAction("Couldn't save readings.") { feeds.setModule(module); pendingModule = null } })) {
+            StillBody("${module.quotes.size} quotes · " + module.quotes.first().text.take(160))
+        }
+    }
     if (newQuotes.isNotEmpty()) {
         StillDialog("Use this quote collection?", onDismiss = { newQuotes = emptyList() }, confirm = StillAction("Use collection", {
             runAction("Couldn't save the collection.") { feeds.setQuotes(newQuotes); newQuotes = emptyList() }
         })) { StillBody("${newQuotes.size} quotes · " + newQuotes.first().credit); StillBody(newQuotes.first().text.take(400)) }
     }
     editing?.let { kind ->
-        StillDialog("Connect $kind", onDismiss = { editing = null; address = "" }, confirm = StillAction("Connect", {
-            val url = calendarAddress(kind, address)
+        val board = if (kind == "Trello") trelloBoardAddress(address) else null
+        StillDialog("Connect $kind", onDismiss = { editing = null; address = "" }, confirm = StillAction(if (board == null) "Connect" else "Check public board", {
+            val url = board ?: calendarAddress(kind, address)
             editing = null
             address = ""
-            if (url == null) message = "Paste the private calendar feed link from $kind."
-            else runAction("Couldn't read the $kind calendar. Check the private feed link and your connection.") { feeds.connect(kind, url, null) }
+            if (url == null) message = if (kind == "Trello") "Paste a Trello board link or its personal calendar link." else "Paste the private calendar feed link from $kind."
+            else runAction("Couldn't read the $kind calendar. Check the link and your connection.") {
+                try { feeds.connect(kind, url, null) } catch (e: TrelloBoardProblem) { message = e.message.orEmpty() }
+            }
         })) {
-            StillBody(if (kind == "Trello") "In your board’s calendar, copy the personal iCalendar feed link." else "In Canvas Calendar, open Calendar Feed and copy its private address.")
-            StillTextField(address, { address = it }, "Private calendar feed", keyboardType = KeyboardType.Uri)
+            StillBody(if (kind == "Trello") "Paste a board link to check its public visibility. For a private board, open Calendar in Trello, choose Sync to personal calendar and copy the feed link."
+                else "In Canvas Calendar, open Calendar Feed and copy its private address.")
+            StillTextField(address, { address = it }, if (kind == "Trello") "Board or personal calendar link" else "Private calendar feed", keyboardType = KeyboardType.Uri)
+            if (board != null) StillBody("Check public board sends the board ID to Trello. If it is public, Sakina reads its dated cards.")
         }
     }
 }
@@ -144,11 +219,11 @@ private fun upcoming(events: List<FeedEvent>, now: Long): List<FeedEvent> {
     val start = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     return events.filter { it.at >= if (it.allDay) start else now }
 }
-private fun eventText(event: FeedEvent): String {
-    val date = Instant.ofEpochMilli(event.at).atZone(ZoneId.systemDefault())
-    val whenText = if (event.allDay) date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else readTime(event.at)
-    return "$whenText · ${event.title}"
-}
+internal fun eventDueText(event: FeedEvent, zone: ZoneId = ZoneId.systemDefault()): String =
+    if (event.allDay) event.dueDate(zone).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    else Instant.ofEpochMilli(event.at).atZone(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+
+private fun eventText(event: FeedEvent) = eventDueText(event) + " · " + event.title
 
 @Composable
 internal fun SakinaFeedAgenda(now: Long) {
@@ -156,6 +231,35 @@ internal fun SakinaFeedAgenda(now: Long) {
     val store = remember(context) { PhoneFeeds(context) }
     val state by store.state.collectAsStateWithLifecycle(FeedState())
     state.calendars.forEach { (kind, feed) ->
-        upcoming(feed.events, now).firstOrNull()?.let { StillBody(kind + " · " + eventText(it)) }
+        val rows = if (kind == "Canvas") feed.upcomingCanvas(now, ZoneId.systemDefault()) else upcoming(feed.events, now)
+        rows.firstOrNull()?.let { StillBody(kind + " · " + eventText(it)) }
+    }
+}
+
+@Composable
+private fun DailyReading(quote: Quote, landscape: Boolean) {
+    if (!landscape) {
+        Text("“${quote.text}”", style = MaterialTheme.typography.headlineSmall)
+        StillBody(quote.credit)
+        return
+    }
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 205.dp)) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(when (quote.landscape) {
+                    "Tideland" -> org.myfastingapp.app.R.drawable.sakina_tideland
+                    "Moonlake" -> org.myfastingapp.app.R.drawable.sakina_moonlake
+                    else -> org.myfastingapp.app.R.drawable.sakina_meadow
+                }),
+                contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .66f)))
+            Column(Modifier.align(androidx.compose.ui.Alignment.CenterStart).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("“${quote.text}”", color = androidx.compose.ui.graphics.Color.White,
+                    style = MaterialTheme.typography.headlineSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Text(quote.credit, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }

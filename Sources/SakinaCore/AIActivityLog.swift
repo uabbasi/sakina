@@ -81,6 +81,18 @@ public enum AIQuestionConsent: String, Codable {
 }
 
 public struct AIActivityEntry: Codable, Identifiable, Equatable {
+    public struct PhoneReview: Codable, Equatable, Sendable {
+        public let deviceID: UUID
+        public let deviceLabel: String
+        public let recipient: String
+
+        public init(deviceID: UUID, deviceLabel: String, recipient: String) {
+            self.deviceID = deviceID
+            self.deviceLabel = deviceLabel
+            self.recipient = recipient
+        }
+    }
+
     public enum Kind: Codable, Equatable {
         case cloudQuestion, localGeneration, hermesBriefExport, hermesTool, account(AIAccountContact), connection(CloudContact), messenger(Messenger)
     }
@@ -94,6 +106,7 @@ public struct AIActivityEntry: Codable, Identifiable, Equatable {
     public fileprivate(set) var outcome: Outcome
     public let source: String?
     public let consent: AIQuestionConsent?
+    public let phoneReview: PhoneReview?
     public let instructions: String?
     public let prompt: String?
     /// The body actually passed to URLSession. HTTP credentials are never included.
@@ -192,11 +205,11 @@ public final class AIActivity: ObservableObject {
     }
 
     private func add(_ kind: AIActivityEntry.Kind, model: String? = nil, localPurpose: AILocalPurpose? = nil,
-                     source: String? = nil, consent: AIQuestionConsent? = nil, instructions: String? = nil,
-                     prompt: String? = nil, request: String? = nil) throws -> UUID {
+                     source: String? = nil, consent: AIQuestionConsent? = nil, phoneReview: AIActivityEntry.PhoneReview? = nil,
+                     instructions: String? = nil, prompt: String? = nil, request: String? = nil) throws -> UUID {
         let entry = AIActivityEntry(id: UUID(), time: Date(), kind: kind, localPurpose: localPurpose,
                                     model: model, outcome: .unconfirmed, source: source, consent: consent,
-                                    instructions: instructions, prompt: prompt, request: request)
+                                    phoneReview: phoneReview, instructions: instructions, prompt: prompt, request: request)
         try save { $0.insert(entry, at: 0) }
         return entry.id
     }
@@ -210,9 +223,9 @@ public final class AIActivity: ObservableObject {
     }
 
     public func beginCloud(model: String, prompt: String, request: String, consent: AIQuestionConsent,
-                           purpose: CamelCloudPermit.Purpose = .passage) throws -> UUID {
+                           purpose: CamelCloudPermit.Purpose = .passage, phoneReview: AIActivityEntry.PhoneReview? = nil) throws -> UUID {
         try add(.cloudQuestion, model: cloudModel(model), source: purpose == .moduleHelp ? "Module help" : nil,
-                consent: consent, prompt: prompt, request: request)
+                consent: consent, phoneReview: phoneReview, prompt: prompt, request: request)
     }
 
     public func shareWithHermes(_ snapshot: HermesBriefSnapshot, in profile: URL) throws {

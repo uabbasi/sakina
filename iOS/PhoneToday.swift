@@ -9,9 +9,7 @@ struct PhoneToday: View {
     @ObservedObject private var daybook = DaybookStore.shared
     @State private var adding = false
     @State private var now = Date.now
-
-    private static let meadow = Bundle.main.url(forResource: "landscape", withExtension: "jpg")
-        .flatMap { UIImage(contentsOfFile: $0.path) }
+    @State private var remindersPrepared: Date?
 
     private var scheduledFast: Date? {
         let settings = daybook.journal.settings
@@ -21,9 +19,19 @@ struct PhoneToday: View {
     }
 
     private var plan: DailyRhythm {
-        let local = (phone.snapshot?.tasks ?? []).filter { !$0.completed }.map { RhythmTask.vault($0, now: now) }
-        return DailyRhythm.make(now: now, events: agenda.rhythmEvents, tasks: local + reminders.rhythmTasks,
+        DailyRhythm.make(now: now, events: agenda.rhythmEvents, tasks: tasks,
                                 calendarCovered: agenda.rhythmCalendarCovered)
+    }
+
+    private var tasks: [RhythmTask] {
+        (phone.snapshot?.tasks ?? []).filter { !$0.completed }.map { RhythmTask.vault($0, now: now) } + reminders.rhythmTasks
+    }
+
+    private func refresh() async {
+        now = .now
+        agenda.refresh()
+        reminders.refresh()
+        await phone.reload()
     }
 
     var body: some View {
@@ -35,21 +43,13 @@ struct PhoneToday: View {
                         .font(.title2.weight(.semibold))
                 }
                 .foregroundStyle(.white).padding(18).frame(maxWidth: .infinity, minHeight: 132, alignment: .bottomLeading)
-                .background {
-                    GeometryReader { size in
-                        ZStack {
-                            if let meadow = Self.meadow {
-                                Image(uiImage: meadow).resizable().scaledToFill()
-                                    .frame(width: size.size.width, height: size.size.height).clipped()
-                            }
-                            LinearGradient(colors: [.black.opacity(0.12), .black.opacity(0.74)], startPoint: .top, endPoint: .bottom)
-                        }
-                    }
-                }
+                .background { PhoneLandscape() }
                 .accessibilityElement(children: .combine)
                 .listRowInsets(EdgeInsets())
             }
-            if let fast = daybook.journal.activeFast {
+            if daybook.loadIssue != nil {
+                Section("Daybook") { Text("Journal unavailable. Open the Daybook tab to try again.") }
+            } else if let fast = daybook.journal.activeFast {
                 Section("Daybook") {
                     let target = DaybookDate.instant(fast.startEpochMillis).addingTimeInterval(Double(fast.targetSeconds))
                     LabeledContent("Active fast", value: fast.planName)
@@ -59,21 +59,19 @@ struct PhoneToday: View {
             } else if let start = scheduledFast {
                 Section("Daybook") { LabeledContent("Scheduled fast", value: start.formatted(date: .omitted, time: .shortened)) }
             }
-            Section("Day plan") {
-                if let step = plan.step {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(step.task.title).font(.headline)
-                        Text(step.start.formatted(date: .omitted, time: .shortened) + " – " + step.end.formatted(date: .omitted, time: .shortened))
-                        Text(step.reason).font(.subheadline).foregroundStyle(.secondary)
+            Section {
+                HStack {
+                    if let prepared = [phone.prepared, agenda.refreshed, remindersPrepared].compactMap({ $0 }).max() {
+                        Text("Prepared " + prepared.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                     }
-                } else if let ahead = plan.dueToday.first ?? plan.ahead {
-                    Label(ahead.title, systemImage: "list.bullet").font(.headline)
-                    Text(agenda.rhythmCalendarCovered ? "No 15-minute block fits the remaining planning window." : "Connect Apple Calendar in Settings to find a time for this task.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    Text("Add a task or select a Reminders list to start planning.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Refresh brief") { Task { await refresh() } }
                 }
+                NavigationLink("Explore a fictional day") { PhoneExampleDay() }
             }
+            PhoneDayPlan(now: now, events: agenda.rhythmEvents, tasks: tasks, calendarCovered: agenda.rhythmCalendarCovered,
+                         source: phone.grantID + "|" + (reminders.selectedListID ?? "") + "|" + String(agenda.enabled), example: false,
+                         allPhoneTasksComplete: phone.snapshot?.tasks.isEmpty == false && phone.snapshot?.tasks.allSatisfy(\.completed) == true)
             Section("Today’s calendar") {
                 if agenda.enabled {
                     if agenda.entries.isEmpty { Text("No events today.").foregroundStyle(.secondary) }
@@ -120,11 +118,12 @@ struct PhoneToday: View {
             }
         }
         .navigationTitle("Today")
+        .onChange(of: reminders.rhythmTasks) { _, _ in remindersPrepared = .now }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { date in
             if !Calendar.current.isDate(now, inSameDayAs: date) { agenda.refresh(); reminders.refresh() }
             now = date
         }
-        .refreshable { now = .now; agenda.refresh(); reminders.refresh(); await phone.reload() }
+        .refreshable { await refresh() }
         .sheet(isPresented: $adding) { TaskComposer(save: phone.capture) }
     }
 }
@@ -185,10 +184,15 @@ private struct PhonePrep: View {
         .navigationTitle("Meeting prep")
         .task(id: ObjectIdentifier(phone.workspace)) {
             passages = []
+            let current = phone.workspace
             do {
-                passages = try await phone.workspace.prepPassages(for: title)
+                let found = try await current.prepPassages(for: title)
+                guard !Task.isCancelled, current === phone.workspace else { return }
+                passages = found
                 status = "No matching notes in this folder."
-            } catch { status = error.localizedDescription }
+            } catch {
+                if !Task.isCancelled, current === phone.workspace { status = error.localizedDescription }
+            }
         }
     }
 }

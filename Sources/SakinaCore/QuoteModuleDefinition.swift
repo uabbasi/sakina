@@ -23,67 +23,15 @@ public struct QuoteModuleDefinition: Codable, Equatable, Identifiable, Sendable 
     private enum CodingKeys: String, CodingKey { case version, id, name, presets, presentation }
     private static let byteLimit = 128 * 1024
 
-    public static let builtIn = Self(id: "sakina.quotes", name: "Quotes", presets: [
-        .init(text: "Only that day dawns to which we are awake.", attribution: "Henry David Thoreau", work: "Walden",
-              source: URL(string: "https://digitalthoreau.org/walden/fluid/text/18.html"), landscape: "DawnMeadow"),
-        .init(text: "I exist as I am, that is enough", attribution: "Walt Whitman", work: "Song of Myself, §20",
-              source: URL(string: "https://whitmanarchive.org/item/ppp.01663_01690"), landscape: "Tideland"),
-        .init(text: "Forever – is composed of Nows –", attribution: "Emily Dickinson", work: "Poem 690",
-              source: URL(string: "https://www.poetryfoundation.org/poems/52202/forever-is-composed-of-nows-690"), landscape: "Moonlake")
-    ] + sayings.enumerated().map { index, text in
-        Preset(text: text, attribution: "Traditional saying", work: nil, source: nil,
-               landscape: ["Tideland", "DawnMeadow", "Moonlake"][index % 3])
-    })
-
-    private static let sayings = [
-        "A stitch in time saves nine.",
-        "Measure twice, cut once.",
-        "Still waters run deep.",
-        "All that glitters is not gold.",
-        "Where there is a will, there is a way.",
-        "A journey of a thousand miles begins with a single step.",
-        "Make hay while the sun shines.",
-        "Many hands make light work.",
-        "Necessity is the mother of invention.",
-        "The proof of the pudding is in the eating.",
-        "A little knowledge is a dangerous thing.",
-        "A new broom sweeps clean.",
-        "Look before you leap.",
-        "Practice makes perfect.",
-        "A rolling stone gathers no moss.",
-        "A bird in the hand is worth two in the bush.",
-        "Every cloud has a silver lining.",
-        "Haste makes waste.",
-        "Well begun is half done.",
-        "Actions speak louder than words.",
-        "Fortune favors the bold.",
-        "You reap what you sow.",
-        "The early bird catches the worm.",
-        "Two heads are better than one.",
-        "A friend in need is a friend indeed.",
-        "Slow and steady wins the race.",
-        "One good turn deserves another.",
-        "A chain is only as strong as its weakest link.",
-        "Never look a gift horse in the mouth.",
-        "An ounce of prevention is worth a pound of cure.",
-        "A penny saved is a penny earned.",
-        "Experience is the best teacher.",
-        "Rome was not built in a day.",
-        "Time and tide wait for no one.",
-        "Better late than never.",
-        "Good things come to those who wait.",
-        "Little strokes fell great oaks.",
-        "A smooth sea never made a skilled sailor.",
-        "Strike while the iron is hot.",
-        "Variety is the spice of life.",
-        "A place for everything and everything in its place.",
-        "You can lead a horse to water, but you cannot make it drink.",
-        "Every little helps.",
-        "Live and learn.",
-        "Mighty oaks from little acorns grow.",
-        "There is no time like the present.",
-        "Tomorrow is another day.",
-    ]
+    public static let builtIn: Self = {
+        if let url = Bundle.module.url(forResource: "preset-readings", withExtension: "json", subdirectory: "Readings"),
+           let data = try? Data(contentsOf: url), let module = try? JSONDecoder().decode(Self.self, from: data) {
+            return module
+        }
+        return Self(id: "sakina.quotes", name: "Quotes", presets: [
+            Preset(text: "Measure twice, cut once.", attribution: "Traditional saying", work: nil, source: nil, landscape: "DawnMeadow")
+        ])
+    }()
 
     public init(manifest: Data) throws {
         guard manifest.count <= Self.byteLimit else { throw ManifestError.unreadable }

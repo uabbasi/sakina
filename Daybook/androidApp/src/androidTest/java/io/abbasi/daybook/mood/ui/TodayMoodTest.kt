@@ -3,7 +3,6 @@ package io.abbasi.daybook.mood.ui
 import android.Manifest
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -47,6 +46,21 @@ class TodayMoodTest {
     val chain: RuleChain = RuleChain.outerRule(GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)).around(compose)
 
     private val container get() = ApplicationProvider.getApplicationContext<MyFastingAppApplication>().container
+
+    private fun todayScrollDp(state: String): Float {
+        Thread.sleep(1_000) // let the schedule animation and mood squares settle
+        compose.waitForIdle()
+        val started = compose.onNode(hasText("STARTED")).fetchSemanticsNode()
+        val density = compose.activity.resources.displayMetrics.density
+        return compose.runOnIdle {
+            val axis = SemanticsProperties.VerticalScrollAxisRange
+            val today = generateSequence(started.parent) { it.parent }.first { axis in it.config }
+            assertTrue("STARTED is inside the Today viewport", today.boundsInRoot.contains(started.boundsInRoot.topCenter))
+            val dp = today.config[axis].maxValue() / density
+            println("Today, $state: scrolls $dp dp")
+            dp
+        }
+    }
 
     @Test
     fun threeTapsFromTodaysWeekStripAndNothingOnTodayMoves() {
@@ -101,15 +115,7 @@ class TodayMoodTest {
         }
         val scrolls = LinkedHashMap<String, Float>()
         fun assertNoScroll(state: String) {
-            Thread.sleep(1_000) // the schedule line's fold-out and the squares settle
-            compose.waitForIdle()
-            val started = compose.onNode(hasText("STARTED")).fetchSemanticsNode().boundsInRoot
-            val today = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-                .fetchSemanticsNodes().single { it.boundsInRoot.contains(started.topCenter) }
-            val range = today.config[SemanticsProperties.VerticalScrollAxisRange]
-            val density = compose.activity.resources.displayMetrics.density
-            println("Today, $state: scrolls ${range.maxValue() / density} dp")
-            scrolls[state] = range.maxValue() / density
+            scrolls[state] = todayScrollDp(state)
         }
         try {
             compose.waitUntil(5_000) { runBlocking { !container.settingsStore.settings.first().schedule.isSet } }
@@ -154,15 +160,7 @@ class TodayMoodTest {
         val scrolls = LinkedHashMap<String, Float>()
         val line = hasContentDescription("Goals:", substring = true)
         fun measure(state: String) {
-            Thread.sleep(1_000) // the schedule line's fold-out and the squares settle
-            compose.waitForIdle()
-            val started = compose.onNode(hasText("STARTED")).fetchSemanticsNode().boundsInRoot
-            val today = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-                .fetchSemanticsNodes().single { it.boundsInRoot.contains(started.topCenter) }
-            val range = today.config[SemanticsProperties.VerticalScrollAxisRange]
-            val density = compose.activity.resources.displayMetrics.density
-            println("Today, $state: scrolls ${range.maxValue() / density} dp")
-            scrolls[state] = range.maxValue() / density
+            scrolls[state] = todayScrollDp(state)
         }
         fun fourStates(goalsOn: Boolean) {
             val with = if (goalsOn) "goals" else "no goals"

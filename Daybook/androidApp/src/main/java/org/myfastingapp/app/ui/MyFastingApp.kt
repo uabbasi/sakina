@@ -771,6 +771,7 @@ private fun SettingsScreen(
                 MoodSettingsCard(moodPrefs, moodViewModel, showMoodPrivacyLine, activeGoals, onOpenGoals, importRow = { DaylioHistoryRow(moodPrefs) })
             }
         }
+        SettingsSection(title = "Assistant activity") { PhoneActivitySettings() }
         SettingsSection(title = "Home server") {
             HomeServerBackup(viewModel)
         }

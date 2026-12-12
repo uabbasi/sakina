@@ -66,14 +66,15 @@ internal fun SakinaSourcesScreen(notesPage: Boolean) {
     LazyColumn(contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle(if (notesPage) "Ask your notes" else "Finance") }
         if (notesPage) {
-            item { StillTextField(draft, { draft = it }, "Question or phrase") }
-            item { StillButton("Find passages", enabled = draft.isNotBlank(), onClick = { query = draft.trim() }) }
+            item { StillTextField(draft, { draft = it.take(800) }, "What would you like to know?") }
+            item { StillButton("Ask my notes", enabled = draft.isNotBlank(), onClick = { query = draft.trim() }) }
             if (query.isNotEmpty()) {
                 item { StillBody(if (passages.isEmpty()) "No matching passage in your imported notes." else "Source passages matching “$query”") }
                 items(passages) { passage ->
                     Column {
                         Text("${passage.title} · line ${passage.line}", style = labelStyle)
                         SelectionContainer { StillBody("“${passage.text.take(800)}”") }
+                        PhonePassageAnswer(query, passage)
                     }
                 }
             }
@@ -86,26 +87,10 @@ internal fun SakinaSourcesScreen(notesPage: Boolean) {
         } else {
             item { StillButton("Choose transactions CSV", enabled = enabled, kind = StillButtonKind.Secondary, onClick = { choose(ImportKind.Transactions) }) }
             item { StillButton("Choose balances CSV", enabled = enabled, kind = StillButtonKind.Secondary, onClick = { choose(ImportKind.Balances) }) }
-            item { Text("Spending", style = valueStyle) }
-            if (transactions.isEmpty()) {
-                item { StillBody("Import a USD statement with Date, Description and Amount. Include Type for transfers or refunds.") }
-            } else {
-                val months = transactions.groupBy { it.date.take(7) }.toSortedMap(reverseOrder())
-                items(months.keys.toList()) { month ->
-                    val rows = months.getValue(month)
-                    StillBody(month + " · Spent " + usd(rows.sumOf { it.expense }) + " · Received " + usd(rows.sumOf { it.income }))
-                }
-            }
+            item { AndroidFinanceLedger(ImportKind.Transactions, transactions) }
+            item { AndroidFinanceLedger(ImportKind.Balances, balances) }
             item { AndroidPersonalPortfolio() }
             item { AndroidPortfolioAtlas() }
-            item { Text("Net worth", style = valueStyle) }
-            if (balances.isEmpty()) {
-                item { StillBody("Import Date, Account and Balance. Use a negative balance or a Liability class for debt.") }
-            } else {
-                val accounts = latestBalances(balances)
-                item { Text(usd(accounts.sumOf { it.amount }), style = MaterialTheme.typography.headlineMedium) }
-                items(accounts, key = { it.account }) { row -> StillBody("${row.name} · ${usd(row.amount)} · ${row.date}") }
-            }
         }
         if (reading) item { StillBody("Reading file…") }
         if (problem.isNotBlank()) item { StillBody(problem, ink = Palette.Danger) }

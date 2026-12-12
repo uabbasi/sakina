@@ -10,6 +10,7 @@ enum AppCheck {
         try require(Bundle.main.bundleIdentifier == bundleID && Bundle.main.bundleURL.pathExtension == "app",
                     "Requires the isolated Sakina app host.")
         try checkSandbox(bundleID: bundleID)
+        try checkJournalRecovery()
 
         let defaults = UserDefaults.standard
         let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
@@ -79,6 +80,42 @@ enum AppCheck {
                     defaults.object(forKey: "rhythm.briefMinute") as? Int == savedSchedule &&
                     defaults.object(forKey: "todayAssistantEnabled") as? Bool == savedAssistant,
                     "The Day planner should preserve the Health thread and daily brief preferences.")
+    }
+
+    private static func checkJournalRecovery() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("daybook-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var fixture = DaybookJournal.fresh
+        try fixture.saveWeight(76, recorded: Date(timeIntervalSince1970: 1_700_000_000))
+        let saved = try fixture.backup()
+        try saved.write(to: url)
+
+        var unlocked = false
+        let store = DaybookStore(url: url, protectedDataAvailable: { unlocked })
+        func checkBlocked() throws {
+            try require((try? store.readJournal().backup()) == nil, "Unavailable journal must never produce backup bytes.")
+            try require(!store.change { $0.weights.removeAll() }, "Unavailable journal must reject writes.")
+        }
+        try checkBlocked()
+        let afterLock = try Data(contentsOf: url)
+        try require(afterLock == saved, "A locked start must preserve the original file.")
+        unlocked = true
+        store.retryLoadingIfNeeded()
+        let loaded = try store.readJournal()
+        try require(loaded.weights == fixture.weights, "Unlock must restore the saved journal in the same process.")
+
+        let damaged = Data("truncated journal".utf8)
+        store.markLocked()
+        try damaged.write(to: url)
+        try checkBlocked()
+        let afterCorruption = try Data(contentsOf: url)
+        try require(afterCorruption == damaged, "A corrupt journal must remain intact for recovery.")
+        try FileManager.default.removeItem(at: url)
+        try checkBlocked()
+        try require(!FileManager.default.fileExists(atPath: url.path), "A known journal cannot become a new file after a failed read.")
+        try saved.write(to: url)
+        let recovered = try store.readJournal()
+        try require(recovered.weights == fixture.weights, "Restoring the original file must recover the current store.")
     }
 
     private static func checkSandbox(bundleID: String) throws {

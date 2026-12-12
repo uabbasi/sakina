@@ -1,6 +1,8 @@
 package io.abbasi.daybook.mood.ui
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,6 +51,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +102,13 @@ class MoodUiTest {
     fun tearDown() {
         database.close()
         storeFile.delete()
+    }
+
+    private fun back() {
+        // Dispatch Back to the focused sheet even when its dialog owns a separate window.
+        val device = InstrumentationRegistry.getInstrumentation().uiAutomation
+        assertTrue(device.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        compose.waitForIdle()
     }
 
     private fun show() {
@@ -249,7 +259,7 @@ class MoodUiTest {
             waitFor("save")
             val name = listOf("awful", "bad", "meh", "good", "rad")[level - 1]
             compose.onNode(hasContentDescription("$name, mood $level of 5") and hasAnyAncestor(hasTestTag("sheet-header"))).assertExists()
-            Espresso.pressBackUnconditionally() // only a face picked: it just closes
+            back() // only a face picked: it just closes
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("save").fetchSemanticsNodes().isEmpty() }
         }
         assertEquals(5, feedback.clicks)
@@ -337,17 +347,17 @@ class MoodUiTest {
         show()
         Espresso.closeSoftKeyboard() // Back must reach the sheet, not a keyboard left up by the test before
         openStep2()
-        Espresso.pressBackUnconditionally()
+        back()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("save").fetchSemanticsNodes().isEmpty() }
         compose.onAllNodesWithText("Discard this entry?").assertCountEquals(0)
 
         openStep2()
         compose.onNodeWithTag("cell-$reading").performClick()
-        Espresso.pressBackUnconditionally()
+        back()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Discard this entry?").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Keep editing").performClick()
         compose.onNodeWithTag("save").assertExists()
-        Espresso.pressBackUnconditionally()
+        back()
         compose.onNodeWithText("Discard").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("save").fetchSemanticsNodes().isEmpty() }
         assertEquals(emptyList<MoodEntry>(), entries())

@@ -184,7 +184,8 @@ final class ChatGPTConnection: ObservableObject {
     }
 
     func answer(question: String, excerpt: String, accountID: String, permit: CamelCloudPermit,
-                consent: AIQuestionConsent, policy: @escaping @MainActor @Sendable () throws -> (revision: Int, cloudEnabled: Bool)) async throws -> (text: String, model: String) {
+                consent: AIQuestionConsent, phoneReview: AIActivityEntry.PhoneReview? = nil,
+                policy: @escaping @MainActor @Sendable () throws -> (revision: Int, cloudEnabled: Bool)) async throws -> (text: String, model: String) {
         guard permit.purpose != .moduleHelp || consent == .reviewed else { throw CancellationError() }
         guard loaded, busy == nil, saved.selected == accountID,
               var account = saved.accounts.first(where: { $0.clientID == accountID }), account.canUsePlan, account.isSignedIn else {
@@ -208,7 +209,8 @@ final class ChatGPTConnection: ObservableObject {
                     permit: permit, accountID: accountID, policy: checkPolicy) { [self] outgoing in
                         activity.finishContact(contact, succeeded: true)
                         catalogFinished = true
-                        attempt = try activity.beginCloud(model: outgoing.model, prompt: outgoing.prompt, request: outgoing.body, consent: consent, purpose: permit.purpose)
+                        attempt = try activity.beginCloud(model: outgoing.model, prompt: outgoing.prompt, request: outgoing.body,
+                                                          consent: consent, purpose: permit.purpose, phoneReview: phoneReview)
                     }
                 if let attempt { activity.finishCloud(attempt, model: response.model, response: response.text) }
                 return response

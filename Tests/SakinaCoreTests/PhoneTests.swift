@@ -53,7 +53,7 @@ final class PhoneTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let service = Workspace(root: root, student: true, samples: true)
-        let server = PhoneServer(service: service, port: 0)
+        let server = PhoneServer(service: service, port: 0, readTimeout: 0.75)
         var sharing = try await server.start(origin: origin, owner: owner)
         defer { server.stop() }
         let client = URLSession(configuration: .ephemeral)
@@ -141,6 +141,36 @@ final class PhoneTests: XCTestCase {
         }
         let local = try await service.today()
         XCTAssertEqual(local.tasks, [VaultTask(id:id, title:task, completed:true)])
+        let cloudInput = ["conversationID": "notes", "question": "What did I agree to bring?"]
+        let cloudOff = try await call("/api/v1/cloud/review", cloudInput)
+        XCTAssertEqual(cloudOff.1.statusCode, 409)
+        var draft: (device: UUID, id: UUID)?
+        var sent = 0
+        server.cloudReview = { device, scope, question, excerpt in
+            guard scope == "notes" else { return nil }
+            let review = PhoneCloudReview(recipient: "Fictional test account", question: question, excerpt: excerpt ?? "Bring the map.")
+            draft = (device, review.id)
+            return review
+        }
+        server.cloudSend = { device, id in
+            guard draft?.device == device, draft?.id == id else { return nil }
+            draft = nil; sent += 1
+            // A fully received request can take longer to answer than an incomplete header can take to arrive.
+            try await Task.sleep(for: .seconds(1))
+            return PhoneAnswer(text: "The map.", credit: "Test transport", sources: ["Workshop"])
+        }
+        let beforeReview = try await call("/api/v1/cloud/send", ["reviewID": UUID().uuidString])
+        XCTAssertEqual(beforeReview.1.statusCode, 409)
+        let reviewResult = try await call("/api/v1/cloud/review", cloudInput)
+        let review = try JSONDecoder().decode(PhoneCloudReview.self, from: reviewResult.0)
+        XCTAssertEqual(review.message, ChatGPTPlanInference.reviewedInput(question: cloudInput["question"]!, excerpt: "Bring the map."))
+        XCTAssertEqual(sent, 0)
+        let confirmation = ["reviewID": review.id.uuidString]
+        let sendResult = try await call("/api/v1/cloud/send", confirmation)
+        XCTAssertEqual(sendResult.1.statusCode, 200)
+        let replay = try await call("/api/v1/cloud/send", confirmation)
+        XCTAssertEqual(replay.1.statusCode, 409)
+        XCTAssertEqual(sent, 1)
         let firstCookie = cookie
         var devices: [PhoneServer.PairedPhone] = []
         server.onPairingsChanged = { devices = $0 }

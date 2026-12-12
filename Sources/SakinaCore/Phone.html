@@ -130,6 +130,8 @@
       main {
         padding: clamp(1.3rem, 4vw, 2.8rem) 0 3rem;
       }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+      textarea { display: block; width: 100%; min-height: 6rem; font: inherit; }
       .hero {
         margin: 0 0 1.1rem;
       }
@@ -534,6 +536,49 @@
               } finally { button.disabled = false; }
             };
             card.append(form);
+            if (section.allowsCloudReview) {
+              const reviewButton = node('button', 'Review a question for ChatGPT');
+              const reviewBox = node('div');
+              input.addEventListener('input', () => reviewBox.replaceChildren());
+              const review = async (excerpt) => {
+                reviewBox.replaceChildren();
+                const question = input.value.trim();
+                if (!question) { input.focus(); return; }
+                const visit = pageVisit;
+                reviewButton.disabled = true;
+                try {
+                  const result = await request('/api/v1/cloud/review', {conversationID: section.conversationID, question, excerpt}, visit);
+                  if (visit !== pageVisit || input.value.trim() !== question || !card.isConnected) return;
+                  const recipient = node('h3', 'Review for ' + result.recipient);
+                  const message = node('pre', result.message);
+                  const send = node('button', 'Send this message to ChatGPT');
+                  const cancel = node('button', 'Cancel');
+                  const less = node('button', 'Share a shorter excerpt');
+                  cancel.onclick = () => reviewBox.replaceChildren();
+                  less.onclick = () => {
+                    const label = node('label', 'Keep one continuous part of the excerpt');
+                    const edit = node('textarea'), preview = node('button', 'Review updated message');
+                    edit.value = result.excerpt;
+                    label.append(edit);
+                    preview.onclick = () => { if (edit.value.trim()) review(edit.value); };
+                    reviewBox.replaceChildren(label, preview, cancel);
+                  };
+                  send.onclick = async () => {
+                    reviewBox.replaceChildren();
+                    send.disabled = true;
+                    answer.textContent = 'Sending the reviewed message to OpenAI…';
+                    try {
+                      const reply = await request('/api/v1/cloud/send', {reviewID: result.id}, visit);
+                      if (visit === pageVisit) answer.textContent = [reply.text, reply.credit, ...reply.sources].join(' · ');
+                    } catch (error) { if (visit === pageVisit) answer.textContent = error.message; }
+                  };
+                  reviewBox.replaceChildren(recipient, message, less, send, cancel);
+                } catch (error) { if (visit === pageVisit) answer.textContent = error.message; }
+                finally { reviewButton.disabled = false; }
+              };
+              reviewButton.onclick = () => review();
+              card.append(reviewButton, reviewBox);
+            }
           }
           return card;
         }));
@@ -611,7 +656,7 @@
           method: payload ? 'POST' : 'GET',
           credentials: 'same-origin',
           cache: 'no-store',
-          signal: AbortSignal.timeout(path === '/api/v1/ask' ? 90000 : 12000),
+          signal: AbortSignal.timeout((path === '/api/v1/ask' || path === '/api/v1/cloud/send') ? 90000 : 12000),
           headers: payload ? { 'Content-Type': 'application/json' } : {},
           body: payload ? JSON.stringify(payload) : undefined,
         });

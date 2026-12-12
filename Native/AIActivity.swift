@@ -33,7 +33,7 @@ struct AIActivityView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.purpose).fontWeight(.semibold)
-                                    Text([entry.provider, entry.model, entry.result].compactMap { $0 }.joined(separator: " · "))
+                                    Text([entry.phoneReview?.deviceLabel, entry.provider, entry.model, entry.result].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -66,7 +66,11 @@ struct AIActivityView: View {
             field("Outcome", entry.result, "outcome")
             if case .messenger = entry.kind { field("Recipient", entry.source, "recipient") }
             else if entry.source != entry.provider { field("Source", entry.source, "source") }
-            if let consent = entry.consent {
+            if let review = entry.phoneReview {
+                field("Reviewed on", review.deviceLabel + " · " + review.deviceID.uuidString.prefix(8), "phone")
+                field("Reviewed recipient", review.recipient, "recipient")
+                field("Permission", "The paired device confirmed this exact message.", "consent")
+            } else if let consent = entry.consent {
                 field("Permission", consent == .reviewed ? "You reviewed and sent this message." : "You asked using the Use my ChatGPT setting.", "consent")
             }
             if case .connection(let contact) = entry.kind {

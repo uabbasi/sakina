@@ -99,19 +99,116 @@ internal class PhoneSources(private val context: Context) {
 }
 
 private val word = Regex("[\\p{L}\\p{N}]+")
-private val stopWords = setOf("a", "an", "and", "are", "be", "did", "do", "does", "for", "how", "i", "in", "is", "it", "my", "of", "on", "the", "to", "was", "we", "what", "when", "where", "which", "who", "with")
-
-internal fun findPassages(notes: List<PhoneNote>, question: String): List<Passage> {
-    val terms = word.findAll(question.lowercase()).map { it.value }.toSet() - stopWords
-    if (terms.isEmpty()) return emptyList()
-    return notes.flatMap { note ->
-        note.body.lineSequence().mapIndexedNotNull { index, line ->
-            val words = word.findAll(line.lowercase()).map { it.value }.toSet()
-            val score = terms.count(words::contains)
-            if (score == 0) null else score to Passage(note.title, index + 1, line.trim())
-        }.sortedByDescending { it.first }.take(5).toList()
-    }.sortedByDescending { it.first }.take(5).map { it.second }
+private val marks = Regex("\\p{M}+")
+private val framing = "a about an and are at be by can could did do does for from has have how i in is it me my of on or please say should some tell that the their there these this those to was were what when where which who why will with would you".split(' ').toSet()
+private val noteWords = setOf("article", "articles", "note", "notes", "recommend", "recommends")
+private val adjectives = setOf("cool", "interesting", "useful")
+private val contraction = Regex("(?i)(?<=[a-z])['’](s|d|ll|m|re|ve)\\b")
+private val linkOnly = Regex("""(?:(?:!?\[\[[^\]]+\]\]|!?\[[^\]]*\]\([^)]*\)|\[\^[^\]]+\]|<[^>]+>)\s*)+""")
+private fun words(value: String): Set<String> {
+    val plain = java.text.Normalizer.normalize(value.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD).replace(marks, "")
+    return word.findAll(plain).map { it.value }.toSet()
 }
+
+private fun singular(term: String): String = when {
+    term.length < 4 -> term
+    term.endsWith("ies") && term.length > 4 -> term.dropLast(3) + "y"
+    listOf("sses", "ches", "shes", "xes", "zes").any(term::endsWith) -> term.dropLast(2)
+    term.endsWith("s") && !term.endsWith("ss") && !term.endsWith("us") && !term.endsWith("is") -> term.dropLast(1)
+    else -> term
+}
+
+private fun nearWord(a: String, b: String): Boolean {
+    if (kotlin.math.abs(a.length - b.length) > 1 || a.length !in 6..32 || b.length !in 6..32 ||
+        !a.regionMatches(0, b, 0, 3) || a.any { it !in 'a'..'z' } || b.any { it !in 'a'..'z' }) return false
+    val common = a.commonPrefixWith(b).length
+    val left = a.drop(common)
+    val right = b.drop(common)
+    return left.drop(1) == right || left == right.drop(1) || left.drop(1) == right.drop(1) ||
+        (left.length >= 2 && right.length >= 2 && left[0] == right[1] && left[1] == right[0] && left.drop(2) == right.drop(2))
+}
+
+/** Retains one real body excerpt per source and at most five sources, including during a folder scan. */
+internal class PhonePassageSearch(question: String) {
+    private val terms: Set<String>
+    private val minimum: Int
+    private val ranked = mutableListOf<Pair<Score, Passage>>()
+    val results: List<Passage> get() = ranked.map { it.second }
+    val hasTerms: Boolean get() = terms.isNotEmpty()
+    init {
+        val tokens = words(question.take(1024).replace(contraction, "")) - framing
+        val topics = (tokens - noteWords).ifEmpty { tokens }
+        val subjects = topics - adjectives
+        terms = (if (subjects.size >= 2) subjects else topics).take(12).toSet()
+        minimum = (2 * terms.size + 2) / 3
+    }
+
+    private data class Hits(val matched: Set<String>, val exact: Set<String>)
+    private data class Score(val coverage: Int, val exact: Int, val inTitle: Int, val inBody: Int) : Comparable<Score> {
+        override fun compareTo(other: Score) = compareValuesBy(this, other, Score::coverage, Score::exact, Score::inTitle, Score::inBody)
+    }
+    private fun hits(text: String): Hits {
+        val tokens = words(text)
+        val exact = terms.intersect(tokens)
+        if (exact.size == terms.size) return Hits(exact, exact)
+        val matched = exact.toMutableSet()
+        for (token in tokens) {
+            val stem = singular(token)
+            for (term in terms) if (term !in matched && (stem == singular(term) || nearWord(token, term))) matched.add(term)
+        }
+        return Hits(matched, exact)
+    }
+    private fun titleHits(name: String) = hits(name.substringAfterLast('/').substringBeforeLast('.'))
+    fun titlePriority(name: String): Int = titleHits(name).let { it.matched.size * 16 + it.exact.size }
+
+    fun consider(note: PhoneNote) {
+        if (!hasTerms) return
+        val title = titleHits(note.title)
+        var heading = Hits(emptySet(), emptySet())
+        var best: Pair<Score, Passage>? = null
+        var metadata = false
+        var comment = false
+        for ((i, raw) in note.body.lineSequence().withIndex()) {
+            var line = raw.trim()
+            if (i == 0 && line == "---") { metadata = true; continue }
+            if (metadata) { if (line == "---" || line == "...") metadata = false; continue }
+            if (comment) {
+                if ("-->" !in line) continue
+                line = line.substringAfter("-->").trim()
+                comment = false
+            }
+            if ("<!--" in line) {
+                // A hidden comment may contain the query. Keep only the contiguous visible prefix.
+                comment = "-->" !in line.substringAfter("<!--")
+                line = line.substringBefore("<!--").trim()
+            }
+            if (line.startsWith('#')) { heading = hits(line); continue }
+            line = line.trimStart('>', ' ').substringBefore(" ([View Highlight](").trim()
+            if (line.none(Char::isLetterOrDigit) || line.startsWith("[^") || linkOnly.matches(line)) continue
+            var offset = 0
+            while (offset < line.length) {
+                val end = minOf(line.length, offset + 400)
+                val excerpt = line.substring(offset, end)
+                val body = hits(excerpt)
+                val coverage = (title.matched + heading.matched + body.matched).size
+                if (coverage >= minimum) {
+                    val score = Score(coverage, (title.exact + heading.exact + body.exact).size, title.matched.size, body.matched.size)
+                    if (best == null || score > best.first) best = score to Passage(note.title, i + 1, excerpt)
+                }
+                if (end == line.length) break
+                offset += 300
+            }
+        }
+        best?.let { hit ->
+            ranked.add(hit)
+            ranked.sortWith(compareByDescending<Pair<Score, Passage>> { it.first }.thenBy { it.second.title }.thenBy { it.second.line })
+            if (ranked.size > 5) ranked.removeAt(ranked.lastIndex)
+        }
+    }
+}
+
+internal fun findPassages(notes: List<PhoneNote>, question: String): List<Passage> =
+    PhonePassageSearch(question).apply { notes.forEach(::consider) }.results
 
 private val amountPattern = Regex("""[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?""")
 private val usDate = DateTimeFormatter.ofPattern("M/d/uuuu", Locale.US).withResolverStyle(ResolverStyle.STRICT)

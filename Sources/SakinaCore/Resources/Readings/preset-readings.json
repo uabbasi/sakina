@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "id": "sakina.quotes",
+  "name": "Quotes",
+  "presets": [
+    {
+      "text": "Only that day dawns to which we are awake.",
+      "attribution": "Henry David Thoreau",
+      "work": "Walden",
+      "source": "https://digitalthoreau.org/walden/fluid/text/18.html",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "I exist as I am, that is enough",
+      "attribution": "Walt Whitman",
+      "work": "Song of Myself, §20",
+      "source": "https://whitmanarchive.org/item/ppp.01663_01690",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Forever – is composed of Nows –",
+      "attribution": "Emily Dickinson",
+      "work": "Poem 690",
+      "source": "https://www.poetryfoundation.org/poems/52202/forever-is-composed-of-nows-690",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "A stitch in time saves nine.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Measure twice, cut once.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Still waters run deep.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "All that glitters is not gold.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Where there is a will, there is a way.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "A journey of a thousand miles begins with a single step.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Make hay while the sun shines.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Many hands make light work.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Necessity is the mother of invention.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "The proof of the pudding is in the eating.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "A little knowledge is a dangerous thing.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "A new broom sweeps clean.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Look before you leap.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Practice makes perfect.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "A rolling stone gathers no moss.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "A bird in the hand is worth two in the bush.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Every cloud has a silver lining.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Haste makes waste.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Well begun is half done.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Actions speak louder than words.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Fortune favors the bold.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "You reap what you sow.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "The early bird catches the worm.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Two heads are better than one.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "A friend in need is a friend indeed.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Slow and steady wins the race.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "One good turn deserves another.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "A chain is only as strong as its weakest link.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Never look a gift horse in the mouth.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "An ounce of prevention is worth a pound of cure.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "A penny saved is a penny earned.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Experience is the best teacher.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Rome was not built in a day.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Time and tide wait for no one.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Better late than never.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Good things come to those who wait.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Little strokes fell great oaks.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "A smooth sea never made a skilled sailor.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Strike while the iron is hot.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Variety is the spice of life.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "A place for everything and everything in its place.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "You can lead a horse to water, but you cannot make it drink.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "Every little helps.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Live and learn.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Mighty oaks from little acorns grow.",
+      "attribution": "Traditional saying",
+      "landscape": "Moonlake"
+    },
+    {
+      "text": "There is no time like the present.",
+      "attribution": "Traditional saying",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Tomorrow is another day.",
+      "attribution": "Traditional saying",
+      "landscape": "DawnMeadow"
+    }
+  ]
+}

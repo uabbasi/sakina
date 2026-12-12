@@ -2,7 +2,7 @@ import Foundation
 import SakinaCore
 import SwiftUI
 
-private struct MacPair: Codable {
+private struct MacPair: Codable, Equatable {
     let origin: String
     let cookie: String
 }
@@ -16,10 +16,12 @@ private final class NoMacRedirect: NSObject, URLSessionTaskDelegate {
 
 @MainActor
 private final class MacTasks: ObservableObject {
+    static let shared = MacTasks()
     private static let key = "mac-sharing-session"
     private let client: URLSession
     @Published private(set) var pair: MacPair?
-    @Published private(set) var snapshot: TodaySnapshot?
+    @Published private(set) var snapshot: TodaySnapshot? { didSet { reviewRevision = UUID() } }
+    @Published private(set) var reviewRevision = UUID()
     @Published var problem: String?
     @Published var busy = false
 
@@ -29,10 +31,7 @@ private final class MacTasks: ObservableObject {
         config.timeoutIntervalForRequest = 15
         client = URLSession(configuration: config, delegate: NoMacRedirect(), delegateQueue: nil)
         do {
-            if let data = try LocalSecrets.read(Self.key) {
-                let saved = try JSONDecoder().decode(MacPair.self, from: data)
-                if PhoneServer.serveOrigin(saved.origin) == saved.origin { pair = saved }
-            }
+            pair = try Self.storedPair()
         } catch { problem = error.localizedDescription }
     }
 
@@ -53,20 +52,33 @@ private final class MacTasks: ObservableObject {
         try await update()
     }
 
+    private static func storedPair() throws -> MacPair? {
+        guard let data = try LocalSecrets.read(key) else { return nil }
+        let saved = try JSONDecoder().decode(MacPair.self, from: data)
+        return PhoneServer.serveOrigin(saved.origin) == saved.origin ? saved : nil
+    }
+
     func disconnect() throws {
-        try LocalSecrets.remove(Self.key)
-        pair = nil
+        reviewRevision = UUID()
+        let current = try Self.storedPair()
+        if pair == current {
+            try LocalSecrets.remove(Self.key)
+            pair = nil
+        } else {
+            pair = current
+        }
         snapshot = nil
         problem = nil
     }
 
     func update(path: String = "/api/v1/today", payload: [String: Any]? = nil) async throws {
+        reviewRevision = UUID()
         guard let saved = pair else { return }
         do {
             let (data, _) = try await request(saved.origin, path, payload: payload, cookie: saved.cookie)
-            if pair?.cookie == saved.cookie { snapshot = try JSONDecoder().decode(TodaySnapshot.self, from: data) }
+            if pair == saved { snapshot = try JSONDecoder().decode(TodaySnapshot.self, from: data) }
         } catch {
-            if pair?.cookie == saved.cookie { snapshot = nil }
+            if pair == saved { snapshot = nil }
             throw error
         }
     }
@@ -75,15 +87,41 @@ private final class MacTasks: ObservableObject {
         guard let saved = pair else { throw Failure("Pair your Mac to ask a question.") }
         let (data, _) = try await request(saved.origin, "/api/v1/ask",
                                           payload: ["conversationID": section, "question": question], cookie: saved.cookie)
-        guard pair?.cookie == saved.cookie else { throw Failure("Your pairing session changed.") }
+        guard pair == saved else { throw Failure("Your pairing session changed.") }
         let answer = try JSONDecoder().decode(PhoneAnswer.self, from: data)
         guard answer.version == 1 else { throw Failure("Update Sakina to read this answer.") }
+        return answer
+    }
+
+    func canReview(_ section: String) -> Bool {
+        pair != nil && snapshot?.sharedSections?.contains {
+            $0.conversationID == section && $0.allowsCloudReview == true
+        } == true
+    }
+
+    func cloudReview(_ question: String, section: String, excerpt: String?, revision: UUID) async throws -> PhoneCloudReview {
+        guard revision == reviewRevision, canReview(section), let saved = pair else { throw Failure("Refresh this Mac source and review it again.") }
+        var input = ["conversationID": section, "question": question]
+        if let excerpt { input["excerpt"] = excerpt }
+        let (data, _) = try await request(saved.origin, "/api/v1/cloud/review", payload: input, cookie: saved.cookie)
+        let review = try JSONDecoder().decode(PhoneCloudReview.self, from: data)
+        guard pair == saved, revision == reviewRevision, canReview(section), review.version == 1,
+              review.question == question else { throw Failure("The review changed. Open a new review.") }
+        return review
+    }
+
+    func sendReviewed(_ review: PhoneCloudReview, section: String, revision: UUID) async throws -> PhoneAnswer {
+        guard revision == reviewRevision, canReview(section), let saved = pair else { throw Failure("This source changed. Review the message again.") }
+        let (data, _) = try await request(saved.origin, "/api/v1/cloud/send", payload: ["reviewID": review.id.uuidString], cookie: saved.cookie)
+        let answer = try JSONDecoder().decode(PhoneAnswer.self, from: data)
+        guard pair == saved, revision == reviewRevision, answer.version == 1 else { throw Failure("The Mac session changed. Check its AI activity.") }
         return answer
     }
 
     private func request(_ origin: String, _ path: String, payload: [String: Any]?, cookie: String? = nil) async throws -> (Data, HTTPURLResponse) {
         guard let url = URL(string: origin + path) else { throw Failure("Invalid Mac address.") }
         var req = URLRequest(url: url)
+        if path == "/api/v1/ask" || path == "/api/v1/cloud/send" { req.timeoutInterval = 120 }
         if let payload {
             req.httpMethod = "POST"
             req.setValue(origin, forHTTPHeaderField: "Origin")
@@ -93,9 +131,10 @@ private final class MacTasks: ObservableObject {
         if let cookie { req.setValue("__Host-sakina=" + cookie, forHTTPHeaderField: "Cookie") }
         let (data, reply) = try await client.data(for: req)
         guard let response = reply as? HTTPURLResponse else { throw Failure("Couldn’t read the response from your Mac.") }
-        if response.statusCode == 401, cookie != nil {
+        if response.statusCode == 401, let cookie {
+            guard pair == MacPair(origin: origin, cookie: cookie) else { throw Failure("The earlier Mac session expired.") }
             try disconnect()
-            throw Failure("Your Mac ended this session. Get a new pairing code on your Mac.")
+            throw Failure(pair == nil ? "Your Mac ended this session. Get a new pairing code on your Mac." : "The earlier Mac session expired.")
         }
         guard (200..<300).contains(response.statusCode) else {
             if response.mimeType == "text/plain", let message = String(data: data.prefix(1000), encoding: .utf8), !message.isEmpty {
@@ -114,7 +153,7 @@ private final class MacTasks: ObservableObject {
 }
 
 struct MacTasksView: View {
-    @StateObject private var model = MacTasks()
+    @ObservedObject private var model = MacTasks.shared
     @State private var address = ""
     @State private var code = ""
     @State private var adding = false
@@ -206,6 +245,8 @@ private struct MacQuestion: View {
     let section: PhoneSection
     let id: String
     @State private var question = ""
+    @State private var reviewContext: ReviewContext?
+    @Environment(\.scenePhase) private var phase
     @State private var asked: String?
     @State private var answer: PhoneAnswer?
     @State private var error: String?
@@ -227,6 +268,11 @@ private struct MacQuestion: View {
                         catch { self.error = error.localizedDescription }
                     }
                 }.disabled(busy || model.pair == nil || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || question.utf8.count > 800)
+                if model.canReview(id) {
+                    Button("Review a message for ChatGPT…") {
+                        reviewContext = ReviewContext(revision: model.reviewRevision, question: question.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }.disabled(busy || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || question.utf8.count > 800)
+                }
                 if question.utf8.count > 800 { Text("Shorten the question to 800 bytes or fewer.").font(.footnote) }
             }
             if busy { ProgressView("Waiting for your Mac…") }
@@ -241,5 +287,96 @@ private struct MacQuestion: View {
                 }
             }
         }.navigationTitle("Ask your Mac")
+        .sheet(item: $reviewContext) { context in
+            MacCloudReviewView(model: model, context: context, section: id) { reply in
+                asked = context.question
+                answer = reply
+                error = nil
+            }
+        }
+        .onChange(of: model.reviewRevision) { _, _ in reviewContext = nil }
+        .onChange(of: question) { _, _ in reviewContext = nil }
+        .onChange(of: phase) { _, next in if next != .active { reviewContext = nil } }
+    }
+}
+
+private struct ReviewContext: Identifiable {
+    let id = UUID()
+    let revision: UUID
+    let question: String
+}
+
+private struct MacCloudReviewView: View {
+    @ObservedObject var model: MacTasks
+    let context: ReviewContext
+    let section: String
+    let received: (PhoneAnswer) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var review: PhoneCloudReview?
+    @State private var original: String?
+    @State private var excerpt = ""
+    @State private var editing = false
+    @State private var busy = false
+    @State private var sending = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let review {
+                    Section("Recipient") { Text(verbatim: review.recipient) }
+                    Section("Exact message") { Text(verbatim: review.message).textSelection(.enabled) }
+                    Button("Share a shorter excerpt") {
+                        self.review = nil
+                        editing = true
+                    }.disabled(busy)
+                    Button("Send this message to ChatGPT") { send(review) }.disabled(busy)
+                } else if editing, let original {
+                    Section("Shorten the excerpt") {
+                        TextField("Excerpt", text: $excerpt, axis: .vertical).lineLimit(3...12)
+                        Text("Keep one continuous portion of the passage. Review the new message before sending.").font(.footnote)
+                        Button("Review shorter message") { Task { await load(excerpt) } }
+                            .disabled(busy || excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || excerpt == original || !original.contains(excerpt))
+                    }
+                }
+                if busy { ProgressView(sending ? "Waiting for the reviewed answer…" : "Preparing the review on your Mac…") }
+                if let problem { Text(problem) }
+            }.navigationTitle("Review message")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(sending) } }
+            .interactiveDismissDisabled(sending)
+            .task { await load(nil) }
+        }
+    }
+
+    private func load(_ selection: String?) async {
+        guard !busy else { return }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let next = try await model.cloudReview(context.question, section: section, excerpt: selection, revision: context.revision)
+            try Task.checkCancellation()
+            original = original ?? next.excerpt
+            excerpt = next.excerpt
+            review = next
+            editing = false
+        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+
+    private func send(_ approved: PhoneCloudReview) {
+        guard !busy, review?.id == approved.id else { return }
+        review = nil
+        sending = true
+        busy = true
+        Task {
+            defer { sending = false; busy = false }
+            do {
+                let answer = try await model.sendReviewed(approved, section: section, revision: context.revision)
+                received(answer)
+                dismiss()
+            } catch {
+                problem = error.localizedDescription + " Check AI activity on your Mac before starting another review."
+            }
+        }
     }
 }

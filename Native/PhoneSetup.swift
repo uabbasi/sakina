@@ -43,6 +43,11 @@ struct PhoneSetupView: View {
                     Text("Include on my paired phone").font(.headline)
                     Text("Choose the summaries your phone can read and ask about. Answers use the sources on this Mac. Refresh your phone after changing access.")
                         .font(.callout).foregroundStyle(.secondary)
+                    if model.ai.route.allowsCloud && model.chatGPT.activeAccount?.canUsePlan == true {
+                        Toggle("Allow reviewed ChatGPT questions from paired phones", isOn: $model.phoneShareCloud)
+                        Text("Each send requires the exact message and account to be reviewed on your phone. Choose Ask my notes below to enable it.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("Include saved coach reflections from my vault", isOn: $model.phoneShareMemory)
                     ForEach(sections) { section in
                         Toggle(section.title + " · " + (section.example ? "Fictional example" : section.source), isOn: Binding(

@@ -4,13 +4,7 @@ import SakinaCore
 #endif
 
 func daybookPlainNote(_ html: String) -> String {
-    var text = html.replacingOccurrences(of: #"(?i)<br\s*/?>|</(?:p|div)>"#, with: "\n", options: .regularExpression)
-    text = text.replacingOccurrences(of: #"(?i)<li(?:\s[^>]*)?>"#, with: "• ", options: .regularExpression)
-    text = text.replacingOccurrences(of: #"</?[a-zA-Z][^<>]*>"#, with: "", options: .regularExpression)
-    for (encoded, plain) in [("&nbsp;", " "), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
-        text = text.replacingOccurrences(of: encoded, with: plain)
-    }
-    return text
+    DaybookNote(html: html).text
 }
 
 struct DaybookForm<Content: View>: View {
@@ -57,6 +51,7 @@ struct DaybookEntryEditor: View {
     @State private var entry: DaybookEntry
     @State private var moment: Date
     @State private var note: String
+    @State private var editingNote = false
     @State private var newActivity = ""
     @State private var extra: [DaybookActivity] = []
     @State private var search = ""
@@ -108,7 +103,12 @@ struct DaybookEntryEditor: View {
             }
             Section("Note") {
                 TextField("Title", text: $entry.noteTitle)
-                TextField("Write a note", text: $note, axis: .vertical).lineLimit(3...15)
+                if DaybookNote(html: entry.noteHtml).formatted && !editingNote {
+                    DaybookRichNote(html: entry.noteHtml)
+                    Button("Edit note as plain text") { editingNote = true }
+                } else {
+                    TextField("Write a note", text: $note, axis: .vertical).lineLimit(3...15)
+                }
             }
             if entry.createdEpochMillis != 0 {
                 DaybookDelete(title: "Delete entry") {
@@ -161,10 +161,7 @@ struct DaybookEntryEditor: View {
     func save() -> Bool {
         entry.date = DaybookDate.key(moment)
         entry.minuteOfDay = DaybookDate.minute(moment)
-        if note != daybookPlainNote(entry.noteHtml) {
-            entry.noteHtml = note.replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-                .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "<br>")
-        }
+        entry.noteHtml = DaybookNote.storing(note, original: entry.noteHtml)
         return store.change { book in
             if !extra.isEmpty {
                 let other = DaybookGroup.named("Other")

@@ -17,6 +17,8 @@ struct SakinaApp: App {
     @Environment(\.scenePhase) private var phase
     @AppStorage("daybook.menuBar") private var showDaybookTimer = false
 
+    init() { DaybookAutomation.start() }
+
     var body: some Scene {
         Window("Sakina", id: "main") {
             RootView(model: model)
@@ -59,7 +61,9 @@ private struct DaybookMenuTimer: View {
     @ObservedObject private var store = DaybookStore.shared
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        if let fast = store.journal.activeFast {
+        if store.loadIssue != nil {
+            Text("Daybook journal unavailable")
+        } else if let fast = store.journal.activeFast {
             let start = Date(timeIntervalSince1970: Double(fast.startEpochMillis) / 1000)
             Text("Started " + start.formatted(date: .abbreviated, time: .shortened))
             Text("Goal " + start.addingTimeInterval(Double(fast.targetSeconds)).formatted(date: .abbreviated, time: .shortened))

@@ -31,3 +31,7 @@ Save the file as UTF-8 Markdown with a `.md` extension, up to 256 KiB. Start eac
 ```
 
 An existing `Final Quotes.md` can also use the earlier numbered-list format. Choosing a file gives that module read access. **Disconnect collection** returns it to its presets.
+
+## Phone apps
+
+The iPhone and Android apps share the Mac’s 50 included readings. Each phone can import one alternate quote module and combine its presets with a personal Markdown collection. iPhone reads its collection from the selected notes folder. Android saves the Markdown collection you select and review. You can return to the included readings on either phone.

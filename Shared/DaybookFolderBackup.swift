@@ -101,7 +101,7 @@ final class DaybookFolderBackup: ObservableObject {
 }
 
 struct DaybookFolderBackupView: View {
-    let journal: DaybookJournal
+    let journal: () throws -> DaybookJournal
     @ObservedObject private var backup = DaybookFolderBackup.shared
     @State private var choosing = false
     @State private var error: String?
@@ -123,7 +123,7 @@ struct DaybookFolderBackupView: View {
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
             do {
-                try backup.select(result.get(), journal: journal)
+                try backup.select(result.get(), journal: journal())
                 error = nil
             } catch { if (error as NSError).code != NSUserCancelledError { self.error = error.localizedDescription } }
         }

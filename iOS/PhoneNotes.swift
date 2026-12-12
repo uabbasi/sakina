@@ -14,18 +14,19 @@ struct PhoneNotes: View {
     @State private var status: String?
     @State private var composing = false
     @State private var busy = false
+    @State private var wantsAnswer = false
 
     var body: some View {
         List {
             Section("Ask your notes") {
                 TextField("Ask a question or find a phrase", text: $question, axis: .vertical)
                     .lineLimit(1...4)
-                Button("Search notes", systemImage: "magnifyingglass") {
-                    generation = nil
-                    generating = false
-                    query = question.trimmingCharacters(in: .whitespacesAndNewlines)
-                    request = UUID()
-                }.disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (busy && query == question))
+                Button("Ask my notes", systemImage: "text.bubble") { submit(generateAnswer: true) }
+                    .disabled(submissionDisabled)
+                Button("Find passages only", systemImage: "magnifyingglass") { submit(generateAnswer: false) }
+                    .disabled(submissionDisabled)
+                Text("Ask uses Apple Intelligence on this iPhone when available. Settings → AI & cloud activity keeps its exact instructions, question, source passage and reply.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 if busy { ProgressView("Reading notes…") }
             }
             if let first = passages.first {
@@ -34,11 +35,10 @@ struct PhoneNotes: View {
                     if #available(iOS 26, *), SystemLanguageModel.default.availability == .available {
                         if generating {
                             ProgressView("Writing on this iPhone…")
-                        } else {
+                        } else if answer == nil {
                             Button("Generate an answer on this iPhone") { generation = UUID() }
-                            Text("Sakina uses the passage from “" + first.title + "”. The instructions, question, passage and reply are saved in Settings → AI & cloud activity.")
-                                .font(.footnote).foregroundStyle(.secondary)
                         }
+                        Text("Source · " + first.title).font(.footnote).foregroundStyle(.secondary)
                     } else {
                         Text("On-device answers require an available Apple Intelligence model.").font(.footnote).foregroundStyle(.secondary)
                     }
@@ -78,7 +78,12 @@ struct PhoneNotes: View {
                 let found = try await phone.workspace.search(query)
                 try Task.checkCancellation()
                 passages = found
-                if found.isEmpty { status = "No matching notes for “" + query + "”." }
+                if found.isEmpty {
+                    status = "No matching notes for “" + query + "”."
+                } else if wantsAnswer, #available(iOS 26, *), SystemLanguageModel.default.availability == .available {
+                    wantsAnswer = false
+                    generation = UUID()
+                }
             } catch {
                 if !Task.isCancelled { status = error.localizedDescription }
             }
@@ -88,7 +93,18 @@ struct PhoneNotes: View {
             await generate(question: query, from: passage)
         }
         .refreshable { await phone.reload() }
-        .onDisappear { generation = nil; generating = false }
+        .onDisappear { wantsAnswer = false; generation = nil; generating = false }
+    }
+
+    private var submissionDisabled: Bool {
+        question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy || generating
+    }
+
+    private func submit(generateAnswer: Bool) {
+        generation = nil
+        wantsAnswer = generateAnswer
+        query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        request = UUID()
     }
 
     @available(iOS 26, *)
@@ -131,7 +147,7 @@ struct PassageRow: View {
     }
 }
 
-private struct PhoneNoteReader: View {
+struct PhoneNoteReader: View {
     @EnvironmentObject private var phone: PhoneWorkspace
     let title: String
     let url: URL

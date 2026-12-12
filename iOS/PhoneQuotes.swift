@@ -24,10 +24,13 @@ struct PhoneQuotes: View {
                     switch DailyQuote.select(day: day, presetCount: presets.count, collection: quotes) {
                     case .preset(let index):
                         let preset = presets[index]
-                        reading(preset.text, credit: [preset.attribution, preset.work].compactMap { $0 }.joined(separator: ", "))
+                        reading(preset.text, credit: [preset.attribution, preset.work].compactMap { $0 }.joined(separator: ", "), landscape: preset.landscape)
                         if let url = preset.source { Link("Read the source", destination: url) }
                     case .collection(let quote):
-                        reading(quote.text, credit: quote.attribution ?? quote.source.lastPathComponent)
+                        reading(quote.text, credit: quote.attribution ?? "")
+                        NavigationLink {
+                            PhoneNoteReader(title: quote.source.deletingPathExtension().lastPathComponent, url: quote.source)
+                        } label: { Label(quote.source.lastPathComponent, systemImage: "doc.text") }
                     case nil:
                         Text("Add a numbered or bulleted quote collection to Quotes.md in your notes folder.").foregroundStyle(.secondary)
                     }
@@ -60,11 +63,42 @@ struct PhoneQuotes: View {
         }
     }
 
-    private func reading(_ text: String, credit: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    @ViewBuilder private func reading(_ text: String, credit: String, landscape: String? = nil) -> some View {
+        let quote = VStack(alignment: .leading, spacing: 14) {
             Text("“" + text + "”").font(.system(.title, design: .serif)).textSelection(.enabled)
-            if !credit.isEmpty { Text(credit).foregroundStyle(.secondary) }
+            if !credit.isEmpty { Text(credit).font(.subheadline) }
             ShareLink(item: text + (credit.isEmpty ? "" : " — " + credit))
-        }.padding(.vertical, 14)
+        }
+        if module.usesReadingPage {
+            quote.padding(.vertical, 14)
+        } else {
+            quote
+                .foregroundStyle(.white).tint(.white)
+                .padding(20).frame(maxWidth: .infinity, minHeight: 205, alignment: .bottomLeading)
+                .background { PhoneLandscape(name: landscape ?? "DawnMeadow").overlay(.black.opacity(0.38)) }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .padding(.vertical, 3)
+        }
+    }
+}
+
+struct PhoneLandscape: View {
+    var name = "DawnMeadow"
+    private static let meadow = Bundle.main.url(forResource: "landscape", withExtension: "jpg")
+        .flatMap { UIImage(contentsOfFile: $0.path) }
+
+    var body: some View {
+        GeometryReader { size in
+            ZStack {
+                if UIImage(named: name) != nil {
+                    Image(name).resizable().scaledToFill()
+                        .frame(width: size.size.width, height: size.size.height).clipped()
+                } else if let meadow = Self.meadow {
+                    Image(uiImage: meadow).resizable().scaledToFill()
+                        .frame(width: size.size.width, height: size.size.height).clipped()
+                }
+                LinearGradient(colors: [.black.opacity(0.12), .black.opacity(0.74)], startPoint: .top, endPoint: .bottom)
+            }
+        }
     }
 }

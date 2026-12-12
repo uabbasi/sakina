@@ -4,4 +4,6 @@ The Android app and Apple apps can exchange compatible Daybook backups through t
 
 Run `python3 daybook_backup.py` on your own backup host. It listens on loopback port 8787. Set `DAYBOOK_DATA` to a private directory, create one subdirectory for each enrolled Tailscale login, and expose the listener through owner-controlled Tailscale Serve. Give the apps that private HTTPS address. Keep the development-only login flag off on a real server.
 
+Apple uploads require a receiver that advertises `accountBoundUploads` in `GET /v1/backups`. The app sends the reviewed login in `X-Daybook-Expected-Login` to `PUT /v1/account-backup`. The receiver checks it against the identity on that request before accepting the journal, including the first backup from a new installation. Existing Android clients use `PUT /v1/backup`. Earlier receivers remain usable for browsing and restoring existing copies.
+
 Run `python3 -m unittest test_daybook_backup` from this directory to exercise the receiver with temporary storage and synthetic backup files.

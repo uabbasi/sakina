@@ -17,7 +17,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
@@ -87,7 +87,7 @@ private fun SakinaToday(daybook: MyFastingAppUiState, showMessage: (String) -> U
         }
     }
     val localTime = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-    val nextTask = planner.tasks.firstOrNull { !it.done }
+    var example by rememberSaveable { mutableStateOf(false) }
     fun save(change: suspend () -> Unit) {
         scope.launch {
             try {
@@ -98,22 +98,25 @@ private fun SakinaToday(daybook: MyFastingAppUiState, showMessage: (String) -> U
         }
     }
     LazyColumn(
+        modifier = Modifier.testTag("sakina-today-list"),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(localTime.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), style = labelStyle)
-            ScreenTitle("Daily brief")
-            Text(nextTask?.let { "Up next · ${it.title}" } ?: "You have no open phone tasks.", style = MaterialTheme.typography.titleLarge)
+            if (!example) Text(localTime.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), style = labelStyle)
+            ScreenTitle(if (example) "A fictional morning" else "Daily brief")
         }
+        item("daily-rhythm") { SakinaAgenda(localTime.toLocalDate(), now, planner.tasks, example, { example = it }, showMessage) }
+        if (example) return@LazyColumn
         item {
             StillBody(fastBrief(daybook, now, localTime.zone))
             HorizontalDivider(Modifier.padding(top = 14.dp), color = Palette.Rule)
         }
-        item { Column { SakinaAgenda(localTime.toLocalDate(), now); SakinaFeedAgenda(now) } }
+        item { SakinaFeedAgenda(now) }
         item {
             ScreenTitle("Phone tasks")
             StillTextField(draft, { if (it.isBlank() || org.myfastingapp.app.data.validTaskTitle(it)) draft = it }, label = "New task")
+            StillBody("For a deadline, include “due YYYY-MM-DD” in the task.")
         }
         item {
             StillButton("Add task", enabled = draft.isNotBlank() && !writing, onClick = {

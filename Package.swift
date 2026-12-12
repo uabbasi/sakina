@@ -7,7 +7,7 @@ let package = Package(
     products: [.library(name: "SakinaCore", targets: ["SakinaCore"])],
     targets: [
         .target(name: "SakinaCore", resources: [.copy("Phone.html"), .copy("PhoneConnection.sh"),
-                                              .copy("Resources/HermesConnector"), .copy("Resources/HermesRuntime")]),
+                                              .copy("Resources/Readings"), .copy("Resources/HermesConnector"), .copy("Resources/HermesRuntime")]),
         .testTarget(name: "SakinaCoreTests", dependencies: ["SakinaCore"])
     ]
 )

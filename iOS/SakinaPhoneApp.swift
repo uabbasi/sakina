@@ -9,6 +9,8 @@ struct SakinaPhoneApp: App {
     @StateObject private var reminders = AppleReminders()
     @Environment(\.scenePhase) private var phase
 
+    init() { DaybookAutomation.start() }
+
     var body: some Scene {
         WindowGroup {
             PhoneTabs()
@@ -28,6 +30,7 @@ struct SakinaPhoneApp: App {
                     reminders.refresh()
                 }
         }
+        .backgroundTask(.appRefresh(DaybookAutomation.refreshID)) { await DaybookAutomation.backgroundRefresh() }
     }
 }
 
@@ -44,10 +47,11 @@ private struct PhoneTabs: View {
                         Button { settings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
                     }
                 }
-            }.tabItem { Label("Today", systemImage: "sun.horizon") }.tag(0)
+            }.id(ObjectIdentifier(phone.workspace))
+                .tabItem { Label("Today", systemImage: "sun.horizon") }.tag(0)
             NavigationStack { DaybookView() }
                 .tabItem { Label("Daybook", systemImage: "book.pages") }.tag(1)
-            NavigationStack { PhoneNotes().id(ObjectIdentifier(phone.workspace)) }
+            NavigationStack { PhoneNotes() }.id(ObjectIdentifier(phone.workspace))
                 .tabItem { Label("Notes", systemImage: "text.magnifyingglass") }.tag(2)
             NavigationStack { PhoneFinance() }
                 .tabItem { Label("Finance", systemImage: "chart.bar") }.tag(3)

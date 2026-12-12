@@ -4,6 +4,8 @@ Your life is personal. Keep your AI that way.
 
 Sakina brings a private personal assistant and the Daybook journal to Mac, iPhone and Android. Open Today to see your next commitment, make a plan, and get ready for a meeting. Ask a question about a note to see the passage behind the answer. On Mac, try the fictional example day before connecting anything. Daybook tracks fasting, weight, moods, activities and goals on the device.
 
+Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
+
 ## Run on a Mac
 
 Use Apple silicon, macOS 14 or later, a recent Xcode with the macOS 26 SDK or later, and CMake. Open `Sakina.xcodeproj`, select the **Sakina** scheme, and run. The initial build downloads pinned dependencies for optional local inference, Signal and Hermes. Their embedding scripts check the downloaded archives. A model download, a vault and provider accounts are optional.
@@ -30,7 +32,7 @@ Open Daybook, then choose **Sakina** for your assistant. Existing production ins
 
 In Daybook settings, export a JSON backup. On the other device, choose the backup, review what it contains, and confirm the import. Fasting, weights, mood definitions, entries and goals share a backup format across the three apps. Moving a backup is explicit. Your Android Room database and Apple journal stay separate. The optional [private backup receiver](Daybook/server/README.md) supports both families of apps.
 
-## Try it
+## Try it on the Mac
 
 - **Today** brings calendar events, unfinished tasks and selected notes into a short morning brief. Save or dismiss the suggested next step and open the source for meeting prep.
 - **Ask Sakina** answers from the notes folder you choose. Choose where answers are generated and inspect AI activity in Settings. Cloud questions show the outgoing text for review.

@@ -44,11 +44,13 @@ class ReceiverTest(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
-    def call(self, method, path, body=None, login=ME, install=A):
+    def call(self, method, path, body=None, login=ME, install=A, expected_login=None):
         c = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         h = {}
         if login:
             h["Tailscale-User-Login"] = login
+        if expected_login is not None:
+            h["X-Daybook-Expected-Login"] = expected_login
         if install:
             h["X-Daybook-Install"] = install
         c.request(method, path, body=body, headers=h)
@@ -93,6 +95,23 @@ class ReceiverTest(unittest.TestCase):
                          {"name": TODAY, "sessions": 2, "weights": 1, "platform": "android",
                           "device": "Pixel 10 Pro", "appVersion": "1.2.0 (1790380800)"})
         self.assertEqual(sorted(os.listdir(rx.DATA / ME / A)), [f"{TODAY}.json"])  # no temp files left
+
+    def test_account_bound_first_upload_checks_the_current_login(self):
+        (rx.DATA / OTHER).mkdir()
+        route = "/v1/account-backup"
+        status, raw, _ = self.call("GET", "/v1/backups", login=ME)
+        self.assertEqual(status, 200)
+        advertised = json.loads(raw)
+        self.assertIs(advertised["accountBoundUploads"], True)
+        login = advertised["login"]
+        for expected in [None, "", login]:
+            status, reply = self.put(path=route, login=OTHER, expected_login=expected)
+            self.assertEqual((status, reply), (412, {"error": "account_changed"}))
+        self.assertFalse((rx.DATA / OTHER / A).exists())
+        self.assertFalse((rx.DATA / ME / A).exists())
+        status, receipt = self.put(path=route, login=ME, expected_login=login)
+        self.assertEqual((status, receipt["login"], receipt["install"]), (200, ME, A))
+        self.assertEqual((rx.DATA / ME / A / f"{TODAY}.json").read_bytes(), SAMPLE)
 
     def test_two_installs_under_one_login_are_separate(self):
         one_fast = variant(sessions=json.loads(SAMPLE)["sessions"][:1])

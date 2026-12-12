@@ -20,6 +20,8 @@ struct DaybookSettingsView: View {
     @AppStorage("daybook.menuBar") private var showMenuBar = false
     #endif
     @AppStorage(DaybookWidgetStore.preference) private var widgetEnabled = false
+    @AppStorage("SakinaDaybookReminders") private var remindersEnabled = false
+    @AppStorage("daybook.skipScheduledStartDay") private var skippedDay = ""
     @State private var picking = false
     @State private var exporting = false
     @State private var exportType = UTType.json
@@ -69,13 +71,18 @@ struct DaybookSettingsView: View {
                     Toggle("Time to begin", isOn: setting(\.nudgeBegin))
                 }
                 Toggle("Goal reached", isOn: setting(\.nudgeGoal))
-                Button("Enable notifications on this device") {
-                    Task {
-                        do {
-                            let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-                            if allowed { DaybookReminders.enable(store.journal) }
-                            store.message = allowed ? "Fasting reminders enabled." : "Allow notifications for Sakina in system settings."
-                        } catch { store.message = error.localizedDescription }
+                if remindersEnabled {
+                    if skippedDay == DaybookDate.key(.now) { Text("Tonight’s start reminder was skipped.").font(.caption) }
+                    Button("Turn off fasting notifications") { DaybookReminders.disable() }
+                } else {
+                    Button("Enable notifications on this device") {
+                        Task {
+                            do {
+                                let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+                                if allowed { DaybookReminders.enable(store.journal) }
+                                store.message = allowed ? "Fasting reminders enabled." : "Allow notifications for Sakina in system settings."
+                            } catch { store.message = error.localizedDescription }
+                        }
                     }
                 }
             }
@@ -120,11 +127,12 @@ struct DaybookSettingsView: View {
                 Button("Export fasting CSV") { prepareExport(.commaSeparatedText) }
                 if !importInfo.isEmpty { Text(importInfo).font(.caption) }
             }
-            DaybookFolderBackupView(journal: store.journal)
-            DaybookHomeBackupView(export: { try store.journal.backup() }, restore: { data in
+            DaybookFolderBackupView(journal: store.readJournal)
+            DaybookHomeBackupView(export: { try store.readJournal().backup() }, restore: { data in
                 pending = try DaybookJournal.readBackup(data)
                 reviewing = true
             })
+            DaybookScheduledBackupView()
         }
         .onAppear {
             customMinutes = book.settings.customFastingMinutes
@@ -180,7 +188,8 @@ struct DaybookSettingsView: View {
     }
     func prepareExport(_ type: UTType) {
         do {
-            document = try DaybookDocument(type == .json ? book.backup() : book.fastsCSV())
+            let current = try store.readJournal()
+            document = try DaybookDocument(type == .json ? current.backup() : current.fastsCSV())
             exportType = type
             exporting = true
         } catch { store.message = error.localizedDescription }
@@ -189,19 +198,37 @@ struct DaybookSettingsView: View {
 
 @MainActor enum DaybookReminders {
     private static var enabledKey: String { "SakinaDaybookReminders" }
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
+    static var skippedDay: String? { UserDefaults.standard.string(forKey: "daybook.skipScheduledStartDay") }
+    static func skip(day: String, journal: DaybookJournal) {
+        UserDefaults.standard.set(day, forKey: "daybook.skipScheduledStartDay")
+        refresh(journal)
+    }
     static func enable(_ book: DaybookJournal) {
         UserDefaults.standard.set(true, forKey: enabledKey)
         refresh(book)
     }
+    private static var requestIDs: [String] {
+        (["goal"] + DaybookDate.weekdays.flatMap { ["begin-" + $0, "meal-" + $0] }).map { "Daybook." + $0 }
+    }
+    static func disable() {
+        UserDefaults.standard.set(false, forKey: enabledKey)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: requestIDs)
+        center.removeDeliveredNotifications(withIdentifiers: requestIDs)
+    }
     static func refresh(_ book: DaybookJournal) {
         guard UserDefaults.standard.bool(forKey: enabledKey) else { return }
         let center = UNUserNotificationCenter.current()
-        let ids = ["goal"] + DaybookDate.weekdays.flatMap { ["begin-" + $0, "meal-" + $0] }
-        center.removePendingNotificationRequests(withIdentifiers: ids.map { "Daybook." + $0 })
-        func add(_ id: String, _ title: String, _ trigger: UNNotificationTrigger) {
+        center.removePendingNotificationRequests(withIdentifiers: requestIDs)
+        func add(_ id: String, _ title: String, _ trigger: UNNotificationTrigger, weekday: String? = nil) {
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = "Daybook"
+            if let weekday {
+                content.categoryIdentifier = "Daybook.begin"
+                content.userInfo = ["weekday": weekday, "startMinute": book.settings.fastStartMinute]
+            }
             center.add(UNNotificationRequest(identifier: "Daybook." + id, content: content, trigger: trigger))
         }
         if let fast = book.activeFast {
@@ -218,7 +245,7 @@ struct DaybookSettingsView: View {
                 return UNCalendarNotificationTrigger(dateMatching: date, repeats: true)
             }
             if book.settings.nudgeLastMeal { add("meal-" + day, "Last meal soon", weekly(book.settings.fastStartMinute - 30)) }
-            if book.settings.nudgeBegin { add("begin-" + day, "Time to begin your fast", weekly(book.settings.fastStartMinute)) }
+            if book.settings.nudgeBegin { add("begin-" + day, "Time to begin your fast", weekly(book.settings.fastStartMinute), weekday: day) }
         }
     }
 }

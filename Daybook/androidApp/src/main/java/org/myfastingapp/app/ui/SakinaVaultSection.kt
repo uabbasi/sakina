@@ -30,6 +30,7 @@ internal fun SakinaVaultSection(query: String, open: (PhoneNote) -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var found by remember(folder, query) { mutableStateOf(emptyList<Passage>()) }
     var missed by remember(folder, query) { mutableIntStateOf(0) }
+    var capped by remember(folder, query) { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     fun perform(work: suspend () -> Unit) = scope.launch {
         try { work() } catch (e: CancellationException) { throw e }
@@ -48,17 +49,24 @@ internal fun SakinaVaultSection(query: String, open: (PhoneNote) -> Unit) {
         scanning = true
         try {
             var skipped = 0
+            var limited = false
             found = withContext(Dispatchers.IO) {
-                val matches = mutableListOf<Passage>()
-                for (file in listing.files) {
+                val search = PhonePassageSearch(query)
+                if (!search.hasTerms) return@withContext emptyList()
+                // A provider may omit file sizes. Reserve the existing reader's 256 KB per-file maximum before each read.
+                var remaining = 16 * 1024 * 1024
+                val ordered = listing.files.map { search.titlePriority(it.title) to it }.sortedByDescending { it.first }
+                for ((_, file) in ordered) {
+                    if (remaining < 256_001) { limited = true; break }
                     val note = try { vault.read(file) } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { skipped++; continue }
-                    matches.addAll(findPassages(listOf(note), query))
-                    if (matches.size >= 5) break
+                    catch (_: Exception) { skipped++; remaining -= 256_001; continue }
+                    remaining -= note.body.toByteArray(Charsets.UTF_8).size
+                    search.consider(note)
                 }
-                matches.take(5)
+                search.results
             }
             missed = skipped
+            capped = limited
         } finally { scanning = false }
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -76,10 +84,12 @@ internal fun SakinaVaultSection(query: String, open: (PhoneNote) -> Unit) {
             if (query.isNotBlank()) {
                 if (scanning) StillBody("Searching folder…")
                 else if (found.isEmpty()) StillBody("No matching passage in the readable folder notes.")
+                if (capped) StillBody("Search reached its 16 MB reading limit. Matching filenames were checked first.")
                 if (missed != 0) StillBody("$missed unavailable or oversized notes skipped.")
                 for (passage in found) {
                     Text("${passage.title} · line ${passage.line}", style = labelStyle)
                     StillBody("“${passage.text.take(800)}”")
+                    PhonePassageAnswer(query, passage)
                 }
             }
             listing.files.take(showing).forEach { file ->

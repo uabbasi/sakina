@@ -40,6 +40,20 @@ final class AIActivityLogTests: XCTestCase {
         XCTAssertEqual(try file.deletingLastPathComponent().resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     }
 
+    func testPairedReviewKeepsItsDeviceAndRecipientAfterAnotherDeviceSends() throws {
+        let file = temporaryFile(), log = AIActivity(file: file)
+        let first = AIActivityEntry.PhoneReview(deviceID: UUID(), deviceLabel: "iPhone", recipient: "Personal · abc123 at OpenAI")
+        let second = AIActivityEntry.PhoneReview(deviceID: UUID(), deviceLabel: "iPhone", recipient: "Work · def456 at OpenAI")
+        let firstID = try log.beginCloud(model: "gpt-test", prompt: "A", request: "{}", consent: .reviewed, phoneReview: first)
+        let secondID = try log.beginCloud(model: "gpt-test", prompt: "B", request: "{}", consent: .reviewed, phoneReview: second)
+        log.finishCloud(secondID, model: nil, response: nil)
+        log.finishCloud(firstID, model: nil, response: "A reply")
+        let rows = AIActivity(file: file).entries
+        XCTAssertEqual(rows.map(\.phoneReview), [second, first])
+        XCTAssertEqual(rows.map(\.request), ["{}", "{}"])
+        XCTAssertEqual(rows.map(\.outcome), [.failed, .completed])
+    }
+
     func testAccountOperationsOnlyStoreMetadataAndClearingWinsOverALateResponse() async throws {
         let file = temporaryFile(), log = AIActivity(file: file)
         let account = try log.accountContact(.models)
@@ -114,6 +128,7 @@ final class AIActivityLogTests: XCTestCase {
         XCTAssertNil(reopened.issue)
         XCTAssertEqual(reopened.entries.first?.id, id)
         XCTAssertNil(reopened.entries.first?.localPurpose)
+        XCTAssertNil(reopened.entries.first?.phoneReview)
         XCTAssertNil(reopened.entries.first?.prompt)
         XCTAssertEqual(reopened.entries.first?.outcome, .completed)
     }

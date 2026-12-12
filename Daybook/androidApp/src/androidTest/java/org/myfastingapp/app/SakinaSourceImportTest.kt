@@ -49,8 +49,14 @@ class SakinaSourceImportTest {
             screen.onNodeWithText("SAKINA").performClick()
             screen.onNodeWithText("Notes").performClick()
             screen.onNode(hasSetTextAction()).performTextInput("design review")
-            screen.onNodeWithText("Find passages", ignoreCase = true).performClick()
+            screen.onNodeWithText("Ask my notes", ignoreCase = true).performClick()
             screen.waitUntil(5_000) { screen.onAllNodesWithText(note.name + " · line 2").fetchSemanticsNodes().isNotEmpty() }
+            screen.onAllNodesWithText("Ask on this phone").onFirst().performClick()
+            screen.waitUntil(45_000) {
+                listOf("A local model isn’t ready", "Local AI is unavailable", "Gemini Nano · On this phone").any {
+                    screen.onAllNodesWithText(it, substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
             screen.onNodeWithText("Finance").performClick()
             screen.onNodeWithText("2026-01 · Spent $9.50", substring = true).assertExists()
         } finally {

@@ -117,7 +117,7 @@ def listing(user):
     installs = [{"id": d.name, "first": files[-1].stem[:10], "backups": [summary(p) for p in files[:LIST_MAX]]}
                 for d in user.iterdir() if INSTALL.fullmatch(d.name) and (files := backups(d))]
     installs.sort(key=lambda i: order(i["backups"][0]["name"]), reverse=True)
-    return {"login": user.name, "installs": installs}
+    return {"login": user.name, "installs": installs, "accountBoundUploads": True}
 
 
 def write_atomic(d, name, body):
@@ -179,20 +179,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         url = urlsplit(self.path)
-        if url.path != "/v1/backup":
+        if url.path not in ("/v1/backup", "/v1/account-backup"):
             return self.reply(404, {"error": "not_found"})
+        user = None
+        if url.path == "/v1/account-backup":
+            # New clients use a distinct route so an older receiver cannot silently ignore the account constraint.
+            user = self.user_dir()
+            if user is None:
+                return
+            if self.headers.get_all("X-Daybook-Expected-Login") != [user.name]:
+                self.close_connection = True
+                return self.reply(412, {"error": "account_changed"})
         length = self.headers.get("Content-Length")
         if length is None or not length.isdigit():
             return self.reply(411, {"error": "length_required"})
         if int(length) > MAX_BYTES:
             self.close_connection = True
             return self.reply(413, {"error": "too_large", "max": MAX_BYTES})
-        # Read the body before any refusal: closing with it unread resets the connection, and tailscale
-        # serve could then lose the reply, so a wrong sign-in would show as a server problem on the phone.
+        # Legacy clients expect the body consumed before an enrollment refusal.
         body = self.rfile.read(int(length))
-        user = self.user_dir()
         if user is None:
-            return
+            user = self.user_dir()
+            if user is None:
+                return
         install = self.headers.get("X-Daybook-Install", "")
         if not INSTALL.fullmatch(install):
             return self.reply(400, {"error": "bad_install"})

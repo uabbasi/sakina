@@ -46,9 +46,12 @@ public final class PhoneServer {
         paired = paired.filter { $0.value.id != id }
         reportPairings()
     }
+    public var cloudReview: ((UUID, String, String, String?) async -> PhoneCloudReview?)?
+    public var cloudSend: ((UUID, UUID) async throws -> PhoneAnswer?)?
     private var activeQuestion: UUID?
     private let service: any TodayService
     private let port: UInt16
+    private let readTimeout: TimeInterval
     private let queue = DispatchQueue(label: "Sakina phone listener")
     private var listener: NWListener?
     private var starting: CheckedContinuation<(port: UInt16, code: String), Error>?
@@ -63,9 +66,10 @@ public final class PhoneServer {
 
     public convenience init(service: any TodayService) { self.init(service: service, port: 47832) }
 
-    init(service: any TodayService, port: UInt16) {
+    init(service: any TodayService, port: UInt16, readTimeout: TimeInterval = 15) {
         self.service = service
         self.port = port
+        self.readTimeout = readTimeout
     }
 
     public func start(origin: String, owner: String) async throws -> (port: UInt16, code: String) {
@@ -167,10 +171,11 @@ public final class PhoneServer {
         let id = ObjectIdentifier(connection)
         clients[id] = connection
         connection.start(queue: queue)
-        // Bound incomplete requests and connections whose peers stop receiving responses.
-        queue.asyncAfter(deadline: .now() + 15) { [weak self, weak connection] in
+        // An incomplete request gets 15 seconds. A fully parsed request gets its own deadline.
+        queue.asyncAfter(deadline: .now() + readTimeout) { [weak self, weak connection] in
             Task { @MainActor in
-                if let connection { self?.close(connection) }
+                guard let self, let connection, self.requests[id] == nil else { return }
+                self.close(connection)
             }
         }
         receive(connection, buffered: Data())
@@ -192,6 +197,11 @@ public final class PhoneServer {
                 let data = buffered + bytes
                 do {
                     if let request = try PhoneRequest.parse(data) {
+                        self.queue.asyncAfter(deadline: .now() + 120) { [weak self, weak connection] in
+                            Task { @MainActor in
+                                if let connection { self?.close(connection) }
+                            }
+                        }
                         self.requests[id] = Task { @MainActor in
                             guard !Task.isCancelled else { return }
                             let response = await self.respond(to: request)
@@ -256,6 +266,33 @@ public final class PhoneServer {
             .filter { $0.hasPrefix(prefix) }
         guard tokens.count == 1, let cookie = tokens.first,
               let device = paired[String(cookie.dropFirst(prefix.count))] else { return PhoneResponse("401 Unauthorized", "Pair this browser with your Mac.") }
+        if request.method == "POST", request.path == "/api/v1/cloud/review" {
+            struct Input: Decodable { let conversationID: String; let question: String; let excerpt: String? }
+            guard let input = try? decoder.decode(Input.self, from: request.body),
+                  input.conversationID.utf8.count <= 80, !input.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  input.question.utf8.count <= 800, let cloudReview,
+                  let review = await cloudReview(device.id, input.conversationID, input.question, input.excerpt),
+                  paired[String(cookie.dropFirst(prefix.count))] == device, !Task.isCancelled,
+                  let data = try? JSONEncoder().encode(review) else {
+                return PhoneResponse("409 Conflict", "Review unavailable. Check the shared notes and ChatGPT settings on your Mac.")
+            }
+            return PhoneResponse(type: "application/json", body: data)
+        }
+        if request.method == "POST", request.path == "/api/v1/cloud/send" {
+            struct Input: Decodable { let reviewID: UUID }
+            guard let input = try? decoder.decode(Input.self, from: request.body), let cloudSend else {
+                return PhoneResponse("409 Conflict", "Review the message again before sending.")
+            }
+            do {
+                guard let reply = try await cloudSend(device.id, input.reviewID), !Task.isCancelled,
+                      paired[String(cookie.dropFirst(prefix.count))] == device else {
+                    return PhoneResponse("409 Conflict", "This review expired. Review a new message before sending.")
+                }
+                return PhoneResponse(type: "application/json", body: try JSONEncoder().encode(reply))
+            } catch {
+                return PhoneResponse("409 Conflict", "The request could not finish. Check AI activity on your Mac before retrying.")
+            }
+        }
         if request.method == "POST", request.path == "/api/v1/ask" {
             struct Question: Decodable { let conversationID: String; let question: String }
             guard let input = try? decoder.decode(Question.self, from: request.body),

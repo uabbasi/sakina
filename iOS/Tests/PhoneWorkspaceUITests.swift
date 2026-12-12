@@ -12,7 +12,9 @@ final class PhoneWorkspaceUITests: XCTestCase {
         let task = "Return sketchbook " + suffix
         let title = "Workshop " + suffix
         app.launch()
-        app.buttons["Add a task"].tap()
+        let add = app.buttons["Add a task"]
+        for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+        add.tap()
         app.textFields["Task"].tap()
         app.textFields["Task"].typeText(task)
         app.buttons["Save"].tap()
@@ -32,16 +34,56 @@ final class PhoneWorkspaceUITests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons[task].waitForExistence(timeout: 6))
+        for _ in 0..<5 where !app.buttons[task].exists { app.swipeUp() }
+        XCTAssertTrue(app.buttons[task].exists)
         XCTAssertEqual(app.buttons[task].value as? String, "Completed")
         app.tabBars.buttons["Notes"].tap()
         let query = app.textFields["Ask a question or find a phrase"]
         query.tap()
         query.typeText("folded trail map")
-        app.buttons["Search notes"].tap()
+        app.buttons["Ask my notes"].tap()
         XCTAssertTrue(app.staticTexts["Matching passages"].waitForExistence(timeout: 12))
         app.buttons.containing(.staticText, identifier: title).firstMatch.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Bring the folded trail map.")).firstMatch.waitForExistence(timeout: 6))
+    }
+
+    func testExampleBriefPlanAndPrep() throws {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Explore a fictional day"].tap()
+        let reset = app.buttons["Reset example plan"]
+        if reset.exists { reset.tap() }
+        XCTAssertTrue(app.staticTexts["Due today"].firstMatch.waitForExistence(timeout: 6))
+        attachScreenshot("Sakina Example Brief", app: app)
+        let add = app.buttons["Add to day plan"]
+        for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+        add.tap()
+        XCTAssertTrue(app.buttons["Remove from plan"].waitForExistence(timeout: 6))
+        let added = app.buttons["Remove from plan"]
+        for _ in 0..<3 where !added.isHittable { app.swipeUp() }
+        attachScreenshot("Sakina Example Plan", app: app)
+        let dismiss = app.buttons["Dismiss suggestion"]
+        for _ in 0..<4 where !dismiss.isHittable { app.swipeUp() }
+        dismiss.tap()
+        XCTAssertTrue(app.buttons["Restore dismissed suggestions"].waitForExistence(timeout: 6))
+
+        app.terminate()
+        app.launch()
+        app.buttons["Explore a fictional day"].tap()
+        XCTAssertTrue(app.buttons["Remove from plan"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Restore dismissed suggestions"].exists)
+        let source = app.buttons["Harbor workshop notes"]
+        for _ in 0..<4 where !source.isHittable { app.swipeUp() }
+        source.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "print twelve handouts")).firstMatch.waitForExistence(timeout: 6))
+        attachScreenshot("Sakina Example Prep", app: app)
+    }
+
+    private func attachScreenshot(_ name: String, app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
     }
 
     func testWidgetLinkOpensDaybook() throws {
@@ -60,6 +102,20 @@ final class PhoneWorkspaceUITests: XCTestCase {
         daybook.name = "Sakina Daybook"
         daybook.lifetime = .keepAlways
         add(daybook)
+
+        app.tabBars.buttons["Today"].tap()
+        let quotes = app.buttons["Quote of the day"]
+        for _ in 0..<6 where !quotes.isHittable { app.swipeUp() }
+        quotes.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "“")).firstMatch.waitForExistence(timeout: 6))
+        let quote = XCTAttachment(screenshot: app.screenshot())
+        quote.name = "Sakina Quote"
+        quote.lifetime = .keepAlways
+        add(quote)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Settings"].tap()
+        app.buttons["Inspect activity and prompts"].tap()
+        XCTAssertTrue(app.staticTexts["ai.activity.title"].waitForExistence(timeout: 6))
     }
 
     func testDaybookFinanceAndMacSetup() throws {

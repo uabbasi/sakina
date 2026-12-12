@@ -87,6 +87,7 @@ android {
     }
 
     // Room's MigrationTestHelper reads the exported schemas (3.json, 4.json) from the test APK's assets.
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../Sources/SakinaCore/Resources/Readings").path)
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 
     // The golden tests pin en-US text ("8:00 PM", "72.3 kg", "Nov 1"), so they must not follow the machine's locale.
@@ -141,6 +142,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     ksp(libs.androidx.room.compiler)
 
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation(libs.play.services.auth)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
