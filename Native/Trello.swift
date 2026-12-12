@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 final class TrelloConnection: ObservableObject {
+    private(set) var connectionScope = UUID()
     @Published private(set) var connected = UserDefaults.standard.bool(forKey: "trello.calendar.connected")
     @Published private(set) var usesPublicBoard = false
     @Published private(set) var cards: [TrelloCard] = []
@@ -61,6 +62,7 @@ final class TrelloConnection: ObservableObject {
     }
 
     func disconnect() {
+        connectionScope = UUID()
         guard connected, !removing else { return }
         loading?.cancel()
         busy = true
@@ -103,7 +105,7 @@ struct TrelloSetup: View {
         VStack(alignment: .leading, spacing: 12) {
             if trello.connected {
                 Text(trello.usesPublicBoard ? "Saved public board" : "Saved Trello board").font(.headline)
-                Text("Cards with due dates appear in To-do. Edit them in Trello.")
+                Text("Sakina shows cards with due dates. Edit them in Trello.")
                 HStack {
                     Button("Refresh board") { trello.refresh() }.disabled(trello.busy)
                     Button("Disconnect board") { trello.disconnect() }.disabled(trello.removing)
@@ -114,7 +116,7 @@ struct TrelloSetup: View {
                 SecureField(board == nil ? "Paste a Trello board or calendar link" : "Paste your Trello calendar link", text: $link)
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("trello.link")
                     .onSubmit(submit)
-                Text("Your board can stay private. Anyone with the calendar link can see its dated cards. Sakina saves that link in this Mac’s Keychain.")
+                Text("Your board can stay private. Anyone with the calendar link can see its dated cards. Sakina saves that link in this device’s Keychain.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Button(draftBoard == nil ? "Connect board" : "Open board in Trello", action: submit)
@@ -139,7 +141,9 @@ struct TrelloSetup: View {
             }
             if trello.busy { ProgressView(trello.removing ? "Removing board…" : "Reading Trello…").controlSize(.small) }
             if let status = trello.status { Text(status).font(.callout) }
+            #if os(macOS)
             ModuleHelpButton(moduleID: "trello")
+            #endif
         }.onChange(of: trello.connected) { _, connected in
             if connected {
                 link = ""

@@ -1,0 +1,482 @@
+{
+ "schemaVersion": 4,
+ "exportedAtEpochMillis": 1790000000000,
+ "sessions": [],
+ "weights": [],
+ "mood": {
+  "moods": [
+   {
+    "uid": "mood-5",
+    "level": 5,
+    "name": "rad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-4",
+    "level": 4,
+    "name": "good",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-3",
+    "level": 3,
+    "name": "meh",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-2",
+    "level": 2,
+    "name": "bad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-1",
+    "level": 1,
+    "name": "awful",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   }
+  ],
+  "groups": [
+   {
+    "uid": "3xpqhubbdkxw",
+    "name": "Other",
+    "order": 0,
+    "expanded": true,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "activities": [
+   {
+    "uid": "clb4goozhh7p",
+    "name": "reading",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "lys5uc7eiqjr",
+    "name": "tired",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "74h5nxannaay",
+    "name": "work stress",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 2,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "4kwmqiibwadt",
+    "name": "grateful",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 3,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "epr57arxeppz",
+    "name": "R&D",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 4,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "iznqonlzu752",
+    "name": "family <3",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 5,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "ftaze3tx3gtl",
+    "name": "walk",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 6,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "w5xiezmgwt6v",
+    "name": "old hobby",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 7,
+    "archived": true,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "mjkrim5exsnw",
+    "name": "Morning Pages",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 8,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "scales": [
+   {
+    "uid": "y32fldfqkuxb",
+    "name": "Energy",
+    "type": "text",
+    "steps": [
+     "unnamed",
+     "unnamed",
+     "OK",
+     "Good",
+     "unnamed"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "iftelzjao6rt",
+    "name": "Food Healthiness",
+    "type": "text",
+    "steps": [
+     "unnamed",
+     "unnamed",
+     "Mixed",
+     "Healthy",
+     "unnamed"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "inqg4ikd45mm",
+    "name": "Stress",
+    "type": "number",
+    "min": 1,
+    "max": 10,
+    "unit": "points",
+    "metric": "average",
+    "higherIsBetter": false,
+    "icon": "",
+    "order": 2,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "o3ggb3ekw3ev",
+    "name": "Sleep time",
+    "type": "time",
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 3,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "lycicn27yghz",
+    "name": "Water",
+    "type": "number",
+    "min": 1,
+    "max": 12,
+    "unit": "",
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 4,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "goals": [],
+  "entries": [
+   {
+    "uid": "k2fjotckeq2l",
+    "date": "2024-05-09",
+    "minuteOfDay": 1265,
+    "moodUid": "mood-3",
+    "activityUids": [
+     "w5xiezmgwt6v"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "An old one.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "nehsquu5hwoq",
+    "date": "2024-05-10",
+    "minuteOfDay": 1275,
+    "moodUid": "mood-4",
+    "activityUids": [
+     "clb4goozhh7p",
+     "w5xiezmgwt6v"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "mt5lje7aas5w",
+    "date": "2026-09-19",
+    "minuteOfDay": 1320,
+    "moodUid": "mood-1",
+    "activityUids": [],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "sppmg6js5ckr",
+    "date": "2026-09-20",
+    "minuteOfDay": 1170,
+    "moodUid": "mood-4",
+    "activityUids": [],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "Line 1: a made-up long note, here only to be twenty kilobytes.<br>Line 2: a made-up long note, here only to be twenty kilobytes.<br>Line 3: a made-up long note, here only to be twenty kilobytes.<br>Line 4: a made-up long note, here only to be twenty kilobytes.<br>Line 5: a made-up long note, here only to be twenty kilobytes.<br>Line 6: a made-up long note, here only to be twenty kilobytes.<br>Line 7: a made-up long note, here only to be twenty kilobytes.<br>Line 8: a made-up long note, here only to be twenty kilobytes.<br>Line 9: a made-up long note, here only to be twenty kilobytes.<br>Line 10: a made-up long note, here only to be twenty kilobytes.<br>Line 11: a made-up long note, here only to be twenty kilobytes.<br>Line 12: a made-up long note, here only to be twenty kilobytes.<br>Line 13: a made-up long note, here only to be twenty kilobytes.<br>Line 14: a made-up long note, here only to be twenty kilobytes.<br>Line 15: a made-up long note, here only to be twenty kilobytes.<br>Line 16: a made-up long note, here only to be twenty kilobytes.<br>Line 17: a made-up long note, here only to be twenty kilobytes.<br>Line 18: a made-up long note, here only to be twenty kilobytes.<br>Line 19: a made-up long note, here only to be twenty kilobytes.<br>Line 20: a made-up long note, here only to be twenty kilobytes.<br>Line 21: a made-up long note, here only to be twenty kilobytes.<br>Line 22: a made-up long note, here only to be twenty kilobytes.<br>Line 23: a made-up long note, here only to be twenty kilobytes.<br>Line 24: a made-up long note, here only to be twenty kilobytes.<br>Line 25: a made-up long note, here only to be twenty kilobytes.<br>Line 26: a made-up long note, here only to be twenty kilobytes.<br>Line 27: a made-up long note, here only to be twenty kilobytes.<br>Line 28: a made-up long note, here only to be twenty kilobytes.<br>Line 29: a made-up long note, here only to be twenty kilobytes.<br>Line 30: a made-up long note, here only to be twenty kilobytes.<br>Line 31: a made-up long note, here only to be twenty kilobytes.<br>Line 32: a made-up long note, here only to be twenty kilobytes.<br>Line 33: a made-up long note, here only to be twenty kilobytes.<br>Line 34: a made-up long note, here only to be twenty kilobytes.<br>Line 35: a made-up long note, here only to be twenty kilobytes.<br>Line 36: a made-up long note, here only to be twenty kilobytes.<br>Line 37: a made-up long note, here only to be twenty kilobytes.<br>Line 38: a made-up long note, here only to be twenty kilobytes.<br>Line 39: a made-up long note, here only to be twenty kilobytes.<br>Line 40: a made-up long note, here only to be twenty kilobytes.<br>Line 41: a made-up long note, here only to be twenty kilobytes.<br>Line 42: a made-up long note, here only to be twenty kilobytes.<br>Line 43: a made-up long note, here only to be twenty kilobytes.<br>Line 44: a made-up long note, here only to be twenty kilobytes.<br>Line 45: a made-up long note, here only to be twenty kilobytes.<br>Line 46: a made-up long note, here only to be twenty kilobytes.<br>Line 47: a made-up long note, here only to be twenty kilobytes.<br>Line 48: a made-up long note, here only to be twenty kilobytes.<br>Line 49: a made-up long note, here only to be twenty kilobytes.<br>Line 50: a made-up long note, here only to be twenty kilobytes.<br>Line 51: a made-up long note, here only to be twenty kilobytes.<br>Line 52: a made-up long note, here only to be twenty kilobytes.<br>Line 53: a made-up long note, here only to be twenty kilobytes.<br>Line 54: a made-up long note, here only to be twenty kilobytes.<br>Line 55: a made-up long note, here only to be twenty kilobytes.<br>Line 56: a made-up long note, here only to be twenty kilobytes.<br>Line 57: a made-up long note, here only to be twenty kilobytes.<br>Line 58: a made-up long note, here only to be twenty kilobytes.<br>Line 59: a made-up long note, here only to be twenty kilobytes.<br>Line 60: a made-up long note, here only to be twenty kilobytes.<br>Line 61: a made-up long note, here only to be twenty kilobytes.<br>Line 62: a made-up long note, here only to be twenty kilobytes.<br>Line 63: a made-up long note, here only to be twenty kilobytes.<br>Line 64: a made-up long note, here only to be twenty kilobytes.<br>Line 65: a made-up long note, here only to be twenty kilobytes.<br>Line 66: a made-up long note, here only to be twenty kilobytes.<br>Line 67: a made-up long note, here only to be twenty kilobytes.<br>Line 68: a made-up long note, here only to be twenty kilobytes.<br>Line 69: a made-up long note, here only to be twenty kilobytes.<br>Line 70: a made-up long note, here only to be twenty kilobytes.<br>Line 71: a made-up long note, here only to be twenty kilobytes.<br>Line 72: a made-up long note, here only to be twenty kilobytes.<br>Line 73: a made-up long note, here only to be twenty kilobytes.<br>Line 74: a made-up long note, here only to be twenty kilobytes.<br>Line 75: a made-up long note, here only to be twenty kilobytes.<br>Line 76: a made-up long note, here only to be twenty kilobytes.<br>Line 77: a made-up long note, here only to be twenty kilobytes.<br>Line 78: a made-up long note, here only to be twenty kilobytes.<br>Line 79: a made-up long note, here only to be twenty kilobytes.<br>Line 80: a made-up long note, here only to be twenty kilobytes.<br>Line 81: a made-up long note, here only to be twenty kilobytes.<br>Line 82: a made-up long note, here only to be twenty kilobytes.<br>Line 83: a made-up long note, here only to be twenty kilobytes.<br>Line 84: a made-up long note, here only to be twenty kilobytes.<br>Line 85: a made-up long note, here only to be twenty kilobytes.<br>Line 86: a made-up long note, here only to be twenty kilobytes.<br>Line 87: a made-up long note, here only to be twenty kilobytes.<br>Line 88: a made-up long note, here only to be twenty kilobytes.<br>Line 89: a made-up long note, here only to be twenty kilobytes.<br>Line 90: a made-up long note, here only to be twenty kilobytes.<br>Line 91: a made-up long note, here only to be twenty kilobytes.<br>Line 92: a made-up long note, here only to be twenty kilobytes.<br>Line 93: a made-up long note, here only to be twenty kilobytes.<br>Line 94: a made-up long note, here only to be twenty kilobytes.<br>Line 95: a made-up long note, here only to be twenty kilobytes.<br>Line 96: a made-up long note, here only to be twenty kilobytes.<br>Line 97: a made-up long note, here only to be twenty kilobytes.<br>Line 98: a made-up long note, here only to be twenty kilobytes.<br>Line 99: a made-up long note, here only to be twenty kilobytes.<br>Line 100: a made-up long note, here only to be twenty kilobytes.<br>Line 101: a made-up long note, here only to be twenty kilobytes.<br>Line 102: a made-up long note, here only to be twenty kilobytes.<br>Line 103: a made-up long note, here only to be twenty kilobytes.<br>Line 104: a made-up long note, here only to be twenty kilobytes.<br>Line 105: a made-up long note, here only to be twenty kilobytes.<br>Line 106: a made-up long note, here only to be twenty kilobytes.<br>Line 107: a made-up long note, here only to be twenty kilobytes.<br>Line 108: a made-up long note, here only to be twenty kilobytes.<br>Line 109: a made-up long note, here only to be twenty kilobytes.<br>Line 110: a made-up long note, here only to be twenty kilobytes.<br>Line 111: a made-up long note, here only to be twenty kilobytes.<br>Line 112: a made-up long note, here only to be twenty kilobytes.<br>Line 113: a made-up long note, here only to be twenty kilobytes.<br>Line 114: a made-up long note, here only to be twenty kilobytes.<br>Line 115: a made-up long note, here only to be twenty kilobytes.<br>Line 116: a made-up long note, here only to be twenty kilobytes.<br>Line 117: a made-up long note, here only to be twenty kilobytes.<br>Line 118: a made-up long note, here only to be twenty kilobytes.<br>Line 119: a made-up long note, here only to be twenty kilobytes.<br>Line 120: a made-up long note, here only to be twenty kilobytes.<br>Line 121: a made-up long note, here only to be twenty kilobytes.<br>Line 122: a made-up long note, here only to be twenty kilobytes.<br>Line 123: a made-up long note, here only to be twenty kilobytes.<br>Line 124: a made-up long note, here only to be twenty kilobytes.<br>Line 125: a made-up long note, here only to be twenty kilobytes.<br>Line 126: a made-up long note, here only to be twenty kilobytes.<br>Line 127: a made-up long note, here only to be twenty kilobytes.<br>Line 128: a made-up long note, here only to be twenty kilobytes.<br>Line 129: a made-up long note, here only to be twenty kilobytes.<br>Line 130: a made-up long note, here only to be twenty kilobytes.<br>Line 131: a made-up long note, here only to be twenty kilobytes.<br>Line 132: a made-up long note, here only to be twenty kilobytes.<br>Line 133: a made-up long note, here only to be twenty kilobytes.<br>Line 134: a made-up long note, here only to be twenty kilobytes.<br>Line 135: a made-up long note, here only to be twenty kilobytes.<br>Line 136: a made-up long note, here only to be twenty kilobytes.<br>Line 137: a made-up long note, here only to be twenty kilobytes.<br>Line 138: a made-up long note, here only to be twenty kilobytes.<br>Line 139: a made-up long note, here only to be twenty kilobytes.<br>Line 140: a made-up long note, here only to be twenty kilobytes.<br>Line 141: a made-up long note, here only to be twenty kilobytes.<br>Line 142: a made-up long note, here only to be twenty kilobytes.<br>Line 143: a made-up long note, here only to be twenty kilobytes.<br>Line 144: a made-up long note, here only to be twenty kilobytes.<br>Line 145: a made-up long note, here only to be twenty kilobytes.<br>Line 146: a made-up long note, here only to be twenty kilobytes.<br>Line 147: a made-up long note, here only to be twenty kilobytes.<br>Line 148: a made-up long note, here only to be twenty kilobytes.<br>Line 149: a made-up long note, here only to be twenty kilobytes.<br>Line 150: a made-up long note, here only to be twenty kilobytes.<br>Line 151: a made-up long note, here only to be twenty kilobytes.<br>Line 152: a made-up long note, here only to be twenty kilobytes.<br>Line 153: a made-up long note, here only to be twenty kilobytes.<br>Line 154: a made-up long note, here only to be twenty kilobytes.<br>Line 155: a made-up long note, here only to be twenty kilobytes.<br>Line 156: a made-up long note, here only to be twenty kilobytes.<br>Line 157: a made-up long note, here only to be twenty kilobytes.<br>Line 158: a made-up long note, here only to be twenty kilobytes.<br>Line 159: a made-up long note, here only to be twenty kilobytes.<br>Line 160: a made-up long note, here only to be twenty kilobytes.<br>Line 161: a made-up long note, here only to be twenty kilobytes.<br>Line 162: a made-up long note, here only to be twenty kilobytes.<br>Line 163: a made-up long note, here only to be twenty kilobytes.<br>Line 164: a made-up long note, here only to be twenty kilobytes.<br>Line 165: a made-up long note, here only to be twenty kilobytes.<br>Line 166: a made-up long note, here only to be twenty kilobytes.<br>Line 167: a made-up long note, here only to be twenty kilobytes.<br>Line 168: a made-up long note, here only to be twenty kilobytes.<br>Line 169: a made-up long note, here only to be twenty kilobytes.<br>Line 170: a made-up long note, here only to be twenty kilobytes.<br>Line 171: a made-up long note, here only to be twenty kilobytes.<br>Line 172: a made-up long note, here only to be twenty kilobytes.<br>Line 173: a made-up long note, here only to be twenty kilobytes.<br>Line 174: a made-up long note, here only to be twenty kilobytes.<br>Line 175: a made-up long note, here only to be twenty kilobytes.<br>Line 176: a made-up long note, here only to be twenty kilobytes.<br>Line 177: a made-up long note, here only to be twenty kilobytes.<br>Line 178: a made-up long note, here only to be twenty kilobytes.<br>Line 179: a made-up long note, here only to be twenty kilobytes.<br>Line 180: a made-up long note, here only to be twenty kilobytes.<br>Line 181: a made-up long note, here only to be twenty kilobytes.<br>Line 182: a made-up long note, here only to be twenty kilobytes.<br>Line 183: a made-up long note, here only to be twenty kilobytes.<br>Line 184: a made-up long note, here only to be twenty kilobytes.<br>Line 185: a made-up long note, here only to be twenty kilobytes.<br>Line 186: a made-up long note, here only to be twenty kilobytes.<br>Line 187: a made-up long note, here only to be twenty kilobytes.<br>Line 188: a made-up long note, here only to be twenty kilobytes.<br>Line 189: a made-up long note, here only to be twenty kilobytes.<br>Line 190: a made-up long note, here only to be twenty kilobytes.<br>Line 191: a made-up long note, here only to be twenty kilobytes.<br>Line 192: a made-up long note, here only to be twenty kilobytes.<br>Line 193: a made-up long note, here only to be twenty kilobytes.<br>Line 194: a made-up long note, here only to be twenty kilobytes.<br>Line 195: a made-up long note, here only to be twenty kilobytes.<br>Line 196: a made-up long note, here only to be twenty kilobytes.<br>Line 197: a made-up long note, here only to be twenty kilobytes.<br>Line 198: a made-up long note, here only to be twenty kilobytes.<br>Line 199: a made-up long note, here only to be twenty kilobytes.<br>Line 200: a made-up long note, here only to be twenty kilobytes.<br>Line 201: a made-up long note, here only to be twenty kilobytes.<br>Line 202: a made-up long note, here only to be twenty kilobytes.<br>Line 203: a made-up long note, here only to be twenty kilobytes.<br>Line 204: a made-up long note, here only to be twenty kilobytes.<br>Line 205: a made-up long note, here only to be twenty kilobytes.<br>Line 206: a made-up long note, here only to be twenty kilobytes.<br>Line 207: a made-up long note, here only to be twenty kilobytes.<br>Line 208: a made-up long note, here only to be twenty kilobytes.<br>Line 209: a made-up long note, here only to be twenty kilobytes.<br>Line 210: a made-up long note, here only to be twenty kilobytes.<br>Line 211: a made-up long note, here only to be twenty kilobytes.<br>Line 212: a made-up long note, here only to be twenty kilobytes.<br>Line 213: a made-up long note, here only to be twenty kilobytes.<br>Line 214: a made-up long note, here only to be twenty kilobytes.<br>Line 215: a made-up long note, here only to be twenty kilobytes.<br>Line 216: a made-up long note, here only to be twenty kilobytes.<br>Line 217: a made-up long note, here only to be twenty kilobytes.<br>Line 218: a made-up long note, here only to be twenty kilobytes.<br>Line 219: a made-up long note, here only to be twenty kilobytes.<br>Line 220: a made-up long note, here only to be twenty kilobytes.<br>Line 221: a made-up long note, here only to be twenty kilobytes.<br>Line 222: a made-up long note, here only to be twenty kilobytes.<br>Line 223: a made-up long note, here only to be twenty kilobytes.<br>Line 224: a made-up long note, here only to be twenty kilobytes.<br>Line 225: a made-up long note, here only to be twenty kilobytes.<br>Line 226: a made-up long note, here only to be twenty kilobytes.<br>Line 227: a made-up long note, here only to be twenty kilobytes.<br>Line 228: a made-up long note, here only to be twenty kilobytes.<br>Line 229: a made-up long note, here only to be twenty kilobytes.<br>Line 230: a made-up long note, here only to be twenty kilobytes.<br>Line 231: a made-up long note, here only to be twenty kilobytes.<br>Line 232: a made-up long note, here only to be twenty kilobytes.<br>Line 233: a made-up long note, here only to be twenty kilobytes.<br>Line 234: a made-up long note, here only to be twenty kilobytes.<br>Line 235: a made-up long note, here only to be twenty kilobytes.<br>Line 236: a made-up long note, here only to be twenty kilobytes.<br>Line 237: a made-up long note, here only to be twenty kilobytes.<br>Line 238: a made-up long note, here only to be twenty kilobytes.<br>Line 239: a made-up long note, here only to be twenty kilobytes.<br>Line 240: a made-up long note, here only to be twenty kilobytes.<br>Line 241: a made-up long note, here only to be twenty kilobytes.<br>Line 242: a made-up long note, here only to be twenty kilobytes.<br>Line 243: a made-up long note, here only to be twenty kilobytes.<br>Line 244: a made-up long note, here only to be twenty kilobytes.<br>Line 245: a made-up long note, here only to be twenty kilobytes.<br>Line 246: a made-up long note, here only to be twenty kilobytes.<br>Line 247: a made-up long note, here only to be twenty kilobytes.<br>Line 248: a made-up long note, here only to be twenty kilobytes.<br>Line 249: a made-up long note, here only to be twenty kilobytes.<br>Line 250: a made-up long note, here only to be twenty kilobytes.<br>Line 251: a made-up long note, here only to be twenty kilobytes.<br>Line 252: a made-up long note, here only to be twenty kilobytes.<br>Line 253: a made-up long note, here only to be twenty kilobytes.<br>Line 254: a made-up long note, here only to be twenty kilobytes.<br>Line 255: a made-up long note, here only to be twenty kilobytes.<br>Line 256: a made-up long note, here only to be twenty kilobytes.<br>Line 257: a made-up long note, here only to be twenty kilobytes.<br>Line 258: a made-up long note, here only to be twenty kilobytes.<br>Line 259: a made-up long note, here only to be twenty kilobytes.<br>Line 260: a made-up long note, here only to be twenty kilobytes.<br>Line 261: a made-up long note, here only to be twenty kilobytes.<br>Line 262: a made-up long note, here only to be twenty kilobytes.<br>Line 263: a made-up long note, here only to be twenty kilobytes.<br>Line 264: a made-up long note, here only to be twenty kilobytes.<br>Line 265: a made-up long note, here only to be twenty kilobytes.<br>Line 266: a made-up long note, here only to be twenty kilobytes.<br>Line 267: a made-up long note, here only to be twenty kilobytes.<br>Line 268: a made-up long note, here only to be twenty kilobytes.<br>Line 269: a made-up long note, here only to be twenty kilobytes.<br>Line 270: a made-up long note, here only to be twenty kilobytes.<br>Line 271: a made-up long note, here only to be twenty kilobytes.<br>Line 272: a made-up long note, here only to be twenty kilobytes.<br>Line 273: a made-up long note, here only to be twenty kilobytes.<br>Line 274: a made-up long note, here only to be twenty kilobytes.<br>Line 275: a made-up long note, here only to be twenty kilobytes.<br>Line 276: a made-up long note, here only to be twenty kilobytes.<br>Line 277: a made-up long note, here only to be twenty kilobytes.<br>Line 278: a made-up long note, here only to be twenty kilobytes.<br>Line 279: a made-up long note, here only to be twenty kilobytes.<br>Line 280: a made-up long note, here only to be twenty kilobytes.<br>Line 281: a made-up long note, here only to be twenty kilobytes.<br>Line 282: a made-up long note, here only to be twenty kilobytes.<br>Line 283: a made-up long note, here only to be twenty kilobytes.<br>Line 284: a made-up long note, here only to be twenty kilobytes.<br>Line 285: a made-up long note, here only to be twenty kilobytes.<br>Line 286: a made-up long note, here only to be twenty kilobytes.<br>Line 287: a made-up long note, here only to be twenty kilobytes.<br>Line 288: a made-up long note, here only to be twenty kilobytes.<br>Line 289: a made-up long note, here only to be twenty kilobytes.<br>Line 290: a made-up long note, here only to be twenty kilobytes.<br>Line 291: a made-up long note, here only to be twenty kilobytes.<br>Line 292: a made-up long note, here only to be twenty kilobytes.<br>Line 293: a made-up long note, here only to be twenty kilobytes.<br>Line 294: a made-up long note, here only to be twenty kilobytes.<br>Line 295: a made-up long note, here only to be twenty kilobytes.<br>Line 296: a made-up long note, here only to be twenty kilobytes.<br>Line 297: a made-up long note, here only to be twenty kilobytes.<br>Line 298: a made-up long note, here only to be twenty kilobytes.<br>Line 299: a made-up long note, here only to be twenty kilobytes.<br>Line 300: a made-up long note, here only to be twenty kilobytes.<br>Line 301: a made-up long note, here only to be twenty kilobytes.<br>Line 302: a made-up long note, here only to be twenty kilobytes.<br>Line 303: a made-up long note, here only to be twenty kilobytes.<br>Line 304: a made-up long note, here only to be twenty kilobytes.<br>Line 305: a made-up long note, here only to be twenty kilobytes.<br>Line 306: a made-up long note, here only to be twenty kilobytes.<br>Line 307: a made-up long note, here only to be twenty kilobytes.<br>Line 308: a made-up long note, here only to be twenty kilobytes.<br>Line 309: a made-up long note, here only to be twenty kilobytes.<br>Line 310: a made-up long note, here only to be twenty kilobytes.<br>Line 311: a made-up long note, here only to be twenty kilobytes.<br>Line 312: a made-up long note, here only to be twenty kilobytes.<br>Line 313: a made-up long note, here only to be twenty kilobytes.<br>Line 314: a made-up long note, here only to be twenty kilobytes.<br>Line 315: a made-up long note, here only to be twenty kilobytes.<br>Line 316: a made-up long note, here only to be twenty kilobytes.<br>Line 317: a made-up long note, here only to be twenty kilobytes.<br>Line 318: a made-up long note, here only to be twenty kilobytes.<br>Line 319: a made-up long note, here only to be twenty kilobytes.<br>Line 320: a made-up long note, here only to be twenty kilobytes.<br>",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "tm2gm6jwv7l4",
+    "date": "2026-09-21",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-4",
+    "activityUids": [
+     "epr57arxeppz",
+     "iznqonlzu752"
+    ],
+    "scaleValues": {
+     "y32fldfqkuxb": 3,
+     "iftelzjao6rt": 4
+    },
+    "noteTitle": "The \"long\" day",
+    "noteHtml": "<ol><li>one</li><li>two</li></ol>Tea&nbsp;time &amp; cake & more, a quiet space 🌙😊 الحمد لله",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "urfic6j36qcs",
+    "date": "2026-09-22",
+    "minuteOfDay": 1200,
+    "moodUid": "mood-1",
+    "activityUids": [
+     "lys5uc7eiqjr",
+     "74h5nxannaay"
+    ],
+    "scaleValues": {
+     "inqg4ikd45mm": 8
+    },
+    "noteTitle": "",
+    "noteHtml": "First at eight.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "urfie6j36qdn",
+    "date": "2026-09-22",
+    "minuteOfDay": 1200,
+    "moodUid": "mood-2",
+    "activityUids": [
+     "74h5nxannaay"
+    ],
+    "scaleValues": {
+     "inqg4ikd45mm": 7
+    },
+    "noteTitle": "",
+    "noteHtml": "Second at eight.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000001,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "vu33i6kbcvle",
+    "date": "2026-09-23",
+    "minuteOfDay": 5,
+    "moodUid": "mood-2",
+    "activityUids": [
+     "lys5uc7eiqjr"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "Couldn't sleep.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "vu33g6kbcvkj",
+    "date": "2026-09-23",
+    "minuteOfDay": 750,
+    "moodUid": "mood-4",
+    "activityUids": [
+     "4kwmqiibwadt",
+     "ftaze3tx3gtl"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "Lunch walk.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000001,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "vu33m6kbcvm3",
+    "date": "2026-09-23",
+    "minuteOfDay": 1395,
+    "moodUid": "mood-3",
+    "activityUids": [
+     "clb4goozhh7p"
+    ],
+    "scaleValues": {
+     "y32fldfqkuxb": 3
+    },
+    "noteTitle": "",
+    "noteHtml": "Late one.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000002,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "wzhe66kgljot",
+    "date": "2026-09-24",
+    "minuteOfDay": 1325,
+    "moodUid": "mood-5",
+    "activityUids": [
+     "clb4goozhh7p",
+     "74h5nxannaay",
+     "ftaze3tx3gtl"
+    ],
+    "scaleValues": {
+     "y32fldfqkuxb": 4,
+     "inqg4ikd45mm": 3,
+     "o3ggb3ekw3ev": 450,
+     "lycicn27yghz": 6
+    },
+    "noteTitle": "",
+    "noteHtml": "<div>Busy day.</div><div><b>Shipped</b> the thing.</div>",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "xwrze6kked6l",
+    "date": "2026-09-25",
+    "minuteOfDay": 1301,
+    "moodUid": "mood-4",
+    "activityUids": [
+     "clb4goozhh7p",
+     "lys5uc7eiqjr",
+     "4kwmqiibwadt",
+     "epr57arxeppz",
+     "iznqonlzu752",
+     "mjkrim5exsnw"
+    ],
+    "scaleValues": {
+     "y32fldfqkuxb": 3,
+     "iftelzjao6rt": 3,
+     "inqg4ikd45mm": 5
+    },
+    "noteTitle": "",
+    "noteHtml": "Said \"hi\" to the neighbours.<br>Early night.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ]
+ }
+}

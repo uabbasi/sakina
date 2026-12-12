@@ -42,6 +42,38 @@ public struct TodaySnapshot: Codable, Sendable {
     public let vaultReady: Bool
     public let tasks: [VaultTask]
     public let sample: DaySample?
+    public var sharedSections: [PhoneSection]? = nil
+}
+
+/// Display-only text from a source explicitly selected for this phone session.
+public struct PhoneSection: Codable, Equatable, Sendable {
+    public let title: String
+    public let source: String
+    public let lines: [String]
+    public let example: Bool
+    public let conversationID: String?
+
+    public init(title: String, source: String, lines: [String], example: Bool, conversationID: String? = nil) {
+        self.conversationID = conversationID
+        self.title = title
+        self.source = source
+        self.lines = Array(lines.prefix(8)).map { String($0.prefix(850)) }
+        self.example = example
+    }
+}
+
+public struct PhoneAnswer: Codable, Sendable {
+    public let version: Int
+    public let text: String
+    public let credit: String
+    public let sources: [String]
+
+    public init(text: String, credit: String, sources: [String]) {
+        self.version = 1
+        self.text = text
+        self.credit = credit
+        self.sources = sources
+    }
 }
 
 public struct Passage: Identifiable, Equatable, Sendable {

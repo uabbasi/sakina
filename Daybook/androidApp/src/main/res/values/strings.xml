@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Daybook</string>
+    <string name="widget_description">Your fast at a glance, at any size</string>
+    <string name="widget_idle_title">Ready to fast</string>
+    <string name="widget_start">Start fast</string>
+    <string name="notification_channel_status">Fast in progress</string>
+    <string name="notification_channel_status_description">A quiet ring while you fast</string>
+    <string name="notification_channel_reminders">Gentle reminders</string>
+    <string name="notification_channel_reminders_description">Before and at your usual start time, and at your goal</string>
+</resources>

@@ -9,11 +9,14 @@ struct CoachReply {
 
 enum CoachAnswer {
     @MainActor
-    static func reply(profile: CoachProfile, question: String, history: [String], memory: String, model: AppModel) async -> CoachReply {
+    static func reply(profile: CoachProfile, question: String, history: [String], memory: String, model: AppModel, memoryAvailable: Bool = true) async -> CoachReply {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let empty = CoachReply(text: "This workspace changed. Ask again with the current sources.", credit: "On this Mac", sources: [])
         guard !Task.isCancelled, model.samples == profile.example else { return empty }
         if memoryRequests.contains(normalizedQuestion(question)) {
+            if !memoryAvailable {
+                return CoachReply(text: "Saved reflections are private to your Mac. To use them here, turn on saved reflections in the Mac’s phone settings.", credit: "On this Mac", sources: [])
+            }
             let content = profile.example ? "" : recentMemory(memory, lines: 6, bytes: 1600)
             if content.isEmpty {
                 return CoachReply(text: profile.example ? "This is an example. It doesn’t use your saved reflections." :

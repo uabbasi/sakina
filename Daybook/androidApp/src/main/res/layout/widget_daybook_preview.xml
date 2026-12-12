@@ -1,0 +1,80 @@
+<!-- What the widget picker shows for the Daybook widget: a fast a few hours in, and mood's five faces, in the widget's
+     own card. Static, so it uses the same blocks as the real widget. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="8dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="16:8 · GOAL AT 8:00 AM"
+        android:textColor="@color/still_muted"
+        android:textSize="10sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-light"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="9h 20m"
+        android:textColor="@color/still_ink"
+        android:textSize="34sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/widget_box_done"
+            android:gravity="center"
+            android:paddingVertical="3dp"
+            android:text="0-4h"
+            android:textColor="@color/still_ink"
+            android:textSize="10sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_box_done"
+            android:gravity="center"
+            android:paddingVertical="3dp"
+            android:text="4-12h"
+            android:textColor="@color/still_ink"
+            android:textSize="10sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_box_pending"
+            android:gravity="center"
+            android:paddingVertical="3dp"
+            android:text="12-16h"
+            android:textColor="@color/still_muted"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="8dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_mood_faces" />
+</LinearLayout>

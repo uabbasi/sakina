@@ -15,6 +15,20 @@ final class VaultFilesTests: XCTestCase {
         try FileManager.default.removeItem(at: root)
     }
 
+    func testCreateAndOpenNotePreservesExistingFilesAndFolderScope() throws {
+        let file = root.appendingPathComponent("Workshop.md")
+        try files.createNote(title: "Workshop", body: "Bring a sketchbook.")
+        XCTAssertEqual(try files.readNote(file), "# Workshop\n\nBring a sketchbook.\n")
+        XCTAssertThrowsError(try files.createNote(title: "Workshop", body: "Replacement"))
+        XCTAssertThrowsError(try files.createNote(title: "../Workshop", body: "Outside"))
+        XCTAssertThrowsError(try files.createNote(title: "Sakina Tasks", body: "Reserved"))
+        XCTAssertThrowsError(try files.readNote(root.deletingLastPathComponent().appendingPathComponent("Outside.md")))
+        let link = root.appendingPathComponent("Linked.md")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertThrowsError(try files.readNote(link))
+        XCTAssertEqual(try files.readNote(file), "# Workshop\n\nBring a sketchbook.\n")
+    }
+
     func testReplayKeepsManualEditsAndOnlyChangesOneCheckboxByte() throws {
         let id = UUID()
         let prefix = "\u{feff}## Cafe\u{301}\r\n- [ ] [[Untouched]]\r\n"

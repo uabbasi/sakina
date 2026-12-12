@@ -399,6 +399,7 @@
         </form>
       </section>
       <div id="today" hidden>
+        <div id="sharedSections"></div>
         <section class="card sample" id="day" hidden>
           <div class="card-head">
             <span class="stamp">Sample schedule</span><span class="meta" id="asOf"></span>
@@ -491,6 +492,7 @@
         lastUpdate = undefined;
         reachable = false;
         el('today').hidden = true;
+        el('sharedSections').replaceChildren();
         el('tasks').replaceChildren();
         el('title').value = '';
         el('code').value = '';
@@ -502,6 +504,39 @@
         reachable = true;
         el('today').hidden = false;
         el('pair').hidden = true;
+        el('sharedSections').replaceChildren(...(s.sharedSections || []).map((section) => {
+          const card = node('section');
+          card.className = section.example ? 'card sample' : 'card';
+          const source = node('p', (section.example ? 'Fictional example · ' : '') + section.source);
+          source.className = 'meta';
+          const rows = node('ul');
+          rows.replaceChildren(...section.lines.map(line => node('li', line)));
+          card.append(source, node('h2', section.title), rows);
+          if (section.conversationID) {
+            const form = node('form'), label = node('label', 'Ask about ' + section.title);
+            const input = node('input'), button = node('button', 'Ask on my Mac'), answer = node('p');
+            input.required = true;
+            input.maxLength = 200;
+            label.append(input);
+            answer.setAttribute('role', 'status');
+            form.append(label, button, answer);
+            form.onsubmit = async (event) => {
+              event.preventDefault();
+              if (!input.value.trim() || button.disabled) return;
+              const visit = pageVisit;
+              button.disabled = true;
+              answer.textContent = 'Reading the shared sources on your Mac…';
+              try {
+                const reply = await request('/api/v1/ask', {conversationID: section.conversationID, question: input.value.trim()}, visit);
+                if (visit === pageVisit) answer.textContent = [reply.text, reply.credit, ...reply.sources].join(' · ');
+              } catch (error) {
+                if (visit === pageVisit) answer.textContent = error.message;
+              } finally { button.disabled = false; }
+            };
+            card.append(form);
+          }
+          return card;
+        }));
         const sample = s.sample;
         for (const id of ['day', 'action', 'week']) el(id).hidden = !sample;
         if (sample) {
@@ -576,7 +611,7 @@
           method: payload ? 'POST' : 'GET',
           credentials: 'same-origin',
           cache: 'no-store',
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(path === '/api/v1/ask' ? 90000 : 12000),
           headers: payload ? { 'Content-Type': 'application/json' } : {},
           body: payload ? JSON.stringify(payload) : undefined,
         });

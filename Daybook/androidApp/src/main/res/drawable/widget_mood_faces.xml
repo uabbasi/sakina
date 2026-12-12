@@ -1,0 +1,22 @@
+<!-- The widget picker's preview: the five faces in Mist, the same shapes MoodLook.kt draws (MOOD_SPEC §3.14). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="250dp"
+    android:height="50dp"
+    android:viewportWidth="250"
+    android:viewportHeight="50">
+    <path android:fillColor="#5C8F8E" android:pathData="M5,25 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M15.88,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0 M28.68,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M16.6,28.2 Q25,43.4 33.4,28.2 Z" />
+    <path android:fillColor="#4D7A74" android:pathData="M55,25 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M65.88,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0 M78.68,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0" />
+    <path android:pathData="M67.8,29 Q75,36.2 82.2,29" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeWidth="3" />
+    <path android:fillColor="#625B51" android:pathData="M105,25 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M115.88,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0 M128.68,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0" />
+    <path android:pathData="M118.6,31.4 L131.4,31.4" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeWidth="3" />
+    <path android:fillColor="#5C3D54" android:pathData="M155,25 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M165.88,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0 M178.68,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0" />
+    <path android:pathData="M167.8,33.8 Q175,28.2 182.2,33.8" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeWidth="3" />
+    <path android:fillColor="#442945" android:pathData="M205,25 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M215.88,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0 M228.68,21 a2.72,2.72 0 1,0 5.44,0 a2.72,2.72 0 1,0 -5.44,0" />
+    <path android:pathData="M217,35.4 Q225,23.4 233,35.4" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeWidth="3" />
+</vector>

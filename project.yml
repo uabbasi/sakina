@@ -16,11 +16,82 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     ENABLE_HARDENED_RUNTIME: YES
 targets:
+  Sakina-iPhone:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: iOS
+        excludes: [Tests, Info.plist]
+      - path: Shared
+        includes: ["Daybook*.swift"]
+      - Widgets/TimerState.swift
+      - Native/AIActivity.swift
+      - Native/AppleAgenda.swift
+      - Native/AppleReminders.swift
+      - Native/FinanceStatement.swift
+      - Native/FinanceDashboard.swift
+      - Native/FinanceAtlas.swift
+      - {path: Native/FinanceAtlas.html, buildPhase: resources}
+      - {path: Native/FinanceAtlas.js, buildPhase: resources}
+      - {path: prototype/atlas-view.js, buildPhase: resources}
+      - {path: prototype/atlas.css, buildPhase: resources}
+      - {path: prototype/workspace.js, buildPhase: resources}
+      - {path: prototype/vendor/echarts.min.js, buildPhase: resources}
+      - {path: prototype/vendor/echarts-LICENSE, buildPhase: resources}
+      - {path: prototype/vendor/echarts-NOTICE, buildPhase: resources}
+      - Native/Trello.swift
+      - Native/CanvasConnection.swift
+      - Native/LocalSecrets.swift
+      - Native/NewsViews.swift
+      - {path: Native/Assets.xcassets/DawnMeadow.imageset/landscape.jpg, buildPhase: resources}
+    dependencies:
+      - package: WorkspaceKit
+        product: SakinaCore
+      - target: DaybookWidget-iPhone
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.iphone
+        INFOPLIST_KEY_CFBundleDisplayName: Sakina
+        CODE_SIGN_STYLE: Automatic
+        "CODE_SIGN_IDENTITY[sdk=iphoneos*]": Apple Development
+        TARGETED_DEVICE_FAMILY: 1
+        SUPPORTS_MACCATALYST: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_FILE: iOS/Info.plist
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Read today’s events to prepare your brief and find time for your plan."
+        INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: "Show incomplete reminders from the list you select in your daily plan."
+        MARKETING_VERSION: "0.65"
+        CURRENT_PROJECT_VERSION: 18
+  Sakina-iPhone-UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [iOS/Tests]
+    dependencies:
+      - target: Sakina-iPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.iphone.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Sakina-iPhone
+        CODE_SIGN_STYLE: Automatic
+        "CODE_SIGN_IDENTITY[sdk=iphoneos*]": Apple Development
+        TARGETED_DEVICE_FAMILY: 1
   Sakina:
     type: application
     platform: macOS
     sources:
       - Native
+      - path: Shared
+        includes: ["Daybook*.swift"]
+      - Widgets/TimerState.swift
       - Shared/HermesMeetingIPC.swift
       - {path: prototype/atlas-view.js, buildPhase: resources}
       - {path: prototype/atlas.css, buildPhase: resources}
@@ -52,8 +123,8 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Show today’s events from Apple Calendar on your Mac when you connect the calendar module."
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: "Choose one Reminders list for your daily brief and plan. Sakina reads unfinished items in that list."
-        MARKETING_VERSION: "0.64"
-        CURRENT_PROJECT_VERSION: 17
+        MARKETING_VERSION: "0.65"
+        CURRENT_PROJECT_VERSION: 18
         SAKINA_APP_ENTITLEMENTS: Native/Sakina.entitlements
         CODE_SIGN_ENTITLEMENTS: "$(SAKINA_APP_ENTITLEMENTS)"
       configs:
@@ -68,8 +139,47 @@ targets:
     dependencies:
       - package: WorkspaceKit
         product: SakinaCore
+      - target: DaybookWidget-Mac
+        embed: true
       - target: HermesMeetingWorker
         embed: true
+
+  DaybookWidget-iPhone:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Widgets/DaybookWidget.swift
+      - Widgets/TimerState.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.iphone.timer
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        "CODE_SIGN_IDENTITY[sdk=iphoneos*]": Apple Development
+        CODE_SIGN_ENTITLEMENTS: iOS/SakinaPhone.entitlements
+        MARKETING_VERSION: "0.65"
+        CURRENT_PROJECT_VERSION: 18
+        TARGETED_DEVICE_FAMILY: 1
+        SKIP_INSTALL: YES
+  DaybookWidget-Mac:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Widgets/DaybookWidget.swift
+      - Widgets/TimerState.swift
+    settings:
+      base:
+        SAKINA_PREVIEW_APP_ID: org.sakina.workspace
+        PRODUCT_BUNDLE_IDENTIFIER: "$(SAKINA_PREVIEW_APP_ID).timer"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Widgets/Info.plist
+        SAKINA_WIDGET_ENTITLEMENTS: Widgets/Mac.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(SAKINA_WIDGET_ENTITLEMENTS)"
+        MARKETING_VERSION: "0.65"
+        CURRENT_PROJECT_VERSION: 18
+        SKIP_INSTALL: YES
   HermesMeetingWorker:
     type: xpc-service
     platform: macOS
@@ -101,6 +211,9 @@ targets:
       - path: Native
         includes: ["*.swift"]
       - Shared/HermesMeetingIPC.swift
+      - path: Shared
+        includes: ["Daybook*.swift"]
+      - Widgets/TimerState.swift
       - path: AppChecks
         includes: ["*.swift"]
     settings:
@@ -141,6 +254,12 @@ targets:
     dependencies:
       - target: Sakina
 schemes:
+  Sakina-iPhone:
+    build:
+      targets:
+        Sakina-iPhone: all
+    test:
+      targets: [Sakina-iPhone-UITests]
   Sakina:
     build:
       targets:

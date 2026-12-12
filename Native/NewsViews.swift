@@ -120,7 +120,9 @@ struct NewsSourcePicker: View {
             Text("Choose your news sources").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Text("Pick a few sources or follow a whole topic. Sakina contacts the sources you save to get their public headlines.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
             ModuleHelpButton(moduleID: "news")
+            #endif
             Menu("Start with three sources") {
                 Button("School & discovery") { selection = ["hechinger", "nasa", "bbc-world"] }
                 Button("Campus & the wider world") { selection = ["hechinger", "le-monde", "ars-technica"] }
@@ -149,7 +151,9 @@ struct NewsSourcePicker: View {
             }
         }
         .padding(24)
+        #if os(macOS)
         .frame(maxWidth: 600, minHeight: 480, idealHeight: 538)
+        #endif
     }
 
     private func close() {
@@ -181,7 +185,9 @@ struct NewsSourcePicker: View {
                         Text(source.detail).font(.callout).foregroundStyle(.secondary)
                     }
                 }
+                #if os(macOS)
                 .toggleStyle(.checkbox)
+                #endif
                 .accessibilityIdentifier("news.source." + source.id)
             }
             Divider().padding(.top, 3)

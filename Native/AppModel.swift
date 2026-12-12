@@ -76,6 +76,13 @@ final class AppModel: ObservableObject {
     private let defaults = UserDefaults.standard
     private var workspace: Workspace
     private var root: URL?
+    @Published private(set) var phoneDevices: [PhoneServer.PairedPhone] = []
+    @Published var phoneShareMemory = false { didSet { phoneHistory.removeAll() } }
+    @Published var phoneSharedScopes = Set<String>() { didSet { phoneHistory.removeAll() } }
+    var phoneHistory: [UUID: [String: [String]]] = [:]
+    func revokePhone(_ id: UUID) { server?.revokePhone(id) }
+    var phoneQuestion: ((UUID, String, String) async -> PhoneAnswer?)?
+    var phoneSections: ((Set<String>) -> [PhoneSection])?
     private var server: PhoneServer?
     private var queryTask: Task<Void, Never>?
     private var passageQuery: String?
@@ -588,11 +595,48 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(path)
     }
 
+    func answerPairedVault(_ question: String, scope: String) async -> PhoneAnswer? {
+        let current = workspace
+        let revision = inferenceRevision
+        @MainActor func allowed() -> Bool {
+            phoneSharedScopes.contains(scope) && current === workspace && !samples &&
+                scope == CoachDirectory.scopeID("paired-vault", identity: coachVaultScope.uuidString)
+        }
+        guard allowed(), let matches = try? await current.search(question), allowed(), !Task.isCancelled else { return nil }
+        guard let first = matches.first else {
+            return PhoneAnswer(text: "I couldn’t find a matching passage in this folder.", credit: "Your Mac", sources: [])
+        }
+        let evidence = first.answerEvidence
+        let reply = await localReply(purpose: .question, source: first.title, question: question, passage: evidence,
+                                    appleInstructions: "Answer briefly using the quoted note as evidence. If it does not answer the question, say so.",
+                                    applePrompt: "Question: " + question + "\n" + evidence)
+        guard allowed(), revision == inferenceRevision, !Task.isCancelled else { return nil }
+        if case .generated(let result) = reply {
+            return PhoneAnswer(text: result.text, credit: result.credit, sources: [first.title, first.text])
+        }
+        return PhoneAnswer(text: first.text, credit: "Matching passage on your Mac", sources: [first.title])
+    }
+
     func sharePhone(origin: String, owner: String) {
         guard root != nil else { error = WorkspaceError.vaultRequired.localizedDescription; return }
         stopPhone()
         phoneStarting = true
         let newServer = PhoneServer(service: workspace)
+        newServer.onPairingsChanged = { [weak self] devices in
+            if let self, devices.count > self.phoneDevices.count { self.phoneCode = nil }
+            self?.phoneDevices = devices
+            self?.phoneHistory = self?.phoneHistory.filter { id, _ in devices.contains { $0.id == id } } ?? [:]
+        }
+        newServer.answerQuestion = { [weak self] device, scope, question in
+            guard let self, self.phoneSharedScopes.contains(scope),
+                  let reply = await self.phoneQuestion?(device, scope, question),
+                  self.phoneSharedScopes.contains(scope) else { return nil }
+            return reply
+        }
+        newServer.sharedSections = { [weak self] in
+            guard let self else { return [] }
+            return self.phoneSections?(self.phoneSharedScopes) ?? []
+        }
         newServer.onAuthenticatedRead = { [weak self, weak newServer] in
             guard let self, let newServer, self.server === newServer else { return }
             self.lastBrowserRead = .now
@@ -625,6 +669,8 @@ final class AppModel: ObservableObject {
     func stopPhone() {
         server?.stop()
         server = nil
+        phoneShareMemory = false
+        phoneSharedScopes.removeAll()
         phoneStarting = false
         phoneCode = nil
         phoneAddress = nil

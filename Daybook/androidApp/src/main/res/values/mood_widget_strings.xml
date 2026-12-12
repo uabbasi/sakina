@@ -1,0 +1,7 @@
+<resources>
+    <string name="mood_widget_label">How\'s your day</string>
+    <string name="mood_widget_description">Log your mood in two taps</string>
+    <string name="mood_widget_add_another">ADD ANOTHER</string>
+    <string name="widget_mood_button">Mood</string>
+    <string name="mood_widget_off">Mood is off in Daybook</string>
+</resources>

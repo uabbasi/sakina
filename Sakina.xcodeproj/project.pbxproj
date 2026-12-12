@@ -12,57 +12,89 @@
 		04F7F3BC47318985A53518D1 /* Check.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68A4CFA4BBF6CE083888B794 /* Check.swift */; };
 		058C231B44D3ADD5A390B5EC /* AutomaticSummaries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30F2EC9E3F19C3C7071DAA1B /* AutomaticSummaries.swift */; };
 		05A225B4FB307BAB3448EFE7 /* HermesRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14C12D0A8C2A96D57A3B09A5 /* HermesRuntime.swift */; };
+		066ED2DEA542D076186C4BA6 /* DaybookWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487964396A1761E931C29222 /* DaybookWidgetStore.swift */; };
 		09594D14EBA46D40746D1460 /* FinanceAtlas.js in Resources */ = {isa = PBXBuildFile; fileRef = 8D0A5FAEBF5B6609B3C75F38 /* FinanceAtlas.js */; };
 		0B868C57D19A2C9130D40E53 /* Trello.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA7A229F2D91FB84D418E84 /* Trello.swift */; };
 		0DAE89AB0DFAB1A253260565 /* RhythmLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE9F169B833B0A07F986ED8 /* RhythmLifecycle.swift */; };
 		0FE5E7D1D69B9FD566CEBBC0 /* LocalSecrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D090EA86EBA5A9A500230F7F /* LocalSecrets.swift */; };
 		11907218680991BED3E45845 /* FirstConnections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18D3375297B5184EE63AC902 /* FirstConnections.swift */; };
+		12E7A41932F5A93B4F10109B /* PhoneNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B7BB409AEC79F92790E53E /* PhoneNotes.swift */; };
 		1336C4AFEA0860EA882235F5 /* AppleAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AF02CB11AB9909306946B3A /* AppleAgenda.swift */; };
+		144CCB326FBE1BC0739C401A /* CanvasConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9882612E3306A7EA7EC2A9 /* CanvasConnection.swift */; };
 		1498F0F5B5A64E24AB0E9B5E /* CoachChannelsSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6FA1EFC9DF8F3B748380E0A /* CoachChannelsSignal.swift */; };
+		1521A0072A73FD9B90491442 /* DaybookSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B51052F972D1874576FC68 /* DaybookSettings.swift */; };
 		15C712A975DF6F72FABC2CF5 /* TodayAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67E31D18FB72E27185B6D74D /* TodayAssistant.swift */; };
 		15DA9447CA2C20F03A0E1FA4 /* FinanceAtlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2930E34B1152D2546BB7AF8 /* FinanceAtlas.swift */; };
 		16E67D1930EC1E8FC5C56611 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8BD23789AB28F4671D8EDB /* Views.swift */; };
 		174A6419966CB3A9E7450F69 /* AISetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B048FAFAC1591F1F49FE7A51 /* AISetup.swift */; };
 		1936D7E881981E3C54868A46 /* QwenSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F41563389E7B6EB16A14D70D /* QwenSetup.swift */; };
+		1ACBD5FE188C7FB503292B7F /* DaybookHomeBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37A7FA57581FBFE5B871F318 /* DaybookHomeBackup.swift */; };
+		1BE0CE6717AE7E6102A294E3 /* DaybookSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B51052F972D1874576FC68 /* DaybookSettings.swift */; };
 		1D86449FD0C131C697F828F1 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92254F6A2A3B79F5C8CFC933 /* main.swift */; };
 		21DCB5825A66EDE422FAE03C /* FinanceDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA8086661B72A189C822205 /* FinanceDashboard.swift */; };
+		21FC6C8361F99B3BD40E775D /* DaybookFolderBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 294E69B82CBE501561BBF78C /* DaybookFolderBackup.swift */; };
 		22525077B9A20F967688DBA0 /* ConnectionSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CCF8E874198256BDD0E804E /* ConnectionSummary.swift */; };
 		2286D0A587766D79A5CF1D45 /* CoachChannelsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 972C941640DB4588783E2B33 /* CoachChannelsSettings.swift */; };
 		22D88E9851A714ED8AD0BB18 /* HermesMeetingIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = C294A7E6C6D8CD05052033AD /* HermesMeetingIPC.swift */; };
+		2331C32BF45D26B6599180F2 /* PhoneBoards.swift in Sources */ = {isa = PBXBuildFile; fileRef = C061B0D9AB6086467EAC47B2 /* PhoneBoards.swift */; };
 		2371CCB4E89E193C8E55C2EF /* RhythmCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BF23597087BBE654881BBC /* RhythmCards.swift */; };
 		23D6F92C8CE55A9A0628D2EC /* TillerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707EB55F88F8C6B98E3D1CC2 /* TillerConnection.swift */; };
+		24BF513F1507CE06BC9CF7AC /* AppleAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AF02CB11AB9909306946B3A /* AppleAgenda.swift */; };
+		24FCE9F8514BCF451A5B4376 /* DaybookSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B51052F972D1874576FC68 /* DaybookSettings.swift */; };
 		2541CE48B54B4BF7FA0741C1 /* HermesModules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8054558F6618C9583147E2D /* HermesModules.swift */; };
 		26913ECD4EBE51AF053073DE /* GoogleConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B45313154FD8F28118ADFD7 /* GoogleConnection.swift */; };
+		2A147DB700604497619204C6 /* DaybookGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F98112A08D7D3764BA4DE8 /* DaybookGoals.swift */; };
+		2C1450E7375886961A819677 /* DaybookDefinitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1377DFA02EEEC4BBF8EFD5 /* DaybookDefinitions.swift */; };
 		2D73529165642CB25DBB3FCA /* WelcomeAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE275F38A0DE491BE79515DE /* WelcomeAssistant.swift */; };
 		2D91B346FFDD36D12206FAB2 /* SakinaCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC3B17F4E1668D438C240A59 /* SakinaCore */; };
+		2DAB8FE235CE903266EBE50E /* TimerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882B3B509C7D7A112478E9E4 /* TimerState.swift */; };
 		2FD676FA2C2C562605971AC5 /* QuoteModules.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38BF59B942B9618C77ACB82 /* QuoteModules.swift */; };
 		2FDCE32B6453B006FE21785A /* CanvasConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9882612E3306A7EA7EC2A9 /* CanvasConnection.swift */; };
 		316C3A3141A5EB09CEA1BCF3 /* QwenDownloadUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 883D2EEB88DF371330152174 /* QwenDownloadUITests.swift */; };
 		31BF2C0E0BE8F8EE8DA4BF1D /* HermesSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 979E5B7BF93994AB849B0E87 /* HermesSharing.swift */; };
+		32F1451CF256F92BC9E6CCEC /* LocalSecrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D090EA86EBA5A9A500230F7F /* LocalSecrets.swift */; };
 		3328503FCC46DCF142F21395 /* HermesSourceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96A4A49664E8BC85890AD332 /* HermesSourceUITests.swift */; };
+		335AFB266C9DD2E4DCEB8C39 /* DaybookEditors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 064975A555DAD1940F29C764 /* DaybookEditors.swift */; };
+		34F6CE237FBF74F3666A6A1C /* SakinaPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F041977509BA927C8B3BA3 /* SakinaPhoneApp.swift */; };
 		3574044D856E6E891993557E /* VaultTodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A86576BDCD2948D9BC5F725 /* VaultTodayView.swift */; };
 		35F6189D7CB1CB78D2141346 /* RhythmCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BF23597087BBE654881BBC /* RhythmCards.swift */; };
+		39C508E389F96638E43BB582 /* TimerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882B3B509C7D7A112478E9E4 /* TimerState.swift */; };
 		3BD7B61F25A5A99E31117E71 /* LocalAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253CE367A4325F67771ED1A0 /* LocalAnswer.swift */; };
+		3C8ACAD7F811E1AE04F24EAC /* landscape.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5FC2CB1065A6156C854497FB /* landscape.jpg */; };
 		3F4C58A3BCF9F40FB6FEE882 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8BD23789AB28F4671D8EDB /* Views.swift */; };
 		3F9BE43683B4404980D294FA /* SakinaCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6B1A7AC66505FEB1DB18F5E7 /* SakinaCore */; };
+		3FBBEDDF136A29176CDA69F5 /* DaybookWidget-iPhone.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8144EC3BFD7EA09A69284D02 /* DaybookWidget-iPhone.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		413F708652FDF35FD797AD37 /* HermesSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 979E5B7BF93994AB849B0E87 /* HermesSharing.swift */; };
 		46C81E1F6ED69E4F58E57C31 /* HermesRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14C12D0A8C2A96D57A3B09A5 /* HermesRuntime.swift */; };
 		480612A906E02FC407D3FBDE /* CoachChannelsSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6FA1EFC9DF8F3B748380E0A /* CoachChannelsSignal.swift */; };
 		484B77765B38E141B18BB71C /* AppleReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2C0EB20A43E68B07539DC0 /* AppleReminders.swift */; };
+		49CBA095F1E86589FFB31834 /* DaybookEditors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 064975A555DAD1940F29C764 /* DaybookEditors.swift */; };
 		4C49BA98E9AAFC54402EC8F2 /* QuoteModules.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38BF59B942B9618C77ACB82 /* QuoteModules.swift */; };
+		4E0C61CE8566711DAB9D4E4F /* DaybookWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FA7C8B304A7C8DA7621FD9 /* DaybookWidget.swift */; };
+		4F6F4E90BB58102DA5CD21C7 /* DaybookHomeBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37A7FA57581FBFE5B871F318 /* DaybookHomeBackup.swift */; };
 		5243C4DC776DD175A78FD4B2 /* SakinaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4080AB89D6F7AF0BEA6534E /* SakinaUITests.swift */; };
 		53D8B95D4D2BD11EF6AE2312 /* echarts-LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = FD838046E35F63DC1B8FF940 /* echarts-LICENSE */; };
+		548F1136456CE2E4DF8D1CB2 /* DaybookTrends.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59982CFD68AA899C613AA6F /* DaybookTrends.swift */; };
 		562350A400FA2A5758D1D70A /* CanvasViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA4198C78C234A76AD5BCF54 /* CanvasViews.swift */; };
 		5675BFDF41AC31EFB675ABA4 /* PhoneSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7B709352C611A520B41D109 /* PhoneSetup.swift */; };
+		5697D9AC80954EE55AEB3638 /* SakinaCore in Frameworks */ = {isa = PBXBuildFile; productRef = 04552D64F38EA3E9D8F9B4F9 /* SakinaCore */; };
 		5776E529B16CA73397D4D66F /* ModuleHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31F40A39503E2BA512A7D73 /* ModuleHelp.swift */; };
+		583EDE4576CC8BC660255489 /* DaybookTrends.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59982CFD68AA899C613AA6F /* DaybookTrends.swift */; };
+		5855F993E278B8917F76DA72 /* FinanceDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA8086661B72A189C822205 /* FinanceDashboard.swift */; };
 		5D9190AB784FFFA0F8F86577 /* HermesMeetingPrepUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C47F741314936454FF95BD /* HermesMeetingPrepUITests.swift */; };
 		5F6C315109FC025D2FFC3BE1 /* CoachAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72F3AD050E8420BBE936687A /* CoachAnswer.swift */; };
 		659559F0473238CD1E769BF4 /* QwenModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66EE86124FC1EDE9E0A7D986 /* QwenModel.swift */; };
+		67BA0A0EF046B7C0A5C0DD71 /* PhoneWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0599CEAE0B129B25F6D3AFC9 /* PhoneWorkspace.swift */; };
+		6A31C9233876386A50002DB5 /* PhoneSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68468813C4BDFEA7617BEE69 /* PhoneSettings.swift */; };
+		6AD9942E61C43E7A5F030201 /* echarts-NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = E8083E41EC3E60247BE2FB0E /* echarts-NOTICE */; };
 		6B2D568AEBCA3F6DBDC47889 /* FinanceStatement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9AD842CA0CA1DA92F5E5B2 /* FinanceStatement.swift */; };
 		6B9AF06919B6BF5D0D272AC6 /* Host.entitlements in Resources */ = {isa = PBXBuildFile; fileRef = AF540467DE5A1E3680CBF83B /* Host.entitlements */; };
 		6CA77773D741E2F51CAF8E48 /* WelcomeAssistantUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9802D7EF8B1108AF32447723 /* WelcomeAssistantUITests.swift */; };
 		6CE7F30C0A1512CB49624CE1 /* HermesMeetingWorker.xpc in CopyFiles */ = {isa = PBXBuildFile; fileRef = B230EBB142343F2290203B93 /* HermesMeetingWorker.xpc */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		6CF45E7EE7D636A9853B0720 /* SakinaAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBC5A43D5B741813A41F670 /* SakinaAppTests.swift */; };
+		6E826CF33EB67AAE6765975C /* PhoneWorkspaceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CA4410383B724559137B88 /* PhoneWorkspaceUITests.swift */; };
+		6E8E1270EC48468B21590908 /* workspace.js in Resources */ = {isa = PBXBuildFile; fileRef = 9C2AA7D59D3850BC7C65900A /* workspace.js */; };
+		75AB11C6A23589F379768D6B /* DaybookFolderBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 294E69B82CBE501561BBF78C /* DaybookFolderBackup.swift */; };
 		7861B419A31A0E7AB5475A58 /* HermesModules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8054558F6618C9583147E2D /* HermesModules.swift */; };
 		7D3A30F3BE984939FDFC6DDB /* CanvasHermesUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2EFFD46226BA97303C910A /* CanvasHermesUITests.swift */; };
 		7D8EBB9B3C95A16DA0537748 /* RhythmStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7613593C1FAC845FC3EFB8F6 /* RhythmStore.swift */; };
@@ -71,20 +103,35 @@
 		7FCE24A56390525A04A2CC9F /* NewsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25410B2AA34E2139390DD028 /* NewsViews.swift */; };
 		8159856955BD91AE012DF3D2 /* CoachChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E214BB14DAAE3423DCC5A8 /* CoachChats.swift */; };
 		828F24C8324EAA9A14E6A7B7 /* CoachAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72F3AD050E8420BBE936687A /* CoachAnswer.swift */; };
+		84152C78ADE9A9525B708634 /* PhoneCourses.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE756562338C5AB9EBFEC1E /* PhoneCourses.swift */; };
 		84D6E533B97C067B54523B37 /* QuotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CEAC3A1826A37E3F6A1462D /* QuotesView.swift */; };
+		8558AA671E734A2667A0C490 /* PhoneWorkspaceSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8904E397038598B8012472 /* PhoneWorkspaceSources.swift */; };
+		85C2C2DC0E089C613F93226D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 72D17651ACECC704359B6F28 /* Assets.xcassets */; };
 		86081E1127452A14AA1074F8 /* TillerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707EB55F88F8C6B98E3D1CC2 /* TillerConnection.swift */; };
+		86C45D930023644941B9B7D6 /* TimerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882B3B509C7D7A112478E9E4 /* TimerState.swift */; };
 		87EFEEAF9D9D7AE6AA9E693B /* ChatGPTConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C3607EA6CE9F394ED9516D7 /* ChatGPTConnection.swift */; };
 		88CFD2C16924A986A7195AE0 /* HermesMeetingPrep.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD474BB2D314BD395291C3B8 /* HermesMeetingPrep.swift */; };
 		8B1F5515160203FC84135696 /* CoachRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6718976945013D1758FB72E4 /* CoachRoom.swift */; };
 		8BE612413708745763D256B8 /* QuoteModulesUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4D5C306DC84A6A449055B2 /* QuoteModulesUITests.swift */; };
+		910E0362B73A8F9C8DA84AD6 /* DaybookEditors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 064975A555DAD1940F29C764 /* DaybookEditors.swift */; };
 		9138F2DCE43FE380FD19508C /* LocalAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253CE367A4325F67771ED1A0 /* LocalAnswer.swift */; };
+		92C18158A2014BBD48EC458C /* DaybookWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FA7C8B304A7C8DA7621FD9 /* DaybookWidget.swift */; };
 		92DA6E212CCC5894B28BD0AE /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0BEF4EB5D33CDB414A2048E /* AppModel.swift */; };
+		9383EBAE254BA551A358AF2B /* FinanceAtlas.js in Resources */ = {isa = PBXBuildFile; fileRef = 8D0A5FAEBF5B6609B3C75F38 /* FinanceAtlas.js */; };
 		9521D154C9CA29A4EB8A8137 /* FinancePortfolioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1E04A9C79376D835151E9B /* FinancePortfolioImport.swift */; };
 		958E51C9254F1A3AC14BE308 /* HermesMeetingIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = C294A7E6C6D8CD05052033AD /* HermesMeetingIPC.swift */; };
 		959E48A740198E9F9BB6FB2C /* WelcomeAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE275F38A0DE491BE79515DE /* WelcomeAssistant.swift */; };
 		960CFE8BCA2BAA0BA08F918A /* AIActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADBA8E3328CF25DF4C098957 /* AIActivity.swift */; };
+		962659EDB4F60A7D595CF9B6 /* echarts-LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = FD838046E35F63DC1B8FF940 /* echarts-LICENSE */; };
+		962EF9BF2ED2348FA8D85A77 /* DaybookWidget-Mac.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 04CCA28531F689DA17709EB4 /* DaybookWidget-Mac.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		97CD143DD925F2C6FAB2EF5E /* CoachChannels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F58E0B7ACD4297B68DBFF068 /* CoachChannels.swift */; };
+		9B058B8706B28CCF648597E8 /* DaybookGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F98112A08D7D3764BA4DE8 /* DaybookGoals.swift */; };
+		9B7B018A484A701A149D8183 /* MacTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2354F2E0A0E8D2628CEAE18 /* MacTasks.swift */; };
+		9D93ECF44DA993A27771173D /* FinanceAtlas.html in Resources */ = {isa = PBXBuildFile; fileRef = EEDE013F052BAA661D636F35 /* FinanceAtlas.html */; };
+		9F3A3236720CFC473F1B82C3 /* DaybookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D2E32878015C68EF0F44D6 /* DaybookView.swift */; };
 		A06E4880388CCDDD34D295BF /* SakinaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2F8F4B9C2E2E92363D248A /* SakinaApp.swift */; };
+		A24C8A292B7B5269D17B9A7D /* DaybookGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F98112A08D7D3764BA4DE8 /* DaybookGoals.swift */; };
+		A29212E7D9740D436DD43162 /* DaybookDefinitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1377DFA02EEEC4BBF8EFD5 /* DaybookDefinitions.swift */; };
 		A35DDF5E50BD448F5AF33E43 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0BEF4EB5D33CDB414A2048E /* AppModel.swift */; };
 		A480B3F43E2C91FDCE1AA535 /* VaultTodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A86576BDCD2948D9BC5F725 /* VaultTodayView.swift */; };
 		A52F35DD6DE2AE91BBDF7B0F /* CoachRoomUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE73C39E233D99890CBEA53 /* CoachRoomUITests.swift */; };
@@ -93,19 +140,26 @@
 		A9B871111E76A138E7122362 /* FinanceDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA8086661B72A189C822205 /* FinanceDashboard.swift */; };
 		AA910F9FE3F7161339114322 /* NewsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25410B2AA34E2139390DD028 /* NewsViews.swift */; };
 		AB9966BE9C34DB4AF1D70ED6 /* echarts-NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = E8083E41EC3E60247BE2FB0E /* echarts-NOTICE */; };
+		ACBEC50993B7D01A162B1BE8 /* PhoneQuotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D35FC416A75F88A93FB6115 /* PhoneQuotes.swift */; };
 		AD2440767275AEE54BB81666 /* FinanceStatement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9AD842CA0CA1DA92F5E5B2 /* FinanceStatement.swift */; };
 		AD332B84218E7A360370FFF7 /* HostedQuestionReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C3478B87CB89C01B8F792D /* HostedQuestionReview.swift */; };
 		AFA1577A511F5B4B4A8C095D /* QwenSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F41563389E7B6EB16A14D70D /* QwenSetup.swift */; };
+		AFB13815489DB2C1C680952A /* DaybookFolderBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 294E69B82CBE501561BBF78C /* DaybookFolderBackup.swift */; };
 		B0FCF14DAD76B398A2B3F8C0 /* HermesMeetingIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = C294A7E6C6D8CD05052033AD /* HermesMeetingIPC.swift */; };
+		B131A2A8DF1812C15D170B30 /* DaybookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D2E32878015C68EF0F44D6 /* DaybookView.swift */; };
 		B2838DA9979265542502507F /* CoachRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6718976945013D1758FB72E4 /* CoachRoom.swift */; };
 		B2E7FB695E75431380592A8E /* FirstConnections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18D3375297B5184EE63AC902 /* FirstConnections.swift */; };
 		B53CFA76DB4A6EF388B015BC /* RhythmLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE9F169B833B0A07F986ED8 /* RhythmLifecycle.swift */; };
 		B654A62ECBF909F5C3438AD3 /* LocalSecrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D090EA86EBA5A9A500230F7F /* LocalSecrets.swift */; };
 		B658274F57C7AE9069AB1EBF /* VaultSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0CF82074C4F9B441529DCB1 /* VaultSetup.swift */; };
+		B7E6641B35E72C88E8E1C3C2 /* DaybookTrends.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59982CFD68AA899C613AA6F /* DaybookTrends.swift */; };
 		B7E9058ED6C622C7587B23C7 /* ViewsSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 909732EFBFF22D28794BD773 /* ViewsSetup.swift */; };
+		B88E1DF2E1C1405FB0189C9F /* TimerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882B3B509C7D7A112478E9E4 /* TimerState.swift */; };
 		B97F9D0DF23CC1CCCE49AC71 /* FinanceAtlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2930E34B1152D2546BB7AF8 /* FinanceAtlas.swift */; };
 		B997EB037F012460CB7869C8 /* ExampleBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E2019597BFE852B6C268B0 /* ExampleBrief.swift */; };
 		BA03F1D6ECA70962842A317E /* QuotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CEAC3A1826A37E3F6A1462D /* QuotesView.swift */; };
+		BA97B6812FEE72948B6CDB25 /* NewsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25410B2AA34E2139390DD028 /* NewsViews.swift */; };
+		BADA33E8B8DD2A1017793A21 /* PhoneWorkspaceSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8904E397038598B8012472 /* PhoneWorkspaceSources.swift */; };
 		BB22761DD5DF9E5D60C90FBE /* HermesExchangeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 205EF327BFAB543170568041 /* HermesExchangeUITests.swift */; };
 		BB7D6E3C8748F55198ABDEB3 /* AISetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B048FAFAC1591F1F49FE7A51 /* AISetup.swift */; };
 		BC1939F747B501065D66095D /* GoogleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C08BCE32A1545BE335CC7FE /* GoogleViews.swift */; };
@@ -114,21 +168,31 @@
 		BDEF633CC816ABC843A8F7DE /* RhythmStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7613593C1FAC845FC3EFB8F6 /* RhythmStore.swift */; };
 		BFF63A5C4385ECEEF6BF1374 /* FinanceAtlas.html in Resources */ = {isa = PBXBuildFile; fileRef = EEDE013F052BAA661D636F35 /* FinanceAtlas.html */; };
 		C00F8D80CC21C1C2C0830BD7 /* atlas.css in Resources */ = {isa = PBXBuildFile; fileRef = 68A5AC5B8DB67C39561C2F16 /* atlas.css */; };
+		C072D9CC514DD258C2C65AA5 /* atlas.css in Resources */ = {isa = PBXBuildFile; fileRef = 68A5AC5B8DB67C39561C2F16 /* atlas.css */; };
+		C2537C31A92C7B5254D30F3F /* DaybookWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487964396A1761E931C29222 /* DaybookWidgetStore.swift */; };
 		C291C88D43B6DBB3C98B76FD /* VaultSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0CF82074C4F9B441529DCB1 /* VaultSetup.swift */; };
+		C466DC5059F80341615F8687 /* PhoneToday.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86336D0BBDDFAC322163F38 /* PhoneToday.swift */; };
 		C75A46FB72D7BA95266F6DE7 /* QwenModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66EE86124FC1EDE9E0A7D986 /* QwenModel.swift */; };
 		CAA621D5DA0FD812AA0FDFA7 /* CanvasViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA4198C78C234A76AD5BCF54 /* CanvasViews.swift */; };
 		CC7B800ADFEC3DA73C8E7A2E /* workspace.js in Resources */ = {isa = PBXBuildFile; fileRef = 9C2AA7D59D3850BC7C65900A /* workspace.js */; };
 		CCCA1A0BEF25C28AA1C174EC /* HermesRuntime in Resources */ = {isa = PBXBuildFile; fileRef = CB706D660A151A4F4AF4B264 /* HermesRuntime */; };
 		CFF16A2340C867C24E350E02 /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90F0EA4E4E254F8E553A7C5 /* Main.swift */; };
 		D1892AAD5F2EFDFCB6D7526F /* CoachDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B20657F0EE2DC6BCC0A09DA /* CoachDirectory.swift */; };
+		D2C2D8ABACCA359117F21898 /* DaybookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D2E32878015C68EF0F44D6 /* DaybookView.swift */; };
 		D4A19E8D6D4E40EA21E80C97 /* CoachChannelsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 972C941640DB4588783E2B33 /* CoachChannelsSettings.swift */; };
 		D4DF2F33E57337BD7CF74DFA /* ConnectionSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CCF8E874198256BDD0E804E /* ConnectionSummary.swift */; };
 		D4F527FACE203426EC3B6672 /* echarts.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 908A393F06291AD9995B089A /* echarts.min.js */; };
+		D4F7B5E495130DA6CEFE0479 /* FinanceAtlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2930E34B1152D2546BB7AF8 /* FinanceAtlas.swift */; };
+		D58BE9E974AA1136B2C07B86 /* echarts.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 908A393F06291AD9995B089A /* echarts.min.js */; };
 		D759712CD5B362FA0DB7A7D3 /* atlas-view.js in Resources */ = {isa = PBXBuildFile; fileRef = 760D627D06F778B2F5780646 /* atlas-view.js */; };
+		D7C4CAF23203681DC693B217 /* Trello.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA7A229F2D91FB84D418E84 /* Trello.swift */; };
 		D846B9ABD8349CC46327FA87 /* ChatGPTConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C3607EA6CE9F394ED9516D7 /* ChatGPTConnection.swift */; };
 		DEE9AAC74F95EBC5818640C4 /* ModuleHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31F40A39503E2BA512A7D73 /* ModuleHelp.swift */; };
+		DF612E37A415A40D1B4F8FE4 /* FinanceStatement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9AD842CA0CA1DA92F5E5B2 /* FinanceStatement.swift */; };
+		E0A8F2B77BFD84B3E8D67F66 /* DaybookDefinitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1377DFA02EEEC4BBF8EFD5 /* DaybookDefinitions.swift */; };
 		E527F0176EA368AC92F10ED1 /* TodayAssistantUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B7929FB4AC7F3E7921FB8F /* TodayAssistantUITests.swift */; };
 		E541643BB35D5F65D6A3C549 /* FinancePortfolioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1E04A9C79376D835151E9B /* FinancePortfolioImport.swift */; };
+		E54F82E14938AC2CD06A9CD1 /* DaybookHomeBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37A7FA57581FBFE5B871F318 /* DaybookHomeBackup.swift */; };
 		E81E08D0839BB475CEFD91CC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A3F235215D450969F13F73B /* Assets.xcassets */; };
 		E97D3AF9220D9732C04A5A76 /* ViewsSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 909732EFBFF22D28794BD773 /* ViewsSetup.swift */; };
 		EBEECB862D2087480A24643F /* PhoneSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7B709352C611A520B41D109 /* PhoneSetup.swift */; };
@@ -140,10 +204,16 @@
 		F1F0301F6007FDEFD55E4020 /* GoogleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C08BCE32A1545BE335CC7FE /* GoogleViews.swift */; };
 		F23CD8025E8C95F8A27AA365 /* AppleReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2C0EB20A43E68B07539DC0 /* AppleReminders.swift */; };
 		F25B4AE03FDC3B28E78425C5 /* AIActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADBA8E3328CF25DF4C098957 /* AIActivity.swift */; };
+		F2A41A6CE605DD68FFAF26A2 /* PhoneFinance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E5F134A9E316B09D02A9DC3 /* PhoneFinance.swift */; };
+		F308534BE64CD9D3321FF2C0 /* AIActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADBA8E3328CF25DF4C098957 /* AIActivity.swift */; };
+		F8C5CEEABBD60C2A64AF97CF /* atlas-view.js in Resources */ = {isa = PBXBuildFile; fileRef = 760D627D06F778B2F5780646 /* atlas-view.js */; };
+		F8CDB9E24574C716A4779C03 /* AppleReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2C0EB20A43E68B07539DC0 /* AppleReminders.swift */; };
+		F973C1B7839746BEFA8F7EC1 /* DaybookWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487964396A1761E931C29222 /* DaybookWidgetStore.swift */; };
 		FB7D922B1887AB2D1050EA4D /* Trello.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA7A229F2D91FB84D418E84 /* Trello.swift */; };
 		FC68DAF63210344B8ACEC7FD /* ExampleBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E2019597BFE852B6C268B0 /* ExampleBrief.swift */; };
 		FC979FD9E89C457281F8DDC0 /* GoogleConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B45313154FD8F28118ADFD7 /* GoogleConnection.swift */; };
 		FD4B874D4BFD6B0FBEA9DE3E /* CanvasConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9882612E3306A7EA7EC2A9 /* CanvasConnection.swift */; };
+		FDA98060A0ACDCE4962D6BC6 /* TimerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 882B3B509C7D7A112478E9E4 /* TimerState.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -154,6 +224,20 @@
 			remoteGlobalIDString = 7D955DD9E5580C5B48EA8329;
 			remoteInfo = Sakina;
 		};
+		8DBCAD81AF84043DA20D3CC6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 88899939C2BB8C3FE39552E4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1DB17FD41B9C6AA711AF955;
+			remoteInfo = "Sakina-iPhone";
+		};
+		AC1AA6F75D1E91AE8CC507FC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 88899939C2BB8C3FE39552E4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1114A9A834E16E4B22BCA74C;
+			remoteInfo = "DaybookWidget-Mac";
+		};
 		C1AA923F65E2B011B1B9784F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 88899939C2BB8C3FE39552E4 /* Project object */;
@@ -161,9 +245,38 @@
 			remoteGlobalIDString = 9C78A1CFAB36BE23F5EC6C0F;
 			remoteInfo = HermesMeetingWorker;
 		};
+		F7E46A2F1AFEB4D12DA0DFC8 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 88899939C2BB8C3FE39552E4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C5BB6D5A257E947F51C530C4;
+			remoteInfo = "DaybookWidget-iPhone";
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		480B0EC1388777D732A6BA51 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				962EF9BF2ED2348FA8D85A77 /* DaybookWidget-Mac.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		57A23396323F27FD06DB2274 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				3FBBEDDF136A29176CDA69F5 /* DaybookWidget-iPhone.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		64196A32B0A554830F43B83C /* CopyFiles */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -177,10 +290,14 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		04CCA28531F689DA17709EB4 /* DaybookWidget-Mac.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "DaybookWidget-Mac.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		0599CEAE0B129B25F6D3AFC9 /* PhoneWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWorkspace.swift; sourceTree = "<group>"; };
+		064975A555DAD1940F29C764 /* DaybookEditors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookEditors.swift; sourceTree = "<group>"; };
 		06C47F741314936454FF95BD /* HermesMeetingPrepUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesMeetingPrepUITests.swift; sourceTree = "<group>"; };
 		0A86576BDCD2948D9BC5F725 /* VaultTodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultTodayView.swift; sourceTree = "<group>"; };
 		0B20657F0EE2DC6BCC0A09DA /* CoachDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachDirectory.swift; sourceTree = "<group>"; };
 		0C08BCE32A1545BE335CC7FE /* GoogleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleViews.swift; sourceTree = "<group>"; };
+		0FC21AE467146542EA15ECFC /* SakinaPhone.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SakinaPhone.entitlements; sourceTree = "<group>"; };
 		14C12D0A8C2A96D57A3B09A5 /* HermesRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesRuntime.swift; sourceTree = "<group>"; };
 		16939BAD314A2C9777F634E4 /* SakinaAppTestHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SakinaAppTestHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		18D3375297B5184EE63AC902 /* FirstConnections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstConnections.swift; sourceTree = "<group>"; };
@@ -188,30 +305,43 @@
 		1B45313154FD8F28118ADFD7 /* GoogleConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleConnection.swift; sourceTree = "<group>"; };
 		1C1E04A9C79376D835151E9B /* FinancePortfolioImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinancePortfolioImport.swift; sourceTree = "<group>"; };
 		1D2EFFD46226BA97303C910A /* CanvasHermesUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasHermesUITests.swift; sourceTree = "<group>"; };
+		1D35FC416A75F88A93FB6115 /* PhoneQuotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneQuotes.swift; sourceTree = "<group>"; };
 		1D9AD842CA0CA1DA92F5E5B2 /* FinanceStatement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceStatement.swift; sourceTree = "<group>"; };
 		205EF327BFAB543170568041 /* HermesExchangeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesExchangeUITests.swift; sourceTree = "<group>"; };
+		21B51052F972D1874576FC68 /* DaybookSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookSettings.swift; sourceTree = "<group>"; };
+		21FA7C8B304A7C8DA7621FD9 /* DaybookWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookWidget.swift; sourceTree = "<group>"; };
 		253CE367A4325F67771ED1A0 /* LocalAnswer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAnswer.swift; sourceTree = "<group>"; };
 		25410B2AA34E2139390DD028 /* NewsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsViews.swift; sourceTree = "<group>"; };
 		255BBB08ACC101A1DC06AEAF /* Sakina.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sakina.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		294E69B82CBE501561BBF78C /* DaybookFolderBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookFolderBackup.swift; sourceTree = "<group>"; };
 		29E214BB14DAAE3423DCC5A8 /* CoachChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachChats.swift; sourceTree = "<group>"; };
 		2CEAC3A1826A37E3F6A1462D /* QuotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotesView.swift; sourceTree = "<group>"; };
 		30F2EC9E3F19C3C7071DAA1B /* AutomaticSummaries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomaticSummaries.swift; sourceTree = "<group>"; };
+		37A7FA57581FBFE5B871F318 /* DaybookHomeBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookHomeBackup.swift; sourceTree = "<group>"; };
 		3C3607EA6CE9F394ED9516D7 /* ChatGPTConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTConnection.swift; sourceTree = "<group>"; };
+		487964396A1761E931C29222 /* DaybookWidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookWidgetStore.swift; sourceTree = "<group>"; };
 		4AE96533A8CCFC63B439B97E /* SakinaUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SakinaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4F8BD23789AB28F4671D8EDB /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		5A3F235215D450969F13F73B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5FC2CB1065A6156C854497FB /* landscape.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = landscape.jpg; sourceTree = "<group>"; };
 		64DAC2591E0B396CDEABBE1D /* SakinaAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SakinaAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		66EE86124FC1EDE9E0A7D986 /* QwenModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenModel.swift; sourceTree = "<group>"; };
 		6718976945013D1758FB72E4 /* CoachRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachRoom.swift; sourceTree = "<group>"; };
 		67E31D18FB72E27185B6D74D /* TodayAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayAssistant.swift; sourceTree = "<group>"; };
+		68468813C4BDFEA7617BEE69 /* PhoneSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSettings.swift; sourceTree = "<group>"; };
 		68A4CFA4BBF6CE083888B794 /* Check.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Check.swift; sourceTree = "<group>"; };
 		68A5AC5B8DB67C39561C2F16 /* atlas.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = atlas.css; sourceTree = "<group>"; };
 		6FA8086661B72A189C822205 /* FinanceDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceDashboard.swift; sourceTree = "<group>"; };
 		707EB55F88F8C6B98E3D1CC2 /* TillerConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TillerConnection.swift; sourceTree = "<group>"; };
+		72D17651ACECC704359B6F28 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		72F3AD050E8420BBE936687A /* CoachAnswer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachAnswer.swift; sourceTree = "<group>"; };
 		760D627D06F778B2F5780646 /* atlas-view.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "atlas-view.js"; sourceTree = "<group>"; };
 		7613593C1FAC845FC3EFB8F6 /* RhythmStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhythmStore.swift; sourceTree = "<group>"; };
+		7A1377DFA02EEEC4BBF8EFD5 /* DaybookDefinitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookDefinitions.swift; sourceTree = "<group>"; };
 		80ABC2B35CE75709A63AEDF9 /* ModuleHelpUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleHelpUITests.swift; sourceTree = "<group>"; };
+		8144EC3BFD7EA09A69284D02 /* DaybookWidget-iPhone.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "DaybookWidget-iPhone.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		85F98112A08D7D3764BA4DE8 /* DaybookGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookGoals.swift; sourceTree = "<group>"; };
+		882B3B509C7D7A112478E9E4 /* TimerState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerState.swift; sourceTree = "<group>"; };
 		883D2EEB88DF371330152174 /* QwenDownloadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenDownloadUITests.swift; sourceTree = "<group>"; };
 		8AF02CB11AB9909306946B3A /* AppleAgenda.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAgenda.swift; sourceTree = "<group>"; };
 		8D0A5FAEBF5B6609B3C75F38 /* FinanceAtlas.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = FinanceAtlas.js; sourceTree = "<group>"; };
@@ -226,29 +356,41 @@
 		9802D7EF8B1108AF32447723 /* WelcomeAssistantUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeAssistantUITests.swift; sourceTree = "<group>"; };
 		9C2AA7D59D3850BC7C65900A /* workspace.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = workspace.js; sourceTree = "<group>"; };
 		9CCF8E874198256BDD0E804E /* ConnectionSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSummary.swift; sourceTree = "<group>"; };
+		9E5F134A9E316B09D02A9DC3 /* PhoneFinance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFinance.swift; sourceTree = "<group>"; };
+		9E90C41FE2C7A537BBDCF2F7 /* Sakina-iPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Sakina-iPhone.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B96B55A3174A3954E64E3E /* FinanceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceUITests.swift; sourceTree = "<group>"; };
+		A2354F2E0A0E8D2628CEAE18 /* MacTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTasks.swift; sourceTree = "<group>"; };
 		A6FA1EFC9DF8F3B748380E0A /* CoachChannelsSignal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachChannelsSignal.swift; sourceTree = "<group>"; };
 		A8054558F6618C9583147E2D /* HermesModules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesModules.swift; sourceTree = "<group>"; };
 		AA2F8F4B9C2E2E92363D248A /* SakinaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SakinaApp.swift; sourceTree = "<group>"; };
 		AD474BB2D314BD395291C3B8 /* HermesMeetingPrep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesMeetingPrep.swift; sourceTree = "<group>"; };
 		ADBA8E3328CF25DF4C098957 /* AIActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIActivity.swift; sourceTree = "<group>"; };
 		AF540467DE5A1E3680CBF83B /* Host.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Host.entitlements; sourceTree = "<group>"; };
+		AFE756562338C5AB9EBFEC1E /* PhoneCourses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCourses.swift; sourceTree = "<group>"; };
 		B048FAFAC1591F1F49FE7A51 /* AISetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISetup.swift; sourceTree = "<group>"; };
 		B230EBB142343F2290203B93 /* HermesMeetingWorker.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = HermesMeetingWorker.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 		B2930E34B1152D2546BB7AF8 /* FinanceAtlas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceAtlas.swift; sourceTree = "<group>"; };
 		B4080AB89D6F7AF0BEA6534E /* SakinaUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SakinaUITests.swift; sourceTree = "<group>"; };
 		B7B709352C611A520B41D109 /* PhoneSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSetup.swift; sourceTree = "<group>"; };
+		B7D2E32878015C68EF0F44D6 /* DaybookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookView.swift; sourceTree = "<group>"; };
 		BA4198C78C234A76AD5BCF54 /* CanvasViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasViews.swift; sourceTree = "<group>"; };
 		BC67B34894D2989A0AC7A3B7 /* sakina */ = {isa = PBXFileReference; lastKnownFileType = folder; name = sakina; path = .; sourceTree = SOURCE_ROOT; };
+		C061B0D9AB6086467EAC47B2 /* PhoneBoards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneBoards.swift; sourceTree = "<group>"; };
+		C0B7BB409AEC79F92790E53E /* PhoneNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNotes.swift; sourceTree = "<group>"; };
 		C0BEF4EB5D33CDB414A2048E /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		C294A7E6C6D8CD05052033AD /* HermesMeetingIPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesMeetingIPC.swift; sourceTree = "<group>"; };
+		C3A3133920010A91ACE41EF9 /* Sakina-iPhone-UITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "Sakina-iPhone-UITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C8E2019597BFE852B6C268B0 /* ExampleBrief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExampleBrief.swift; sourceTree = "<group>"; };
+		C8F041977509BA927C8B3BA3 /* SakinaPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SakinaPhoneApp.swift; sourceTree = "<group>"; };
 		CB706D660A151A4F4AF4B264 /* HermesRuntime */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HermesRuntime; path = Sources/SakinaCore/Resources/HermesRuntime; sourceTree = SOURCE_ROOT; };
 		CF2C0EB20A43E68B07539DC0 /* AppleReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleReminders.swift; sourceTree = "<group>"; };
 		CFD8D57C4E4BE571B5015953 /* RhythmScheduleUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhythmScheduleUITests.swift; sourceTree = "<group>"; };
 		D090EA86EBA5A9A500230F7F /* LocalSecrets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSecrets.swift; sourceTree = "<group>"; };
 		D0B7929FB4AC7F3E7921FB8F /* TodayAssistantUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayAssistantUITests.swift; sourceTree = "<group>"; };
 		D31F40A39503E2BA512A7D73 /* ModuleHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleHelp.swift; sourceTree = "<group>"; };
+		D59982CFD68AA899C613AA6F /* DaybookTrends.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaybookTrends.swift; sourceTree = "<group>"; };
+		D5CA4410383B724559137B88 /* PhoneWorkspaceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWorkspaceUITests.swift; sourceTree = "<group>"; };
+		DA8904E397038598B8012472 /* PhoneWorkspaceSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWorkspaceSources.swift; sourceTree = "<group>"; };
 		DF9882612E3306A7EA7EC2A9 /* CanvasConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasConnection.swift; sourceTree = "<group>"; };
 		E0CF82074C4F9B441529DCB1 /* VaultSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSetup.swift; sourceTree = "<group>"; };
 		E38BF59B942B9618C77ACB82 /* QuoteModules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteModules.swift; sourceTree = "<group>"; };
@@ -256,6 +398,7 @@
 		E5021B1A12C5AAD7568A5F83 /* AIProviderUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderUITests.swift; sourceTree = "<group>"; };
 		E5F8E6354329753DA3DC4C7B /* Sakina.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sakina.entitlements; sourceTree = "<group>"; };
 		E8083E41EC3E60247BE2FB0E /* echarts-NOTICE */ = {isa = PBXFileReference; path = "echarts-NOTICE"; sourceTree = "<group>"; };
+		E86336D0BBDDFAC322163F38 /* PhoneToday.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneToday.swift; sourceTree = "<group>"; };
 		EEDE013F052BAA661D636F35 /* FinanceAtlas.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = FinanceAtlas.html; sourceTree = "<group>"; };
 		EFE9F169B833B0A07F986ED8 /* RhythmLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhythmLifecycle.swift; sourceTree = "<group>"; };
 		F41563389E7B6EB16A14D70D /* QwenSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenSetup.swift; sourceTree = "<group>"; };
@@ -284,9 +427,26 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C31F29ADE9F5B01A5A08DE84 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5697D9AC80954EE55AEB3638 /* SakinaCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		116E887AED565F67755C9C08 /* DawnMeadow.imageset */ = {
+			isa = PBXGroup;
+			children = (
+				5FC2CB1065A6156C854497FB /* landscape.jpg */,
+			);
+			name = DawnMeadow.imageset;
+			path = Native/Assets.xcassets/DawnMeadow.imageset;
+			sourceTree = "<group>";
+		};
 		19D2A7420C94B75CC89644B3 /* AppTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -336,6 +496,7 @@
 				D31F40A39503E2BA512A7D73 /* ModuleHelp.swift */,
 				25410B2AA34E2139390DD028 /* NewsViews.swift */,
 				B7B709352C611A520B41D109 /* PhoneSetup.swift */,
+				DA8904E397038598B8012472 /* PhoneWorkspaceSources.swift */,
 				E38BF59B942B9618C77ACB82 /* QuoteModules.swift */,
 				2CEAC3A1826A37E3F6A1462D /* QuotesView.swift */,
 				66EE86124FC1EDE9E0A7D986 /* QwenModel.swift */,
@@ -386,6 +547,15 @@
 		484A453D2163B21B88B23BAE /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				7A1377DFA02EEEC4BBF8EFD5 /* DaybookDefinitions.swift */,
+				064975A555DAD1940F29C764 /* DaybookEditors.swift */,
+				294E69B82CBE501561BBF78C /* DaybookFolderBackup.swift */,
+				85F98112A08D7D3764BA4DE8 /* DaybookGoals.swift */,
+				37A7FA57581FBFE5B871F318 /* DaybookHomeBackup.swift */,
+				21B51052F972D1874576FC68 /* DaybookSettings.swift */,
+				D59982CFD68AA899C613AA6F /* DaybookTrends.swift */,
+				B7D2E32878015C68EF0F44D6 /* DaybookView.swift */,
+				487964396A1761E931C29222 /* DaybookWidgetStore.swift */,
 				C294A7E6C6D8CD05052033AD /* HermesMeetingIPC.swift */,
 			);
 			path = Shared;
@@ -394,7 +564,11 @@
 		7138DB978D217575B65C56EE /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				8144EC3BFD7EA09A69284D02 /* DaybookWidget-iPhone.appex */,
+				04CCA28531F689DA17709EB4 /* DaybookWidget-Mac.appex */,
 				B230EBB142343F2290203B93 /* HermesMeetingWorker.xpc */,
+				C3A3133920010A91ACE41EF9 /* Sakina-iPhone-UITests.xctest */,
+				9E90C41FE2C7A537BBDCF2F7 /* Sakina-iPhone.app */,
 				255BBB08ACC101A1DC06AEAF /* Sakina.app */,
 				16939BAD314A2C9777F634E4 /* SakinaAppTestHost.app */,
 				64DAC2591E0B396CDEABBE1D /* SakinaAppTests.xctest */,
@@ -411,6 +585,15 @@
 				9C2AA7D59D3850BC7C65900A /* workspace.js */,
 			);
 			path = prototype;
+			sourceTree = "<group>";
+		};
+		9CDE832E068C3CFAFBE8161F /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				D5CA4410383B724559137B88 /* PhoneWorkspaceUITests.swift */,
+			);
+			name = Tests;
+			path = iOS/Tests;
 			sourceTree = "<group>";
 		};
 		B7ED6D6DEF336FA81A974E74 /* UITests */ = {
@@ -440,15 +623,47 @@
 				CB706D660A151A4F4AF4B264 /* HermesRuntime */,
 				3D244CC29F9ADF265373AB09 /* AppChecks */,
 				19D2A7420C94B75CC89644B3 /* AppTests */,
+				116E887AED565F67755C9C08 /* DawnMeadow.imageset */,
+				C7DA5C892C00D1E0E4B2B784 /* iOS */,
 				2AC9AE97EC9F6E4EBF618D52 /* MeetingWorker */,
 				277F06C8B9B6BD3336E73241 /* Native */,
 				29440AD07B0BCD195DE9B4D2 /* Packages */,
 				88E8436EC057C144ED09A49E /* prototype */,
 				484A453D2163B21B88B23BAE /* Shared */,
+				9CDE832E068C3CFAFBE8161F /* Tests */,
 				B7ED6D6DEF336FA81A974E74 /* UITests */,
 				C84A8EA74749929556C0329F /* vendor */,
+				B955173BF56C86AD18AC0082 /* Widgets */,
 				7138DB978D217575B65C56EE /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		B955173BF56C86AD18AC0082 /* Widgets */ = {
+			isa = PBXGroup;
+			children = (
+				21FA7C8B304A7C8DA7621FD9 /* DaybookWidget.swift */,
+				882B3B509C7D7A112478E9E4 /* TimerState.swift */,
+			);
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		C7DA5C892C00D1E0E4B2B784 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				72D17651ACECC704359B6F28 /* Assets.xcassets */,
+				A2354F2E0A0E8D2628CEAE18 /* MacTasks.swift */,
+				C061B0D9AB6086467EAC47B2 /* PhoneBoards.swift */,
+				AFE756562338C5AB9EBFEC1E /* PhoneCourses.swift */,
+				9E5F134A9E316B09D02A9DC3 /* PhoneFinance.swift */,
+				C0B7BB409AEC79F92790E53E /* PhoneNotes.swift */,
+				1D35FC416A75F88A93FB6115 /* PhoneQuotes.swift */,
+				68468813C4BDFEA7617BEE69 /* PhoneSettings.swift */,
+				E86336D0BBDDFAC322163F38 /* PhoneToday.swift */,
+				0599CEAE0B129B25F6D3AFC9 /* PhoneWorkspace.swift */,
+				0FC21AE467146542EA15ECFC /* SakinaPhone.entitlements */,
+				C8F041977509BA927C8B3BA3 /* SakinaPhoneApp.swift */,
+			);
+			path = iOS;
 			sourceTree = "<group>";
 		};
 		C84A8EA74749929556C0329F /* vendor */ = {
@@ -465,6 +680,41 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		1114A9A834E16E4B22BCA74C /* DaybookWidget-Mac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BA1CB99DDDF86F61F2F8F026 /* Build configuration list for PBXNativeTarget "DaybookWidget-Mac" */;
+			buildPhases = (
+				71AD79C4365D1DF8E55FF8C6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "DaybookWidget-Mac";
+			packageProductDependencies = (
+			);
+			productName = "DaybookWidget-Mac";
+			productReference = 04CCA28531F689DA17709EB4 /* DaybookWidget-Mac.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		6EB53F69F2F2B8F622014560 /* Sakina-iPhone-UITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6A71173CA839F301766BEE98 /* Build configuration list for PBXNativeTarget "Sakina-iPhone-UITests" */;
+			buildPhases = (
+				C15EB0B8949A8A2E506D24C6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F6A7EC937029283904CC525B /* PBXTargetDependency */,
+			);
+			name = "Sakina-iPhone-UITests";
+			packageProductDependencies = (
+			);
+			productName = "Sakina-iPhone-UITests";
+			productReference = C3A3133920010A91ACE41EF9 /* Sakina-iPhone-UITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		7D955DD9E5580C5B48EA8329 /* Sakina */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6D6405990C6D7BBD03B1D58E /* Build configuration list for PBXNativeTarget "Sakina" */;
@@ -473,12 +723,14 @@
 				DD6231B5458C8E9918794B0A /* Resources */,
 				64196A32B0A554830F43B83C /* CopyFiles */,
 				5D35E90D29A47504F1B306B2 /* Frameworks */,
+				480B0EC1388777D732A6BA51 /* Embed Foundation Extensions */,
 				966A8C9226A16DA32D28B860 /* Embed the Signal messaging helper */,
 				641009B46C2963DFECD2FC26 /* Embed the offline inference engine */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C6C39A85E8DD37AF5D0917CF /* PBXTargetDependency */,
 				7C4474F90926AAF0CDE6F7FF /* PBXTargetDependency */,
 			);
 			name = Sakina;
@@ -507,6 +759,28 @@
 			productName = HermesMeetingWorker;
 			productReference = B230EBB142343F2290203B93 /* HermesMeetingWorker.xpc */;
 			productType = "com.apple.product-type.xpc-service";
+		};
+		A1DB17FD41B9C6AA711AF955 /* Sakina-iPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 270EC4AD51FDBCAD81C77276 /* Build configuration list for PBXNativeTarget "Sakina-iPhone" */;
+			buildPhases = (
+				0C663A4942ACB740A2A44E89 /* Sources */,
+				D79257702D0984C87C8BDD3B /* Resources */,
+				C31F29ADE9F5B01A5A08DE84 /* Frameworks */,
+				57A23396323F27FD06DB2274 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0C265C8D2CAB5F4ECD44DE8B /* PBXTargetDependency */,
+			);
+			name = "Sakina-iPhone";
+			packageProductDependencies = (
+				04552D64F38EA3E9D8F9B4F9 /* SakinaCore */,
+			);
+			productName = "Sakina-iPhone";
+			productReference = 9E90C41FE2C7A537BBDCF2F7 /* Sakina-iPhone.app */;
+			productType = "com.apple.product-type.application";
 		};
 		A85181E4D98FFE2876E300DA /* SakinaAppTests */ = {
 			isa = PBXNativeTarget;
@@ -563,6 +837,23 @@
 			productReference = 4AE96533A8CCFC63B439B97E /* SakinaUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		C5BB6D5A257E947F51C530C4 /* DaybookWidget-iPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7594DAE2A866A90CE4AAA3F6 /* Build configuration list for PBXNativeTarget "DaybookWidget-iPhone" */;
+			buildPhases = (
+				2F3A07389B573BE11D6CB391 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "DaybookWidget-iPhone";
+			packageProductDependencies = (
+			);
+			productName = "DaybookWidget-iPhone";
+			productReference = 8144EC3BFD7EA09A69284D02 /* DaybookWidget-iPhone.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -570,13 +861,23 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					1114A9A834E16E4B22BCA74C = {
+						ProvisioningStyle = Manual;
+					};
+					6EB53F69F2F2B8F622014560 = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = A1DB17FD41B9C6AA711AF955;
+					};
 					7D955DD9E5580C5B48EA8329 = {
 						ProvisioningStyle = Manual;
 					};
 					9C78A1CFAB36BE23F5EC6C0F = {
 						ProvisioningStyle = Manual;
+					};
+					A1DB17FD41B9C6AA711AF955 = {
+						ProvisioningStyle = Automatic;
 					};
 					A85181E4D98FFE2876E300DA = {
 						ProvisioningStyle = Manual;
@@ -587,6 +888,9 @@
 					BD2C10337DF6EE99C799BB3A = {
 						ProvisioningStyle = Manual;
 						TestTargetID = 7D955DD9E5580C5B48EA8329;
+					};
+					C5BB6D5A257E947F51C530C4 = {
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -607,7 +911,11 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				A1DB17FD41B9C6AA711AF955 /* Sakina-iPhone */,
+				6EB53F69F2F2B8F622014560 /* Sakina-iPhone-UITests */,
 				7D955DD9E5580C5B48EA8329 /* Sakina */,
+				C5BB6D5A257E947F51C530C4 /* DaybookWidget-iPhone */,
+				1114A9A834E16E4B22BCA74C /* DaybookWidget-Mac */,
 				9C78A1CFAB36BE23F5EC6C0F /* HermesMeetingWorker */,
 				B1682F4C58174B7955F4DFAA /* SakinaAppTestHost */,
 				A85181E4D98FFE2876E300DA /* SakinaAppTests */,
@@ -630,6 +938,23 @@
 			buildActionMask = 2147483647;
 			files = (
 				6B9AF06919B6BF5D0D272AC6 /* Host.entitlements in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D79257702D0984C87C8BDD3B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				85C2C2DC0E089C613F93226D /* Assets.xcassets in Resources */,
+				9D93ECF44DA993A27771173D /* FinanceAtlas.html in Resources */,
+				9383EBAE254BA551A358AF2B /* FinanceAtlas.js in Resources */,
+				F8C5CEEABBD60C2A64AF97CF /* atlas-view.js in Resources */,
+				C072D9CC514DD258C2C65AA5 /* atlas.css in Resources */,
+				962659EDB4F60A7D595CF9B6 /* echarts-LICENSE in Resources */,
+				6AD9942E61C43E7A5F030201 /* echarts-NOTICE in Resources */,
+				D58BE9E974AA1136B2C07B86 /* echarts.min.js in Resources */,
+				3C8ACAD7F811E1AE04F24EAC /* landscape.jpg in Resources */,
+				6E8E1270EC48468B21590908 /* workspace.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -720,6 +1045,52 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		0C663A4942ACB740A2A44E89 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F308534BE64CD9D3321FF2C0 /* AIActivity.swift in Sources */,
+				24BF513F1507CE06BC9CF7AC /* AppleAgenda.swift in Sources */,
+				F8CDB9E24574C716A4779C03 /* AppleReminders.swift in Sources */,
+				144CCB326FBE1BC0739C401A /* CanvasConnection.swift in Sources */,
+				E0A8F2B77BFD84B3E8D67F66 /* DaybookDefinitions.swift in Sources */,
+				335AFB266C9DD2E4DCEB8C39 /* DaybookEditors.swift in Sources */,
+				21FC6C8361F99B3BD40E775D /* DaybookFolderBackup.swift in Sources */,
+				9B058B8706B28CCF648597E8 /* DaybookGoals.swift in Sources */,
+				E54F82E14938AC2CD06A9CD1 /* DaybookHomeBackup.swift in Sources */,
+				24FCE9F8514BCF451A5B4376 /* DaybookSettings.swift in Sources */,
+				583EDE4576CC8BC660255489 /* DaybookTrends.swift in Sources */,
+				9F3A3236720CFC473F1B82C3 /* DaybookView.swift in Sources */,
+				C2537C31A92C7B5254D30F3F /* DaybookWidgetStore.swift in Sources */,
+				D4F7B5E495130DA6CEFE0479 /* FinanceAtlas.swift in Sources */,
+				5855F993E278B8917F76DA72 /* FinanceDashboard.swift in Sources */,
+				DF612E37A415A40D1B4F8FE4 /* FinanceStatement.swift in Sources */,
+				32F1451CF256F92BC9E6CCEC /* LocalSecrets.swift in Sources */,
+				9B7B018A484A701A149D8183 /* MacTasks.swift in Sources */,
+				BA97B6812FEE72948B6CDB25 /* NewsViews.swift in Sources */,
+				2331C32BF45D26B6599180F2 /* PhoneBoards.swift in Sources */,
+				84152C78ADE9A9525B708634 /* PhoneCourses.swift in Sources */,
+				F2A41A6CE605DD68FFAF26A2 /* PhoneFinance.swift in Sources */,
+				12E7A41932F5A93B4F10109B /* PhoneNotes.swift in Sources */,
+				ACBEC50993B7D01A162B1BE8 /* PhoneQuotes.swift in Sources */,
+				6A31C9233876386A50002DB5 /* PhoneSettings.swift in Sources */,
+				C466DC5059F80341615F8687 /* PhoneToday.swift in Sources */,
+				67BA0A0EF046B7C0A5C0DD71 /* PhoneWorkspace.swift in Sources */,
+				34F6CE237FBF74F3666A6A1C /* SakinaPhoneApp.swift in Sources */,
+				39C508E389F96638E43BB582 /* TimerState.swift in Sources */,
+				D7C4CAF23203681DC693B217 /* Trello.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2F3A07389B573BE11D6CB391 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				92C18158A2014BBD48EC458C /* DaybookWidget.swift in Sources */,
+				B88E1DF2E1C1405FB0189C9F /* TimerState.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3AB2670816D2ACF4EBC54D7B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -734,6 +1105,15 @@
 			files = (
 				B0FCF14DAD76B398A2B3F8C0 /* HermesMeetingIPC.swift in Sources */,
 				1D86449FD0C131C697F828F1 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		71AD79C4365D1DF8E55FF8C6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4E0C61CE8566711DAB9D4E4F /* DaybookWidget.swift in Sources */,
+				2DAB8FE235CE903266EBE50E /* TimerState.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -759,6 +1139,15 @@
 				D1892AAD5F2EFDFCB6D7526F /* CoachDirectory.swift in Sources */,
 				8B1F5515160203FC84135696 /* CoachRoom.swift in Sources */,
 				D4DF2F33E57337BD7CF74DFA /* ConnectionSummary.swift in Sources */,
+				2C1450E7375886961A819677 /* DaybookDefinitions.swift in Sources */,
+				910E0362B73A8F9C8DA84AD6 /* DaybookEditors.swift in Sources */,
+				75AB11C6A23589F379768D6B /* DaybookFolderBackup.swift in Sources */,
+				2A147DB700604497619204C6 /* DaybookGoals.swift in Sources */,
+				4F6F4E90BB58102DA5CD21C7 /* DaybookHomeBackup.swift in Sources */,
+				1BE0CE6717AE7E6102A294E3 /* DaybookSettings.swift in Sources */,
+				B7E6641B35E72C88E8E1C3C2 /* DaybookTrends.swift in Sources */,
+				B131A2A8DF1812C15D170B30 /* DaybookView.swift in Sources */,
+				F973C1B7839746BEFA8F7EC1 /* DaybookWidgetStore.swift in Sources */,
 				FC68DAF63210344B8ACEC7FD /* ExampleBrief.swift in Sources */,
 				15DA9447CA2C20F03A0E1FA4 /* FinanceAtlas.swift in Sources */,
 				A9B871111E76A138E7122362 /* FinanceDashboard.swift in Sources */,
@@ -779,6 +1168,7 @@
 				5776E529B16CA73397D4D66F /* ModuleHelp.swift in Sources */,
 				7FCE24A56390525A04A2CC9F /* NewsViews.swift in Sources */,
 				5675BFDF41AC31EFB675ABA4 /* PhoneSetup.swift in Sources */,
+				8558AA671E734A2667A0C490 /* PhoneWorkspaceSources.swift in Sources */,
 				4C49BA98E9AAFC54402EC8F2 /* QuoteModules.swift in Sources */,
 				BA03F1D6ECA70962842A317E /* QuotesView.swift in Sources */,
 				659559F0473238CD1E769BF4 /* QwenModel.swift in Sources */,
@@ -788,6 +1178,7 @@
 				7D8EBB9B3C95A16DA0537748 /* RhythmStore.swift in Sources */,
 				7ECC9E271E0E58BD71EEEC7A /* SakinaApp.swift in Sources */,
 				86081E1127452A14AA1074F8 /* TillerConnection.swift in Sources */,
+				FDA98060A0ACDCE4962D6BC6 /* TimerState.swift in Sources */,
 				15C712A975DF6F72FABC2CF5 /* TodayAssistant.swift in Sources */,
 				0B868C57D19A2C9130D40E53 /* Trello.swift in Sources */,
 				C291C88D43B6DBB3C98B76FD /* VaultSetup.swift in Sources */,
@@ -819,6 +1210,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C15EB0B8949A8A2E506D24C6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6E826CF33EB67AAE6765975C /* PhoneWorkspaceUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FAA20BA8A79231457ADE6F50 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -840,6 +1239,15 @@
 				EEB94E78A5E5AB0A9B364272 /* CoachDirectory.swift in Sources */,
 				B2838DA9979265542502507F /* CoachRoom.swift in Sources */,
 				22525077B9A20F967688DBA0 /* ConnectionSummary.swift in Sources */,
+				A29212E7D9740D436DD43162 /* DaybookDefinitions.swift in Sources */,
+				49CBA095F1E86589FFB31834 /* DaybookEditors.swift in Sources */,
+				AFB13815489DB2C1C680952A /* DaybookFolderBackup.swift in Sources */,
+				A24C8A292B7B5269D17B9A7D /* DaybookGoals.swift in Sources */,
+				1ACBD5FE188C7FB503292B7F /* DaybookHomeBackup.swift in Sources */,
+				1521A0072A73FD9B90491442 /* DaybookSettings.swift in Sources */,
+				548F1136456CE2E4DF8D1CB2 /* DaybookTrends.swift in Sources */,
+				D2C2D8ABACCA359117F21898 /* DaybookView.swift in Sources */,
+				066ED2DEA542D076186C4BA6 /* DaybookWidgetStore.swift in Sources */,
 				B997EB037F012460CB7869C8 /* ExampleBrief.swift in Sources */,
 				B97F9D0DF23CC1CCCE49AC71 /* FinanceAtlas.swift in Sources */,
 				21DCB5825A66EDE422FAE03C /* FinanceDashboard.swift in Sources */,
@@ -859,6 +1267,7 @@
 				DEE9AAC74F95EBC5818640C4 /* ModuleHelp.swift in Sources */,
 				AA910F9FE3F7161339114322 /* NewsViews.swift in Sources */,
 				EBEECB862D2087480A24643F /* PhoneSetup.swift in Sources */,
+				BADA33E8B8DD2A1017793A21 /* PhoneWorkspaceSources.swift in Sources */,
 				2FD676FA2C2C562605971AC5 /* QuoteModules.swift in Sources */,
 				84D6E533B97C067B54523B37 /* QuotesView.swift in Sources */,
 				C75A46FB72D7BA95266F6DE7 /* QwenModel.swift in Sources */,
@@ -868,6 +1277,7 @@
 				BDEF633CC816ABC843A8F7DE /* RhythmStore.swift in Sources */,
 				A06E4880388CCDDD34D295BF /* SakinaApp.swift in Sources */,
 				23D6F92C8CE55A9A0628D2EC /* TillerConnection.swift in Sources */,
+				86C45D930023644941B9B7D6 /* TimerState.swift in Sources */,
 				BC95EBE7C03D96B50C48CFFD /* TodayAssistant.swift in Sources */,
 				FB7D922B1887AB2D1050EA4D /* Trello.swift in Sources */,
 				B658274F57C7AE9069AB1EBF /* VaultSetup.swift in Sources */,
@@ -881,6 +1291,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0C265C8D2CAB5F4ECD44DE8B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C5BB6D5A257E947F51C530C4 /* DaybookWidget-iPhone */;
+			targetProxy = F7E46A2F1AFEB4D12DA0DFC8 /* PBXContainerItemProxy */;
+		};
 		7C4474F90926AAF0CDE6F7FF /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 9C78A1CFAB36BE23F5EC6C0F /* HermesMeetingWorker */;
@@ -890,6 +1305,16 @@
 			isa = PBXTargetDependency;
 			target = 7D955DD9E5580C5B48EA8329 /* Sakina */;
 			targetProxy = 5708C436D18EE88CF4158933 /* PBXContainerItemProxy */;
+		};
+		C6C39A85E8DD37AF5D0917CF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1114A9A834E16E4B22BCA74C /* DaybookWidget-Mac */;
+			targetProxy = AC1AA6F75D1E91AE8CC507FC /* PBXContainerItemProxy */;
+		};
+		F6A7EC937029283904CC525B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1DB17FD41B9C6AA711AF955 /* Sakina-iPhone */;
+			targetProxy = 8DBCAD81AF84043DA20D3CC6 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -909,6 +1334,36 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "org.sakina.workspace.hermes-meeting";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
+			};
+			name = UITesting;
+		};
+		13DA3DDCC7BE7CFA36A50F1C /* UITesting */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = iOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Sakina;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Read today’s events to prepare your brief and find time for your plan.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Show incomplete reminders from the list you select in your daily plan.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = UITesting;
 		};
@@ -988,6 +1443,48 @@
 			};
 			name = Release;
 		};
+		3317737CA9013668919471EE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = "Sakina-iPhone";
+			};
+			name = Debug;
+		};
+		42F02771D754E3AC73CC7A00 /* UITesting */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "$(SAKINA_WIDGET_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SAKINA_PREVIEW_APP_ID).timer";
+				SAKINA_PREVIEW_APP_ID = org.sakina.workspace;
+				SAKINA_WIDGET_ENTITLEMENTS = Widgets/Mac.entitlements;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = UITesting;
+		};
 		480FA61F6743D1620164522F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1040,12 +1537,34 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
+		};
+		5B9D137C1B80A57A523E9F03 /* UITesting */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/SakinaPhone.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone.timer;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = UITesting;
 		};
 		623BDE7C618F13483769FEC2 /* UITesting */ = {
 			isa = XCBuildConfiguration;
@@ -1106,7 +1625,6 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -1145,13 +1663,56 @@
 			};
 			name = Debug;
 		};
+		728113132F58432F7D50353B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/SakinaPhone.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone.timer;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		74CA80CBECAB8595C67BB605 /* UITesting */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = "Sakina-iPhone";
+			};
+			name = UITesting;
+		};
 		7DDEFE483166DF3A3A86AB3A /* UITesting */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SAKINA_APP_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Show today’s events from Apple Calendar on your Mac when you connect the calendar module.";
@@ -1160,7 +1721,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.64;
+				MARKETING_VERSION = 0.65;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(SAKINA_TEST_APP_ID)";
 				SAKINA_APP_ENTITLEMENTS = Native/Sakina.entitlements;
 				SAKINA_TEST_APP_ID = org.sakina.workspace.testing;
@@ -1246,7 +1807,6 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -1274,6 +1834,36 @@
 			};
 			name = Release;
 		};
+		8EAAA6AB1BDC1CDA96F78DA1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = iOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Sakina;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Read today’s events to prepare your brief and find time for your plan.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Show incomplete reminders from the list you select in your daily plan.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		972F47FF84BBCB490C4880FA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1292,13 +1882,55 @@
 			};
 			name = Debug;
 		};
+		9A20E30C439E6FF734C8DD1C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = "Sakina-iPhone";
+			};
+			name = Release;
+		};
+		9E6B1A6FD071080BC3B088DE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "$(SAKINA_WIDGET_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SAKINA_PREVIEW_APP_ID).timer";
+				SAKINA_PREVIEW_APP_ID = org.sakina.workspace;
+				SAKINA_WIDGET_ENTITLEMENTS = Widgets/Mac.entitlements;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
 		BDDE2C3A371C622CC26C0E89 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SAKINA_APP_ENTITLEMENTS)";
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Show today’s events from Apple Calendar on your Mac when you connect the calendar module.";
@@ -1307,10 +1939,40 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.64;
+				MARKETING_VERSION = 0.65;
 				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace;
 				SAKINA_APP_ENTITLEMENTS = Native/Sakina.entitlements;
 				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		C21F51A41F87D9E08E3D09DF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = iOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Sakina;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Read today’s events to prepare your brief and find time for your plan.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Show incomplete reminders from the list you select in your daily plan.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -1339,7 +2001,7 @@
 				CODE_SIGN_ENTITLEMENTS = "$(SAKINA_APP_ENTITLEMENTS)";
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Show today’s events from Apple Calendar on your Mac when you connect the calendar module.";
@@ -1348,11 +2010,56 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.64;
+				MARKETING_VERSION = 0.65;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(SAKINA_PREVIEW_APP_ID)";
 				SAKINA_APP_ENTITLEMENTS = Native/Sakina.entitlements;
 				SAKINA_PREVIEW_APP_ID = org.sakina.workspace;
 				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		EBBDA897557EFE87F5025943 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "$(SAKINA_WIDGET_ENTITLEMENTS)";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SAKINA_PREVIEW_APP_ID).timer";
+				SAKINA_PREVIEW_APP_ID = org.sakina.workspace;
+				SAKINA_WIDGET_ENTITLEMENTS = Widgets/Mac.entitlements;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		FB9F6F81DC4C2F77A3430284 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iOS/SakinaPhone.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Widgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.65;
+				PRODUCT_BUNDLE_IDENTIFIER = org.sakina.workspace.iphone.timer;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -1397,6 +2104,26 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		270EC4AD51FDBCAD81C77276 /* Build configuration list for PBXNativeTarget "Sakina-iPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C21F51A41F87D9E08E3D09DF /* Debug */,
+				8EAAA6AB1BDC1CDA96F78DA1 /* Release */,
+				13DA3DDCC7BE7CFA36A50F1C /* UITesting */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6A71173CA839F301766BEE98 /* Build configuration list for PBXNativeTarget "Sakina-iPhone-UITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3317737CA9013668919471EE /* Debug */,
+				9A20E30C439E6FF734C8DD1C /* Release */,
+				74CA80CBECAB8595C67BB605 /* UITesting */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		6D6405990C6D7BBD03B1D58E /* Build configuration list for PBXNativeTarget "Sakina" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1413,6 +2140,26 @@
 				6A2BF965BAC9FCFC6AF77B2F /* Debug */,
 				1E6B4F64BCCA5B7FB057A096 /* Release */,
 				680D82546F822037AB21CFE5 /* UITesting */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7594DAE2A866A90CE4AAA3F6 /* Build configuration list for PBXNativeTarget "DaybookWidget-iPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				728113132F58432F7D50353B /* Debug */,
+				FB9F6F81DC4C2F77A3430284 /* Release */,
+				5B9D137C1B80A57A523E9F03 /* UITesting */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BA1CB99DDDF86F61F2F8F026 /* Build configuration list for PBXNativeTarget "DaybookWidget-Mac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9E6B1A6FD071080BC3B088DE /* Debug */,
+				EBBDA897557EFE87F5025943 /* Release */,
+				42F02771D754E3AC73CC7A00 /* UITesting */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -1447,6 +2194,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		04552D64F38EA3E9D8F9B4F9 /* SakinaCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SakinaCore;
+		};
 		6B1A7AC66505FEB1DB18F5E7 /* SakinaCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SakinaCore;

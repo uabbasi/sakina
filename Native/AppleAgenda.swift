@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import EventKit
 import SakinaCore
 import SwiftUI
@@ -128,6 +130,7 @@ final class AppleAgenda: ObservableObject {
     }
 }
 
+#if os(macOS)
 struct AppleAgendaSetup: View {
     @ObservedObject var agenda: AppleAgenda
     @EnvironmentObject private var summaries: ConnectionSummaryStore
@@ -156,3 +159,4 @@ struct AppleAgendaSetup: View {
         }
     }
 }
+#endif

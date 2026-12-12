@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 final class CanvasConnection: ObservableObject {
+    private(set) var connectionScope = UUID()
     @Published private(set) var connected: Bool
     @Published private(set) var courses: [CanvasCourse] = []
     @Published private(set) var selectedCourse: CanvasCourse?
@@ -55,6 +56,7 @@ final class CanvasConnection: ObservableObject {
     }
 
     func disconnect() {
+        connectionScope = UUID()
         loading?.cancel()
         loading = nil
         requestID = UUID()

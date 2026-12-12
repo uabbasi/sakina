@@ -1,0 +1,501 @@
+{
+ "schemaVersion": 4,
+ "exportedAtEpochMillis": 1791234567000,
+ "appVersion": "1.4.0 (7)",
+ "platform": "android",
+ "device": "Pixel 10 Pro",
+ "settings": {
+  "defaultPlanId": "16_8",
+  "customFastingMinutes": 960,
+  "weightUnit": "lb",
+  "targetWeightKg": 77.1,
+  "fastStartMinute": 1200,
+  "fastDays": [
+   "MONDAY",
+   "TUESDAY",
+   "WEDNESDAY",
+   "THURSDAY",
+   "FRIDAY",
+   "SATURDAY",
+   "SUNDAY"
+  ],
+  "nudgeLastMeal": true,
+  "nudgeBegin": true,
+  "nudgeGoal": true,
+  "scheduleSet": true,
+  "moodEnabled": true,
+  "moodPalette": "mist",
+  "showGroups": true,
+  "activitySort": "yours",
+  "checkInMinute": 1260,
+  "checkInDays": [
+   "MONDAY",
+   "TUESDAY",
+   "WEDNESDAY",
+   "THURSDAY",
+   "FRIDAY",
+   "SATURDAY",
+   "SUNDAY"
+  ],
+  "checkInOn": false,
+  "daylioExportDate": "2026-10-11",
+  "daylioImportedAt": 1790000000000
+ },
+ "sessions": [
+  {
+   "planId": "16_8",
+   "planName": "16:8",
+   "targetSeconds": 57600,
+   "startEpochMillis": 1789959600000,
+   "endEpochMillis": 1790019720000,
+   "createdEpochMillis": 1789959600000,
+   "updatedEpochMillis": 1790019720000
+  },
+  {
+   "planId": "18_6",
+   "planName": "18:6",
+   "targetSeconds": 64800,
+   "startEpochMillis": 1790479800000,
+   "endEpochMillis": null,
+   "createdEpochMillis": 1790479800000,
+   "updatedEpochMillis": 1790479800000
+  }
+ ],
+ "weights": [
+  {
+   "weightKg": 81.6,
+   "recordedEpochMillis": 1790003400000,
+   "createdEpochMillis": 1790003400000
+  }
+ ],
+ "mood": {
+  "moods": [
+   {
+    "uid": "mood-5",
+    "level": 5,
+    "name": "rad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-4",
+    "level": 4,
+    "name": "good",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-3",
+    "level": 3,
+    "name": "meh",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-2",
+    "level": 2,
+    "name": "bad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-1",
+    "level": 1,
+    "name": "awful",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mcalm4kq7z2a",
+    "level": 4,
+    "name": "calm",
+    "icon": "🌿",
+    "isDefault": false,
+    "archived": false,
+    "order": 1,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   }
+  ],
+  "groups": [
+   {
+    "uid": "gfeel2kq7m3a",
+    "name": "Feelings",
+    "order": 0,
+    "expanded": true,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "ghobby4kq7za",
+    "name": "Hobbies",
+    "order": 1,
+    "expanded": true,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "gold3xq5kz2b",
+    "name": "Retired",
+    "order": 2,
+    "expanded": false,
+    "archived": true,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   }
+  ],
+  "activities": [
+   {
+    "uid": "agrate2kq7ma",
+    "name": "grateful",
+    "groupUid": "gfeel2kq7m3a",
+    "icon": "favorite",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "atired3kq7mb",
+    "name": "tired",
+    "groupUid": "gfeel2kq7m3a",
+    "icon": "bedtime",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "awstrs4kq7mc",
+    "name": "work stress",
+    "groupUid": "gfeel2kq7m3a",
+    "icon": "",
+    "order": 2,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "awalk3kq7mhz",
+    "name": "walk",
+    "groupUid": "gfeel2kq7m3a",
+    "icon": "directions_walk",
+    "order": 3,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "aread5kq7mdz",
+    "name": "reading",
+    "groupUid": "ghobby4kq7za",
+    "icon": "menu_book",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "arandd6kq7me",
+    "name": "R&D",
+    "groupUid": "ghobby4kq7za",
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "afam7kq2mfza",
+    "name": "family <3",
+    "groupUid": "ghobby4kq7za",
+    "icon": "family_restroom",
+    "order": 2,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "awalk2kq7mgz",
+    "name": "walk",
+    "groupUid": "ghobby4kq7za",
+    "icon": "directions_walk",
+    "order": 3,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "aold4kq7mjzz",
+    "name": "old hobby",
+    "groupUid": "gold3xq5kz2b",
+    "icon": "",
+    "order": 0,
+    "archived": true,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   }
+  ],
+  "scales": [
+   {
+    "uid": "senrg2kq7maz",
+    "name": "Energy",
+    "type": "text",
+    "steps": [
+     "Drained",
+     "Low",
+     "OK",
+     "Good",
+     "Full"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "sfood3kq7mbz",
+    "name": "Food Healthiness",
+    "type": "text",
+    "steps": [
+     "Unhealthy",
+     "Poor",
+     "Mixed",
+     "Healthy",
+     "Great"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "sstrs4kq7mcz",
+    "name": "Stress",
+    "type": "number",
+    "min": 1,
+    "max": 10,
+    "unit": "points",
+    "metric": "average",
+    "higherIsBetter": false,
+    "icon": "",
+    "order": 2,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "swatr5kq7mdz",
+    "name": "Water",
+    "type": "number",
+    "min": 1,
+    "max": 12,
+    "unit": "",
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 3,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   },
+   {
+    "uid": "sslep6kq7mez",
+    "name": "Sleep time",
+    "type": "time",
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 4,
+    "archived": false,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   }
+  ],
+  "goals": [
+   {
+    "uid": "goalr2kq7maz",
+    "activityUid": "aread5kq7mdz",
+    "name": "",
+    "repeat": "weekly",
+    "weekdays": [],
+    "times": 5,
+    "startDate": "2026-09-01",
+    "endDate": null,
+    "note": "Most evenings.",
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 1789000000000,
+    "updatedEpochMillis": 1789000000000
+   }
+  ],
+  "entries": [
+   {
+    "uid": "ea2kq7m2zaaa",
+    "date": "2026-10-11",
+    "minuteOfDay": 1301,
+    "moodUid": "mood-4",
+    "activityUids": [
+     "awalk2kq7mgz",
+     "aread5kq7mdz",
+     "agrate2kq7ma",
+     "awstrs4kq7mc",
+     "awalk3kq7mhz",
+     "arandd6kq7me",
+     "afam7kq2mfza"
+    ],
+    "scaleValues": {
+     "senrg2kq7maz": 3,
+     "sfood3kq7mbz": 4,
+     "sstrs4kq7mcz": 5,
+     "swatr5kq7mdz": 6,
+     "sslep6kq7mez": 450
+    },
+    "noteTitle": "A \"quiet\" evening",
+    "noteHtml": "Walked after dinner.<br>Tea & cake &lt;3\nEarly night.",
+    "favorite": true,
+    "source": "daybook",
+    "importedEpochMillis": null,
+    "createdEpochMillis": 1791234500000,
+    "updatedEpochMillis": 1791234500000
+   },
+   {
+    "uid": "eb2kq7m2zaab",
+    "date": "2026-10-11",
+    "minuteOfDay": 485,
+    "moodUid": "mcalm4kq7z2a",
+    "activityUids": [
+     "agrate2kq7ma",
+     "anone2kq7mzz"
+    ],
+    "scaleValues": {
+     "senrg2kq7maz": 5,
+     "sstrs4kq7mcz": 0
+    },
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daybook",
+    "importedEpochMillis": null,
+    "createdEpochMillis": 1791184500000,
+    "updatedEpochMillis": 1791184500000
+   },
+   {
+    "uid": "ec2kq7m2zaac",
+    "date": "2026-10-10",
+    "minuteOfDay": 5,
+    "moodUid": "mood-2",
+    "activityUids": [
+     "atired3kq7mb"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "Couldn't sleep.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "ed2kq7m2zaad",
+    "date": "2026-10-10",
+    "minuteOfDay": 5,
+    "moodUid": "mood-1",
+    "activityUids": [
+     "atired3kq7mb",
+     "awstrs4kq7mc"
+    ],
+    "scaleValues": {
+     "sstrs4kq7mcz": 8
+    },
+    "noteTitle": "",
+    "noteHtml": "Still up.",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000001,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "ee2kq7m2zaae",
+    "date": "2026-10-09",
+    "minuteOfDay": 750,
+    "moodUid": "mood-5",
+    "activityUids": [
+     "aold4kq7mjzz"
+    ],
+    "scaleValues": {
+     "senrg2kq7maz": 4
+    },
+    "noteTitle": "",
+    "noteHtml": "<div><b>Lunch</b> outside.</div><ol><li>one</li><li>two</li></ol>Tea&nbsp;time &amp; more, a pause 🌙 الحمد لله",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "ef2kq7m2zaaf",
+    "date": "2026-10-09",
+    "minuteOfDay": 1320,
+    "moodUid": "mood-3",
+    "activityUids": [],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daybook",
+    "importedEpochMillis": null,
+    "createdEpochMillis": 1791034500000,
+    "updatedEpochMillis": 1791034500000
+   },
+   {
+    "uid": "eg2kq7m2zaag",
+    "date": "2026-10-08",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-9",
+    "activityUids": [
+     "aread5kq7mdz"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daybook",
+    "importedEpochMillis": null,
+    "createdEpochMillis": 1790934500000,
+    "updatedEpochMillis": 1790934500000
+   }
+  ]
+ }
+}

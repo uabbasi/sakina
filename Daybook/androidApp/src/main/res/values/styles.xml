@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.MyFastingApp" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/still_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/still_surface</item>
+        <item name="android:statusBarColor">@color/still_surface</item>
+        <item name="android:colorAccent">@color/still_accent</item>
+    </style>
+</resources>

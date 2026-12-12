@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SakinaCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -37,6 +39,7 @@ enum FinanceLocalStore {
     }
 }
 
+#if os(macOS)
 @MainActor enum FinanceFile {
     static func choose(prompt: String) -> URL? {
         let panel = NSOpenPanel()
@@ -118,3 +121,4 @@ struct FinanceStatementView: View {
         }
     }
 }
+#endif

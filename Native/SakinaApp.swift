@@ -15,6 +15,7 @@ struct SakinaApp: App {
     @StateObject private var trello = TrelloConnection()
     @StateObject private var tiller = TillerConnection()
     @Environment(\.scenePhase) private var phase
+    @AppStorage("daybook.menuBar") private var showDaybookTimer = false
 
     var body: some Scene {
         Window("Sakina", id: "main") {
@@ -37,6 +38,10 @@ struct SakinaApp: App {
             }
         }
 
+        MenuBarExtra("Daybook timer", systemImage: "timer", isInserted: $showDaybookTimer) {
+            DaybookMenuTimer()
+        }
+
         Window("Module help", id: "module-help") {
             ModuleHelpView()
                 .environmentObject(model).environmentObject(google).environmentObject(tiller).environmentObject(trello)
@@ -49,3 +54,25 @@ struct SakinaApp: App {
 }
 
 extension Notification.Name { static let sakinaSettings = Notification.Name("sakina.openSettings") }
+
+private struct DaybookMenuTimer: View {
+    @ObservedObject private var store = DaybookStore.shared
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        if let fast = store.journal.activeFast {
+            let start = Date(timeIntervalSince1970: Double(fast.startEpochMillis) / 1000)
+            Text("Started " + start.formatted(date: .abbreviated, time: .shortened))
+            Text("Goal " + start.addingTimeInterval(Double(fast.targetSeconds)).formatted(date: .abbreviated, time: .shortened))
+        } else {
+            Text("No fast running")
+            Button("Start " + store.journal.settings.plan.label) { store.change { try $0.startFast() } }
+        }
+        Button("Open Daybook") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .sakinaDaybook, object: nil) }
+        }
+    }
+}
+
+extension Notification.Name { static let sakinaDaybook = Notification.Name("sakina.openDaybook") }

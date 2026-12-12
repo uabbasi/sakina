@@ -72,6 +72,14 @@ public actor Workspace: TodayService {
         try files().prepPassages(for: eventTitle)
     }
 
+    public nonisolated func readNote(_ url: URL) async throws -> String {
+        try files().readNote(url)
+    }
+
+    public func createNote(title: String, body: String) throws {
+        try files().createNote(title: title, body: body)
+    }
+
     public nonisolated func recentNotes() async throws -> [RecentVaultNote] {
         try files().recentNotes()
     }

@@ -1,0 +1,128 @@
+<!-- The mood half of the Daybook widget and all of the mood widget (WidgetComposer): "How's your day" with the five
+     faces, or today's face with "good · 9:41 PM" and a plus, or one quiet button, depending on the room. Every tap is
+     at least 48 dp high. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mood_block"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/mood_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="@string/mood_widget_label"
+        android:textAllCaps="true"
+        android:textColor="@color/still_muted"
+        android:textSize="10sp" />
+
+    <!-- Today has no entry: the five faces, rad first (widget_mood_face, added in code). -->
+    <LinearLayout
+        android:id="@+id/mood_faces"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal" />
+
+    <!-- Today has an entry: its face and "good · 9:41 PM" (opens today's entries), then the plus. -->
+    <LinearLayout
+        android:id="@+id/mood_summary_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/mood_summary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/mood_summary_face"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:importantForAccessibility="no" />
+
+            <!-- The level's name leads (medium), the time follows smaller and muted (spans set in code). -->
+            <TextView
+                android:id="@+id/mood_summary_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum"
+                android:importantForAccessibility="no"
+                android:maxLines="1"
+                android:textColor="@color/still_ink"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <!-- The quiet action: the orange plus, the only orange here, then (when there's room) its label. -->
+        <TextView
+            android:id="@+id/mood_add"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:drawableStart="@drawable/widget_mood_plus"
+            android:drawablePadding="6dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center_vertical"
+            android:letterSpacing="0.1"
+            android:maxLines="1"
+            android:minHeight="48dp"
+            android:minWidth="48dp"
+            android:paddingHorizontal="10dp"
+            android:text="@string/mood_widget_add_another"
+            android:textColor="@color/still_muted"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- One button for a small widget: the plus and "Mood", or today's face and its name. -->
+    <LinearLayout
+        android:id="@+id/mood_button"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp">
+
+        <ImageView
+            android:id="@+id/mood_button_face"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:id="@+id/mood_button_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:drawablePadding="6dp"
+            android:fontFamily="sans-serif-medium"
+            android:importantForAccessibility="no"
+            android:maxLines="1"
+            android:textColor="@color/still_ink"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Mood is switched off in Daybook (the mood widget only): one quiet line, nothing to tap. -->
+    <TextView
+        android:id="@+id/mood_off"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="48dp"
+        android:text="@string/mood_widget_off"
+        android:textColor="@color/still_muted"
+        android:textSize="13sp" />
+</LinearLayout>

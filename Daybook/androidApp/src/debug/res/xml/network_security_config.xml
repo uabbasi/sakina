@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- .dev only: plain HTTP to a test receiver on the desktop importer, reached through `adb reverse tcp:8787 tcp:8787`.
+     Release has no network config, so it allows no cleartext at all. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

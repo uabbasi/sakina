@@ -1,0 +1,190 @@
+{
+ "schemaVersion": 4,
+ "exportedAtEpochMillis": 1790000000000,
+ "sessions": [],
+ "weights": [],
+ "mood": {
+  "moods": [
+   {
+    "uid": "mood-5",
+    "level": 5,
+    "name": "rad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-4",
+    "level": 4,
+    "name": "good",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-3",
+    "level": 3,
+    "name": "meh",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-2",
+    "level": 2,
+    "name": "bad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-1",
+    "level": 1,
+    "name": "awful",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   }
+  ],
+  "groups": [
+   {
+    "uid": "3xpqhubbdkxw",
+    "name": "Other",
+    "order": 0,
+    "expanded": true,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "activities": [
+   {
+    "uid": "clb4goozhh7p",
+    "name": "reading",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "ftaze3tx3gtl",
+    "name": "walk",
+    "groupUid": "3xpqhubbdkxw",
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "scales": [
+   {
+    "uid": "y32fldfqkuxb",
+    "name": "Energy",
+    "type": "text",
+    "steps": [
+     "unnamed",
+     "unnamed",
+     "OK",
+     "unnamed",
+     "unnamed"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "inqg4ikd45mm",
+    "name": "Stress",
+    "type": "number",
+    "min": 1,
+    "max": 10,
+    "unit": "points",
+    "metric": "average",
+    "higherIsBetter": false,
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "goals": [],
+  "entries": [
+   {
+    "uid": "wzhe66kgljot",
+    "date": "2026-09-24",
+    "minuteOfDay": 5,
+    "moodUid": "mood-5",
+    "activityUids": [
+     "clb4goozhh7p"
+    ],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "wzhfa6kgljpo",
+    "date": "2026-09-24",
+    "minuteOfDay": 425,
+    "moodUid": "mood-3",
+    "activityUids": [],
+    "scaleValues": {},
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000001,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "xwrze6kked6l",
+    "date": "2026-09-25",
+    "minuteOfDay": 1301,
+    "moodUid": "mood-4",
+    "activityUids": [
+     "clb4goozhh7p",
+     "ftaze3tx3gtl"
+    ],
+    "scaleValues": {
+     "y32fldfqkuxb": 3,
+     "inqg4ikd45mm": 4
+    },
+    "noteTitle": "",
+    "noteHtml": "First line\nsecond line",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ]
+ }
+}

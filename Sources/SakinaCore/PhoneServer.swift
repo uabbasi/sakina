@@ -31,6 +31,22 @@ public final class PhoneServer {
     public static var setupScript: URL? { Bundle.module.url(forResource: "PhoneConnection", withExtension: "sh") }
     public var onAuthenticatedRead: (() -> Void)?
     public var onUnexpectedStop: ((Error) -> Void)?
+    public var sharedSections: (() -> [PhoneSection])?
+    public struct PairedPhone: Identifiable, Equatable {
+        public let id: UUID
+        public let label: String
+        public let pairedAt: Date
+    }
+    public var onPairingsChanged: (([PairedPhone]) -> Void)?
+    public var answerQuestion: ((UUID, String, String) async -> PhoneAnswer?)?
+    private var paired: [String: PairedPhone] = [:]
+    private func reportPairings() { onPairingsChanged?(paired.values.sorted { $0.pairedAt < $1.pairedAt }) }
+
+    public func revokePhone(_ id: UUID) {
+        paired = paired.filter { $0.value.id != id }
+        reportPairings()
+    }
+    private var activeQuestion: UUID?
     private let service: any TodayService
     private let port: UInt16
     private let queue = DispatchQueue(label: "Sakina phone listener")
@@ -42,7 +58,6 @@ public final class PhoneServer {
     private var owner = ""
     private var code: String?
     private var expires = ContinuousClock.now
-    private var session: String?
     private static let cookieName = "__Host-sakina"
     private static let page = Bundle.module.url(forResource: "Phone", withExtension: "html").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
 
@@ -98,7 +113,6 @@ public final class PhoneServer {
 
     public func renewPairingCode() -> String? {
         guard listener != nil, starting == nil else { return nil }
-        session = nil
         return makePairingCode()
     }
 
@@ -117,7 +131,8 @@ public final class PhoneServer {
         let notify = unexpected && oldListener != nil && starting == nil
         listener = nil
         code = nil
-        session = nil
+        paired.removeAll()
+        reportPairings()
         origin = ""
         owner = ""
         starting?.resume(throwing: error)
@@ -130,7 +145,7 @@ public final class PhoneServer {
         if notify { onUnexpectedStop?(error) }
     }
 
-    private static func serveOrigin(_ input: String) -> String? {
+    public nonisolated static func serveOrigin(_ input: String) -> String? {
         guard let parts = URLComponents(string: input), parts.scheme == "https",
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               parts.path.isEmpty || parts.path == "/", let host = parts.percentEncodedHost?.lowercased(),
@@ -225,18 +240,43 @@ public final class PhoneServer {
                   pair.code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == code else {
                 return PhoneResponse("401 Unauthorized", "Check the pairing code. Choose Get a new code on your Mac to try again.")
             }
+            guard paired.count < 8 else { return PhoneResponse("409 Conflict", "Remove an old phone on your Mac before pairing another.") }
             self.code = nil
             let token = UUID().uuidString + UUID().uuidString
-            session = token
+            let agent = (headers["user-agent"] ?? "").lowercased()
+            let label = agent.contains("android") ? "Android" : (agent.contains("iphone") || agent.contains("sakina") ? "iPhone" : "Browser")
+            paired[token] = PairedPhone(id: UUID(), label: label, pairedAt: .now)
+            reportPairings()
             var response = PhoneResponse("204 No Content", "")
             response.cookie = "\(Self.cookieName)=\(token); Path=/; HttpOnly; Secure; SameSite=Strict"
             return response
         }
-        guard let session, headers["cookie"]?.split(separator: ";").contains(where: {
-            $0.trimmingCharacters(in: .whitespaces) == "\(Self.cookieName)=\(session)"
-        }) == true else { return PhoneResponse("401 Unauthorized", "Pair this browser with your Mac.") }
+        let prefix = Self.cookieName + "="
+        let tokens = (headers["cookie"] ?? "").split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix(prefix) }
+        guard tokens.count == 1, let cookie = tokens.first,
+              let device = paired[String(cookie.dropFirst(prefix.count))] else { return PhoneResponse("401 Unauthorized", "Pair this browser with your Mac.") }
+        if request.method == "POST", request.path == "/api/v1/ask" {
+            struct Question: Decodable { let conversationID: String; let question: String }
+            guard let input = try? decoder.decode(Question.self, from: request.body),
+                  input.conversationID.utf8.count <= 80, input.question.utf8.count <= 800,
+                  !input.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return PhoneResponse("400 Bad Request", "Enter a short question.")
+            }
+            guard let answerQuestion else { return PhoneResponse("403 Forbidden", "Enable this conversation on your Mac.") }
+            guard activeQuestion == nil else { return PhoneResponse("429 Too Many Requests", "A question is already being answered.") }
+            let id = UUID()
+            activeQuestion = id
+            defer { if activeQuestion == id { activeQuestion = nil } }
+            guard let reply = await answerQuestion(device.id, input.conversationID, input.question),
+                  paired[String(cookie.dropFirst(prefix.count))] == device, !Task.isCancelled else {
+                return PhoneResponse("403 Forbidden", "This conversation is no longer shared.")
+            }
+            guard let data = try? JSONEncoder().encode(reply) else { return PhoneResponse("500 Internal Server Error", "Try again.") }
+            return PhoneResponse(type: "application/json", body: data)
+        }
         do {
-            let snapshot: TodaySnapshot
+            var snapshot: TodaySnapshot
             switch (request.method, request.path) {
             case ("GET", "/api/v1/today"):
                 snapshot = try await service.today()
@@ -251,6 +291,10 @@ public final class PhoneServer {
                 snapshot = try await service.complete(id: values.id, completed: values.completed)
             default: return PhoneResponse("404 Not Found", "Unknown route.")
             }
+            guard !Task.isCancelled, paired[String(cookie.dropFirst(prefix.count))] == device else {
+                return PhoneResponse("401 Unauthorized", "Pair this phone again.")
+            }
+            snapshot.sharedSections = sharedSections?()
             return try PhoneResponse(type: "application/json", body: JSONEncoder().encode(snapshot))
         } catch let error as WorkspaceError {
             switch error {

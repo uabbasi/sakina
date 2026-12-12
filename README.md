@@ -2,13 +2,33 @@
 
 Your life is personal. Keep your AI that way.
 
-Sakina is a private assistant for your Mac. Open Today to see your next commitment, make a plan, and get ready for a meeting. Ask a question about a note to see the passage behind the answer. Try the fictional example day before connecting anything.
+Sakina brings a private personal assistant and the Daybook journal to Mac, iPhone and Android. Open Today to see your next commitment, make a plan, and get ready for a meeting. Ask a question about a note to see the passage behind the answer. On Mac, try the fictional example day before connecting anything. Daybook tracks fasting, weight, moods, activities and goals on the device.
 
 ## Run on a Mac
 
 Use Apple silicon, macOS 14 or later, a recent Xcode with the macOS 26 SDK or later, and CMake. Open `Sakina.xcodeproj`, select the **Sakina** scheme, and run. The initial build downloads pinned dependencies for optional local inference, Signal and Hermes. Their embedding scripts check the downloaded archives. A model download, a vault and provider accounts are optional.
 
 To build a preview disk image, run `scripts/build-preview-dmg.sh`. The default preview uses ad-hoc signing. For local development, the generated project is checked in. Regenerate it with `xcodegen generate` after changing `project.yml`.
+
+## Run on iPhone
+
+Open `Sakina.xcodeproj`, choose **Sakina-iPhone**, select an iOS 17 or later simulator, and run. For your own iPhone, select your development team for both the app and its widget and provision the Daybook app group. The simulator build runs without a provider account. Choose a folder in Files to use your own Markdown notes, or start with the app’s local folder.
+
+## Run on Android
+
+The Android app starts from Daybook 1.7 and keeps its Room database, application ID and existing data formats. Debug installs beside the production Daybook app. Use JDK 21 and Android SDK platform 37 with build-tools 36.0.0. Compile and install on an Android 16 (API 36) or later device or emulator.
+
+```sh
+cd Daybook
+./gradlew --max-workers=2 :androidApp:assembleDebug
+adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
+```
+
+Open Daybook, then choose **Sakina** for your assistant. Existing production installations require their original signing key for an in-place update. The [Android guide](Daybook/README.md) covers private build settings, backup access and separate development installs.
+
+## Move a journal between devices
+
+In Daybook settings, export a JSON backup. On the other device, choose the backup, review what it contains, and confirm the import. Fasting, weights, mood definitions, entries and goals share a backup format across the three apps. Moving a backup is explicit. Your Android Room database and Apple journal stay separate. The optional [private backup receiver](Daybook/server/README.md) supports both families of apps.
 
 ## Try it
 
@@ -27,3 +47,8 @@ xcodebuild -project Sakina.xcodeproj -scheme Sakina -destination 'platform=macOS
 ```
 
 The default Xcode scheme runs app checks using fictional records. The separate **Sakina-System-UI** scheme exercises macOS dialogs. Optional upstream and model-dependent tests describe their prerequisites when skipped.
+
+
+## Source and platform differences
+
+The [platform checklist](docs/platforms.md) distinguishes local features, paired Mac features and external-account checks. The Android Daybook source retains its [GPL-3.0-only license](Daybook/LICENSE). Vendored components retain their notices.

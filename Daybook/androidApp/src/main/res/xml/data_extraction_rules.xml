@@ -1,0 +1,16 @@
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="datastore/sakina_planner.preferences_pb" />
+        <exclude domain="file" path="datastore/sakina_phone_feeds.preferences_pb" />
+        <exclude domain="file" path="datastore/sakina_phone_sources.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="datastore/sakina_planner.preferences_pb" />
+        <exclude domain="file" path="datastore/sakina_phone_feeds.preferences_pb" />
+        <exclude domain="file" path="datastore/sakina_phone_sources.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

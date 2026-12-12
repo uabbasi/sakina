@@ -28,6 +28,7 @@ enum TailscaleClient {
 @MainActor
 struct PhoneSetupView: View {
     @ObservedObject var model: AppModel
+    var sections: [CoachProfile] = []
     @State private var request: String?
     @State private var message: String?
     @State private var existingAddress = ""
@@ -35,9 +36,25 @@ struct PhoneSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Connect your iPhone").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("Connect your phone").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if model.phoneActive {
                 pairing
+                if !sections.isEmpty {
+                    Text("Include on my paired phone").font(.headline)
+                    Text("Choose the summaries your phone can read and ask about. Answers use the sources on this Mac. Refresh your phone after changing access.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Toggle("Include saved coach reflections from my vault", isOn: $model.phoneShareMemory)
+                    ForEach(sections) { section in
+                        Toggle(section.title + " · " + (section.example ? "Fictional example" : section.source), isOn: Binding(
+                            get: { model.phoneSharedScopes.contains(section.scope) },
+                            set: { included in
+                                if included { model.phoneSharedScopes.insert(section.scope) }
+                                else { model.phoneSharedScopes.remove(section.scope) }
+                            }
+                        ))
+                        if section.id == "paired-vault" { Text(section.subtitle).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
             } else if model.phoneStarting {
                 ProgressView("Preparing the phone connection…")
             } else {
@@ -59,7 +76,7 @@ struct PhoneSetupView: View {
             Text("When you connect, Sakina’s helper finds this Mac’s private address and signed-in account. Sign in to the same account on your phone.")
                 .foregroundStyle(.secondary)
         } else {
-            Text("Install Tailscale on your Mac and iPhone to reach Today privately.")
+            Text("Install Tailscale on your Mac and phone to reach Today privately.")
             Link("Get Tailscale for Mac", destination: URL(string: "https://tailscale.com/download/mac")!)
         }
     }
@@ -96,9 +113,16 @@ struct PhoneSetupView: View {
         if let seen = model.lastBrowserRead {
             Label("Your phone opened Today at " + seen.formatted(date: .omitted, time: .shortened),
                   systemImage: "checkmark.circle")
-        } else if let address = model.phoneAddress, let code = model.phoneCode {
+        }
+        ForEach(model.phoneDevices) { device in
+            HStack {
+                Text(device.label + " · " + device.pairedAt.formatted(date: .omitted, time: .shortened))
+                Button("Remove access") { model.revokePhone(device.id) }
+            }
+        }
+        if let address = model.phoneAddress, let code = model.phoneCode {
             Label("Sakina is ready on this Mac.", systemImage: "desktopcomputer")
-            Text("If you used Terminal, check its HTTPS status. Connect your iPhone to Tailscale, open this address in Safari and enter the code.")
+            Text("If you used Terminal, check its HTTPS status. Connect your phone to Tailscale, open this address in your browser and enter the code.")
             Text(address).textSelection(.enabled).font(.callout)
             HStack {
                 Text(code).font(.system(.title3, design: .monospaced).weight(.semibold)).textSelection(.enabled)
@@ -111,6 +135,7 @@ struct PhoneSetupView: View {
             Text("Waiting for your phone. The code is good for ten minutes. Keep this Mac awake and Sakina open.")
                 .font(.callout).foregroundStyle(.secondary)
         }
+        if model.phoneCode == nil { Button("Pair another phone") { model.renewPhoneCode() } }
         Button("Stop sharing") { model.stopPhone(); request = nil; message = nil }
     }
 

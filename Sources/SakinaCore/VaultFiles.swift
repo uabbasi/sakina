@@ -272,6 +272,28 @@ struct VaultFiles: Sendable {
         return try withNote(parts) { _, _, _ in true } ?? false
     }
 
+    func readNote(_ url: URL) throws -> String {
+        guard let parts = relativePath(to: url),
+              let bytes = try withNote(parts, { directory, name, _ in
+                  try Self.read(name, in: directory, limit: Self.noteLimit)
+              }) ?? nil, let text = String(data: bytes, encoding: .utf8) else {
+            throw WorkspaceError.unsafeFile
+        }
+        return text
+    }
+
+    func createNote(title: String, body: String) throws {
+        let name = try VaultSetupFiles.folderName(title) + ".md"
+        let reserved = name.lowercased()
+        guard !reserved.hasPrefix("sakina coach - "), reserved != Self.note.lowercased(),
+              name.utf8.count <= NAME_MAX else { throw WorkspaceError.unsafeFile }
+        let bytes = Data(("# " + String(name.dropLast(3)) + "\n\n" + body + "\n").utf8)
+        try edit(name, limit: Self.noteLimit) { old in
+            guard old == nil else { throw CocoaError(.fileWriteFileExists) }
+            return bytes
+        }
+    }
+
     func recentNotes() throws -> [RecentVaultNote] {
         var notes: [RecentVaultNote] = []
         try visitMarkdown(skipping: Self.auxiliaryDirectories) { _, name, url, info in

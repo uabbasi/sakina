@@ -33,3 +33,5 @@ local.properties
 /prototype/index.html
 /prototype/desk.css
 /prototype/spec.md
+__pycache__/
+*.pyc

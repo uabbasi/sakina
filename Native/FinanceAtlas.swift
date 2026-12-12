@@ -1,12 +1,14 @@
+#if os(macOS)
 import AppKit
+#endif
 import Charts
 import SakinaCore
 import SwiftUI
 import WebKit
 
 /// The same offline chart engine and fictional holdings used in the original Sakina dashboard.
-struct FinanceExampleAtlas: NSViewRepresentable {
-    func makeNSView(context: Context) -> WKWebView {
+struct FinanceExampleAtlas {
+    func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: config)
@@ -15,8 +17,18 @@ struct FinanceExampleAtlas: NSViewRepresentable {
         }
         return view
     }
+}
+#if os(macOS)
+extension FinanceExampleAtlas: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView() }
     func updateNSView(_ view: WKWebView, context: Context) {}
 }
+#else
+extension FinanceExampleAtlas: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView() }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+#endif
 
 enum FinanceLens: String, CaseIterable, Identifiable {
     case history = "Over time", map = "Map", ledger = "Ledger"

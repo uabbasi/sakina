@@ -12,8 +12,10 @@ spec = Path("project.yml")
 original = spec.read_text()
 version = re.compile(r'(?m)^([ \t]*MARKETING_VERSION: )"(\d+)\.(\d{2})"$')
 build = re.compile(r'(?m)^([ \t]*CURRENT_PROJECT_VERSION: )(\d+)$')
-if len(version.findall(original)) != 1 or len(build.findall(original)) != 1:
-    raise SystemExit('Expected one quoted preview version such as "0.61" and one integer build number in project.yml.')
+versions = {(major, minor) for _, major, minor in version.findall(original)}
+builds = {number for _, number in build.findall(original)}
+if len(versions) != 1 or len(builds) != 1:
+    raise SystemExit('Expected matching Apple app versions such as "0.65" and a shared integer build number in project.yml.')
 
 def next_version(match):
     hundredths = int(match[2]) * 100 + int(match[3]) + 1
@@ -33,7 +35,7 @@ elif [[ $# -ne 0 ]]; then
 fi
 
 # A clean product ensures Xcode signs changes to embedded SwiftPM resources.
-xcodebuild -project Sakina.xcodeproj -scheme Sakina -configuration Release \
+xcodebuild -jobs 2 -project Sakina.xcodeproj -scheme Sakina -configuration Release \
   -destination 'platform=macOS' -derivedDataPath .build/preview \
   SAKINA_PREVIEW_APP_ID=org.sakina.workspace.preview.v05 clean build
 

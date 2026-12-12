@@ -1,0 +1,6 @@
+<!-- What the launcher shows for the moment before the first draw: the card, and nothing in it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background" />

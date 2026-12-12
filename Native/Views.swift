@@ -30,7 +30,7 @@ struct RootView: View {
     @FocusState private var searchFocused: Bool
 
     private enum Destination: Hashable {
-        case today, search, activity, finance, tasks, settings, modules, hermes, phone, vault, watches, messaging, coach(String), quote(String)
+        case today, search, activity, finance, daybook, tasks, settings, modules, hermes, phone, vault, watches, messaging, coach(String), quote(String)
         var title: String {
             switch self {
             case .today: "Today"
@@ -42,6 +42,7 @@ struct RootView: View {
             case .messaging: "Messaging"
             case .coach: "Conversation"
             case .activity: "AI & cloud activity"
+            case .daybook: "Daybook"
             case .finance: "Finance"
             case .modules: "Modules"
             case .hermes: "Hermes"
@@ -60,6 +61,7 @@ struct RootView: View {
             case .messaging, .coach: "bubble.left.and.bubble.right"
             case .activity: "clock.arrow.circlepath"
             case .quote: "quote.opening"
+            case .daybook: "heart.text.square"
             case .finance: "chart.bar"
             case .modules: "square.grid.2x2"
             case .hermes: "link"
@@ -70,6 +72,11 @@ struct RootView: View {
 
     private var coachRoster: [CoachProfile] {
         CoachDirectory.make(model: model, google: google, apple: apple, reminders: reminders, tiller: tiller, news: news)
+    }
+
+    private var phoneProfiles: [CoachProfile] {
+        PhoneWorkspaceSources.profiles(model: model, google: google, apple: apple, reminders: reminders,
+                                      tiller: tiller, news: news, canvas: canvas, trello: trello)
     }
 
     private var restoringCoachSources: Set<String> {
@@ -132,6 +139,7 @@ struct RootView: View {
                         }
                         case .vault: page { backToSettings; heading("Your notes", detail: "Choose the folder Sakina can use."); SetupView(model: model, vaultOnly: true) }
                         case .tasks: page { todoPage }
+                        case .daybook: DaybookView()
                         case .quote(let id):
                             if let module = quoteModules.enabled.first(where: { $0.id == id }) {
                                 QuotesView(model: model, module: module).id(module.id)
@@ -151,7 +159,7 @@ struct RootView: View {
                         case .phone: page {
                             backToSettings
                             heading("Phone", detail: "Take your day plan and task capture with you.")
-                            surface { PhoneSetupView(model: model) }
+                            surface { PhoneSetupView(model: model, sections: phoneProfiles) }
                         }
                         }
                     }
@@ -169,11 +177,61 @@ struct RootView: View {
                 .sakinaError(model, inSetup: false)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sakinaDaybook)) { _ in model.showSetup = false; destination = .daybook }
+        .onOpenURL { url in
+            guard url == DaybookTimerState.address else { return }
+            model.showSetup = false
+            destination = .daybook
+        }
         .onReceive(NotificationCenter.default.publisher(for: .sakinaSettings)) { _ in
             model.showSetup = false
             openSettings()
         }
-        .onAppear { if trello.connected { trello.refresh() } }
+        .onAppear {
+            if trello.connected { trello.refresh() }
+            model.phoneQuestion = { [weak model, weak google, weak apple, weak reminders, weak tiller, weak news, weak canvas, weak trello] device, scope, question in
+                guard let model, let google, let apple, let reminders, let tiller, let news, let canvas, let trello else { return nil }
+                @MainActor func currentProfile() -> CoachProfile? {
+                    PhoneWorkspaceSources.profiles(model: model, google: google, apple: apple, reminders: reminders,
+                                                  tiller: tiller, news: news, canvas: canvas, trello: trello).first { $0.scope == scope }
+                }
+                guard let profile = currentProfile() else { return nil }
+                if profile.id == "paired-vault" { return await model.answerPairedVault(question, scope: scope) }
+                let supportsMemory = !profile.id.hasPrefix("paired-")
+                let useMemory = supportsMemory && model.phoneShareMemory && !profile.example
+                let vault = model.coachVaultScope
+                let memory = useMemory ? (try? await model.coachMemory(profile.id)) : ""
+                guard let memory, model.phoneSharedScopes.contains(scope) else { return nil }
+                // When reflections are shared, read the current file each time so edits or deletions take effect.
+                let history = useMemory ? [] : model.phoneHistory[device]?[scope] ?? []
+                let response = await CoachAnswer.reply(profile: profile, question: question, history: history, memory: memory,
+                                                       model: model, memoryAvailable: useMemory || profile.example)
+                guard currentProfile()?.scope == scope, model.coachVaultScope == vault, model.phoneSharedScopes.contains(scope),
+                      model.phoneDevices.contains(where: { $0.id == device }),
+                      (supportsMemory && model.phoneShareMemory && !profile.example) == useMemory else { return nil }
+                if useMemory {
+                    guard (try? await model.coachMemory(profile.id)) == memory else { return nil }
+                } else {
+                    model.phoneHistory[device, default: [:]][scope] = Array((history + ["You: " + question, "Sakina: " + String(response.text.prefix(450))]).suffix(6))
+                }
+                return PhoneAnswer(text: response.text, credit: response.credit, sources: response.sources)
+            }
+            model.phoneSections = { [weak model, weak google, weak apple, weak reminders, weak tiller, weak news, weak canvas, weak trello] allowed in
+                guard !allowed.isEmpty, let model, let google, let apple, let reminders, let tiller, let news, let canvas, let trello else { return [] }
+                let profiles = PhoneWorkspaceSources.profiles(model: model, google: google, apple: apple, reminders: reminders, tiller: tiller, news: news, canvas: canvas, trello: trello)
+                return profiles.filter { allowed.contains($0.scope) }.map { profile in
+                    var lines = profile.facts
+                    if profile.id == "tiller", let workbook = tiller.workbook { lines = CoachDirectory.workbookFacts(workbook.snapshot) }
+                    if profile.id == "finance", !profile.example {
+                        let statement = try? FinanceLocalStore.spendingStatement()
+                        let portfolio = try? FinanceLocalStore.portfolio()
+                        lines = CoachDirectory.financeFacts(statement.map(FinanceTransaction.from) ?? [], portfolio?.balances ?? [])
+                    }
+                    return PhoneSection(title: profile.title, source: profile.source,
+                                        lines: lines.isEmpty ? [profile.subtitle] : lines, example: profile.example, conversationID: profile.scope)
+                }
+            }
+        }
         .onChange(of: coachRoster, initial: true) { _, _ in refreshCoaches() }
         .onChange(of: model.coachVaultScope) { _, _ in refreshCoaches() }
         .onChange(of: restoringCoachSources) { _, _ in refreshCoaches() }
@@ -203,7 +261,7 @@ struct RootView: View {
             .padding(.horizontal, 20).padding(.top, 13).padding(.bottom, 22)
             List(selection: $destination) {
                 Section {
-                    navigationRows([.today, .search, .tasks, .finance])
+                    navigationRows([.today, .search, .tasks, .daybook, .finance])
                     ForEach(quoteModules.enabled) { module in
                         let item = Destination.quote(module.id)
                         Label {

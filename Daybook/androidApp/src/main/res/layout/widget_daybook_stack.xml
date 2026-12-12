@@ -1,0 +1,23 @@
+<!-- The Daybook widget as a column: the fast above, the mood below (WidgetComposer). The root carries the system's
+     background id so the launcher can round and clip it like the widgets beside it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="6dp">
+
+    <include
+        layout="@layout/widget_fast_block"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <include
+        layout="@layout/widget_mood_block"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+</LinearLayout>

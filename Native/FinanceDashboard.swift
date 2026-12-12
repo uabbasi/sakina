@@ -1,8 +1,11 @@
+#if os(macOS)
 import AppKit
+#endif
 import Charts
 import SakinaCore
 import SwiftUI
 
+#if os(macOS)
 private enum FinanceMode: String, CaseIterable { case spending = "Spending", netWorth = "Net Worth" }
 private enum FinanceSource: String { case files = "Local CSV", tiller = "Tiller", example = "Example" }
 
@@ -188,6 +191,8 @@ struct FinanceDashboardView: View {
     }
 }
 
+#endif
+
 private struct FinanceFigure: View {
     let title: String
     let value: Decimal
@@ -199,7 +204,7 @@ private struct FinanceFigure: View {
     }
 }
 
-private struct FinanceSpendingView: View {
+struct FinanceSpendingView: View {
     let rows: [FinanceTransaction]
     let export: (String, String) -> Void
     @State private var chosenMonth: String?
@@ -296,7 +301,7 @@ private struct FinanceSpendingView: View {
     }
 }
 
-private struct FinanceNetWorthView: View {
+struct FinanceNetWorthView: View {
     let balances: [FinanceBalance]
     let export: (String, String) -> Void
     @State private var chosenDate = ""
@@ -362,7 +367,7 @@ private struct FinanceNetWorthView: View {
     }
 }
 
-private enum FinanceExample {
+enum FinanceExample {
     static let spending: [FinanceTransaction] = (9...11).flatMap { month in
         let prefix = String(format: "2026-%02d-", month)
         return [("01","Paycheck",5850,"Income"), ("03","Rent",-1700,"Housing"),

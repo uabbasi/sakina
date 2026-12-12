@@ -106,6 +106,24 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(snapshot.1.statusCode, 200)
         XCTAssertEqual(verifiedReads, 1)
         XCTAssertEqual(try JSONDecoder().decode(TodaySnapshot.self, from: snapshot.0).sample?.evidence.count, 3)
+        XCTAssertNil(try JSONDecoder().decode(TodaySnapshot.self, from: snapshot.0).sharedSections)
+        let section = PhoneSection(title: "Inbox", source: "Example inbox", lines: ["Library workshop"], example: true)
+        server.sharedSections = { [section] }
+        let included = try await call("/api/v1/today")
+        XCTAssertEqual(try JSONDecoder().decode(TodaySnapshot.self, from: included.0).sharedSections, [section])
+        let query = ["conversationID": "optional-planner", "question": "What is next?"]
+        let notEnabled = try await call("/api/v1/ask", query)
+        XCTAssertEqual(notEnabled.1.statusCode, 403)
+        server.answerQuestion = { _, scope, question in
+            scope == "optional-planner" ? PhoneAnswer(text: "Workshop", credit: "On this Mac", sources: ["Example calendar"]) : nil
+        }
+        let localReply = try await call("/api/v1/ask", query)
+        XCTAssertEqual(try JSONDecoder().decode(PhoneAnswer.self, from: localReply.0).sources, ["Example calendar"])
+        let unknownScope = try await call("/api/v1/ask", ["conversationID": "other", "question": "What is next?"])
+        XCTAssertEqual(unknownScope.1.statusCode, 403)
+        server.sharedSections = { [] }
+        let removed = try await call("/api/v1/today")
+        XCTAssertEqual(try JSONDecoder().decode(TodaySnapshot.self, from: removed.0).sharedSections, [])
         let id = UUID(), task = "Synthetic seminar outline"
         let create = ["id":id.uuidString, "title":task]
         let denied = try await call("/api/v1/tasks", create, headers:["Origin":"null"])
@@ -123,6 +141,22 @@ final class PhoneTests: XCTestCase {
         }
         let local = try await service.today()
         XCTAssertEqual(local.tasks, [VaultTask(id:id, title:task, completed:true)])
+        let firstCookie = cookie
+        var devices: [PhoneServer.PairedPhone] = []
+        server.onPairingsChanged = { devices = $0 }
+        let second = try await call("/api/v1/pair", ["code": try XCTUnwrap(server.renewPairingCode())])
+        XCTAssertEqual(second.1.statusCode, 204)
+        let secondCookie = try XCTUnwrap(second.1.value(forHTTPHeaderField: "Set-Cookie")?.components(separatedBy: ";").first)
+        XCTAssertEqual(devices.count, 2)
+        cookie = firstCookie
+        let stillPaired = try await call("/api/v1/today")
+        XCTAssertEqual(stillPaired.1.statusCode, 200)
+        server.revokePhone(devices[0].id)
+        let removedPhone = try await call("/api/v1/today")
+        XCTAssertEqual(removedPhone.1.statusCode, 401)
+        cookie = secondCookie
+        let keptPhone = try await call("/api/v1/today")
+        XCTAssertEqual(keptPhone.1.statusCode, 200)
         server.stop()
         sharing = try await server.start(origin: origin, owner: owner)
         let revoked = try await call("/api/v1/today")

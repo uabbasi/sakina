@@ -15,7 +15,7 @@ struct AIActivityView: View {
                     .buttonStyle(.borderless).accessibilityIdentifier("ai.activity.back")
                 details(entry)
             } else {
-                Text("See the prompts and replies saved on this Mac, and which services Sakina contacted. Connection entries show the kinds of information sent. Credentials and returned records stay out of those entries.")
+                Text("See the prompts and replies saved on this device, and which services Sakina contacted. Connection entries show the kinds of information sent. Credentials and returned records stay out of those entries.")
                     .font(.callout).foregroundStyle(.secondary)
                 if let issue = activity.issue {
                     Label(issue, systemImage: "exclamationmark.triangle")
@@ -48,11 +48,11 @@ struct AIActivityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { activity.reload() }
-        .confirmationDialog("Clear AI and cloud activity on this Mac?", isPresented: $confirmClear) {
+        .confirmationDialog("Clear AI and cloud activity on this device?", isPresented: $confirmClear) {
             Button("Clear history", role: .destructive) { inspectedID = nil; activity.clear() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes every saved question, passage, reply and connection entry on this Mac.")
+            Text("This removes every saved question, passage, reply and connection entry on this device.")
         }
     }
 
@@ -134,7 +134,7 @@ private extension AIActivityEntry {
             case .shorterPassage: "Find a shorter passage"
             case .hermesSkill: "Run a Hermes skill on the morning brief"
             case .hermesMeeting: "Draft meeting prep with Hermes"
-            case nil: "Generate text on this Mac"
+            case nil: "Generate text on this device"
             }
         case .account(.signIn): "Sign in to ChatGPT"
         case .account(.refresh): "Renew ChatGPT access"

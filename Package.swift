@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Sakina",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [.library(name: "SakinaCore", targets: ["SakinaCore"])],
     targets: [
         .target(name: "SakinaCore", resources: [.copy("Phone.html"), .copy("PhoneConnection.sh"),

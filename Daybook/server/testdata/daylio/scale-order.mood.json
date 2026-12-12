@@ -1,0 +1,215 @@
+{
+ "schemaVersion": 4,
+ "exportedAtEpochMillis": 1790000000000,
+ "sessions": [],
+ "weights": [],
+ "mood": {
+  "moods": [
+   {
+    "uid": "mood-5",
+    "level": 5,
+    "name": "rad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-4",
+    "level": 4,
+    "name": "good",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-3",
+    "level": 3,
+    "name": "meh",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-2",
+    "level": 2,
+    "name": "bad",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   },
+   {
+    "uid": "mood-1",
+    "level": 1,
+    "name": "awful",
+    "icon": "face",
+    "isDefault": true,
+    "archived": false,
+    "order": 0,
+    "createdEpochMillis": 0,
+    "updatedEpochMillis": 0
+   }
+  ],
+  "groups": [],
+  "activities": [],
+  "scales": [
+   {
+    "uid": "y32fldfqkuxb",
+    "name": "Energy",
+    "type": "text",
+    "steps": [
+     "unnamed",
+     "Low",
+     "OK",
+     "Good",
+     "unnamed"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 0,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "iftelzjao6rt",
+    "name": "Food Healthiness",
+    "type": "text",
+    "steps": [
+     "unnamed",
+     "Poor",
+     "Mixed",
+     "Healthy",
+     "unnamed"
+    ],
+    "metric": "average",
+    "higherIsBetter": true,
+    "icon": "",
+    "order": 1,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "inqg4ikd45mm",
+    "name": "Stress",
+    "type": "number",
+    "min": 1,
+    "max": 10,
+    "unit": "points",
+    "metric": "average",
+    "higherIsBetter": false,
+    "icon": "",
+    "order": 2,
+    "archived": false,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ],
+  "goals": [],
+  "entries": [
+   {
+    "uid": "tm2gm6jwv7l4",
+    "date": "2026-09-21",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-4",
+    "activityUids": [],
+    "scaleValues": {
+     "y32fldfqkuxb": 4,
+     "iftelzjao6rt": 2,
+     "inqg4ikd45mm": 6
+    },
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "urfic6j36qcs",
+    "date": "2026-09-22",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-4",
+    "activityUids": [],
+    "scaleValues": {
+     "y32fldfqkuxb": 2,
+     "iftelzjao6rt": 3
+    },
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "vu33i6kbcvle",
+    "date": "2026-09-23",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-4",
+    "activityUids": [],
+    "scaleValues": {
+     "inqg4ikd45mm": 7
+    },
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "wzhe66kgljot",
+    "date": "2026-09-24",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-4",
+    "activityUids": [],
+    "scaleValues": {
+     "iftelzjao6rt": 4,
+     "inqg4ikd45mm": 3
+    },
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   },
+   {
+    "uid": "xwrze6kked6l",
+    "date": "2026-09-25",
+    "minuteOfDay": 1260,
+    "moodUid": "mood-4",
+    "activityUids": [],
+    "scaleValues": {
+     "y32fldfqkuxb": 3,
+     "inqg4ikd45mm": 5
+    },
+    "noteTitle": "",
+    "noteHtml": "",
+    "favorite": false,
+    "source": "daylio",
+    "importedEpochMillis": 1790000000000,
+    "createdEpochMillis": 1790000000000,
+    "updatedEpochMillis": 1790000000000
+   }
+  ]
+ }
+}

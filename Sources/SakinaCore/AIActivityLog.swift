@@ -110,9 +110,14 @@ public struct AIActivityEntry: Codable, Identifiable, Equatable {
         case .hermesBriefExport: "Hermes profile · This Mac"
         case .connection(let contact): contact == .headlines ? source ?? contact.provider : contact.provider
         case .localGeneration:
+            #if os(iOS)
+            if model == MacEngine.apple.rawValue { "Apple · This iPhone" }
+            else { "This iPhone" }
+            #else
             if model == MacEngine.apple.rawValue { "Apple · This Mac" }
             else if model != nil { "llama.cpp · This Mac" }
             else { "This Mac" }
+            #endif
         }
     }
 }
@@ -144,7 +149,7 @@ public final class AIActivity: ObservableObject {
 
     public func reload() {
         do { entries = try read(file); issue = nil }
-        catch { issue = "Sakina couldn’t read the activity history on this Mac." }
+        catch { issue = "Sakina couldn’t read the activity history on this device." }
     }
 
     private func save(clearing: Bool = false, _ change: (inout [AIActivityEntry]) -> Void) throws {
@@ -180,7 +185,7 @@ public final class AIActivity: ObservableObject {
             entries = try saved.get()
             issue = nil
         } catch {
-            let message = "Sakina couldn’t save the activity history on this Mac."
+            let message = "Sakina couldn’t save the activity history on this device."
             issue = message
             throw NSError(domain: "Sakina.AIActivity", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
         }
