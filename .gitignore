@@ -1,0 +1,35 @@
+.build/
+DerivedData/
+xcuserdata/
+.DS_Store
+.swiftpm/
+.agent/
+
+# Machine-local builds and credentials
+*.dmg
+*.xcresult
+.env
+.env.*
+client.json
+client_secret_*.json
+SakinaGoogleClient.json
+*.p12
+*.p8
+keystore.properties
+local.properties
+*.keystore
+*.jks
+
+# Local planning and preview captures
+/SAKINA-SPEC.md
+/WEEKLIES-INVENTORY.md
+/docs/launch-captures/
+/docs/launch-page-prompt.md
+/docs/strata-evaluation.md
+/docs/native-slice.md
+/docs/camel-inference.md
+/docs/daily-rhythm.md
+/docs/hermes-meeting-prep.md
+/prototype/index.html
+/prototype/desk.css
+/prototype/spec.md

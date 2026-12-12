@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Today · Sakina</title>
+    <style nonce="__NONCE__">
+      :root {
+        color-scheme: dark;
+        --bg: #111b25;
+        --paper: #1a2835;
+        --ink: #f0f3f5;
+        --muted: #b3c2ce;
+        --line: #3a4a59;
+        --accent: #b2d0ff;
+        --button: #172636;
+        --sample: #183236;
+        --sample-ink: #acd7d5;
+        --sample-line: #3e6267;
+        --grid: #86c6c810;
+        --edge: 17px;
+      }
+      :root.light {
+        color-scheme: light;
+        --bg: #fbfbf8;
+        --paper: #fff;
+        --ink: #20252b;
+        --muted: #52606b;
+        --line: #cfd4d8;
+        --accent: #244f8e;
+        --button: #fff;
+        --sample: #f5ecdc;
+        --sample-ink: #70502b;
+        --sample-line: #cfb798;
+        --grid: #8e693810;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      header,
+      main {
+        width: min(100% - 2rem, 52rem);
+        margin: auto;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0.8rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font:
+          600 1.4rem Georgia,
+          serif;
+        letter-spacing: -0.05em;
+      }
+      .mark {
+        width: 1.85rem;
+        height: 1.85rem;
+        border-radius: 7px;
+        background: var(--paper);
+        color: var(--accent);
+        display: grid;
+        place-items: center;
+        font:
+          italic bold 1.4rem Georgia,
+          serif;
+      }
+      .tools {
+        margin-left: auto;
+        display: flex;
+        gap: 0.45rem;
+      }
+      button,
+      input,
+      summary {
+        font: inherit;
+      }
+      button,
+      input {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--paper);
+        color: var(--ink);
+        padding: 0.55rem 0.75rem;
+        min-height: 44px;
+      }
+      button,
+      summary,
+      label.task {
+        cursor: pointer;
+      }
+      button:hover,
+      summary:hover {
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--button);
+        font-weight: 650;
+      }
+      input {
+        min-width: 0;
+        max-width: 100%;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      main {
+        padding: clamp(1.3rem, 4vw, 2.8rem) 0 3rem;
+      }
+      .hero {
+        margin: 0 0 1.1rem;
+      }
+      .date,
+      .meta,
+      .status {
+        color: var(--muted);
+        font-size: 0.86rem;
+      }
+      .date {
+        margin: 0 0 0.2rem;
+      }
+      .status {
+        margin: 0.2rem 0;
+        min-height: 1.3rem;
+      }
+      .status.issue {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font-family: Georgia, 'Times New Roman', serif;
+        font-weight: 500;
+        line-height: 1.14;
+      }
+      h1 {
+        font-size: clamp(2.45rem, 7vw, 3.6rem);
+        letter-spacing: -0.045em;
+      }
+      h2 {
+        font-size: 1.6rem;
+        letter-spacing: -0.025em;
+      }
+      h3 {
+        font-size: 1rem;
+      }
+      section.card {
+        border: 1px solid var(--line);
+        border-radius: var(--edge);
+        background: var(--paper);
+        padding: clamp(0.85rem, 2.7vw, 1.35rem);
+        margin-bottom: 0.8rem;
+      }
+      section.sample {
+        background:
+          linear-gradient(var(--grid) 1px, transparent 1px),
+          linear-gradient(90deg, var(--grid) 1px, transparent 1px), var(--sample);
+        background-size: 12px 12px;
+        border-color: var(--sample-line);
+        border-left: 4px solid var(--sample-ink);
+      }
+      .light section.sample {
+        background: repeating-linear-gradient(135deg, var(--grid) 0 1px, transparent 1px 12px), var(--sample);
+      }
+      .stamp {
+        font-size: 0.7rem;
+        color: var(--sample-ink);
+        letter-spacing: 0.075em;
+        font-weight: 750;
+        text-transform: uppercase;
+      }
+      .sample .meta {
+        color: var(--sample-ink);
+      }
+      .card-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+      }
+      .card-head + .meta {
+        margin-top: 0.2rem;
+      }
+      .sample h2 {
+        margin: 0.25rem 0 0.4rem;
+      }
+      .schedule,
+      .tasks,
+      .evidence,
+      .trends {
+        list-style: none;
+        margin: 0.65rem 0 0;
+        padding: 0;
+      }
+      .schedule li {
+        display: grid;
+        grid-template-columns: 5.2rem 1fr;
+        padding: 0.4rem 0;
+        border-top: 1px solid var(--sample-line);
+        gap: 0.5rem;
+      }
+      .schedule time {
+        font-variant-numeric: tabular-nums;
+        font-size: 0.9rem;
+        color: var(--sample-ink);
+      }
+      .deadline {
+        border-top: 1px solid var(--sample-line);
+        padding-top: 0.55rem;
+        margin-top: 0.3rem;
+      }
+      .deadline strong,
+      .evidence strong {
+        display: block;
+        font-size: 0.8rem;
+        color: var(--sample-ink);
+      }
+      form {
+        margin-top: 0.85rem;
+      }
+      form label {
+        display: block;
+        margin-bottom: 0.35rem;
+        font-size: 0.88rem;
+        font-weight: 600;
+      }
+      .input-row {
+        display: flex;
+        gap: 0.45rem;
+      }
+      .input-row input {
+        flex: 1;
+      }
+      .tasks li + li {
+        border-top: 1px solid var(--line);
+      }
+      label.task {
+        display: flex;
+        min-height: 44px;
+        align-items: center;
+        gap: 0.75rem;
+        overflow-wrap: anywhere;
+      }
+      label.task input {
+        width: 1.15rem;
+        height: 1.15rem;
+        min-height: 0;
+        accent-color: var(--accent);
+        flex: none;
+      }
+      label.task input:checked + span {
+        text-decoration: line-through;
+        color: var(--muted);
+      }
+      .empty {
+        margin-top: 0.8rem;
+        color: var(--muted);
+      }
+      .suggestion {
+        font-size: 1.12rem;
+        line-height: 1.4;
+        font-weight: 600;
+        margin: 0.4rem 0 0.6rem;
+      }
+      .sample details {
+        margin: 0.6rem 0;
+        border-block: 1px solid var(--sample-line);
+      }
+      summary {
+        padding: 0.6rem 0;
+        font-weight: 600;
+        min-height: 44px;
+      }
+      .evidence {
+        margin: 0 0 0.8rem;
+      }
+      .evidence li + li {
+        margin-top: 0.45rem;
+      }
+      .trends li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto 4.5rem 4rem;
+        gap: 0.6rem;
+        align-items: center;
+        border-top: 1px solid var(--sample-line);
+        padding: 0.42rem 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .trends .change {
+        text-align: right;
+        font-size: 0.88rem;
+      }
+      .bars {
+        height: 1.4rem;
+        display: flex;
+        align-items: end;
+        gap: 3px;
+      }
+      .bars i {
+        flex: 1;
+        min-width: 0;
+        background: var(--sample-ink);
+        border-radius: 2px 2px 0 0;
+      }
+      .pair {
+        max-width: 30rem;
+      }
+      .pair p {
+        margin-top: 0.55rem;
+      }
+      .pair input {
+        text-transform: uppercase;
+        font-family: ui-monospace, monospace;
+        letter-spacing: 0.03em;
+      }
+      .tools button {
+        font-size: 0.85rem;
+      }
+      @media (max-width: 380px) {
+        header,
+        main {
+          width: calc(100% - 1.2rem);
+        }
+        .trends li {
+          grid-template-columns: minmax(0, 1fr) auto 3.5rem 3rem;
+          gap: 0.35rem;
+        }
+        .pair .input-row {
+          flex-wrap: wrap;
+        }
+        .tools {
+          gap: 0.25rem;
+        }
+        .tools button {
+          padding-inline: 0.55rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="mark" aria-hidden="true">☾</span><span class="brand">Sakina</span>
+      <div class="tools">
+        <button id="theme" aria-label="Switch to light appearance">Light</button
+        ><button id="refresh">Refresh</button>
+      </div>
+    </header>
+    <main>
+      <div class="hero">
+        <p class="date" id="date"></p>
+        <h1 id="greeting">Today</h1>
+        <p role="status" class="status" id="status">Connecting to your Mac…</p>
+      </div>
+      <section class="card pair" id="pair" hidden>
+        <h2>Pair this browser</h2>
+        <p>In Sakina on your Mac, open Phone. Enter the pairing code shown there to see your day here.</p>
+        <form id="pairForm" autocomplete="off">
+          <label for="code">Pairing code</label>
+          <div class="input-row">
+            <input
+              id="code"
+              required
+              autocapitalize="characters"
+              spellcheck="false"
+              maxlength="24"
+              placeholder="XXXX-XXXX-XXXX"
+            /><button class="primary">Pair</button>
+          </div>
+        </form>
+      </section>
+      <div id="today" hidden>
+        <section class="card sample" id="day" hidden>
+          <div class="card-head">
+            <span class="stamp">Sample schedule</span><span class="meta" id="asOf"></span>
+          </div>
+          <h2 id="dayTitle"></h2>
+          <ol class="schedule" id="agenda"></ol>
+          <p class="deadline"><strong>Next deadline</strong><span id="deadline"></span></p>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <h2>Your tasks</h2>
+            <span class="meta" id="count"></span>
+          </div>
+          <form id="capture" autocomplete="off">
+            <label for="title">Add to your vault</label>
+            <div class="input-row">
+              <input id="title" maxlength="300" required placeholder="What’s on your list?" /><button
+                class="primary"
+              >
+                Add
+              </button>
+            </div>
+          </form>
+          <p class="empty" id="empty"></p>
+          <ul class="tasks" id="tasks"></ul>
+        </section>
+        <section class="card sample" id="action" hidden>
+          <span class="stamp">Sample suggestion</span>
+          <h2>Your next step</h2>
+          <p class="suggestion" id="suggestion"></p>
+          <details>
+            <summary id="sourcesLabel">View sources</summary>
+            <ul class="evidence" id="sources"></ul>
+          </details>
+          <button id="save">Save as personal task</button>
+        </section>
+        <section class="card sample" id="week" hidden>
+          <span class="stamp">Sample trends</span>
+          <h2>This week</h2>
+          <p class="meta">Compared with the previous four weeks</p>
+          <ul class="trends" id="trends"></ul>
+        </section>
+      </div>
+    </main>
+    <script nonce="__NONCE__">
+      'use strict';
+      const el = (id) => document.getElementById(id);
+      const node = (tag, text) => {
+        const item = document.createElement(tag);
+        if (text !== undefined) item.textContent = text;
+        return item;
+      };
+      let snapshot,
+        busy = false,
+        reachable = false,
+        pageVisit = 0;
+      let draft, suggestedDraft, lastUpdate;
+      const dateFormat = new Intl.DateTimeFormat(undefined, {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+      });
+      el('theme').onclick = () => {
+        const light = document.documentElement.classList.toggle('light');
+        el('theme').textContent = light ? 'Dark' : 'Light';
+        el('theme').ariaLabel = `Switch to ${light ? 'dark' : 'light'} appearance`;
+      };
+      function report(text, issue = false) {
+        el('status').textContent = text;
+        el('status').classList.toggle('issue', issue);
+      }
+      function unavailable(message) {
+        reachable = false;
+        controls();
+        report(snapshot ? `${message} Showing the ${lastUpdate} snapshot.` : message, true);
+      }
+      function controls() {
+        el('refresh').disabled = busy;
+        el('pairForm').querySelector('button').disabled = busy;
+        const locked = busy || !reachable || !snapshot?.vaultReady;
+        for (const control of document.querySelectorAll('#capture input, #capture button, #tasks input'))
+          control.disabled = locked;
+        const saved = snapshot?.tasks.some((task) => task.title === snapshot?.sample?.suggestion);
+        el('save').disabled = locked || saved;
+        el('save').textContent = saved ? 'Saved as personal task' : 'Save as personal task';
+      }
+      function clearPersonal() {
+        snapshot = undefined;
+        draft = suggestedDraft = undefined;
+        lastUpdate = undefined;
+        reachable = false;
+        el('today').hidden = true;
+        el('tasks').replaceChildren();
+        el('title').value = '';
+        el('code').value = '';
+        el('count').textContent = '';
+        el('pair').hidden = true;
+      }
+      function render(s) {
+        snapshot = s;
+        reachable = true;
+        el('today').hidden = false;
+        el('pair').hidden = true;
+        const sample = s.sample;
+        for (const id of ['day', 'action', 'week']) el(id).hidden = !sample;
+        if (sample) {
+          el('asOf').textContent = sample.asOf;
+          el('dayTitle').textContent = sample.heading;
+          el('deadline').textContent = sample.deadline;
+          el('suggestion').textContent = sample.suggestion;
+          el('agenda').replaceChildren(
+            ...sample.agenda.map((event) => {
+              const row = node('li');
+              row.append(node('time', event.time), node('span', event.title));
+              return row;
+            }),
+          );
+          el('sourcesLabel').textContent = `View ${sample.evidence.length} sources`;
+          el('sources').replaceChildren(
+            ...sample.evidence.map((source) => {
+              const row = node('li');
+              row.append(node('strong', source.label), node('span', source.detail));
+              return row;
+            }),
+          );
+          el('trends').replaceChildren(
+            ...sample.trends.map((trend) => {
+              const row = node('li'),
+                change = node('span', trend.change),
+                bars = node('span');
+              change.className = 'change';
+              bars.className = 'bars';
+              bars.setAttribute('role', 'img');
+              bars.setAttribute('aria-label', `Weekly values, oldest first: ${trend.weeks.join(', ')}`);
+              const max = Math.max(1, ...trend.weeks);
+              for (const value of trend.weeks) {
+                const bar = node('i');
+                bar.style.height = `${(100 * Math.max(0, value)) / max}%`;
+                bar.setAttribute('aria-hidden', 'true');
+                bars.append(bar);
+              }
+              row.append(node('span', trend.label), node('b', trend.value), change, bars);
+              return row;
+            }),
+          );
+        }
+        el('capture').hidden = !s.vaultReady;
+        el('count').textContent = s.vaultReady ? `${s.tasks.filter((t) => !t.completed).length} open` : '';
+        el('empty').textContent = !s.vaultReady
+          ? 'Choose a vault in Setup on your Mac to save personal tasks.'
+          : 'No personal tasks yet.';
+        el('empty').hidden = s.tasks.length > 0;
+        el('tasks').replaceChildren(
+          ...s.tasks.map((task) => {
+            const row = node('li'),
+              label = node('label'),
+              check = node('input');
+            label.className = 'task';
+            check.type = 'checkbox';
+            check.checked = task.completed;
+            check.onchange = () => {
+              const completed = check.checked;
+              check.checked = task.completed;
+              act('/api/v1/tasks/complete', { id: task.id, completed });
+            };
+            label.append(check, node('span', task.title));
+            row.append(label);
+            return row;
+          }),
+        );
+        controls();
+      }
+      async function request(path, payload, visit) {
+        const response = await fetch(path, {
+          method: payload ? 'POST' : 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(12000),
+          headers: payload ? { 'Content-Type': 'application/json' } : {},
+          body: payload ? JSON.stringify(payload) : undefined,
+        });
+        if (visit !== pageVisit) throw new Error();
+        if (!response.ok) {
+          if (response.status === 401 || response.status === 403) {
+            clearPersonal();
+            el('pair').hidden = response.status !== 401;
+          }
+          if (response.status >= 500) {
+            const error = new Error('Check your Mac, Tailscale and vault, then refresh.');
+            error.name = 'MacUnavailable';
+            throw error;
+          }
+          throw new Error(await response.text());
+        }
+        if (response.status !== 204) {
+          const s = await response.json();
+          if (s.version !== 1) throw new Error('Update Sakina on your Mac and reload this page.');
+          return s;
+        }
+      }
+      async function act(path = '/api/v1/today', payload, success) {
+        if (busy) return;
+        const now = new Date();
+        el('date').textContent = dateFormat.format(now);
+        const hour = now.getHours();
+        el('greeting').textContent = hour >= 5 && hour < 12 ? 'Good morning.' : hour >= 12 && hour < 18 ? 'Good afternoon.' : 'Good evening.';
+        const visit = pageVisit;
+        busy = true;
+        controls();
+        try {
+          let s = await request(path, payload, visit);
+          if (!s) s = await request('/api/v1/today', undefined, visit);
+          if (visit !== pageVisit) return;
+          busy = false;
+          render(s);
+          success?.();
+          lastUpdate = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          report(
+            `${payload && path !== '/api/v1/pair' ? 'Saved to your Mac' : 'Updated from your Mac'} at ${lastUpdate}. Refresh for changes.`,
+          );
+        } catch (error) {
+          if (visit !== pageVisit) return;
+          if (error instanceof TypeError || error.name === 'TimeoutError' || error.name === 'AbortError') {
+            unavailable('Mac unreachable. Check Tailscale and wake your Mac, then refresh.');
+          } else if (error.name === 'MacUnavailable') {
+            unavailable(error.message);
+          } else {
+            report(error.message, true);
+          }
+        } finally {
+          if (visit === pageVisit) {
+            busy = false;
+            controls();
+          }
+        }
+      }
+      el('refresh').onclick = () => act();
+      el('pairForm').onsubmit = (event) => {
+        event.preventDefault();
+        act('/api/v1/pair', { code: el('code').value }, () => {
+          el('code').value = '';
+        });
+      };
+      el('capture').onsubmit = (event) => {
+        event.preventDefault();
+        const title = el('title').value.trim();
+        if (!title) {
+          el('title').focus();
+          return;
+        }
+        if (draft?.title !== title) draft = { id: crypto.randomUUID(), title };
+        act('/api/v1/tasks', draft, () => {
+          el('title').value = '';
+          draft = undefined;
+          el('title').focus();
+        });
+      };
+      el('save').onclick = () => {
+        const title = snapshot.sample.suggestion;
+        if (suggestedDraft?.title !== title) suggestedDraft = { id: crypto.randomUUID(), title };
+        act('/api/v1/tasks', suggestedDraft, () => {
+          suggestedDraft = undefined;
+        });
+      };
+      window.addEventListener('pagehide', () => {
+        pageVisit++;
+        busy = false;
+        clearPersonal();
+        report('Connecting to your Mac…');
+      });
+      window.addEventListener('pageshow', () => act());
+      window.addEventListener('online', () => act());
+      window.addEventListener('offline', () => {
+        unavailable('Offline. Reconnect to your Mac and refresh.');
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) act();
+      });
+    </script>
+  </body>
+</html>

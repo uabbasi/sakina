@@ -1,0 +1,206 @@
+name: Sakina
+configs:
+  Debug: debug
+  UITesting: debug
+  Release: release
+options:
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  WorkspaceKit:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  Sakina:
+    type: application
+    platform: macOS
+    sources:
+      - Native
+      - Shared/HermesMeetingIPC.swift
+      - {path: prototype/atlas-view.js, buildPhase: resources}
+      - {path: prototype/atlas.css, buildPhase: resources}
+      - {path: prototype/workspace.js, buildPhase: resources}
+      - {path: prototype/vendor/echarts.min.js, buildPhase: resources}
+      - {path: prototype/vendor/echarts-LICENSE, buildPhase: resources}
+      - {path: prototype/vendor/echarts-NOTICE, buildPhase: resources}
+    postBuildScripts:
+      - name: Embed the Signal messaging helper
+        script: /bin/bash "$SRCROOT/scripts/embed-signal.sh"
+        inputFiles:
+          - $(SRCROOT)/scripts/embed-signal.sh
+          - $(SRCROOT)/scripts/signal-helper.entitlements
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/PlugIns/SakinaSignal.jre/Contents/Home/bin/java
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Signal/version.txt
+      - name: Embed the offline inference engine
+        script: /bin/bash "$SRCROOT/scripts/embed-local-model.sh"
+        inputFiles:
+          - $(SRCROOT)/scripts/embed-local-model.sh
+          - $(SRCROOT)/scripts/model-helper.entitlements
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/llama-completion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Show today’s events from Apple Calendar on your Mac when you connect the calendar module."
+        INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: "Choose one Reminders list for your daily brief and plan. Sakina reads unfinished items in that list."
+        MARKETING_VERSION: "0.64"
+        CURRENT_PROJECT_VERSION: 17
+        SAKINA_APP_ENTITLEMENTS: Native/Sakina.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(SAKINA_APP_ENTITLEMENTS)"
+      configs:
+        Release:
+          SAKINA_PREVIEW_APP_ID: org.sakina.workspace
+          PRODUCT_BUNDLE_IDENTIFIER: "$(SAKINA_PREVIEW_APP_ID)"
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        UITesting:
+          SAKINA_TEST_APP_ID: org.sakina.workspace.testing
+          PRODUCT_BUNDLE_IDENTIFIER: "$(SAKINA_TEST_APP_ID)"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SAKINA_UI_TESTING"
+    dependencies:
+      - package: WorkspaceKit
+        product: SakinaCore
+      - target: HermesMeetingWorker
+        embed: true
+  HermesMeetingWorker:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - MeetingWorker/main.swift
+      - Shared/HermesMeetingIPC.swift
+      - {path: Sources/SakinaCore/Resources/HermesRuntime, type: folder, buildPhase: resources}
+    postBuildScripts:
+      - name: Embed the local Hermes runtime
+        script: /bin/bash "$SRCROOT/scripts/embed-hermes-runtime.sh"
+        inputFiles:
+          - $(SRCROOT)/scripts/embed-hermes-runtime.sh
+          - $(SRCROOT)/scripts/model-helper.entitlements
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/Hermes/bin/python3
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/HermesPython/version.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.hermes-meeting
+        INFOPLIST_FILE: MeetingWorker/Info.plist
+        CODE_SIGN_ENTITLEMENTS: MeetingWorker/HermesMeetingWorker.entitlements
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        ENABLE_TESTABILITY: NO
+        SKIP_INSTALL: YES
+  SakinaAppTestHost:
+    type: application
+    platform: macOS
+    sources:
+      - path: Native
+        includes: ["*.swift"]
+      - Shared/HermesMeetingIPC.swift
+      - path: AppChecks
+        includes: ["*.swift"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.apptests
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        ENABLE_DEBUG_DYLIB: NO
+        CODE_SIGN_ENTITLEMENTS: AppChecks/Host.entitlements
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SAKINA_APP_TESTING SAKINA_UI_TESTING"
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: WorkspaceKit
+        product: SakinaCore
+  SakinaAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: AppTests
+        includes: ["*.swift"]
+      - path: AppChecks/Host.entitlements
+        buildPhase: resources
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.apptests.checks
+  SakinaUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.sakina.workspace.uitests
+        TEST_TARGET_NAME: Sakina
+        ENABLE_HARDENED_RUNTIME: NO
+    dependencies:
+      - target: Sakina
+schemes:
+  Sakina:
+    build:
+      targets:
+        Sakina: [run, profile, archive, analyze]
+        SakinaAppTestHost: [test]
+    test:
+      config: Debug
+      debugEnabled: false
+      targets: [SakinaAppTests]
+  Sakina-System-UI:
+    build:
+      targets:
+        Sakina: all
+    test:
+      config: UITesting
+      targets: [SakinaUITests]
+      environmentVariables:
+        SAKINA_UI_FIXTURES: "$(PROJECT_TEMP_DIR)/SakinaUITestFixtures"
+        SAKINA_LIVE_MODEL_TEST: "$(SAKINA_LIVE_MODEL_TEST)"
+      preActions:
+        - name: Prepare synthetic vault folders
+          settingsTarget: Sakina
+          script: |
+            set -eu
+            root="$PROJECT_TEMP_DIR/SakinaUITestFixtures"
+            mkdir -p "$root"
+            for kind in Existing Named Imports Model Assistant Rhythm; do
+              directory=$(mktemp -d "$root/$kind.XXXXXXXX")
+              basename "$directory" > "$root/$kind.current"
+              if [ "$kind" = Imports ]; then
+                printf '%s\n' 'Date,Description,Amount' '2026-11-01,Test bookstore,-12.45' > "$directory/Statement.csv"
+                echo '{"installed":{"client_id":"test-preview.apps.googleusercontent.com"}}' > "$directory/Client.json"
+                echo '{"version":1,"id":"org.example.field-notes","name":"Field Notes Quotes","presentation":"readingPage","presets":[{"text":"Take the longer way home.","attribution":"Field notes","landscape":"Tideland"}]}' > "$directory/QuoteModule.json"
+              fi
+              if [ "$kind" = Existing ]; then
+                mkdir "$directory/Reading"
+                echo '1. A map remembers the way home. — Example field guide' > "$directory/Reading/Final Quotes.md"
+              fi
+              if [ "$kind" = Rhythm ]; then
+                day=$(date +%Y-%m-%d)
+                printf '%s\n' "# Signal garden workshop" "" "Bring the folded tide chart for the trail map exercise." > "$directory/Signal garden workshop.md"
+                printf '%s\n' "# Tasks" "" "- [ ] Print the plant labels due $day <!-- sakina-task:A295A71A-CC39-4095-B508-6D918D39AAB1 -->" > "$directory/Sakina Tasks.md"
+              fi
+              if [ "$kind" = Model ]; then
+                echo 'For the astronomy club, return the telescope to the Cedar Room.' > "$directory/Astronomy.md"
+              fi
+              if [ "$kind" = Assistant ]; then
+                mkdir -p "$directory/Readwise/Articles"
+                printf '%s\n' '# Workshop packing list' '' 'For the Saturday workshop I said I would bring the blue sketchbook and two pencils.' > "$directory/Workshop packing list.md"
+                cat > "$directory/Readwise/Articles/How the Night Garden Works.md" <<'NOTE'
+            ---
+            title: How the Night Garden Works
+            author: Rowan Example
+            category: articles
+            ---
+            # How the Night Garden Works
+
+            ## Highlights
+
+            Leave a shallow dish of water beneath the rowan tree for moths every evening. ([View Highlight](https://example.invalid/highlight/73))
+            NOTE
+              fi
+            done

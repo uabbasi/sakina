@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'">
+<title>Example Portfolio Atlas</title>
+<link rel="stylesheet" href="atlas.css">
+<style>
+:root{color-scheme:light;--paper:#fbfbf8;--ink:#202421;--muted:#525953;--line:#cbd1cb;--green:#245c43;--frame:#e9eeea;--positive:#276c52;--negative:#943c38;--plot:#e0e6df}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#18221e;--ink:#edf1ed;--muted:#bac7bc;--line:#47564c;--green:#a6d6b8;--frame:#27352c;--positive:#9fd7bd;--negative:#f1b2a7;--plot:#38453b}}
+*{box-sizing:border-box}
+body{margin:0;padding:12px 22px 24px;color:var(--ink);background:var(--paper);font:14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif}
+@media(min-width:760px) and (max-width:1100px){.a-two{grid-template-columns:1fr 1fr}}
+</style>
+<script defer src="echarts.min.js"></script>
+<script defer src="atlas-view.js"></script>
+<script defer src="workspace.js"></script>
+<script defer src="FinanceAtlas.js"></script>
+</head>
+<body><main class="atlas"><div class="a-app" id="atlas"></div></main></body>
+</html>

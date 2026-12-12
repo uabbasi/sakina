@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1430"
+   version = "1.7">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES"
+      runPostActionsOnFailure = "NO">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "7D955DD9E5580C5B48EA8329"
+               BuildableName = "Sakina.app"
+               BlueprintName = "Sakina"
+               ReferencedContainer = "container:Sakina.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "UITesting"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      shouldUseLaunchSchemeArgsEnv = "NO"
+      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      <PreActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Prepare synthetic vault folders"
+               scriptText = "set -eu&#10;root=&quot;$PROJECT_TEMP_DIR/SakinaUITestFixtures&quot;&#10;mkdir -p &quot;$root&quot;&#10;for kind in Existing Named Imports Model Assistant Rhythm; do&#10;  directory=$(mktemp -d &quot;$root/$kind.XXXXXXXX&quot;)&#10;  basename &quot;$directory&quot; &gt; &quot;$root/$kind.current&quot;&#10;  if [ &quot;$kind&quot; = Imports ]; then&#10;    printf &apos;%s\n&apos; &apos;Date,Description,Amount&apos; &apos;2026-11-01,Test bookstore,-12.45&apos; &gt; &quot;$directory/Statement.csv&quot;&#10;    echo &apos;{&quot;installed&quot;:{&quot;client_id&quot;:&quot;test-preview.apps.googleusercontent.com&quot;}}&apos; &gt; &quot;$directory/Client.json&quot;&#10;    echo &apos;{&quot;version&quot;:1,&quot;id&quot;:&quot;org.example.field-notes&quot;,&quot;name&quot;:&quot;Field Notes Quotes&quot;,&quot;presentation&quot;:&quot;readingPage&quot;,&quot;presets&quot;:[{&quot;text&quot;:&quot;Take the longer way home.&quot;,&quot;attribution&quot;:&quot;Field notes&quot;,&quot;landscape&quot;:&quot;Tideland&quot;}]}&apos; &gt; &quot;$directory/QuoteModule.json&quot;&#10;  fi&#10;  if [ &quot;$kind&quot; = Existing ]; then&#10;    mkdir &quot;$directory/Reading&quot;&#10;    echo &apos;1. A map remembers the way home. — Example field guide&apos; &gt; &quot;$directory/Reading/Final Quotes.md&quot;&#10;  fi&#10;  if [ &quot;$kind&quot; = Rhythm ]; then&#10;    day=$(date +%Y-%m-%d)&#10;    printf &apos;%s\n&apos; &quot;# Signal garden workshop&quot; &quot;&quot; &quot;Bring the folded tide chart for the trail map exercise.&quot; &gt; &quot;$directory/Signal garden workshop.md&quot;&#10;    printf &apos;%s\n&apos; &quot;# Tasks&quot; &quot;&quot; &quot;- [ ] Print the plant labels due $day &lt;!-- sakina-task:A295A71A-CC39-4095-B508-6D918D39AAB1 --&gt;&quot; &gt; &quot;$directory/Sakina Tasks.md&quot;&#10;  fi&#10;  if [ &quot;$kind&quot; = Model ]; then&#10;    echo &apos;For the astronomy club, return the telescope to the Cedar Room.&apos; &gt; &quot;$directory/Astronomy.md&quot;&#10;  fi&#10;  if [ &quot;$kind&quot; = Assistant ]; then&#10;    mkdir -p &quot;$directory/Readwise/Articles&quot;&#10;    printf &apos;%s\n&apos; &apos;# Workshop packing list&apos; &apos;&apos; &apos;For the Saturday workshop I said I would bring the blue sketchbook and two pencils.&apos; &gt; &quot;$directory/Workshop packing list.md&quot;&#10;    cat &gt; &quot;$directory/Readwise/Articles/How the Night Garden Works.md&quot; &lt;&lt;&apos;NOTE&apos;&#10;---&#10;title: How the Night Garden Works&#10;author: Rowan Example&#10;category: articles&#10;---&#10;# How the Night Garden Works&#10;&#10;## Highlights&#10;&#10;Leave a shallow dish of water beneath the rowan tree for moths every evening. ([View Highlight](https://example.invalid/highlight/73))&#10;NOTE&#10;  fi&#10;done&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "7D955DD9E5580C5B48EA8329"
+                     BuildableName = "Sakina.app"
+                     BlueprintName = "Sakina"
+                     ReferencedContainer = "container:Sakina.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
+      <MacroExpansion>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "7D955DD9E5580C5B48EA8329"
+            BuildableName = "Sakina.app"
+            BlueprintName = "Sakina"
+            ReferencedContainer = "container:Sakina.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
+      <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "BD2C10337DF6EE99C799BB3A"
+               BuildableName = "SakinaUITests.xctest"
+               BlueprintName = "SakinaUITests"
+               ReferencedContainer = "container:Sakina.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
+      <CommandLineArguments>
+      </CommandLineArguments>
+      <EnvironmentVariables>
+         <EnvironmentVariable
+            key = "SAKINA_LIVE_MODEL_TEST"
+            value = "$(SAKINA_LIVE_MODEL_TEST)"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "SAKINA_UI_FIXTURES"
+            value = "$(PROJECT_TEMP_DIR)/SakinaUITestFixtures"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+      </EnvironmentVariables>
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentStateOnLaunch = "NO"
+      debugDocumentVersioning = "YES"
+      debugServiceExtension = "internal"
+      allowLocationSimulation = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "7D955DD9E5580C5B48EA8329"
+            BuildableName = "Sakina.app"
+            BlueprintName = "Sakina"
+            ReferencedContainer = "container:Sakina.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      savedToolIdentifier = ""
+      useCustomWorkingDirectory = "NO"
+      debugDocumentVersioning = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "7D955DD9E5580C5B48EA8329"
+            BuildableName = "Sakina.app"
+            BlueprintName = "Sakina"
+            ReferencedContainer = "container:Sakina.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction
+      buildConfiguration = "Debug">
+   </AnalyzeAction>
+   <ArchiveAction
+      buildConfiguration = "Release"
+      revealArchiveInOrganizer = "YES">
+   </ArchiveAction>
+</Scheme>

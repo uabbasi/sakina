@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/NousResearch/hermes-agent",
+  "revision": "6005aa1fd9aac8b1024ace50fec8cd1c85a04bae",
+  "sha256": {
+    "LICENSE": "821556e6336796450ab852d375117b48a4887e71d255794fd6318d99982a5ab6",
+    "hermes_constants.py": "3c0b9d5d7b47318d1c9605a96719861059dd1ad80b4a696b215cf5fcf3d93ec7",
+    "tools/__init__.py": "7bca460f476ac9ace706c8cfd07e98f8aae34d839862f0f68abafc3a8397cf35",
+    "tools/registry.py": "389b5f8bd9d8b87c56895074cf5c61a12c91c7476fe0cf932c9959c216f8b8ab",
+    "optional-skills/productivity/canvas/SKILL.md": "e2335a4e635a018dab2918eb3ad9dd3450203e885b4582aa2670d46607c56130",
+    "optional-skills/productivity/canvas/scripts/canvas_api.py": "627b369cd98f7cb4083324a04dfc977d069c88673f6f71e67390de4d4900c4ff",
+    "skills/productivity/meeting-action-items/SKILL.md": "1902f782551da96ee1f9b34d6f13af627f06150a498d874b0cc2a75d06d35aa8"
+  }
+}

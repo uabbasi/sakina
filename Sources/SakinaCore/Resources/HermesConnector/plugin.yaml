@@ -1,0 +1,5 @@
+name: sakina
+version: 1.0.0
+description: Read a prepared daily brief exported from Sakina.
+provides_tools:
+  - sakina_read_brief

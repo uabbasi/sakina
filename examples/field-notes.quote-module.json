@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "org.example.field-notes",
+  "name": "Field Notes Quotes",
+  "presentation": "readingPage",
+  "presets": [
+    {
+      "text": "Take the longer way home.",
+      "attribution": "Field notes",
+      "work": "Walking notes",
+      "landscape": "Tideland"
+    },
+    {
+      "text": "Leave room for a good surprise.",
+      "landscape": "DawnMeadow"
+    },
+    {
+      "text": "Write down what the quiet helped you notice."
+    }
+  ]
+}
