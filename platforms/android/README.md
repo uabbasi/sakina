@@ -41,3 +41,17 @@ device shell appwidget revokebind --package "$app" --user "$user_id"
 The build runs the host policy tests. Instrumentation exercises JNI against synthetic state, binds both widgets to a test launcher, inflates the supported layouts, checks goal delivery and tests timer-card dismissal. It also checks calendar permission loss, missing providers and DST behavior. Expect eight passing instrumentation tests.
 
 The sandbox APK links a synthetic calendar provider in place of Android’s content resolver. To test the permission flow, launch the sandbox and select **Read today’s calendar**. Grant permission and verify that Today shows “Fictional workshop”. Revoke permission in Android settings and verify that the workshop disappears.
+
+## Rehearse a same-ID upgrade and rollback
+
+With JDK 21, Android SDK command-line tools, emulator, and the API 36 Google APIs image matching the host architecture installed, run the following from the repository root on Apple silicon. Use `x86_64` on an Intel host.
+
+```sh
+JAVA_HOME=$(/usr/libexec/java_home -v21) scripts/rune-android-upgrade.sh arm64-v8a
+```
+
+The script builds two debug APKs and verifies that they use the same signing certificate and `io.abbasi.daybook.dev`. The Gradle property `sakinaRehearsal` disables release variants and ignores household and release signing configuration. The ordinary build keeps the legacy launcher.
+
+The test creates a temporary Pixel 6 AVD in read-only mode on port 5582. It refuses to use an occupied port and checks the new emulator’s name and transport ID before installing anything. The version 13 app writes synthetic Room and DataStore records. Version 14 replaces it in place. The native launcher asks before preparing a copy and accepts only Room v4. Rune asks separately before importing. The test cancels, retries, checks the journal, finance rows and Markdown files, then reinstalls version 13 using the debug downgrade flag and verifies both stores. The emulator exits on completion.
+
+Rollback reopens the original Daybook data. Later Rune edits remain in its separate workspace. Rehearsal builds exclude the legacy background jobs and home screen components. This checks the data and launcher transition only. A production downgrade needs a separately signed recovery build with a suitable version code.
