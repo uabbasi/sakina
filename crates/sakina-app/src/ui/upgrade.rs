@@ -41,7 +41,16 @@ pub(crate) enum Draft {
 impl Draft {
     fn summary(&self) -> String {
         match self {
-            Self::Android(a) => a.summary(),
+            Self::Android(a) => format!(
+                "{} {} personal quotes, {} module readings and {} selected publications. Refresh publications manually after import.",
+                a.summary(),
+                a.extras.quotes.len(),
+                a.extras
+                    .reading_module
+                    .as_ref()
+                    .map_or(0, |m| m.quotes.len()),
+                a.extras.news_sources.len()
+            ),
             Self::Journal(j) => format!(
                 "{} fasts, {} weights, {} journal entries and {} goals, including journal settings.",
                 j.sessions.len(),
@@ -67,7 +76,8 @@ impl Draft {
         }
         let d = &s.data;
         let fresh = match self {
-            Self::Android(_) => {
+            Self::Android(a) => {
+                d.sources.check_android(&a.extras)?;
                 let choices = &d.choices;
                 d.android_import.is_none()
                     && d.vault.is_none()
@@ -148,7 +158,7 @@ fn stage_android(s: &State, a: &Transfer) -> Outcome<tempfile::TempDir> {
 
 fn android(s: &mut State, a: Transfer) -> Outcome {
     let staged = stage_android(s, &a)?;
-    let prefs = Preferences {
+    let mut prefs = Preferences {
         folder: staged
             .path()
             .file_name()
@@ -168,6 +178,7 @@ fn android(s: &mut State, a: Transfer) -> Outcome {
         d.rhythm = prefs.settings.clone();
         d.prepared_at = prefs.extras.prepared_at;
         d.hidden_prep = prefs.extras.hidden_prep.clone();
+        d.sources.restore_android(&mut prefs.extras)?;
         d.android_import = Some(prefs);
         d.journal = a.journal;
         d.finance = a.finance;
@@ -427,5 +438,48 @@ mod tests {
         assert_eq!(saved.data.finance.balances.len(), 1);
         assert!(preview(&mut s, Source::Statement, STATEMENT).is_err());
         assert!(preview(&mut s, Source::Android, TRANSFER).is_err());
+    }
+
+    #[test]
+    fn android_reading_and_news_choices_become_active_without_contacting_publishers() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let mut file: serde_json::Value = serde_json::from_slice(TRANSFER).unwrap();
+        file["extras"] = serde_json::json!({
+          "newsSources":["BBC News","NASA News"],"mixQuotes":true,
+          "quotes":[{"text":"Private quote","credit":"Notebook · line 1"}],
+          "readingModule":{"name":"My module","readingPage":true,"quotes":[{"text":"Module quote","credit":"Author","landscape":"Tideland"}]}
+        });
+        preview(&mut s, Source::Android, &serde_json::to_vec(&file).unwrap()).unwrap();
+        assert!(s.data.sources.published.is_empty());
+        commit(&mut s).unwrap();
+        let s = State::open(dir.path()).unwrap();
+        assert!(s.data.sources.published["bbc-world"].is_empty());
+        assert!(s.data.sources.published["nasa"].is_empty());
+        assert!(s.source_draft.is_none());
+        let json = serde_json::to_value(&s.data.sources).unwrap();
+        assert_eq!(json["quotes"][0]["text"], "Private quote");
+        assert_eq!(json["quotes"][0]["attribution"], "Notebook · line 1");
+        assert_eq!(json["mix_quotes"], true);
+        assert_eq!(json["module"]["name"], "My module");
+        assert_eq!(json["module"]["presets"][0]["landscape"], "Tideland");
+        assert_eq!(json["module"]["presentation"], "readingPage");
+    }
+    #[test]
+    fn android_reading_import_rejects_untrusted_publishers_and_file_references_before_staging() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        for extras in [
+            serde_json::json!({"newsSources":["https://example.invalid/PRIVATE"],"quotes":[],"mixQuotes":false}),
+            serde_json::json!({"newsSources":[],"quotes":[{"text":"Test","credit":"Source","landscape":"../PRIVATE"}],"mixQuotes":false}),
+            serde_json::json!({"newsSources":[],"quotes":[],"mixQuotes":false,"readingModule":{"name":"Empty","readingPage":false,"quotes":[]}}),
+        ] {
+            let mut file: serde_json::Value = serde_json::from_slice(TRANSFER).unwrap();
+            file["extras"] = extras;
+            let err =
+                preview(&mut s, Source::Android, &serde_json::to_vec(&file).unwrap()).unwrap_err();
+            assert!(!err.contains("PRIVATE"));
+            assert!(s.upgrade_draft.is_none() && s.data.android_import.is_none());
+        }
     }
 }

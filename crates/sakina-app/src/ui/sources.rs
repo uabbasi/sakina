@@ -1,4 +1,5 @@
 use super::*;
+use chrono::Datelike;
 use sakina_sources::{self as inputs, Assignment, Card, Headline, Quote};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::Read};
@@ -14,12 +15,104 @@ pub(crate) struct Store {
     quotes: Vec<Quote>,
     quote_offset: i64,
     mix_quotes: bool,
+    module: Option<Reading>,
     // The last approved private feed stays only in memory. Restored workspaces
     // always require a new link before any remote access.
     #[serde(skip)]
     canvas_link: Option<String>,
     #[serde(skip)]
     board_link: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Reading {
+    name: String,
+    presets: Vec<Quote>,
+    presentation: inputs::Presentation,
+}
+impl From<inputs::QuoteModule> for Reading {
+    fn from(module: inputs::QuoteModule) -> Self {
+        Self {
+            name: module.name,
+            presets: module.presets,
+            presentation: module.presentation,
+        }
+    }
+}
+fn publisher(name: &str) -> Outcome<&'static str> {
+    inputs::PUBLISHERS
+        .iter()
+        .find(|p| p.name == name)
+        .map(|p| p.id)
+        .ok_or_else(|| "The transfer names an unsupported news publication.".into())
+}
+impl Store {
+    pub(super) fn check_android(&self, extras: &sakina_android_transfer::Extras) -> Outcome {
+        if !self.quotes.is_empty() || self.module.is_some() || !self.published.is_empty() {
+            return Err("This workspace already has personal readings or news subscriptions. Choose an empty destination.".into());
+        }
+        for name in &extras.news_sources {
+            publisher(name)?;
+        }
+        if let Some(module) = &extras.reading_module
+            && (module.name.trim().is_empty()
+                || module.name.chars().count() > 52
+                || module.name.chars().any(char::is_control)
+                || !(1..=160).contains(&module.quotes.len()))
+        {
+            return Err("Check the transferred reading module.".into());
+        }
+        for q in extras
+            .quotes
+            .iter()
+            .chain(extras.reading_module.iter().flat_map(|m| m.quotes.iter()))
+        {
+            if q.text.trim().is_empty()
+                || q.text.contains('\0')
+                || q.credit.chars().any(char::is_control)
+                || !matches!(
+                    q.landscape.as_deref(),
+                    None | Some("DawnMeadow" | "Moonlake" | "Tideland")
+                )
+            {
+                return Err("Check the transferred quotes and landscape names.".into());
+            }
+        }
+        Ok(())
+    }
+    // Transfer only the data that Android exported. A subscription selects a
+    // known publication. Reading it still requires an explicit network action.
+    pub(super) fn restore_android(
+        &mut self,
+        extras: &mut sakina_android_transfer::Extras,
+    ) -> Outcome {
+        self.check_android(extras)?;
+        let convert = |q: sakina_android_transfer::Quote| Quote {
+            text: q.text,
+            attribution: (!q.credit.is_empty()).then_some(q.credit),
+            landscape: q.landscape,
+            source: None,
+            work: None,
+        };
+        for name in extras.news_sources.drain(..) {
+            self.published
+                .entry(publisher(&name)?.to_string())
+                .or_default();
+        }
+        self.quotes = extras.quotes.drain(..).map(convert).collect();
+        self.mix_quotes = std::mem::take(&mut extras.mix_quotes);
+        self.module = extras.reading_module.take().map(|m| Reading {
+            name: m.name,
+            presets: m.quotes.into_iter().map(convert).collect(),
+            presentation: if m.reading_page {
+                inputs::Presentation::ReadingPage
+            } else {
+                inputs::Presentation::Landscape
+            },
+        });
+        self.quote_offset = 0;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,6 +130,10 @@ pub(crate) enum Draft {
     Picker(uuid::Uuid),
     ClearCourse,
     ClearBoard,
+    ClearQuotes,
+    ClearModule,
+    Unsubscribe(&'static str),
+    Module(Reading),
     Publisher(&'static str, Vec<Headline>),
     Calendar(Vec<sakina_planner::Event>),
     Canvas(Vec<Assignment>, Option<String>),
@@ -73,6 +170,15 @@ fn stage(s: &mut State, kind: Source, bytes: &[u8]) -> Outcome {
         Source::Trello => Draft::Trello(inputs::parse_trello(bytes, zone)?, None),
         Source::News => Draft::News(inputs::parse_news(bytes)?),
         Source::LegacyQuotes => Draft::Quotes(inputs::markdown_quotes(bytes, true)?),
+        Source::Quotes
+            if std::str::from_utf8(bytes).is_ok_and(|s| {
+                s.trim_start_matches('\u{feff}')
+                    .trim_start()
+                    .starts_with('{')
+            }) =>
+        {
+            Draft::Module(inputs::QuoteModule::parse(bytes)?.into())
+        }
         Source::Quotes => Draft::Quotes(inputs::parse_quotes(bytes)?),
     };
     if draft.summary().1 == 0 {
@@ -94,6 +200,10 @@ impl Draft {
             Self::ClearBoard => ("Trello cards", 0),
             Self::ClearCourse => ("Canvas assignments", 0),
             Self::Quotes(v) => ("Quotes", v.len()),
+            Self::ClearQuotes => ("Quote collection", 0),
+            Self::ClearModule => ("Reading module", 0),
+            Self::Unsubscribe(id) => (id, 0),
+            Self::Module(m) => ("Reading module", m.presets.len()),
         }
     }
 }
@@ -104,7 +214,14 @@ fn commit(s: &mut State) -> Outcome {
     }
     let zone = s.zone.name().to_owned();
     let draft = s.source_draft.take().ok_or("Choose a file to review.")?;
-    let clearing = matches!(draft, Draft::ClearBoard | Draft::ClearCourse);
+    let clearing = matches!(
+        draft,
+        Draft::ClearBoard
+            | Draft::ClearCourse
+            | Draft::ClearQuotes
+            | Draft::ClearModule
+            | Draft::Unsubscribe(_)
+    );
     s.update(|d, _| {
         match draft {
             Draft::Calendar(rows) => {
@@ -135,6 +252,22 @@ fn commit(s: &mut State) -> Outcome {
                 d.sources.course = None;
                 d.sources.assignments.clear();
                 d.sources.canvas_link = None;
+            }
+            Draft::Module(m) => {
+                d.sources.module = Some(m);
+                d.sources.quote_offset = 0;
+            }
+            Draft::ClearModule => {
+                d.sources.module = None;
+                d.sources.quote_offset = 0;
+            }
+            Draft::ClearQuotes => {
+                d.sources.quotes.clear();
+                d.sources.quote_offset = 0;
+                d.sources.mix_quotes = false;
+            }
+            Draft::Unsubscribe(id) => {
+                d.sources.published.remove(id);
             }
             Draft::ClearBoard => {
                 d.sources.cards.clear();
@@ -287,6 +420,13 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
             .take(6)
             .map(|c| format!("{} · {}", c.title, when(s, c.due, c.all_day)))
             .collect(),
+        Draft::Module(m) => m.presets.iter().take(6).map(|q| q.text.clone()).collect(),
+        Draft::Unsubscribe(_) | Draft::ClearQuotes | Draft::ClearModule => {
+            return t.card().child(t.heading(format!("Remove {label}?")))
+            .child(t.small("This removes the saved copy from this workspace. Original files stay unchanged."))
+            .child(t.button("confirm-remove","Remove local copy",commit))
+            .child(t.button("cancel-remove","Cancel",|s|{s.source_draft=None;Ok(())}));
+        }
         Draft::ClearBoard | Draft::ClearCourse => {
             return t.card().child(t.heading(format!("Disconnect {label}?")))
               .child(t.small("This removes this device’s saved copy and forgets the feed link. Previously captured tasks stay in your vault. The provider keeps the originals."))
@@ -314,6 +454,12 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
         card = card.child(
             t.small("Saving keeps the feed link in memory for manual refresh during this session."),
         );
+    }
+    if let Draft::Module(m) = draft {
+        card = card.child(t.small(format!(
+            "{} replaces the preset readings. Your personal quote collection stays separate.",
+            m.name
+        )));
     }
     for item in preview {
         card = card.child(t.body(item));
@@ -582,8 +728,13 @@ static BUILTIN: LazyLock<Vec<Quote>> = LazyLock::new(|| {
 });
 fn selection(s: &State) -> Option<&Quote> {
     let data = &s.data.sources;
+    let presets = data
+        .module
+        .as_ref()
+        .map(|m| m.presets.as_slice())
+        .unwrap_or(&BUILTIN);
     let base = if data.mix_quotes || data.quotes.is_empty() {
-        BUILTIN.len()
+        presets.len()
     } else {
         0
     };
@@ -592,22 +743,43 @@ fn selection(s: &State) -> Option<&Quote> {
         return None;
     }
     let day = chrono::NaiveDate::parse_from_str(&s.day(), "%Y-%m-%d").ok()?;
-    let days = day
-        .signed_duration_since(chrono::NaiveDate::default())
-        .num_days();
+    // The native apps use a one-based Gregorian day of era.
+    let days = i64::from(day.num_days_from_ce());
     let index = (days.rem_euclid(count as i64) + data.quote_offset.rem_euclid(count as i64))
         .rem_euclid(count as i64) as usize;
     if index < base {
-        BUILTIN.get(index)
+        presets.get(index)
     } else {
         data.quotes.get(index - base)
     }
 }
 
+static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
+    landscape(include_bytes!(
+        "../../../../Native/Assets.xcassets/Tideland.imageset/landscape.jpg"
+    ))
+});
 fn reading(s: &State, t: Theme, controls: bool) -> El {
     let mut c = t.card().child(t.heading("Daily reading"));
+    let module = s.data.sources.module.as_ref();
     if let Some(q) = selection(s) {
-        c = c.child(t.body(&q.text));
+        if module.is_some_and(|m| m.presentation == inputs::Presentation::ReadingPage) {
+            c = c.child(t.heading(format!("“{}”", q.text)));
+        } else {
+            let asset: &Pixels = match q.landscape.as_deref() {
+                Some("Tideland") => &TIDELAND,
+                Some("Moonlake") => &DARK,
+                _ => &LIGHT,
+            };
+            c = c
+                .child(
+                    el().w_full()
+                        .h(100.)
+                        .radius(12.)
+                        .pixels_fit(asset, SurfaceFit::Fill),
+                )
+                .child(t.body(&q.text));
+        }
         let credit = [q.attribution.as_deref(), q.work.as_deref()]
             .into_iter()
             .flatten()
@@ -634,7 +806,25 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
                 "quotes-import",
                 "Choose quotes (.md or .json)",
             ));
+        if let Some(m) = module {
+            c = c
+                .child(t.small(format!("Readings · {}", m.name)))
+                .child(t.button(
+                    "restore-presets",
+                    "Restore Sakina’s 50 readings…",
+                    |s| {
+                        s.source_draft = Some(Draft::ClearModule);
+                        Ok(())
+                    },
+                ));
+        }
         if !s.data.sources.quotes.is_empty() {
+            c = c.child(
+                t.button("clear-personal", "Remove personal collection…", |s| {
+                    s.source_draft = Some(Draft::ClearQuotes);
+                    Ok(())
+                }),
+            );
             c = c.child(t.button(
                 "quote-mix",
                 if s.data.sources.mix_quotes {
@@ -666,11 +856,17 @@ fn news(s: &State, t: Theme, controls: bool) -> El {
         ));
     }
     let headlines = inputs::brief(&s.data.sources.published);
+    if headlines.is_empty() && !s.data.sources.published.is_empty() {
+        c = c.child(
+            t.small("Refresh your selected publishers in Sources to read the latest headlines."),
+        );
+    }
     if controls {
         c=c.child(t.small("Choose a publisher to request its latest headlines. Save the preview to include them in Today."));
         for p in inputs::PUBLISHERS {
-            let label = if s.data.sources.published.contains_key(p.id) {
-                format!("Refresh {}", p.name)
+            let selected = s.data.sources.published.contains_key(p.id);
+            let label = if selected {
+                format!("✓ Refresh {}", p.name)
             } else {
                 p.name.to_owned()
             };
@@ -680,6 +876,16 @@ fn news(s: &State, t: Theme, controls: bool) -> El {
                     inputs::fetch_news(id).map(|rows| Draft::Publisher(id, rows))
                 })
             }));
+            if selected {
+                c = c.child(t.button(
+                    format!("remove-{id}"),
+                    format!("Unsubscribe from {}…", p.name),
+                    move |s| {
+                        s.source_draft = Some(Draft::Unsubscribe(id));
+                        Ok(())
+                    },
+                ));
+            }
         }
     }
     for (i, h) in headlines
@@ -1030,5 +1236,51 @@ mod tests {
         assert!(s.data.sources.assignments.is_empty());
         assert!(s.data.sources.canvas_link.is_none());
         assert_eq!(s.data.sources.cards.len(), 1);
+    }
+
+    #[test]
+    fn imported_readings_follow_the_android_day_and_switch_sources_without_reimport() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let mut extras=serde_json::from_value(serde_json::json!({
+           "newsSources":["Hacker News"], "mixQuotes":true,
+           "quotes":[{"text":"Personal","credit":"Notebook"}],
+           "readingModule":{"name":"Collection","readingPage":true,"quotes":[{"text":"Selected","credit":"Example author"}]}
+        })).unwrap();
+        s.data.sources.restore_android(&mut extras).unwrap();
+        s.zone = chrono_tz::UTC;
+        s.now = 0;
+        // Android uses floorMod(epochDay + 719163, count), presets first.
+        assert_eq!(selection(&s).unwrap().text, "Personal");
+        s.now = 86_400_000;
+        assert_eq!(selection(&s).unwrap().text, "Selected");
+        s.data.sources.mix_quotes = false;
+        assert_eq!(selection(&s).unwrap().text, "Personal");
+        assert!(s.data.sources.check_android(&extras).is_err());
+        s.source_draft = Some(Draft::ClearQuotes);
+        commit(&mut s).unwrap();
+        assert_eq!(selection(&s).unwrap().text, "Selected");
+        s.source_draft = Some(Draft::Unsubscribe("hacker-news"));
+        commit(&mut s).unwrap();
+        let restored = State::open(root.path()).unwrap();
+        assert!(restored.data.sources.published.is_empty());
+        assert_eq!(selection(&restored).unwrap().text, "Selected");
+    }
+
+    #[test]
+    fn module_picker_preserves_the_personal_collection() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        stage(&mut s, Source::Quotes, b"> Personal").unwrap();
+        commit(&mut s).unwrap();
+        stage(&mut s,Source::Quotes,br#"{"version":1,"id":"test.readings","name":"Selected","presentation":"readingPage","presets":[{"text":"Test"}]}"#).unwrap();
+        assert!(s.data.sources.module.is_none());
+        commit(&mut s).unwrap();
+        assert_eq!(s.data.sources.module.as_ref().unwrap().name, "Selected");
+        assert_eq!(selection(&s).unwrap().text, "Personal");
+        s.source_draft = Some(Draft::ClearModule);
+        commit(&mut s).unwrap();
+        assert!(s.data.sources.module.is_none());
+        assert_eq!(selection(&s).unwrap().text, "Personal");
     }
 }
