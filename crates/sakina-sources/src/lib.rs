@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 mod calendar;
 mod canvas;
+mod live;
 mod news;
+pub use live::*;
 mod quotes;
 mod trello;
 

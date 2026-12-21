@@ -3,87 +3,6 @@ use sakina_sources::{self as inputs, Assignment, Card, Headline, Quote};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::Read};
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn calendar_needs_review_and_separate_daily_coverage() {
-        let folder = tempdir().unwrap();
-        let mut state = State::open(folder.path()).unwrap();
-        let ics=b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Meeting\nDTSTART:20261210T123000Z\nEND:VEVENT\nEND:VCALENDAR";
-        stage(&mut state, Source::Calendar, ics).unwrap();
-        assert!(state.data.events.is_empty());
-        commit(&mut state).unwrap();
-        assert_eq!(state.data.events.len(), 1);
-        assert_eq!(state.data.covered_day, None);
-        coverage(&mut state, true).unwrap();
-        assert_eq!(
-            state.data.covered_day.as_deref(),
-            Some(state.day().as_str())
-        );
-        assert!(stage(&mut state, Source::Calendar, b"bad").is_err());
-        assert!(state.source_draft.is_none());
-        stage(&mut state, Source::Calendar, ics).unwrap();
-        commit(&mut state).unwrap();
-        let saved = State::open(folder.path()).unwrap();
-        assert!(saved.data.covered_day.is_none());
-        assert_eq!(saved.data.events[0].title, "Meeting");
-    }
-
-    #[test]
-    fn course_capture_preserves_unrelated_task_and_never_submits() {
-        let folder = tempdir().unwrap();
-        let mut state = State::open(folder.path()).unwrap();
-        state.input = TextEdit::new("Leave this open");
-        state.edit_task(None).unwrap();
-        let ics=b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:event-assignment-123\nSUMMARY:Field report [Botany]\nDTSTART;VALUE=DATE:20991215\nDESCRIPTION:Secret memo\nURL:https://canvas.example.edu/calendar?include_contexts=course_5&month=12&year=2099#assignment_123\nEND:VEVENT\nEND:VCALENDAR";
-        state.input = TextEdit::new("canvas.example.edu");
-        stage(&mut state, Source::Canvas, ics).unwrap();
-        assert!(state.data.sources.assignments.is_empty());
-        commit(&mut state).unwrap();
-        let title = task_title(
-            &state,
-            "Field report",
-            state.data.sources.assignments[0].due,
-        );
-        capture(&mut state, &title).unwrap();
-        assert!(capture(&mut state, &title).is_err());
-        let saved = State::open(folder.path()).unwrap();
-        assert_eq!(saved.tasks.len(), 2);
-        assert!(saved.tasks.iter().all(|t| !t.done));
-        assert!(saved.tasks.iter().any(|t| t.title == "Leave this open"));
-        assert_eq!(saved.data.sources.assignments.len(), 1);
-        assert!(
-            !std::fs::read_to_string(folder.path().join("workspace.json"))
-                .unwrap()
-                .contains("Secret memo")
-        );
-    }
-
-    #[test]
-    fn reading_and_trello_previews_never_cross_the_example_boundary() {
-        let folder = tempdir().unwrap();
-        let mut state = State::open(folder.path()).unwrap();
-        stage(&mut state, Source::Quotes, b"> A synthetic quote").unwrap();
-        commit(&mut state).unwrap();
-        assert_eq!(selection(&state).unwrap().text, "A synthetic quote");
-        let news=b"<rss><channel><item><title>Local</title><link>https://example.org/story</link></item></channel></rss>";
-        stage(&mut state, Source::News, news).unwrap();
-        commit(&mut state).unwrap();
-        let cards=b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:c1\nSUMMARY:Review\nDTSTART:20990101T120000Z\nEND:VEVENT\nEND:VCALENDAR";
-        stage(&mut state, Source::Trello, cards).unwrap();
-        commit(&mut state).unwrap();
-        state.example();
-        assert!(stage(&mut state, Source::News, news).is_err());
-        assert!(state.data.sources.cards.is_empty());
-        let saved = State::open(folder.path()).unwrap();
-        assert_eq!(saved.data.sources.cards[0].title, "Review");
-        assert_eq!(saved.data.sources.news[0].title, "Local");
-    }
-}
-
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Store {
@@ -91,6 +10,7 @@ pub(crate) struct Store {
     course: Option<i64>,
     cards: Vec<Card>,
     news: Vec<Headline>,
+    published: std::collections::HashMap<String, Vec<Headline>>,
     quotes: Vec<Quote>,
     quote_offset: i64,
     mix_quotes: bool,
@@ -106,6 +26,8 @@ enum Source {
 }
 
 pub(crate) enum Draft {
+    Pending(std::sync::mpsc::Receiver<Outcome<Draft>>),
+    Publisher(&'static str, Vec<Headline>),
     Calendar(Vec<sakina_planner::Event>),
     Canvas(Vec<Assignment>),
     Trello(Vec<Card>),
@@ -153,6 +75,8 @@ impl Draft {
             Self::Canvas(v) => ("Canvas assignments", v.len()),
             Self::Trello(v) => ("Trello cards", v.len()),
             Self::News(v) => ("Headlines", v.len()),
+            Self::Publisher(id, v) => (id, v.len()),
+            Self::Pending(_) => ("Request", 0),
             Self::Quotes(v) => ("Quotes", v.len()),
         }
     }
@@ -175,6 +99,10 @@ fn commit(s: &mut State) -> Outcome {
             }
             Draft::Trello(rows) => d.sources.cards = rows,
             Draft::News(rows) => d.sources.news = rows,
+            Draft::Publisher(id, rows) => {
+                d.sources.published.insert(id.into(), rows);
+            }
+            Draft::Pending(_) => return Err("Wait for the preview.".into()),
             Draft::Quotes(rows) => {
                 d.sources.quotes = rows;
                 d.sources.quote_offset = 0;
@@ -300,7 +228,17 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
             .take(6)
             .map(|c| format!("{} · {}", c.title, when(s, c.due, c.all_day)))
             .collect(),
-        Draft::News(v) => v
+        Draft::Pending(_) => {
+            return t
+                .card()
+                .child(t.heading("Reading source…"))
+                .child(t.small("Leave this preview to discard the response."))
+                .child(t.button("stop-review", "Discard", |s| {
+                    s.source_draft = None;
+                    Ok(())
+                }));
+        }
+        Draft::News(v) | Draft::Publisher(_, v) => v
             .iter()
             .take(6)
             .map(|h| format!("{} · {}", h.title, h.url))
@@ -526,12 +464,28 @@ fn news(s: &State, t: Theme, controls: bool) -> El {
             "Choose RSS or Atom file",
         ));
     }
-    for (i, h) in s
-        .data
-        .sources
-        .news
+    let headlines = inputs::brief(&s.data.sources.published);
+    if controls {
+        c=c.child(t.small("Choose a publisher to request its latest headlines. Save the preview to include them in Today."));
+        for p in inputs::PUBLISHERS {
+            let label = if s.data.sources.published.contains_key(p.id) {
+                format!("Refresh {}", p.name)
+            } else {
+                p.name.to_owned()
+            };
+            let id = p.id;
+            c = c.child(t.action(format!("fetch-{id}"), label, move |s, tx| {
+                fetch(s, tx, move || {
+                    inputs::fetch_news(id).map(|rows| Draft::Publisher(id, rows))
+                })
+            }));
+        }
+    }
+    for (i, h) in headlines
         .iter()
-        .take(if controls { 8 } else { 3 })
+        .map(|(_, h)| h)
+        .chain(&s.data.sources.news)
+        .take(if controls { 16 } else { 3 })
         .enumerate()
     {
         c = c.child(t.body(&h.title));
@@ -559,6 +513,7 @@ pub(super) fn sources(s: &State, t: Theme) -> El {
         .child(t.heading("Sources"))
         .child(t.small("Review a local copy before saving it. Files do not refresh automatically."))
         .child(calendar(s, t))
+        .child(live(s, t))
         .child(canvas(s, t))
         .child(trello(s, t))
         .child(reading(s, t, true))
@@ -584,8 +539,201 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         );
     }
     c = c.child(reading(s, t, false));
-    if !s.data.sources.news.is_empty() {
+    if !s.data.sources.news.is_empty() || !s.data.sources.published.is_empty() {
         c = c.child(news(s, t, false));
     }
     c
+}
+
+fn live(s: &State, t: Theme) -> El {
+    let mut c=t.card().child(t.heading("Canvas and Trello"))
+        .child(t.small("Paste a Canvas Calendar Feed link, a Trello calendar link or a public Trello board URL. The app requests one preview and does not save the feed link."))
+        .child(text_input(&s.body,TextStyle::new(16.,450.)).secure().key("source-address").label("Private feed link")
+            .placeholder("Paste a link",t.quiet).h(46.).w_full().px(12.).radius(10.).fill(t.bg).border(1.,t.line)
+            .color(t.ink).on_edit(|s:&mut State|&mut s.body));
+    if !s.body.text.is_empty() {
+        match inputs::feed_host(s.body.text.trim()) {
+            Ok(host) => {
+                let target = if inputs::trello_board_link(s.body.text.trim()).is_ok() {
+                    "api.trello.com"
+                } else {
+                    &host
+                };
+                c = c
+                    .child(t.small(format!("Request goes to {target}.")))
+                    .child(t.action("source-fetch", "Request preview", |s, tx| {
+                        let url = s.body.text.clone();
+                        s.body = TextEdit::default();
+                        let zone = s.zone.name();
+                        fetch(s, tx, move || {
+                            match inputs::fetch_calendar(url.trim(), zone)? {
+                                inputs::Feed::Canvas(rows) => Ok(Draft::Canvas(rows)),
+                                inputs::Feed::Trello(rows) => Ok(Draft::Trello(rows)),
+                            }
+                        })
+                    }));
+            }
+            Err(err) => c = c.child(t.small(err)),
+        }
+    }
+    c
+}
+
+fn fetch(
+    s: &mut State,
+    tx: &mut Tx,
+    read: impl FnOnce() -> Outcome<Draft> + Send + 'static,
+) -> Outcome {
+    if s.demo || s.page != Page::Sources || s.source_draft.is_some() {
+        return Err("Return to Sources first.".into());
+    }
+    let (send, recv) = std::sync::mpsc::channel();
+    rune::task::spawn("Sakina feed", move || {
+        let _ = send.send(read());
+    })
+    .map_err(message)?;
+    s.source_draft = Some(Draft::Pending(recv));
+    tx.wake_after(std::time::Duration::from_millis(120));
+    Ok(())
+}
+
+// Navigating away drops the receiver. A late response cannot replace an
+// unrelated draft, a new request, or a different workspace.
+pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(Draft::Pending(recv)) = &s.source_draft else {
+        return false;
+    };
+    let result = match recv.try_recv() {
+        Ok(r) => r,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            Err("The source request stopped.".into())
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => {
+            tx.wake_after(std::time::Duration::from_millis(120));
+            return false;
+        }
+    };
+    settle(s, result);
+    true
+}
+
+fn settle(s: &mut State, result: Outcome<Draft>) {
+    s.source_draft = None;
+    if s.demo || s.page != Page::Sources {
+        return;
+    }
+    match result {
+        Ok(draft) if draft.summary().1 > 0 => s.source_draft = Some(draft),
+        Ok(_) => s.notice = "No matching records. The saved source is unchanged.".into(),
+        Err(err) => s.notice = err,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn calendar_needs_review_and_separate_daily_coverage() {
+        let folder = tempdir().unwrap();
+        let mut state = State::open(folder.path()).unwrap();
+        let ics=b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Meeting\nDTSTART:20261210T123000Z\nEND:VEVENT\nEND:VCALENDAR";
+        stage(&mut state, Source::Calendar, ics).unwrap();
+        assert!(state.data.events.is_empty());
+        commit(&mut state).unwrap();
+        assert_eq!(state.data.events.len(), 1);
+        assert_eq!(state.data.covered_day, None);
+        coverage(&mut state, true).unwrap();
+        assert_eq!(
+            state.data.covered_day.as_deref(),
+            Some(state.day().as_str())
+        );
+        assert!(stage(&mut state, Source::Calendar, b"bad").is_err());
+        assert!(state.source_draft.is_none());
+        stage(&mut state, Source::Calendar, ics).unwrap();
+        commit(&mut state).unwrap();
+        let saved = State::open(folder.path()).unwrap();
+        assert!(saved.data.covered_day.is_none());
+        assert_eq!(saved.data.events[0].title, "Meeting");
+    }
+
+    #[test]
+    fn course_capture_preserves_unrelated_task_and_never_submits() {
+        let folder = tempdir().unwrap();
+        let mut state = State::open(folder.path()).unwrap();
+        state.input = TextEdit::new("Leave this open");
+        state.edit_task(None).unwrap();
+        let ics=b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:event-assignment-123\nSUMMARY:Field report [Botany]\nDTSTART;VALUE=DATE:20991215\nDESCRIPTION:Secret memo\nURL:https://canvas.example.edu/calendar?include_contexts=course_5&month=12&year=2099#assignment_123\nEND:VEVENT\nEND:VCALENDAR";
+        state.input = TextEdit::new("canvas.example.edu");
+        stage(&mut state, Source::Canvas, ics).unwrap();
+        assert!(state.data.sources.assignments.is_empty());
+        commit(&mut state).unwrap();
+        let title = task_title(
+            &state,
+            "Field report",
+            state.data.sources.assignments[0].due,
+        );
+        capture(&mut state, &title).unwrap();
+        assert!(capture(&mut state, &title).is_err());
+        let saved = State::open(folder.path()).unwrap();
+        assert_eq!(saved.tasks.len(), 2);
+        assert!(saved.tasks.iter().all(|t| !t.done));
+        assert!(saved.tasks.iter().any(|t| t.title == "Leave this open"));
+        assert_eq!(saved.data.sources.assignments.len(), 1);
+        assert!(
+            !std::fs::read_to_string(folder.path().join("workspace.json"))
+                .unwrap()
+                .contains("Secret memo")
+        );
+    }
+
+    #[test]
+    fn reading_and_trello_previews_never_cross_the_example_boundary() {
+        let folder = tempdir().unwrap();
+        let mut state = State::open(folder.path()).unwrap();
+        stage(&mut state, Source::Quotes, b"> A synthetic quote").unwrap();
+        commit(&mut state).unwrap();
+        assert_eq!(selection(&state).unwrap().text, "A synthetic quote");
+        let news=b"<rss><channel><item><title>Local</title><link>https://example.org/story</link></item></channel></rss>";
+        stage(&mut state, Source::News, news).unwrap();
+        commit(&mut state).unwrap();
+        let cards=b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:c1\nSUMMARY:Review\nDTSTART:20990101T120000Z\nEND:VEVENT\nEND:VCALENDAR";
+        stage(&mut state, Source::Trello, cards).unwrap();
+        commit(&mut state).unwrap();
+        state.example();
+        assert!(stage(&mut state, Source::News, news).is_err());
+        assert!(state.data.sources.cards.is_empty());
+        let saved = State::open(folder.path()).unwrap();
+        assert_eq!(saved.data.sources.cards[0].title, "Review");
+        assert_eq!(saved.data.sources.news[0].title, "Local");
+    }
+
+    #[test]
+    fn live_preview_does_not_save_until_reviewed_or_after_navigation() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Sources);
+        let rows = vec![Headline {
+            title: "One".into(),
+            url: "https://example.com/".into(),
+            description: "Example".into(),
+        }];
+        settle(&mut s, Ok(Draft::Publisher("nasa", rows.clone())));
+        assert!(s.data.sources.published.is_empty());
+        commit(&mut s).unwrap();
+        assert_eq!(s.data.sources.published["nasa"].len(), 1);
+        s.navigate(Page::Today);
+        settle(&mut s, Ok(Draft::Publisher("bls", rows)));
+        assert!(s.source_draft.is_none());
+        assert_eq!(
+            State::open(dir.path())
+                .unwrap()
+                .data
+                .sources
+                .published
+                .len(),
+            1
+        );
+    }
 }
