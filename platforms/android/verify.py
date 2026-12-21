@@ -14,6 +14,7 @@ def verify(apk: pathlib.Path, tools: pathlib.Path, abi: str, mode: str = "") -> 
     for field in (
         f"package: name='{package_id}'",
         "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.READ_CALENDAR'",
         "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
         "uses-permission: name='android.permission.USE_EXACT_ALARM'",
         "provides-component:'app-widget'",
@@ -23,6 +24,8 @@ def verify(apk: pathlib.Path, tools: pathlib.Path, abi: str, mode: str = "") -> 
     ):
         if field not in manifest:
             raise SystemExit(f"APK failed manifest check for {field}")
+    if "android.permission.WRITE_CALENDAR" in manifest:
+        raise SystemExit("Calendar access must stay read-only")
     library = f"lib/{abi}/libsakina_app.so"
     with zipfile.ZipFile(apk) as package:
         libraries = [s for s in package.namelist() if s.endswith("/libsakina_app.so")]

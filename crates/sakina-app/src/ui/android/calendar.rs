@@ -46,7 +46,7 @@ impl Calendar {
     #[cfg(target_os = "android")]
     pub(super) fn revalidate(&mut self, enabled: bool) {
         if self.connected && (!enabled || bridge::calendar_status() < 0) {
-            self.disconnect("Calendar access changed. Connect again to read events.");
+            self.disconnect("Allow calendar access in Android settings, then reconnect.");
         }
     }
 
@@ -59,7 +59,7 @@ impl Calendar {
 
     fn receive(&mut self, permitted: bool, date: &str, zone: &str) -> bool {
         if !permitted {
-            self.disconnect("Calendar access changed. Connect again to read events.");
+            self.disconnect("Allow calendar access in Android settings, then reconnect.");
             return true;
         }
         let Some(rx) = &self.reading else {
@@ -73,7 +73,10 @@ impl Calendar {
         self.reading = None;
         match result {
             Ok(day) if day.date == date && day.zone == zone => {
-                self.message = format!("{} events today", day.events.len());
+                self.message = match day.events.len() {
+                    1 => "1 event today".into(),
+                    count => format!("{count} events today"),
+                };
                 self.day = Some(day);
             }
             Ok(_) => self.disconnect("The date or time zone changed. Connect again."),
@@ -139,7 +142,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 pub(super) fn settings(s: &State, t: Theme) -> El {
     let session = &s.android_calendar;
     let mut card=t.card().child(t.heading("Phone calendar"))
-        .child(t.small("Use today’s visible, syncing calendars for planning. Events stay in memory until you disconnect or quit. Sakina never edits the calendar."));
+        .child(t.small("Use today’s visible, syncing calendars for planning. Event titles stay in memory. Dismissing prep saves the event ID. Sakina never edits the calendar."));
     if !session.message.is_empty() {
         card = card.child(t.body(&session.message));
     }
@@ -231,6 +234,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn timed_suggestions_respect_native_busy_time_and_stop_when_access_ends() {
+        use sakina_planner::{Choices, Policy, Task, plan};
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-21T09:00:00Z")
+            .unwrap()
+            .timestamp_millis();
+        let end = now + 45 * 60_000;
+        let mut occupied = day();
+        occupied.events[0].start = now;
+        occupied.events[0].end = Some(end);
+        let mut calendar = Calendar {
+            connected: true,
+            day: Some(occupied),
+            ..Default::default()
+        };
+        let suggestion = |session: &Calendar| {
+            let (events, covered) = session.planning(&[], false, TODAY, "UTC", true);
+            plan(
+                Policy::Android,
+                now,
+                "UTC",
+                &events,
+                &[Task::new("a", "Task")],
+                covered,
+                &Choices::default(),
+            )
+            .unwrap()
+            .step
+        };
+        assert_eq!(suggestion(&calendar).unwrap().start, end);
+        calendar.disconnect("");
+        assert!(suggestion(&calendar).is_none());
+    }
     #[test]
     fn consent_must_still_be_current_when_the_worker_returns() {
         let (send, rx) = std::sync::mpsc::channel();
