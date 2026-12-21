@@ -167,6 +167,7 @@ fn android(s: &mut State, a: Transfer) -> Outcome {
     let saved = s.update(move |d, _| {
         d.rhythm = prefs.settings.clone();
         d.prepared_at = prefs.extras.prepared_at;
+        d.hidden_prep = prefs.extras.hidden_prep.clone();
         d.android_import = Some(prefs);
         d.journal = a.journal;
         d.finance = a.finance;

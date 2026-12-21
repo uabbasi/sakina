@@ -49,7 +49,10 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         }
         // Return only an explicitly shared match. Never forward questions to
         // a provider or provide file paths, identifiers or whole documents.
-        let found = planner::search(&question, &s.notes);
+        let Ok(notes) = s.fresh_notes() else {
+            return Reply::unavailable();
+        };
+        let found = planner::search(&question, &notes);
         return if let Some(p) = found.first() {
             Reply::json(
                 &json!({"version":1,"text":p.text,"credit":"Matching passage","sources":[p.title]}),
@@ -59,6 +62,9 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
                 &json!({"version":1,"text":"No matching passages.","credit":"Local search","sources":[]}),
             )
         };
+    }
+    if s.fresh_tasks().is_err() {
+        return Reply::unavailable();
     }
     if command != Command::Today {
         let Ok(previous) = std::str::from_utf8(s.task_bytes.as_deref().unwrap_or_default()) else {
@@ -328,11 +334,9 @@ mod tests {
     fn explicit_device_and_folder_grant_required_for_note_access() {
         let dir = tempdir().unwrap();
         let mut state = State::open(dir.path()).unwrap();
-        state.notes.push(planner::Note {
-            path: "Private/Harbor.md".into(),
-            body: "Harbor team meets at noon.".into(),
-            modified: 0,
-        });
+        let source = state.vault().join("Harbor.md");
+        std::fs::write(&source, "Harbor team meets at noon.").unwrap();
+        state.reload().unwrap();
         let mut browser = Browser::new();
         let device = browser.gate.devices()[0].id;
         let grant = Grant::new(&state);
@@ -345,6 +349,13 @@ mod tests {
         let result = browser.call(&mut state, "/api/v1/ask", &body);
         assert!(result.contains("team meets at noon."));
         assert!(!result.contains("Private/"));
+        std::fs::create_dir(state.vault().join("private")).unwrap();
+        std::fs::rename(&source, state.vault().join("private/Harbor.md")).unwrap();
+        assert!(
+            !browser
+                .call(&mut state, "/api/v1/ask", &body)
+                .contains("team meets at noon.")
+        );
         denied(&mut state, &mut Browser::new());
         state.data.vault = Some(dir.path().join("different"));
         denied(&mut state, &mut browser);

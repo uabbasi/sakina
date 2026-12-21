@@ -128,11 +128,30 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
                 f.plan_name,
                 f.phase(s.now),
                 s.display(f.start_epoch_millis, "%b %-d, %-I:%M %p")
-            )))
-            .child(t.button("end-fast", "End fast", |s| {
-                s.update(|d, now| d.journal.end_fast(now).map(|_| ()))
+            )));
+        let start = f.start_epoch_millis;
+        if s.confirm_fast == Some(start) {
+            timer = timer
+                .child(t.body(if elapsed < 36000 {
+                    "Fasts under 10 hours are discarded. End this fast?"
+                } else {
+                    "End this fast and save it to history?"
+                }))
+                .child(t.button("confirm-fast", "End now", move |s| end(s, start)))
+                .child(t.button("keep-fast", "Keep fasting", |s| {
+                    s.confirm_fast = None;
+                    Ok(())
+                }));
+        } else {
+            timer = timer.child(t.button("end-fast", "End fast", move |s| {
+                s.confirm_fast = Some(start);
+                Ok(())
             }));
+        }
     } else {
+        if s.undo_fast.is_some() {
+            timer = timer.child(t.button("undo-fast", "Undo end fast", undo));
+        }
         let mut plans = row().gap(6.).w_full().scroll_x();
         for (id, name, minutes) in PLANS {
             plans = plans.child(t.button(format!("plan-{id}"), name, move |s| {
@@ -222,4 +241,47 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
         );
     }
     c
+}
+
+fn end(s: &mut State, start: i64) -> Outcome {
+    if s.confirm_fast != Some(start) {
+        return Err("Review the current fast first.".into());
+    }
+    let mut undo = None;
+    s.update(|d, now| {
+        if d.journal.active_fast().map(|f| f.start_epoch_millis) != Some(start) {
+            return Err("The fast has changed.".into());
+        }
+        undo = Some(d.journal.end_fast(now)?);
+        Ok(())
+    })?;
+    s.undo_fast = undo;
+    Ok(())
+}
+
+fn undo(s: &mut State) -> Outcome {
+    let fast = s.undo_fast.clone().ok_or("This fast has changed.")?;
+    let start = fast.start_epoch_millis;
+    s.update(|d, now| d.journal.save_fast(fast, Some(start), now))
+}
+
+#[test]
+fn ending_requires_confirmation_and_undo_is_bound_to_unchanged_sessions() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.update(|d, now| d.journal.start_fast(now)).unwrap();
+    let start = s.data.journal.active_fast().unwrap().start_epoch_millis;
+    assert!(end(&mut s, start).is_err());
+    s.confirm_fast = Some(start);
+    end(&mut s, start).unwrap();
+    assert!(s.data.journal.sessions.is_empty());
+    undo(&mut s).unwrap();
+    assert_eq!(
+        s.data.journal.active_fast().unwrap().start_epoch_millis,
+        start
+    );
+    s.confirm_fast = Some(start);
+    end(&mut s, start).unwrap();
+    s.update(|d, now| d.journal.start_fast(now)).unwrap();
+    assert!(undo(&mut s).is_err());
 }

@@ -440,17 +440,38 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             .child(labelled(s.time(event.start), 18., 600., t.accent))
             .child(t.body(&event.title))
             .child(t.small(&event.source));
-        for p in meeting_passages(
-            policy(),
-            &event.title,
-            if rhythm.prep { &s.notes } else { &[] },
-        )
-        .into_iter()
-        .take(2)
-        {
-            agenda = agenda
-                .child(t.small(format!("{}  ·  Line {}", p.path, p.line)))
-                .child(t.body(p.text));
+        let id = event.id.clone();
+        let show = rhythm.prep
+            && !s.data.hidden_prep.contains(&id)
+            && (s.demo
+                || s.opened_prep.as_ref() == Some(&id)
+                || event.start.saturating_sub(s.now) <= 30 * 60_000);
+        if show {
+            for p in meeting_passages(policy(), &event.title, &s.notes)
+                .into_iter()
+                .take(2)
+            {
+                agenda = agenda
+                    .child(t.small(format!("{}  ·  Line {}", p.path, p.line)))
+                    .child(t.body(p.text));
+            }
+            agenda = agenda.child(t.button("hide-prep", "Dismiss prep", move |s| {
+                s.update(|d, _| {
+                    d.hidden_prep.insert(id.clone());
+                    Ok(())
+                })?;
+                s.opened_prep = None;
+                Ok(())
+            }));
+        } else if rhythm.prep {
+            agenda = agenda.child(t.button("show-prep", "Open meeting prep", move |s| {
+                s.update(|d, _| {
+                    d.hidden_prep.remove(&id);
+                    Ok(())
+                })?;
+                s.opened_prep = Some(id.clone());
+                Ok(())
+            }));
         }
     } else {
         agenda = agenda.child(t.small("No upcoming events in the available calendar."));

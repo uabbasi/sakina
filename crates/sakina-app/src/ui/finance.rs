@@ -550,8 +550,9 @@ fn selected<'a>(s: &State, f: &'a Finance) -> Vec<&'a sakina_finance::Transactio
 fn spending(s: &State, t: Theme, f: &Finance) -> El {
     let mut c = t.card().child(t.heading("Cash flow"));
     if f.transactions.is_empty() {
-        return c
-            .child(t.small("Import a statement to see monthly income, spending and transactions."));
+        return c.child(
+            t.small("Import a statement to see monthly income, spending and transactions."),
+        );
     }
     let months = f.months();
     let month = s

@@ -11,7 +11,9 @@ impl Sqlite {
         if !root.symlink_metadata()?.is_dir() {
             return Err(invalid());
         }
-        let path = root.join("sakina.sqlite3");
+        // macOS maps /var to /private/var. Resolve the trusted directory only,
+        // retaining SQLite NOFOLLOW protection on the database itself.
+        let path = root.canonicalize()?.join("sakina.sqlite3");
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;

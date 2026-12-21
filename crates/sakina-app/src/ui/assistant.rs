@@ -143,7 +143,7 @@ fn current_access(route: Route) -> Option<Access> {
     })
 }
 fn source(s: &State) -> Option<String> {
-    search(&s.input.text, &s.notes)
+    search(&s.input.text, &s.fresh_notes().ok()?)
         .first()
         .map(|p| ai::evidence(&p.title, &p.text))
 }
@@ -479,11 +479,8 @@ mod tests {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
         s.navigate(Page::Ask);
-        s.notes.push(sakina_planner::Note {
-            path: "Harbor.md".into(),
-            body: "Harbor group meets at noon.".into(),
-            modified: 0,
-        });
+        let file = s.vault().join("Harbor.md");
+        std::fs::write(&file, "Harbor group meets at noon.").unwrap();
         s.input = TextEdit::new("Harbor");
         s.body = TextEdit::new("at noon.");
         s.data.ai.route = Route::LocalFirst;
@@ -501,7 +498,7 @@ mod tests {
         assert!(approve(&s, Some(access.clone()), &visible).is_ok());
         assert!(approve(&s, None, &visible).is_err());
         assert!(approve(&s, Some(access.clone()), "earlier text").is_err());
-        s.notes.clear();
+        std::fs::write(file, "Revised document.").unwrap();
         assert!(approve(&s, Some(access), &visible).is_err());
         s.navigate(Page::Today);
         assert!(s.assistant.draft.is_none());

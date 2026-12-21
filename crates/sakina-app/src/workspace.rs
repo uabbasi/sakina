@@ -37,6 +37,8 @@ pub struct Data {
     pub rhythm: sakina_android_transfer::RhythmSettings,
     #[serde(default)]
     pub prepared_at: Option<i64>,
+    #[serde(default)]
+    pub hidden_prep: std::collections::BTreeSet<String>,
     pub covered_day: Option<String>,
     #[serde(default)]
     pub timer_menu: bool,
@@ -60,6 +62,7 @@ impl Default for Data {
             google_calendar_zone: None,
             rhythm: Default::default(),
             prepared_at: None,
+            hidden_prep: Default::default(),
             covered_day: None,
             timer_menu: false,
             timer_notifications: false,
@@ -106,6 +109,10 @@ pub struct State {
     pub notes: Vec<Note>,
     pub plan: Plan,
     pub page: Page,
+    pub finance_view: crate::ui::finance::View,
+    pub confirm_fast: Option<i64>,
+    pub undo_fast: Option<sakina_daybook::Fast>,
+    pub opened_prep: Option<String>,
     pub input: TextEdit,
     pub body: TextEdit,
     pub notice: String,
@@ -176,6 +183,10 @@ impl State {
             notes: vec![],
             plan: Plan::default(),
             page: Page::Today,
+            finance_view: Default::default(),
+            confirm_fast: None,
+            undo_fast: None,
+            opened_prep: None,
             now: now(),
             zone: iana_time_zone::get_timezone()
                 .ok()
@@ -314,6 +325,39 @@ impl State {
                     .map(|name| self.root.join(name))
             })
             .unwrap_or_else(|| self.root.join("Notes"))
+    }
+    pub fn fresh_notes(&self) -> Outcome<Vec<Note>> {
+        let vault = self
+            .vault_io
+            .as_ref()
+            .ok_or("Choose a notes folder first.")?;
+        Ok(vault
+            .notes()
+            .map_err(message)?
+            .into_iter()
+            .map(|n| Note {
+                path: n.path,
+                body: n.body,
+                modified: n.modified,
+            })
+            .collect())
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub fn fresh_tasks(&mut self) -> Outcome {
+        let vault = self
+            .vault_io
+            .as_ref()
+            .ok_or("Choose a notes folder first.")?;
+        let bytes = vault.tasks().map_err(message)?;
+        if self.task_bytes != bytes {
+            self.tasks = planner::parse_tasks(
+                std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(message)?,
+            )
+            .map_err(message)?;
+            self.task_bytes = bytes;
+            self.refresh()?;
+        }
+        Ok(())
     }
     fn load_vault(&mut self) -> Outcome {
         let dir: Box<dyn Vault> = Box::new(Folder::open(&self.vault()).map_err(message)?);
@@ -489,6 +533,10 @@ impl State {
             self.raw = Some(bytes);
             self.preview = None;
         }
+        if self.data.journal.sessions != next.journal.sessions {
+            self.confirm_fast = None;
+            self.undo_fast = None;
+        }
         self.data = next;
         self.now = time;
         self.refresh()
@@ -565,6 +613,8 @@ impl State {
         self.upgrade_draft = None;
         self.module_draft = None;
         self.source_draft = None;
+        self.confirm_fast = None;
+        self.opened_prep = None;
         self.page = page;
         self.notice.clear();
         self.input = TextEdit::default();
