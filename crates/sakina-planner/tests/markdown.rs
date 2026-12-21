@@ -85,3 +85,33 @@ fn transfer_is_accepted_by_android() {
     assert_eq!(parse_tasks(&body).unwrap(), std::slice::from_ref(&task));
     assert_eq!(tasks_markdown(&[task.clone(), task]), Err(Error::Conflict));
 }
+
+#[test]
+fn bulk_import_keeps_new_completed_rows_and_local_edits() {
+    let local = format!("# Custom\r\n* [x] Edited <!-- sakina-task:{ID} -->");
+    let second = "39743926-a7c0-44a4-b72f-03925e80c7dd";
+    let incoming = format!(
+        "- [ ] Earlier <!-- sakina-task:{ID} -->\n- [x] Finished <!-- sakina-task:{second} -->\n"
+    );
+    let (updated, count) = sakina_planner::merge_tasks(&local, &incoming).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(
+        updated,
+        format!(
+            "{local}\r\n- [x] Finished <!-- sakina-task:{} -->\r\n",
+            second.to_uppercase()
+        )
+    );
+    assert_eq!(
+        sakina_planner::merge_tasks(&updated, &incoming).unwrap(),
+        (updated, 0)
+    );
+    assert_eq!(
+        sakina_planner::merge_tasks("~~~", &incoming),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        sakina_planner::merge_tasks(&local, &incoming.repeat(2)),
+        Err(Error::Conflict)
+    );
+}
