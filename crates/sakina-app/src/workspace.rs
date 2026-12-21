@@ -89,6 +89,8 @@ pub enum Page {
 
 pub struct State {
     pub data: Data,
+    #[cfg(any(target_os = "android", test))]
+    pub android_calendar: crate::ui::android::Calendar,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub timer: crate::ui::timer::Session,
     #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -158,6 +160,8 @@ impl State {
     fn empty(root: PathBuf) -> Self {
         Self {
             root,
+            #[cfg(any(target_os = "android", test))]
+            android_calendar: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             timer: Default::default(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -489,6 +493,16 @@ impl State {
         let rhythm = &self.data.rhythm;
         let covered = self.data.covered_day.as_deref() == Some(&self.day());
         let (events, tasks) = (&self.data.events, &self.tasks);
+        #[cfg(target_os = "android")]
+        let (phone_events, covered) = self.android_calendar.planning(
+            events,
+            covered,
+            &self.day(),
+            self.zone.name(),
+            rhythm.calendar,
+        );
+        #[cfg(target_os = "android")]
+        let events = &phone_events;
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let (apple_events, apple_tasks, covered) =
             self.apple.planning(events, tasks, covered, &self.day());
