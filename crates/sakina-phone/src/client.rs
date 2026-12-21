@@ -1,10 +1,12 @@
-//! Native private Serve client. Credentials are origin-bound, never serialized
+//! Native private Serve client. Credentials are origin-bound, never exported
 //! or placed in a request URL. All methods are blocking and run on a worker.
 use serde::Deserialize;
 use serde_json::json;
 use std::{io::Read, time::Duration};
 use uuid::Uuid;
 
+#[cfg(any(test, target_os = "ios"))]
+mod saved;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +28,12 @@ pub enum Failure {
     Protocol,
     #[error("Enter a short question or a task title on one line.")]
     Input,
+    #[error("The pairing could not be read or changed in the device Keychain.")]
+    Keychain,
+    #[error("Reconnect the saved computer first, then forget it before pairing again.")]
+    AlreadyPaired,
+    #[error("No saved computer was found. Pair using the code on your computer.")]
+    NoSavedPair,
 }
 pub type Result<T> = std::result::Result<T, Failure>;
 
@@ -85,6 +93,15 @@ pub struct Connection {
 fn session_cookie(header: &str) -> Result<String> {
     let mut parts = header.split(';').map(str::trim);
     let cookie = parts.next().ok_or(Failure::Protocol)?;
+    validate_cookie(cookie)?;
+    let mut attributes: Vec<_> = parts.map(str::to_ascii_lowercase).collect();
+    attributes.sort();
+    if attributes != ["httponly", "path=/", "samesite=strict", "secure"] {
+        return Err(Failure::Protocol);
+    }
+    Ok(cookie.to_owned())
+}
+fn validate_cookie(cookie: &str) -> Result<()> {
     let token = cookie
         .strip_prefix("__Host-sakina=")
         .ok_or(Failure::Protocol)?;
@@ -96,26 +113,35 @@ fn session_cookie(header: &str) -> Result<String> {
     {
         return Err(Failure::Protocol);
     }
-    let mut attributes: Vec<_> = parts.map(str::to_ascii_lowercase).collect();
-    attributes.sort();
-    if attributes != ["httponly", "path=/", "samesite=strict", "secure"] {
-        return Err(Failure::Protocol);
-    }
-    Ok(cookie.to_owned())
+    Ok(())
 }
 
 impl Connection {
     pub fn connect(origin: &str, code: &str) -> Result<Self> {
-        Self::pair(&mut Https, origin, code)
+        #[cfg(target_os = "ios")]
+        if Self::saved()?.is_some() {
+            return Err(Failure::AlreadyPaired);
+        }
+        let pair = Self::pair(&mut Https, origin, code)?;
+        #[cfg(target_os = "ios")]
+        pair.remember()?;
+        Ok(pair)
     }
     pub fn origin(&self) -> &str {
         &self.origin
     }
     pub fn update(&self, change: Change) -> Result<Snapshot> {
-        self.fetch(&mut Https, change)
+        self.checked(self.fetch(&mut Https, change))
     }
     pub fn ask(&self, section: &str, question: &str) -> Result<Answer> {
-        self.question(&mut Https, section, question)
+        self.checked(self.question(&mut Https, section, question))
+    }
+    fn checked<T>(&self, result: Result<T>) -> Result<T> {
+        #[cfg(target_os = "ios")]
+        if matches!(&result, Err(Failure::Expired)) {
+            self.forget()?
+        }
+        result
     }
     fn pair(transport: &mut impl Transport, origin: &str, code: &str) -> Result<Self> {
         let origin = super::address(origin.trim()).ok_or(Failure::Address)?;
