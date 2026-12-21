@@ -54,3 +54,14 @@ Implement [Storage](../crates/sakina-storage/src/lib.rs) for one namespace per w
 - Run `cargo test --locked -p sakina-storage` and the app tests with the provider injected. Exercise two independently opened handles, an interrupted write, stale expectations, missing versus empty values, corruption and restart. Describe durability, permissions and recovery in the provider documentation.
 
 The desktop and mobile previews use plaintext application storage. A module is never handed either storage trait. Adding a storage backend does not extend a module's grants.
+
+### Try a different provider
+
+The optional SQLite provider stores the same documents in a strict table. It starts an immediate transaction before comparing the previous value. The database lives in a separate SQLite workspace with its own Notes folder. Selecting this option does not convert, copy or supersede your normal workspace. Keep using the flag to reopen the same data.
+
+```sh
+cargo run --locked -p sakina-app --features sqlite -- --sqlite
+cargo test --locked -p sakina-storage --features sqlite
+```
+
+A build without the feature refuses the flag. Apple hosts keep the AI activity file in a separate directory excluded from system backups, including in SQLite mode. The Android native widget bridge uses only the default folder workspace.

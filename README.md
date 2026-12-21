@@ -6,6 +6,19 @@ Sakina brings a private personal assistant and the Daybook journal to Mac, iPhon
 
 Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
 
+## Build the Rust and Rune preview
+
+The Rust workspace runs the shared Sakina app on desktop and mobile. For an isolated example with fictional records, install Rust with rustup and run the following commands at the repository root.
+
+```sh
+cargo run --locked -- --example
+scripts/rune-check.sh
+```
+
+[Build and migration guide](docs/rune-migration.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
+
+The 0.70 alpha uses separate app identities. Keep 0.65 installed and use copies of your files until the replacement passes the [release checks](docs/rune-migration.md#release-checks). The instructions below describe the 0.65 reference apps.
+
 ## Run on a Mac
 
 Use Apple silicon, macOS 14 or later, a recent Xcode with the macOS 26 SDK or later, and CMake. Open `Sakina.xcodeproj`, select the **Sakina** scheme, and run. The initial build downloads pinned dependencies for optional local inference, Signal and Hermes. Their embedding scripts check the downloaded archives. A model download, a vault and provider accounts are optional.
