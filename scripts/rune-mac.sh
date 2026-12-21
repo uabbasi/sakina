@@ -36,6 +36,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+if [[ ${SAKINA_INCLUDE_MODELS:-1} = 1 ]]; then
+    SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" UNLOCALIZED_RESOURCES_FOLDER_PATH="Sakina Rune.app/Contents/Resources" ARCHS=arm64 bash scripts/embed-local-model.sh
+fi
 if [[ ${SAKINA_INCLUDE_SIGNAL:-1} = 1 ]]; then
     SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" ARCHS=arm64 bash scripts/embed-signal.sh
 fi

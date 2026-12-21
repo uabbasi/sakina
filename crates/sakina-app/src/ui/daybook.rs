@@ -234,7 +234,7 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
             t.card()
                 .child(t.heading("Journal backup"))
                 .child(t.files(FileKind::Journal, "journal"))
-                .child(t.action("daylio", "Import Daylio CSV", |s, tx| {
+                .child(t.action("daylio", "Daylio CSV + optional ZIP", |s, tx| {
                     s.pick(tx, FileKind::Daylio);
                     Ok(())
                 })),

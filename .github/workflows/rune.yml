@@ -1,0 +1,37 @@
+name: Rune
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rune-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 3
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 mesa-vulkan-drivers
+      - if: runner.os != 'Windows'
+        run: scripts/rune-check.sh
+      - if: runner.os == 'Windows'
+        run: cargo test --locked -p sakina-app --features sqlite
+      - if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+          scripts/rune-ios.sh sim
+          scripts/rune-ios.sh device
+          SAKINA_INCLUDE_MODELS=0 SAKINA_INCLUDE_SIGNAL=0 scripts/rune-mac.sh

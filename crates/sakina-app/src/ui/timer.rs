@@ -101,8 +101,8 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     let c=t.card().child(t.heading("Daybook timer"))
         .child(t.small("The timer can notify you at your fasting goal and on your scheduled days. Notifications can appear on a locked screen."))
         .child(t.button("timer-alerts",if alerts {"Disable reminders"}else{"Allow timer reminders"},move|s|{
-            s.update(|d,_|{d.timer_notifications=!alerts;Ok(())})?;
-            s.timer.prompt=!alerts;
+            s.update(|d,_|{d.timer_notifications = !alerts;Ok(())})?;
+            s.timer.prompt = !alerts;
             Ok(())
         }));
     #[cfg(target_os = "macos")]
