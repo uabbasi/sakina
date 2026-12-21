@@ -9,13 +9,14 @@ val staging = file(providers.gradleProperty("staging").get())
 require(file("$runeHost/dev/rune/RuneActivity.kt").isFile)
 require(staging.resolve("jni").isDirectory)
 
+val sandbox = providers.gradleProperty("timerTests").isPresent
 android {
     namespace = "io.abbasi.sakina.rune"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     ndkVersion = "27.2.12479018"
     defaultConfig {
-        applicationId = "io.abbasi.sakina.rune.dev" + if (providers.gradleProperty("timerTests").isPresent) ".sandbox" else ""
+        applicationId = "io.abbasi.sakina.rune.dev" + if (sandbox) ".sandbox" else ""
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 36
         targetSdk = 36
@@ -24,6 +25,8 @@ android {
     }
     sourceSets.getByName("main") {
         kotlin.directories.add(runeHost)
+        // The instrumentation sandbox never links a calendar content resolver.
+        kotlin.directories.add(if (sandbox) "src/sandbox/kotlin" else "src/device/kotlin")
         jniLibs.directories.add(staging.resolve("jni").path)
         res.directories.add(staging.resolve("res").path)
     }

@@ -23,6 +23,13 @@ internal object DaybookBridge {
 
     @Volatile var foreground = WeakReference<Activity>(null)
 
+    @JvmStatic fun requestCalendar() = CalendarPermissionActivity.request(foreground.get())
+    @JvmStatic fun calendarStatus() = CalendarPermissionActivity.status(foreground.get())
+    @JvmStatic fun readCalendar(): String? {
+        val context = foreground.get()?.applicationContext ?: return null
+        return readDay(deviceQuery(context), { calendarStatus() == 1 })
+    }
+
     @JvmStatic fun requestNotifications() {
         val activity = foreground.get() ?: return
         activity.runOnUiThread {
