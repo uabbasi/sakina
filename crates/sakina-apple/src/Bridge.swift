@@ -2,6 +2,19 @@
 // objects here and return value records to Rust using the request ID.
 import Foundation
 import EventKit
+#if os(iOS)
+import UIKit
+
+@_cdecl("sakina_protected_data_available")
+public func protectedDataAvailable() -> Bool {
+    // No blocking dispatch from a worker and no access in app extensions
+    // or command-line hosts that do not own a UIApplication.
+    guard Thread.isMainThread, Bundle.main.bundleURL.pathExtension == "app" else { return false }
+    return MainActor.assumeIsolated {
+        UIApplication.shared.isProtectedDataAvailable
+    }
+}
+#endif
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
