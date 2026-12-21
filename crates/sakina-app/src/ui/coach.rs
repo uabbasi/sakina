@@ -72,7 +72,7 @@ pub(crate) struct Session {
     work: Option<Work>,
     answer: Option<(Vec<String>, String)>,
     profile: Option<(PathBuf, Profile)>,
-    brief: Option<Brief>,
+    brief: Option<BriefReview>,
     pending_skill: Option<Skill>,
     skill: Option<Skill>,
 }
@@ -125,8 +125,19 @@ fn begin(
     Ok(())
 }
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    // Do not keep a reviewed copy of Calendar or Reminders after a
+    // disconnect, permission change, or dismissal of Settings.
+    let dismissed = s.coach.brief.as_ref().is_some_and(|r| {
+        s.page != Page::Settings
+            || r.inputs.date != s.day()
+            || r.inputs.rhythm != s.data.rhythm
+            || session_rows(s).as_ref().ok() != Some(&r.inputs.session)
+    });
+    if dismissed {
+        s.coach.brief = None;
+    }
     let Some(work) = &s.coach.work else {
-        return false;
+        return dismissed;
     };
     let result = match work.receiver.try_recv() {
         Ok(Ok(ResultItem::Qr(width, bytes))) => {
@@ -559,21 +570,153 @@ fn pick_profile(s: &mut State, tx: &mut Tx) -> Outcome {
     });
     Ok(())
 }
-fn share(s: &mut State) -> Outcome {
-    let checked = s.coach.brief.take().ok_or(CHANGED)?;
-    if s.demo || s.blocked || s.page != Page::Settings {
+// Bind consent to the source rows as well as their displayed text. A
+// different account or task can produce an identical sentence.
+struct BriefReview {
+    copy: Brief,
+    profile: PathBuf,
+    inputs: BriefInputs,
+}
+
+#[derive(PartialEq)]
+struct BriefInputs {
+    date: String,
+    zone: chrono_tz::Tz,
+    vault: PathBuf,
+    rhythm: sakina_android_transfer::RhythmSettings,
+    prepared_at: Option<i64>,
+    events: Vec<sakina_planner::Event>,
+    tasks: Vec<sakina_planner::Task>,
+    covered: bool,
+    session: SessionRows,
+}
+
+#[derive(Default, PartialEq)]
+struct SessionRows {
+    reminder_list: Option<String>,
+    events: Vec<sakina_planner::Event>,
+    tasks: Vec<sakina_planner::Task>,
+    covered: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn session_rows(s: &State) -> Outcome<SessionRows> {
+    use sakina_apple::Read;
+    let (mut events, mut tasks, mut covered) = s.apple.planning(&[], &[], false, &s.day());
+    if !s.data.rhythm.calendar {
+        events.clear();
+        covered = false;
+    } else if covered && !Read::Calendar.permitted() {
         return Err(CHANGED.into());
     }
-    let fresh = State::open(&s.root)?;
-    if s.vault() != fresh.vault()
-        || s.day() != fresh.day()
-        || s.data.rhythm != fresh.data.rhythm
-        || checked.facts() != brief(&fresh)?.facts()
-        || checked.facts() != brief(s)?.facts()
+    if !s.data.rhythm.tasks {
+        tasks.clear();
+    } else if !tasks.is_empty() && !Read::Lists.permitted() {
+        return Err(CHANGED.into());
+    }
+    let reminder_list = if tasks.is_empty() {
+        None
+    } else {
+        s.apple.selected_reminders().next().map(|r| r.list.clone())
+    };
+    Ok(SessionRows {
+        reminder_list,
+        events,
+        tasks,
+        covered,
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn session_rows(_: &State) -> Outcome<SessionRows> {
+    Ok(SessionRows::default())
+}
+
+impl BriefInputs {
+    fn read(s: &State, session: SessionRows) -> Outcome<Self> {
+        if s.demo
+            || s.blocked
+            || s.scripted
+            || !s.brief_ready()
+            || (s.data.rhythm.tasks && !s.vault_ready())
+        {
+            return Err(CHANGED.into());
+        }
+        let rhythm = &s.data.rhythm;
+        Ok(Self {
+            date: s.day(),
+            zone: s.zone,
+            vault: s.vault(),
+            rhythm: rhythm.clone(),
+            prepared_at: s.data.prepared_at,
+            events: if rhythm.calendar {
+                s.data.events.clone()
+            } else {
+                vec![]
+            },
+            tasks: if rhythm.tasks {
+                s.tasks.clone()
+            } else {
+                vec![]
+            },
+            covered: rhythm.calendar && s.data.covered_day.as_deref() == Some(&s.day()),
+            session,
+        })
+    }
+
+    fn verify(&self, s: &State, copy: &Brief, session: SessionRows) -> Outcome {
+        // Reopen the active document provider, including SQLite. The new
+        // state reads the vault again and has no session-only EventKit rows.
+        let mut fresh = State::with_storage(&s.root, Arc::clone(&s.storage))?;
+        let mut current = Self::read(&fresh, session)?;
+        if &current != self || (self.rhythm.tasks && s.task_bytes != fresh.task_bytes) {
+            return Err(CHANGED.into());
+        }
+        // Apply the verified session rows only to this temporary plan.
+        // Only the exact previously displayed brief may leave the app.
+        current.events.extend(current.session.events);
+        current.tasks.extend(current.session.tasks);
+        fresh.plan = sakina_planner::plan(
+            policy(),
+            fresh.now,
+            current.zone.name(),
+            &current.events,
+            &current.tasks,
+            current.covered || current.session.covered,
+            &fresh.data.choices,
+        )
+        .map_err(message)?;
+        if copy.facts() != brief(&fresh)?.facts() || copy.facts() != brief(s)?.facts() {
+            return Err(CHANGED.into());
+        }
+        Ok(())
+    }
+}
+
+fn review_brief(s: &mut State) -> Outcome {
+    s.coach.brief = None;
+    if s.page != Page::Settings {
+        return Err(CHANGED.into());
+    }
+    s.coach.brief = Some(BriefReview {
+        copy: brief(s)?,
+        profile: s.coach.profile.as_ref().ok_or(CHANGED)?.0.clone(),
+        inputs: BriefInputs::read(s, session_rows(s)?)?,
+    });
+    Ok(())
+}
+
+fn share(s: &mut State) -> Outcome {
+    let review = s.coach.brief.take().ok_or(CHANGED)?;
+    let (path, profile) = s.coach.profile.as_ref().ok_or(CHANGED)?;
+    if s.page != Page::Settings
+        || path != &review.profile
+        || review.inputs != BriefInputs::read(s, session_rows(s)?)?
     {
         return Err("Today changed. Review the new brief first.".into());
     }
-    let (path, profile) = s.coach.profile.as_ref().ok_or(CHANGED)?;
+    let checked = review.copy;
+    review.inputs.verify(s, &checked, session_rows(s)?)?;
     let mut log = receipt(
         s,
         "Hermes · Daily brief".into(),
@@ -633,14 +776,11 @@ fn hermes_settings(s: &State, t: Theme) -> El {
  Ok(())
  }));
         if let Some(review) = &s.coach.brief {
-            c=c.child(t.body(review.facts().join("\n"))).child(t.small("Hermes may send these lines to its AI provider. This replaces sakina-brief.json in the displayed profile and records the copy in local AI activity."))
+            c=c.child(t.body(review.copy.facts().join("\n"))).child(t.small("Hermes may send these lines to its AI provider. This replaces sakina-brief.json in the displayed profile and records the copy in local AI activity."))
  .child(t.button("hermes-share","Share this copy",share))
  .child(t.button("hermes-cancel","Cancel",|s|{s.coach.brief=None;Ok(())}));
         } else {
-            c = c.child(t.button("hermes-review", "Review today’s brief", |s| {
-                s.coach.brief = Some(brief(s)?);
-                Ok(())
-            }));
+            c = c.child(t.button("hermes-review", "Review today’s brief", review_brief));
         }
     }
     c
@@ -933,7 +1073,7 @@ mod tests {
         .unwrap();
         s.navigate(Page::Settings);
         s.coach.profile = Some((folder.path().into(), Profile::open(folder.path()).unwrap()));
-        s.coach.brief = Some(brief(&s).unwrap());
+        review_brief(&mut s).unwrap();
         let mut other = State::open(root.path()).unwrap();
         other
             .update(|d, _| {
@@ -945,6 +1085,148 @@ mod tests {
         assert!(!folder.path().join("sakina-brief.json").exists());
         assert!(!root.path().join("ai-history.json").exists());
     }
+    fn ready(s: &mut State, folder: &std::path::Path) {
+        s.input = TextEdit::new("First task");
+        s.edit_task(None).unwrap();
+        s.update(|d, now| {
+            d.prepared_at = Some(now);
+            d.rhythm.brief_minute = 0;
+            Ok(())
+        })
+        .unwrap();
+        s.navigate(Page::Settings);
+        s.coach.profile = Some((folder.into(), Profile::open(folder).unwrap()));
+        review_brief(s).unwrap();
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn hermes_reads_the_active_sqlite_workspace_and_uses_only_one_consent() {
+        let root = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let mut s = State::open_sqlite(root.path()).unwrap();
+        ready(&mut s, folder.path());
+        let unrelated = s.root.join("workspace.json");
+        std::fs::write(&unrelated, b"unrelated").unwrap();
+        share(&mut s).unwrap();
+        let copy = std::fs::read(folder.path().join("sakina-brief.json")).unwrap();
+        let shared: Brief = serde_json::from_slice(&copy).unwrap();
+        assert_eq!(shared.facts(), ["One task to start: First task"]);
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"unrelated");
+        assert!(share(&mut s).is_err());
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_preferences_changed_in_another_window_cannot_be_bypassed_by_a_folder_copy() {
+        let root = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let mut s = State::open_sqlite(root.path()).unwrap();
+        ready(&mut s, folder.path());
+        std::fs::write(s.root.join("workspace.json"), s.raw.as_ref().unwrap()).unwrap();
+        let mut other = State::open_sqlite(root.path()).unwrap();
+        other
+            .update(|d, _| {
+                d.rhythm.tasks = false;
+                Ok(())
+            })
+            .unwrap();
+        assert!(share(&mut s).is_err());
+        assert!(!folder.path().join("sakina-brief.json").exists());
+        assert!(s.history.read("ai-history.json").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_new_task_with_the_same_display_text_cannot_inherit_review_consent() {
+        let root = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        ready(&mut s, folder.path());
+        let facts = day(&s);
+        s.save_tasks(String::new()).unwrap();
+        s.input = TextEdit::new("First task");
+        s.edit_task(None).unwrap();
+        assert_eq!(facts, day(&s));
+        assert!(share(&mut s).is_err());
+        assert!(!folder.path().join("sakina-brief.json").exists());
+    }
+
+    #[test]
+    fn session_reminders_are_verified_in_memory_and_dropped_after_disconnect() {
+        let root = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        ready(&mut s, folder.path());
+        let task = sakina_planner::Task {
+            source: "Apple Reminders".into(),
+            due: Some(s.now),
+            ..sakina_planner::Task::new("private-list-id", "Session reminder")
+        };
+        let active = || SessionRows {
+            reminder_list: Some("private-list-id".into()),
+            tasks: vec![task.clone()],
+            ..Default::default()
+        };
+        let inputs = BriefInputs::read(&s, active()).unwrap();
+        s.plan.due = vec![task.clone()];
+        let copy = brief(&s).unwrap();
+        assert_eq!(copy.facts(), ["Due today: Session reminder"]);
+        inputs.verify(&s, &copy, active()).unwrap();
+        assert!(inputs.verify(&s, &copy, SessionRows::default()).is_err());
+        let mut other_list = active();
+        other_list.reminder_list = Some("another list".into());
+        assert!(inputs.verify(&s, &copy, other_list).is_err());
+        let mut changed = active();
+        changed.tasks[0].id = "different private reminder".into();
+        assert!(inputs.verify(&s, &copy, changed).is_err());
+        let workspace = std::fs::read_to_string(root.path().join("workspace.json")).unwrap();
+        assert!(!workspace.contains("Session reminder") && !workspace.contains("private-list-id"));
+        assert!(!folder.path().join("sakina-brief.json").exists());
+    }
+
+    #[test]
+    fn stale_calendar_rows_cannot_match_the_review_by_title_alone() {
+        let root = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        ready(&mut s, folder.path());
+        let event = sakina_planner::Event {
+            id: "alpha".into(),
+            source: "Apple Calendar".into(),
+            title: "Design sync".into(),
+            start: s.now + 60_000,
+            end: Some(s.now + 120_000),
+            busy: true,
+            all_day: false,
+        };
+        let active = || SessionRows {
+            events: vec![event.clone()],
+            covered: true,
+            ..Default::default()
+        };
+        let inputs = BriefInputs::read(&s, active()).unwrap();
+        s.plan.next = Some(event.clone());
+        let copy = brief(&s).unwrap();
+        let mut changed = active();
+        changed.events[0].id = "beta".into();
+        assert!(inputs.verify(&s, &copy, changed).is_err());
+        assert!(inputs.verify(&s, &copy, SessionRows::default()).is_err());
+        assert!(!folder.path().join("sakina-brief.json").exists());
+    }
+
+    #[test]
+    fn a_different_hermes_destination_requires_review() {
+        let root = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let other = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        ready(&mut s, folder.path());
+        s.coach.profile = Some((other.path().into(), Profile::open(other.path()).unwrap()));
+        assert!(share(&mut s).is_err());
+        assert!(!other.path().join("sakina-brief.json").exists());
+        assert!(s.history.read("ai-history.json").unwrap().is_none());
+    }
+
     #[test]
     fn example_and_disabled_sources_do_not_enter_personal_session() {
         let root = tempdir().unwrap();
