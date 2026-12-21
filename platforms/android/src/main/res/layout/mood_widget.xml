@@ -1,0 +1,8 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mood_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="vertical" android:background="@drawable/widget_background">
+    <TextView android:id="@+id/mood_title" android:layout_width="match_parent" android:layout_height="40dp"
+        android:gravity="center" android:text="@string/mood_widget" android:textColor="@color/still_ink" android:textSize="15sp"/>
+    <LinearLayout android:id="@+id/faces" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"/>
+</LinearLayout>

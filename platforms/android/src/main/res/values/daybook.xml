@@ -1,0 +1,12 @@
+<resources>
+    <color name="still_background">#E8EEF1</color>
+    <color name="still_ink">#1F2A33</color>
+    <color name="still_rule">#C1CCD3</color>
+    <color name="still_accent">#E4572E</color>
+    <color name="still_accent_text">#B8401A</color>
+    <string name="daybook_widget">Daybook</string>
+    <string name="mood_widget">How’s your day?</string>
+    <string name="daybook_description">Track a fast and open your daily check-in.</string>
+    <string name="mood_description">Choose a mood to begin a private check-in.</string>
+    <string name="start_fast">Start fast</string>
+</resources>

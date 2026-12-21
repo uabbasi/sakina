@@ -5,6 +5,10 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 abi=${1:-arm64-v8a}
+mode=${2:-}
+if [[ $# -gt 2 || ( -n "$mode" && "$mode" != "--timer-tests" ) ]]; then
+    echo "Usage: $0 [arm64-v8a|x86_64] [--timer-tests]" >&2; exit 2
+fi
 case "$abi" in
     arm64-v8a) triple=aarch64-linux-android ;;
     x86_64) triple=x86_64-linux-android ;;
@@ -37,21 +41,35 @@ export CARGO_PROFILE_DEV_DEBUG=${CARGO_PROFILE_DEV_DEBUG:-0}
 
 cargo build --locked -p sakina-app --lib --target "$triple"
 lib="$CARGO_TARGET_DIR/$triple/debug/libsakina_app.so"
-"$bin/llvm-nm" -D --defined-only "$lib" | grep ' JNI_OnLoad$' >/dev/null || {
-    echo "Missing Rune JNI entry point in $lib" >&2
-    exit 1
-}
+symbols=$("$bin/llvm-nm" -D --defined-only "$lib")
+for symbol in JNI_OnLoad Java_io_abbasi_sakina_rune_DaybookBridge_bind Java_io_abbasi_sakina_rune_DaybookBridge_snapshot; do
+    grep -q " $symbol$" <<< "$symbols" || {
+        echo "Missing JNI entry point $symbol in $lib" >&2
+        exit 1
+    }
+done
 rune_host=$(cargo metadata --format-version 1 --locked --filter-platform "$triple" | python3 -c '
 import json, pathlib, sys
 [rune] = [p for p in json.load(sys.stdin)["packages"] if p["name"] == "rune"]
 print(pathlib.Path(rune["manifest_path"]).parent / "android/src/main/java")
 ')
 stage="$CARGO_TARGET_DIR/rune-android/$abi"
+tasks=(assembleDebug)
+if [[ "$mode" == "--timer-tests" ]]; then
+    stage="$stage/sandbox"
+    tasks+=(-PtimerTests testDebugUnitTest assembleDebugAndroidTest)
+fi
 mkdir -p "$stage/jni/$abi" "$stage/res/mipmap-xxxhdpi"
 cp "$lib" "$stage/jni/$abi/"
 cp Native/Assets.xcassets/AppIcon.appiconset/icon-256@1x.png "$stage/res/mipmap-xxxhdpi/sakina.png"
-Daybook/gradlew --max-workers=2 -p platforms/android -PruneHost="$rune_host" -Pstaging="$stage" assembleDebug
+Daybook/gradlew --max-workers=2 -p platforms/android -PruneHost="$rune_host" -Pstaging="$stage" "${tasks[@]}"
 apk=platforms/android/build/outputs/apk/debug/sakina-rune-debug.apk
-python3 platforms/android/verify.py "$apk" "$tools" "$abi"
+python3 platforms/android/verify.py "$apk" "$tools" "$abi" "$mode"
+if [[ "$mode" == "--timer-tests" ]]; then
+    test_apk=platforms/android/build/outputs/apk/androidTest/debug/sakina-rune-debug-androidTest.apk
+    "$tools/apksigner" verify "$test_apk"
+    cp "$test_apk" "$stage/"
+    echo "Test APK: $stage/$(basename "$test_apk")"
+fi
 cp "$apk" "$stage/"
 echo "APK: $stage/$(basename "$apk")"

@@ -6,12 +6,17 @@ import sys
 import zipfile
 
 
-def verify(apk: pathlib.Path, tools: pathlib.Path, abi: str) -> None:
+def verify(apk: pathlib.Path, tools: pathlib.Path, abi: str, mode: str = "") -> None:
     subprocess.run([tools / "apksigner", "verify", apk], check=True)
     subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)
     manifest = subprocess.check_output([tools / "aapt2", "dump", "badging", apk], text=True)
+    package_id = "io.abbasi.sakina.rune.dev" + (".sandbox" if mode == "--timer-tests" else "")
     for field in (
-        "package: name='io.abbasi.sakina.rune.dev'",
+        f"package: name='{package_id}'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.USE_EXACT_ALARM'",
+        "provides-component:'app-widget'",
         "launchable-activity: name='dev.rune.RuneActivity'",
         "minSdkVersion:'36'",
         "targetSdkVersion:'36'",
@@ -34,4 +39,4 @@ def verify(apk: pathlib.Path, tools: pathlib.Path, abi: str) -> None:
 
 
 if __name__ == "__main__":
-    verify(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3])
+    verify(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], *sys.argv[4:])
