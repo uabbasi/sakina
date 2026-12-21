@@ -196,7 +196,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pr(right);
     if s.blocked {
         return root
-            .padding(32.)
+            .px(32.)
+            .pt(top + 32.)
             .child(t.heading("Sakina"))
             .child(t.body(&s.notice))
             .child(t.button("retry", "Retry", reload));

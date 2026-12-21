@@ -12,8 +12,19 @@ pub fn start() {
     App::new(AppSpec {
         poll: Some(|s: &mut State, clock, tx| {
             #[cfg(target_os = "ios")]
-            if s.lock_if_needed() {
-                return true;
+            {
+                let locked = s.lock_if_needed();
+                if s.awaiting_unlock {
+                    if sakina_apple::protected_data_available() {
+                        s.awaiting_unlock = false;
+                        if let Err(error) = s.reload() {
+                            s.notice = error;
+                        }
+                        return true;
+                    }
+                    tx.wake_after(std::time::Duration::from_millis(500));
+                    return locked;
+                }
             }
             let atlas = ui::finance::poll(s, tx);
             if s.demo || s.blocked {

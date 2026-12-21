@@ -154,6 +154,8 @@ pub struct State {
     pub(crate) raw: Option<Vec<u8>>,
     pub task_bytes: Option<Vec<u8>>,
     pub blocked: bool,
+    #[cfg(target_os = "ios")]
+    pub awaiting_unlock: bool,
 }
 
 pub fn message(e: impl std::fmt::Display) -> String {
@@ -188,6 +190,7 @@ impl State {
         {
             *self = Self::empty(self.root.clone());
             self.blocked = true;
+            self.awaiting_unlock = true;
             self.notice = reason;
             return true;
         }
@@ -254,6 +257,8 @@ impl State {
             activities: vec![],
             mood: String::new(),
             blocked: false,
+            #[cfg(target_os = "ios")]
+            awaiting_unlock: false,
         }
     }
     pub fn launch() -> Self {
@@ -264,6 +269,16 @@ impl State {
             .any(|a| matches!(a.as_str(), "--snap" | "--tree" | "--scene" | "--script"));
         if scripted || std::env::args().any(|a| a == "--example") {
             return Self::example_launch(root, scripted);
+        }
+        // Rune can construct the initial state before UIKit announces
+        // protected data availability. Defer the first read until then.
+        #[cfg(target_os = "ios")]
+        if unlocked().is_err() {
+            let mut s = Self::empty(root);
+            s.blocked = true;
+            s.awaiting_unlock = true;
+            s.notice = "Waiting for the iPhone to unlock.".into();
+            return s;
         }
         Self::launch_personal(&root).unwrap_or_else(|err| {
             let mut s = Self::empty(root);
