@@ -91,7 +91,17 @@ impl Folder {
                 options().create(true).read(true).write(true),
             )?
             .into_std();
-        lock.lock()?;
+        let meta = lock.metadata()?;
+        if !meta.is_file() {
+            return Err(invalid());
+        }
+        lock.try_lock().map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => Error::new(
+                ErrorKind::WouldBlock,
+                "Another writer is busy. Retry the save.",
+            ),
+            std::fs::TryLockError::Error(error) => error,
+        })?;
         if self.read(name)?.as_deref() != old {
             return Err(conflict());
         }
@@ -118,16 +128,34 @@ impl Folder {
                 return Err(conflict());
             }
             if old.is_none() {
-                self.0.hard_link(&temp, &self.0, name)?;
-                self.0.remove_file(&temp)
+                self.publish_new(&temp, name)
             } else {
                 self.0.rename(&temp, &self.0, name)
             }
         })();
         if result.is_err() {
             let _ = self.0.remove_file(&temp);
+        } else {
+            // Some providers cannot sync directory handles. The rename is
+            // already committed, so reporting failure here could cause the
+            // caller to remove data referenced by a published workspace.
+            #[cfg(unix)]
+            let _ = self.0.open(".").and_then(|dir| dir.sync_all());
         }
         result
+    }
+    // Publish with a single operation: a crash between creating a hard
+    // link and removing its temporary alias would trip read's nlink guard.
+    #[cfg(any(target_vendor = "apple", target_os = "android", target_os = "linux"))]
+    fn publish_new(&self, temp: &str, name: &str) -> io::Result<()> {
+        use rustix::fs::{RenameFlags, renameat_with};
+        // Both names are validated single path components.
+        renameat_with(&self.0, temp, &self.0, name, RenameFlags::NOREPLACE).map_err(Into::into)
+    }
+    #[cfg(not(any(target_vendor = "apple", target_os = "android", target_os = "linux")))]
+    fn publish_new(&self, temp: &str, name: &str) -> io::Result<()> {
+        self.0.hard_link(temp, &self.0, name)?;
+        self.0.remove_file(temp)
     }
     pub fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
         let title = title.trim();

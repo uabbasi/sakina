@@ -98,3 +98,38 @@ fn storage_contract_matches_across_backends() {
         assert_eq!(backend.read("test.json").unwrap().unwrap(), b"second");
     }
 }
+
+#[test]
+fn busy_vault_returns_without_waiting_for_another_window() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    let lock = std::fs::File::create(root.path().join(".sakina.lock")).unwrap();
+    lock.lock().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let result = dir.replace(TASKS, None, b"new");
+        tx.send(result).unwrap();
+    });
+    let result = rx.recv_timeout(std::time::Duration::from_secs(2));
+    drop(lock);
+    worker.join().unwrap();
+    assert!(result.unwrap().is_err());
+    assert!(!root.path().join(TASKS).exists());
+}
+
+#[test]
+fn first_publication_cannot_replace_an_existing_file_or_leave_a_link_alias() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    dir.replace(DATABASE, None, b"created").unwrap();
+    assert_eq!(
+        dir.read(DATABASE).unwrap().as_deref(),
+        Some(b"created".as_slice())
+    );
+    assert!(dir.replace(DATABASE, None, b"changed").is_err());
+    assert_eq!(
+        std::fs::read(root.path().join(DATABASE)).unwrap(),
+        b"created"
+    );
+    assert_eq!(root.path().read_dir().unwrap().count(), 2);
+}

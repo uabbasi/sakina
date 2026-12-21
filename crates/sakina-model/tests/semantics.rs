@@ -106,3 +106,63 @@ fn retiring_an_input_invalidates_its_entire_evidence_chain() {
     g.insert(source).unwrap();
     assert!(!g.current("c"));
 }
+
+#[test]
+fn parent_position_and_lot_must_share_account_and_instrument() {
+    let mut g = Graph::default();
+    let a = record("a", Kind::Account);
+    let b = record("b", Kind::Account);
+    let x = record("x", Kind::Instrument);
+    let y = record("y", Kind::Instrument);
+    for r in [&a, &b, &x, &y] {
+        g.insert(r.clone()).unwrap();
+    }
+    let mut p = record("p", Kind::Position)
+        .link(Relation::OfAccount, &a)
+        .link(Relation::OfInstrument, &x);
+    p.effective = Some(Time::Instant { millis: 20 });
+    p.quantity = Some(Quantity::new("20.00", "USD"));
+    g.insert(p.clone()).unwrap();
+    let lot = |account: &Record, instrument: &Record| {
+        record("l", Kind::Lot)
+            .link(Relation::OfAccount, account)
+            .link(Relation::OfInstrument, instrument)
+            .link(Relation::PartOf, &p)
+    };
+    assert!(g.insert(lot(&b, &x)).is_err());
+    assert!(g.insert(lot(&a, &y)).is_err());
+    g.insert(lot(&a, &x)).unwrap();
+}
+
+#[test]
+fn calendar_source_keys_fit_native_limits_without_enlarging_canonical_ids() {
+    let mut g = Graph::default();
+    let event = |id: &str, n| {
+        Record::new(
+            id,
+            Kind::CalendarEvent,
+            Source::new("calendar", "local", &"A".repeat(n)),
+            123,
+        )
+    };
+    assert!(g.insert(event("one", 2049)).is_err());
+    assert!(g.insert(event(&"e".repeat(1025), 2048)).is_err());
+    g.insert(event("one", 2048)).unwrap();
+}
+
+#[test]
+fn exported_vocabulary_contains_every_family_and_no_unused_relation() {
+    for family in Family::ALL {
+        assert!(Kind::ALL.iter().any(|kind| kind.family() == *family));
+    }
+    for kind in Kind::ALL {
+        assert!(Family::ALL.contains(&kind.family()));
+    }
+    for relation in Relation::ALL {
+        assert!(
+            Kind::ALL
+                .iter()
+                .any(|from| Kind::ALL.iter().any(|to| relation.permits(*from, *to)))
+        );
+    }
+}

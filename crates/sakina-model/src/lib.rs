@@ -11,6 +11,9 @@ macro_rules! taxonomy {
         #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
         #[serde(rename_all="snake_case")]
         pub enum Family {$($family),+}
+        impl Family {
+            pub const ALL: &'static [Family] = &[$(Self::$family),+];
+        }
         #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord,Serialize,Deserialize)]
         #[serde(rename_all="snake_case")]
         pub enum Kind {$($($kind),+),+}
@@ -106,9 +109,17 @@ impl Quantity {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Relation {
+macro_rules! relations {
+    ($($name:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Relation { $($name),+ }
+        impl Relation {
+            pub const ALL: &'static [Relation] = &[$(Self::$name),+];
+        }
+    }
+}
+relations! {
     Supports,
     Schedules,
     Realizes,
@@ -215,18 +226,27 @@ impl Record {
         result.links.last_mut().unwrap().locator = Some(locator.to_owned());
         result
     }
+    fn binding(&self, relation: Relation) -> Option<(&str, u64)> {
+        self.links
+            .iter()
+            .find(|l| l.relation == relation)
+            .map(|l| (l.target.as_str(), l.revision))
+    }
     fn check(&self) -> Result<(), &'static str> {
         use Kind::*;
         if self.schema != SCHEMA
             || self.revision == 0
             || [
-                &self.id,
-                &self.source.provider,
-                &self.source.instance,
-                &self.source.key,
+                (&self.id, 1024),
+                (&self.source.provider, 1024),
+                (&self.source.instance, 1024),
+                // The native calendar adapter accepts UIDs of up to 2048 bytes.
+                (&self.source.key, 2048),
             ]
-            .iter()
-            .any(|s| s.trim().is_empty() || s.len() > 1024 || s.chars().any(char::is_control))
+            .into_iter()
+            .any(|(s, limit)| {
+                s.trim().is_empty() || s.len() > limit || s.chars().any(char::is_control)
+            })
         {
             return Err("Invalid identity or schema");
         }
@@ -340,6 +360,15 @@ impl Graph {
                 || !self.reachable(&target.id, Some(&record.id))
             {
                 return Err("Incompatible or stale link");
+            }
+            if record.kind == Kind::Lot && link.relation == Relation::PartOf {
+                // A holding may occur in several snapshots. Each parent must
+                // identify the same instrument and account as its lot.
+                for relation in [Relation::OfAccount, Relation::OfInstrument] {
+                    if record.binding(relation) != target.binding(relation) {
+                        return Err("Lot and position must share account and instrument");
+                    }
+                }
             }
             if link.relation == Relation::DerivedFrom
                 && link.locator.as_ref().is_none_or(|s| s.trim().is_empty())
