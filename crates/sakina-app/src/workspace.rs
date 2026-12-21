@@ -396,6 +396,8 @@ impl State {
         if self.demo || self.blocked {
             return;
         }
+        #[cfg(target_os="android")]
+        crate::ui::android::refresh(self);
         crate::ui::modules::refresh(self);
         self.now = now();
         if let Err(e) = self.refresh() {

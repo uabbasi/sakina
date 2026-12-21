@@ -16,6 +16,8 @@ pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
 pub(crate) mod modules;
+#[cfg(any(target_os="android",test))]
+pub(crate) mod android;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -601,6 +603,8 @@ fn settings(s: &State, t: Theme) -> El {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             c = c.child(paired::settings(s, t));
+            #[cfg(target_os="android")]
+            {c=c.child(android::settings(s,t));}
         }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {

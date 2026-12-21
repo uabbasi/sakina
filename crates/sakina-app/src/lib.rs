@@ -38,6 +38,12 @@ pub fn start() {
             s.tick()
         }
     })
+    .on_open_url(|s,url,_|{
+        #[cfg(target_os="android")]
+        ui::android::open(s,url);
+        #[cfg(not(target_os="android"))]
+        let _=(s,url);
+    })
     .run();
 }
 
