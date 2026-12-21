@@ -17,6 +17,8 @@ class BundleTests(unittest.TestCase):
             "CFBundleExecutable": "sakina-app",
             "CFBundleIdentifier": "org.sakina.workspace.iphone.rune",
             "MinimumOSVersion": "17.0",
+            "NSCalendarsFullAccessUsageDescription": "Read today's events.",
+            "NSRemindersFullAccessUsageDescription": "Read one selected list.",
             "UIApplicationSceneManifest": {
                 "UISceneConfigurations": {
                     "UIWindowSceneSessionRoleApplication": [
@@ -44,6 +46,19 @@ class BundleTests(unittest.TestCase):
         self.info["UIApplicationSceneManifest"] = {}
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_usage_descriptions_are_required_before_signing(self):
+        for key in ("NSCalendarsFullAccessUsageDescription", "NSRemindersFullAccessUsageDescription"):
+            previous = self.info.pop(key)
+            with self.assertRaises(ValueError):
+                self.verify()
+            self.info[key] = previous
+
+    def test_packaging_supplies_usage_strings_and_icons(self):
+        self.info = bundle.info()
+        self.verify()
+        self.assertIn("AppIcon60x60", self.info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"])
+        self.assertIn("AppIcon76x76", self.info["CFBundleIcons~ipad"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"])
 
     def test_requires_a_runnable_executable(self):
         (self.app / "sakina-app").chmod(0o644)
