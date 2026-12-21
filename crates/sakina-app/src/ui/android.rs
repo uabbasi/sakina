@@ -101,6 +101,10 @@ pub(crate) fn open(s: &mut State, url: &str) {
             Some(level)
         }
     };
+    if !s.input.text.is_empty() || !s.body.text.is_empty() {
+        s.notice = "Finish the current draft before opening a widget.".into();
+        return;
+    }
     s.tick();
     s.navigate(Page::Daybook);
     if let Some(level) = level
@@ -141,29 +145,34 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         .child(t.body(if cfg.schedule_set {format!("Start time   ·   {:02}:{:02}",minute/60,minute%60)}else{"Set a start time to schedule evening reminders.".into()}))
         .child(text_input(&s.body,TextStyle::new(15.,450.)).key("fast-start-time").label("Fast start time").placeholder("20:00",t.quiet).w_full().h(44.).px(10.).radius(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.body))
         .child(t.button("fast-schedule","Save start time",schedule));
-    let mut days = row().w_full().scroll_x().gap(6.);
-    for day in sakina_daybook::weekdays() {
-        let enabled = cfg.fast_days.contains(&day);
-        days = days.child(t.button(
-            format!("day-{day}"),
-            format!("{}{}", if enabled { "✓ " } else { "" }, &day[..3]),
-            move |s| {
-                s.update(|d, _| {
-                    let days = &mut d.journal.settings.fast_days;
-                    if days.contains(&day) {
-                        if days.len() == 1 {
-                            return Err("Keep at least one start day.".into());
+    for group in sakina_daybook::weekdays().chunks(4) {
+        let mut days = row().w_full().gap(6.);
+        for day in group {
+            let enabled = cfg.fast_days.contains(day);
+            let mark = if enabled { "✓ " } else { "" };
+            let name = day.clone();
+            let button = t.button(
+                format!("day-{day}"),
+                format!("{mark}{}", &day[..2]),
+                move |s| {
+                    s.update(|d, _| {
+                        let days = &mut d.journal.settings.fast_days;
+                        if days.contains(&name) {
+                            if days.len() == 1 {
+                                return Err("Keep at least one start day.".into());
+                            }
+                            days.retain(|d| d != &name);
+                        } else {
+                            days.push(name.clone());
                         }
-                        days.retain(|name| name != &day);
-                    } else {
-                        days.push(day.clone());
-                    }
-                    Ok(())
-                })
-            },
-        ));
+                        Ok(())
+                    })
+                },
+            );
+            days = days.child(button.w(0.).grow(1.).label(format!("{mark}{day}")));
+        }
+        c = c.child(days);
     }
-    c = c.child(days);
     for (key, label, on) in [
         ("meal", "Last meal soon", cfg.nudge_last_meal),
         ("begin", "Time to begin", cfg.nudge_begin),
@@ -289,6 +298,11 @@ mod tests {
         open(&mut s, "sakina://daybook/start");
         assert_eq!(s.page, Page::Today);
         s.data.journal.settings.mood_enabled = true;
+        s.body = TextEdit::new("in progress");
+        open(&mut s, "sakina://daybook/mood/5");
+        assert_eq!(s.body.text, "in progress");
+        assert_eq!(s.page, Page::Today);
+        s.body = TextEdit::default();
         open(&mut s, "sakina://daybook/mood/5");
         assert_eq!(s.page, Page::Daybook);
         assert_eq!(s.mood, "mood-5");

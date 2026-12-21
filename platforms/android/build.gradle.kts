@@ -15,7 +15,8 @@ android {
     buildToolsVersion = "36.0.0"
     ndkVersion = "27.2.12479018"
     defaultConfig {
-        applicationId = "io.abbasi.sakina.rune.dev"
+        applicationId = "io.abbasi.sakina.rune.dev" + if (providers.gradleProperty("timerTests").isPresent) ".sandbox" else ""
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 36
         targetSdk = 36
         versionCode = 1
@@ -30,4 +31,10 @@ android {
         // Never signed. The only supported output of this host is assembleDebug.
         signingConfig = null
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
 }

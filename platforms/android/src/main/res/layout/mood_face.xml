@@ -1,0 +1,3 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/face" android:layout_width="0dp" android:layout_weight="1" android:layout_height="40dp"
+    android:gravity="center" android:textSize="21sp" android:fontFamily="sans" />
