@@ -160,3 +160,20 @@ pub use host::{TimerJob, exclude_backup};
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod bookmark;
+
+/// Ask UIKit at the point of use. Workers and non-app hosts cannot grant access.
+#[cfg(target_os = "ios")]
+pub fn protected_data_available() -> bool {
+    unsafe extern "C" {
+        fn sakina_protected_data_available() -> bool;
+    }
+    // SAFETY: The Swift entry point checks main-thread eligibility before
+    // accessing UIKit. Only a boolean result crosses the boundary.
+    unsafe { sakina_protected_data_available() }
+}
+
+#[cfg(all(test, target_os = "ios"))]
+#[test]
+fn a_worker_cannot_approve_access_to_protected_data() {
+    assert!(!std::thread::spawn(protected_data_available).join().unwrap());
+}
