@@ -1,0 +1,116 @@
+{
+  "format": "org.sakina.android.transfer",
+  "version": 1,
+  "journal": {
+    "schemaVersion": 4,
+    "exportedAtEpochMillis": 1790524800000,
+    "appVersion": "1.2.0 (1790380800)",
+    "platform": "android",
+    "settings": {
+      "defaultPlanId": "16_8",
+      "customFastingMinutes": 960,
+      "weightUnit": "lb",
+      "targetWeightKg": 77.1,
+      "fastStartMinute": 1200,
+      "fastDays": [
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY",
+        "SUNDAY"
+      ],
+      "nudgeLastMeal": true,
+      "nudgeBegin": true,
+      "nudgeGoal": true,
+      "scheduleSet": true
+    },
+    "sessions": [
+      {
+        "planId": "16_8",
+        "planName": "16:8",
+        "targetSeconds": 57600,
+        "startEpochMillis": 1789959600000,
+        "endEpochMillis": 1790019720000,
+        "createdEpochMillis": 1789959600000,
+        "updatedEpochMillis": 1790019720000
+      },
+      {
+        "planId": "18_6",
+        "planName": "18:6",
+        "targetSeconds": 64800,
+        "startEpochMillis": 1790479800000,
+        "endEpochMillis": null,
+        "createdEpochMillis": 1790479800000,
+        "updatedEpochMillis": 1790479800000
+      }
+    ],
+    "weights": [
+      {
+        "weightKg": 81.6,
+        "recordedEpochMillis": 1790003400000,
+        "createdEpochMillis": 1790003400000
+      }
+    ],
+    "mood": {
+      "moods": [],
+      "activities": [],
+      "groups": [],
+      "scales": [],
+      "entries": [],
+      "goals": []
+    }
+  },
+  "tasksMarkdown": "# Sakina Tasks\n- [ ] Print handouts <!-- sakina-task:2d4a8fd1-2cdd-4228-b317-4a49fdd88186 -->\n",
+  "notes": [
+    {
+      "title": "Agenda.md",
+      "body": "A study group"
+    }
+  ],
+  "statement": [
+    {
+      "date": "2026-10-11",
+      "name": "Materials",
+      "dollars": "-10.25",
+      "type": "Expense"
+    }
+  ],
+  "balances": [
+    {
+      "date": "2026-10-11",
+      "name": "Cash",
+      "dollars": "15.25",
+      "account": "id"
+    }
+  ],
+  "portfolio": {
+    "holdings": [],
+    "lots": []
+  },
+  "settings": {
+    "calendar": false,
+    "tasks": true,
+    "suggest": true,
+    "prep": false,
+    "briefMinute": 455
+  },
+  "choices": {
+    "date": "2026-10-11",
+    "saved": [
+      {
+        "id": "2d4a8fd1-2cdd-4228-b317-4a49fdd88186",
+        "start": 1791738000000,
+        "end": 1791738900000
+      }
+    ]
+  },
+  "extras": {
+    "newsSources": [
+      "BBC News"
+    ],
+    "quotes": [],
+    "mixQuotes": false
+  }
+}
