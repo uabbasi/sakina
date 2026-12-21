@@ -54,6 +54,38 @@ fn limit(name: &str) -> usize {
         LIMIT
     }
 }
+// Use the open descriptor so protection cannot be redirected by a renamed
+// directory. Darwin sys/fcntl.h exposes these commands, but libc omits them.
+#[cfg(target_os = "ios")]
+const F_GETPROTECTIONCLASS: libc::c_int = 63;
+
+#[cfg(target_os = "ios")]
+fn protect_new_file(file: &cap_std::fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    const F_SETPROTECTIONCLASS: libc::c_int = 64;
+    // XNU bsd/sys/content_protection.h, Class A = NSFileProtectionComplete.
+    const PROTECTION_CLASS_A: libc::c_int = 1;
+    let fd = file.as_raw_fd();
+    // SAFETY: The borrowed file keeps fd live. The set operation takes a
+    // promoted C int, while the get operation takes no additional argument.
+    if unsafe { libc::fcntl(fd, F_SETPROTECTIONCLASS, PROTECTION_CLASS_A) } == -1 {
+        return Err(Error::last_os_error());
+    }
+    match unsafe { libc::fcntl(fd, F_GETPROTECTIONCLASS) } {
+        PROTECTION_CLASS_A => Ok(()),
+        -1 => Err(Error::last_os_error()),
+        _ => Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "This folder cannot provide complete file protection.",
+        )),
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+fn protect_new_file(_: &cap_std::fs::File) -> io::Result<()> {
+    Ok(())
+}
+
 impl Folder {
     pub fn open(path: &Path) -> io::Result<Self> {
         if !path.symlink_metadata()?.is_dir() {
@@ -80,6 +112,16 @@ impl Folder {
         Ok(Some(bytes))
     }
     pub fn replace(&self, name: &str, old: Option<&[u8]>, new: &[u8]) -> io::Result<()> {
+        self.replace_with_protection(name, old, new, protect_new_file)
+    }
+
+    fn replace_with_protection(
+        &self,
+        name: &str,
+        old: Option<&[u8]>,
+        new: &[u8],
+        protect: impl FnOnce(&cap_std::fs::File) -> io::Result<()>,
+    ) -> io::Result<()> {
         check(name)?;
         if new.len() > limit(name) {
             return Err(invalid());
@@ -110,6 +152,7 @@ impl Folder {
             .0
             .open_with(&temp, options().write(true).create_new(true))?;
         let result = (|| {
+            protect(&file)?;
             file.write_all(new)?;
             if old.is_some() {
                 let existing = self.0.open_with(name, options().read(true).write(true))?;
