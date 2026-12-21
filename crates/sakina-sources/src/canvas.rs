@@ -158,11 +158,61 @@ pub fn upcoming<'a>(
     let date =
         |t| chrono::DateTime::from_timestamp_millis(t).map(|d| d.with_timezone(&tz).date_naive());
     let today = date(now).ok_or("Invalid date.")?;
-    Ok(rows
-        .iter()
-        .filter(|a| {
-            a.course_id == course_id && (a.due >= now || (a.all_day && date(a.due) == Some(today)))
-        })
-        .take(200)
-        .collect())
+
+    let mut pending = vec![];
+    for a in rows.iter().filter(|a| a.course_id == course_id) {
+        let due = date(a.due).ok_or("Invalid assignment date.")?;
+        if a.all_day && due < today || !a.all_day && a.due < now {
+            continue;
+        }
+        // An all-day assignment remains actionable for the full local day.
+        // Rank it after today's timed work, including on 23- or 25-hour days.
+        pending.push((due, if a.all_day { i64::MAX } else { a.due }, a.id, a));
+    }
+    pending.sort_by_key(|(day, ms, id, _)| (*day, *ms, *id));
+    Ok(pending.into_iter().map(|(_, _, _, row)| row).collect())
+}
+
+fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::<String>::new();
+    let mut numeric = None;
+    for ch in text.to_lowercase().chars() {
+        if !ch.is_alphanumeric() {
+            numeric = None;
+            continue;
+        }
+        if numeric != Some(ch.is_numeric()) {
+            out.push(String::new());
+            numeric = Some(ch.is_numeric());
+        }
+        out.last_mut().unwrap().push(ch);
+    }
+    out
+}
+
+/// Match a complete course code even if the calendar separates its digits.
+pub fn matches_course(course: &str, title: &str) -> bool {
+    let code = words(course);
+    let event = words(title);
+    !code.is_empty()
+        && (code == event || code.len() >= 2 && event.windows(code.len()).any(|v| v == code))
+}
+
+/// Called only for confirmed calendar events matching the selected course.
+pub fn reading<'a>(
+    pending: &[&'a Assignment],
+    class_start: i64,
+    zone: &str,
+) -> Result<Option<&'a Assignment>, String> {
+    let tz = timezone(zone)?;
+    let limit = chrono::DateTime::from_timestamp_millis(class_start)
+        .and_then(|v| v.with_timezone(&tz).checked_add_days(chrono::Days::new(1)))
+        .ok_or("Invalid class date.")?
+        .timestamp_millis();
+    Ok(pending.iter().copied().find(|a| {
+        a.due <= limit
+            && words(&a.title)
+                .iter()
+                .any(|w| matches!(w.as_str(), "read" | "reading" | "chapter" | "chapters"))
+    }))
 }
