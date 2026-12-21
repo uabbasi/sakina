@@ -296,3 +296,5 @@ impl Gate {
 }
 mod listener;
 pub use listener::Server;
+#[cfg(feature = "client")]
+pub mod client;
