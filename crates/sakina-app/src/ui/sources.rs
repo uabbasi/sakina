@@ -14,6 +14,12 @@ pub(crate) struct Store {
     quotes: Vec<Quote>,
     quote_offset: i64,
     mix_quotes: bool,
+    // The last approved private feed stays only in memory. Restored workspaces
+    // always require a new link before any remote access.
+    #[serde(skip)]
+    canvas_link: Option<String>,
+    #[serde(skip)]
+    board_link: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,14 +29,18 @@ enum Source {
     Trello,
     News,
     Quotes,
+    LegacyQuotes,
 }
 
 pub(crate) enum Draft {
     Pending(std::sync::mpsc::Receiver<Outcome<Draft>>),
+    Picker(uuid::Uuid),
+    ClearCourse,
+    ClearBoard,
     Publisher(&'static str, Vec<Headline>),
     Calendar(Vec<sakina_planner::Event>),
-    Canvas(Vec<Assignment>),
-    Trello(Vec<Card>),
+    Canvas(Vec<Assignment>, Option<String>),
+    Trello(Vec<Card>, Option<String>),
     News(Vec<Headline>),
     Quotes(Vec<Quote>),
 }
@@ -56,9 +66,13 @@ fn stage(s: &mut State, kind: Source, bytes: &[u8]) -> Outcome {
                 })
                 .collect(),
         ),
-        Source::Canvas => Draft::Canvas(inputs::parse_canvas(bytes, zone, s.input.text.trim())?),
-        Source::Trello => Draft::Trello(inputs::parse_trello(bytes, zone)?),
+        Source::Canvas => Draft::Canvas(
+            inputs::parse_canvas(bytes, zone, s.input.text.trim())?,
+            None,
+        ),
+        Source::Trello => Draft::Trello(inputs::parse_trello(bytes, zone)?, None),
         Source::News => Draft::News(inputs::parse_news(bytes)?),
+        Source::LegacyQuotes => Draft::Quotes(inputs::markdown_quotes(bytes, true)?),
         Source::Quotes => Draft::Quotes(inputs::parse_quotes(bytes)?),
     };
     if draft.summary().1 == 0 {
@@ -72,11 +86,13 @@ impl Draft {
     fn summary(&self) -> (&'static str, usize) {
         match self {
             Self::Calendar(v) => ("Calendar events", v.len()),
-            Self::Canvas(v) => ("Canvas assignments", v.len()),
-            Self::Trello(v) => ("Trello cards", v.len()),
+            Self::Canvas(v, _) => ("Canvas assignments", v.len()),
+            Self::Trello(v, _) => ("Trello cards", v.len()),
             Self::News(v) => ("Headlines", v.len()),
             Self::Publisher(id, v) => (id, v.len()),
-            Self::Pending(_) => ("Request", 0),
+            Self::Pending(_) | Self::Picker(_) => ("Request", 0),
+            Self::ClearBoard => ("Trello cards", 0),
+            Self::ClearCourse => ("Canvas assignments", 0),
             Self::Quotes(v) => ("Quotes", v.len()),
         }
     }
@@ -88,6 +104,7 @@ fn commit(s: &mut State) -> Outcome {
     }
     let zone = s.zone.name().to_owned();
     let draft = s.source_draft.take().ok_or("Choose a file to review.")?;
+    let clearing = matches!(draft, Draft::ClearBoard | Draft::ClearCourse);
     s.update(|d, _| {
         match draft {
             Draft::Calendar(rows) => {
@@ -96,16 +113,38 @@ fn commit(s: &mut State) -> Outcome {
                 d.calendar_zone = Some(zone);
                 d.covered_day = None;
             }
-            Draft::Canvas(rows) => {
-                d.sources.course = rows.first().map(|r| r.course_id);
+            Draft::Canvas(rows, link) => {
+                let same_course = d.sources.course.filter(|id| {
+                    let old = d.sources.assignments.iter().find(|a| a.course_id == *id);
+                    old.is_some_and(|old| {
+                        rows.iter().any(|a| {
+                            a.course_id == *id
+                                && old.url.split('/').nth(2) == a.url.split('/').nth(2)
+                        })
+                    })
+                });
+                d.sources.course = same_course.or_else(|| rows.first().map(|r| r.course_id));
                 d.sources.assignments = rows;
+                d.sources.canvas_link = link;
             }
-            Draft::Trello(rows) => d.sources.cards = rows,
+            Draft::Trello(rows, link) => {
+                d.sources.cards = rows;
+                d.sources.board_link = link;
+            }
+            Draft::ClearCourse => {
+                d.sources.course = None;
+                d.sources.assignments.clear();
+                d.sources.canvas_link = None;
+            }
+            Draft::ClearBoard => {
+                d.sources.cards.clear();
+                d.sources.board_link = None;
+            }
             Draft::News(rows) => d.sources.news = rows,
             Draft::Publisher(id, rows) => {
                 d.sources.published.insert(id.into(), rows);
             }
-            Draft::Pending(_) => return Err("Wait for the preview.".into()),
+            Draft::Pending(_) | Draft::Picker(_) => return Err("Wait for the preview.".into()),
             Draft::Quotes(rows) => {
                 d.sources.quotes = rows;
                 d.sources.quote_offset = 0;
@@ -115,7 +154,12 @@ fn commit(s: &mut State) -> Outcome {
         Ok(())
     })?;
     s.input = TextEdit::default();
-    s.notice = "Source saved locally.".into();
+    s.notice = if clearing {
+        "Removed the local copy."
+    } else {
+        "Source saved locally."
+    }
+    .into();
     Ok(())
 }
 
@@ -127,20 +171,32 @@ fn pick(t: Theme, kind: Source, key: &'static str, label: &'static str) -> El {
         if kind == Source::Canvas && s.input.text.trim().is_empty() {
             return Err("Enter the Canvas school host first.".into());
         }
-        s.source_draft = None;
+        let ticket = uuid::Uuid::new_v4();
+        s.source_draft = Some(Draft::Picker(ticket));
         tx.pick_file(
             FileDialogOptions::default(),
             move |s: &mut State, result, _| {
-                if s.page != Page::Sources || s.demo {
+                if s.page != Page::Sources
+                    || s.demo
+                    || !matches!(s.source_draft, Some(Draft::Picker(id)) if id==ticket)
+                {
                     return;
                 }
+                s.source_draft = None;
                 let res = (|| {
                     let Some(file) = result.map_err(message)? else {
                         return Ok(());
                     };
+                    let kind = if kind == Source::Quotes
+                        && file.name().eq_ignore_ascii_case("Final Quotes.md")
+                    {
+                        Source::LegacyQuotes
+                    } else {
+                        kind
+                    };
                     let mut bytes = vec![];
                     let limit = match kind {
-                        Source::Quotes => 256 * 1024,
+                        Source::Quotes | Source::LegacyQuotes => 256 * 1024,
                         Source::News => 2_000_000,
                         _ => 4 * 1024 * 1024,
                     };
@@ -221,17 +277,23 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
             .take(6)
             .map(|e| format!("{} · {}", when(s, e.start, e.all_day), e.title))
             .collect(),
-        Draft::Canvas(v) => v
+        Draft::Canvas(v, _) => v
             .iter()
             .take(6)
             .map(|a| format!("{} · {} · {}", a.course, a.title, when(s, a.due, a.all_day)))
             .collect(),
-        Draft::Trello(v) => v
+        Draft::Trello(v, _) => v
             .iter()
             .take(6)
             .map(|c| format!("{} · {}", c.title, when(s, c.due, c.all_day)))
             .collect(),
-        Draft::Pending(_) => {
+        Draft::ClearBoard | Draft::ClearCourse => {
+            return t.card().child(t.heading(format!("Disconnect {label}?")))
+              .child(t.small("This removes this device’s saved copy and forgets the feed link. Previously captured tasks stay in your vault. The provider keeps the originals."))
+              .child(t.button("remove-source","Disconnect and remove local copy",commit))
+              .child(t.button("keep-source","Cancel",|s|{s.source_draft=None;Ok(())}));
+        }
+        Draft::Pending(_) | Draft::Picker(_) => {
             return t
                 .card()
                 .child(t.heading("Reading source…"))
@@ -248,6 +310,11 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
             .collect(),
         Draft::Quotes(v) => v.iter().take(6).map(|q| q.text.clone()).collect(),
     };
+    if matches!(draft, Draft::Canvas(_, Some(_)) | Draft::Trello(_, Some(_))) {
+        card = card.child(
+            t.small("Saving keeps the feed link in memory for manual refresh during this session."),
+        );
+    }
     for item in preview {
         card = card.child(t.body(item));
     }
@@ -279,7 +346,7 @@ fn calendar(s: &State, t: Theme) -> El {
         .iter()
         .filter(|e| {
             s.display(e.start, "%F") <= date
-                && s.display(e.end.unwrap_or(e.start).saturating_sub(1), "%F") >= date
+                && s.display(e.end.map_or(e.start, |end| end.saturating_sub(1)), "%F") >= date
         })
         .take(20)
     {
@@ -295,6 +362,114 @@ fn calendar(s: &State, t: Theme) -> El {
         .child(t.button("coverage",if confirmed{"Stop using availability"}else{"Confirm coverage for today"},move |s|coverage(s,!confirmed)))
 }
 
+fn study(
+    s: &State,
+    rows: &[&Assignment],
+) -> (
+    bool,
+    Option<sakina_planner::Event>,
+    Option<sakina_planner::Step>,
+) {
+    let today = s.day();
+    let covered = s.data.covered_day.as_deref() == Some(today.as_str());
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let (mut events, _, covered) = s.apple.planning(&s.data.events, &[], covered, &today);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let mut events = s.data.events.clone();
+    if !s.data.rhythm.calendar || !covered || rows.is_empty() {
+        return (false, None, None);
+    }
+    let next = events
+        .iter()
+        .filter(|e| {
+            e.busy
+                && !e.all_day
+                && e.start >= s.now
+                && today == s.display(e.start, "%F")
+                && inputs::matches_course(&rows[0].course, &e.title)
+        })
+        .min_by_key(|e| e.start)
+        .cloned();
+    if !s.data.rhythm.suggest {
+        return (true, next, None);
+    }
+    let tasks = rows
+        .iter()
+        .take(20)
+        .map(|a| sakina_planner::Task {
+            id: a.id.to_string(),
+            title: a.title.clone(),
+            source: a.course.clone(),
+            due: Some(a.due),
+            all_day: a.all_day,
+            done: false,
+        })
+        .collect::<Vec<_>>();
+    events.extend(s.plan.accepted.iter().map(|b| sakina_planner::Event {
+        id: b.task.id.clone(),
+        title: "Your day plan".into(),
+        source: "Sakina".into(),
+        start: b.start,
+        end: Some(b.end),
+        busy: true,
+        all_day: false,
+    }));
+    let step = sakina_planner::plan(
+        policy(),
+        s.now,
+        s.zone.name(),
+        &events,
+        &tasks,
+        true,
+        &Default::default(),
+    )
+    .ok()
+    .and_then(|plan| plan.step)
+    .filter(|b| b.task.all_day || b.task.due.is_none_or(|t| t >= b.end));
+    (true, next, step)
+}
+
+fn course_brief(s: &State, t: Theme, rows: &[&Assignment]) -> El {
+    let mut c = col().w_full().gap(8.).child(t.heading("Course brief"));
+    let Some(first) = rows.first() else { return c };
+    c = c.child(t.body(format!(
+        "Due next · {} · {}",
+        first.title,
+        when(s, first.due, first.all_day)
+    )));
+    let (covered, next, step) = study(s, rows);
+    if let Some(step) = step {
+        c = c.child(t.body(format!(
+            "Time to start · {} – {} · {}",
+            s.time(step.start),
+            s.time(step.end),
+            step.task.title
+        )));
+    } else if !covered {
+        c = c.child(
+            t.small("Include your calendar and confirm today’s coverage to see a study slot."),
+        );
+    } else if s.data.rhythm.suggest {
+        c = c.child(t.small("No verified 15-minute study slot today."));
+    }
+    if let Some(event) = next {
+        c = c.child(t.body(format!(
+            "Before class · {} at {}",
+            event.title,
+            s.time(event.start)
+        )));
+        if let Ok(Some(reading)) = inputs::reading(rows, event.start, s.zone.name()) {
+            c = c.child(link(
+                t,
+                "course-reading".into(),
+                &reading.title,
+                &reading.url,
+            ));
+        }
+    }
+    c
+}
+
 fn canvas(s: &State, t: Theme) -> El {
     let store = &s.data.sources;
     let mut c=t.card().child(t.heading("Courses")).child(t.small("Enter the school host and choose its Canvas calendar export. Sakina checks assignment links against this host."))
@@ -308,6 +483,16 @@ fn canvas(s: &State, t: Theme) -> El {
     if courses.is_empty() {
         return c;
     }
+    if let Some(url) = &store.canvas_link {
+        let url = url.clone();
+        c = c.child(t.action("refresh-course", "Refresh Canvas", move |s, tx| {
+            fetch_link(s, tx, url.clone())
+        }));
+    }
+    c = c.child(t.button("remove-course", "Disconnect Canvas…", |s| {
+        s.source_draft = Some(Draft::ClearCourse);
+        Ok(())
+    }));
     for (id, name) in courses {
         let selected = Some(id) == store.course;
         c = c.child(t.button(
@@ -335,6 +520,7 @@ fn canvas(s: &State, t: Theme) -> El {
     if rows.is_empty() {
         return c.child(t.small("No upcoming assignments in this export."));
     }
+    c = c.child(course_brief(s, t, &rows));
     c = c.child(t.small(
         "A study task uses the local due date. Finishing it does not submit your assignment.",
     ));
@@ -365,6 +551,18 @@ fn trello(s: &State, t: Theme) -> El {
         "trello-import",
         "Choose board calendar (.ics)",
     ));
+    if let Some(url) = &s.data.sources.board_link {
+        let url = url.clone();
+        c = c.child(t.action("refresh-board", "Refresh board", move |s, tx| {
+            fetch_link(s, tx, url.clone())
+        }));
+    }
+    if !s.data.sources.cards.is_empty() {
+        c = c.child(t.button("remove-trello", "Disconnect board…", |s| {
+            s.source_draft = Some(Draft::ClearBoard);
+            Ok(())
+        }));
+    }
     for (i, card) in s.data.sources.cards.iter().enumerate() {
         let title = task_title(s, &card.title, card.due);
         c = c
@@ -550,7 +748,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 
 fn live(s: &State, t: Theme) -> El {
     let mut c=t.card().child(t.heading("Canvas and Trello"))
-        .child(t.small("Paste a Canvas Calendar Feed link, a Trello calendar link or a public Trello board URL. The app requests one preview and does not save the feed link."))
+        .child(t.small("Paste a Canvas Calendar Feed link, a Trello calendar link or a public Trello board URL. Sakina requests one preview. After approval you can refresh the feed until you close the app. Keep personal calendar links private."))
         .child(text_input(&s.body,TextStyle::new(16.,450.)).secure().key("source-address").label("Private feed link")
             .placeholder("Paste a link",t.quiet).h(46.).w_full().px(12.).radius(10.).fill(t.bg).border(1.,t.line)
             .color(t.ink).on_edit(|s:&mut State|&mut s.body));
@@ -567,19 +765,24 @@ fn live(s: &State, t: Theme) -> El {
                     .child(t.action("source-fetch", "Request preview", |s, tx| {
                         let url = s.body.text.clone();
                         s.body = TextEdit::default();
-                        let zone = s.zone.name();
-                        fetch(s, tx, move || {
-                            match inputs::fetch_calendar(url.trim(), zone)? {
-                                inputs::Feed::Canvas(rows) => Ok(Draft::Canvas(rows)),
-                                inputs::Feed::Trello(rows) => Ok(Draft::Trello(rows)),
-                            }
-                        })
+                        fetch_link(s, tx, url.trim().to_owned())
                     }));
             }
             Err(err) => c = c.child(t.small(err)),
         }
     }
     c
+}
+
+fn fetch_link(s: &mut State, tx: &mut Tx, url: String) -> Outcome {
+    let zone = s.zone.name();
+    let link = inputs::canvas_link(&url)
+        .or_else(|_| inputs::trello_calendar_link(&url))
+        .or_else(|_| inputs::trello_board_link(&url))?;
+    fetch(s, tx, move || match inputs::fetch_calendar(&link, zone)? {
+        inputs::Feed::Canvas(rows) => Ok(Draft::Canvas(rows, Some(link))),
+        inputs::Feed::Trello(rows) => Ok(Draft::Trello(rows, Some(link))),
+    })
 }
 
 fn fetch(
@@ -738,5 +941,94 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn study_slot_needs_confirmed_coverage_and_a_real_open_window() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.zone = chrono_tz::UTC;
+        s.now = chrono::DateTime::parse_from_rfc3339("2026-11-24T09:30:00Z")
+            .unwrap()
+            .timestamp_millis();
+        let start = s.now + 30 * 60_000;
+        let a = Assignment {
+            id: 1,
+            course_id: 7,
+            course: "BIO101".into(),
+            title: "Read chapter 3".into(),
+            due: start,
+            all_day: false,
+            url: "https://school.example/courses/7/assignments/1".into(),
+        };
+        s.data.events.push(sakina_planner::Event {
+            id: "lab".into(),
+            title: "BIO 101 seminar".into(),
+            source: "Calendar".into(),
+            start,
+            end: Some(start + 3_600_000),
+            busy: true,
+            all_day: false,
+        });
+        assert_eq!(study(&s, &[&a]), (false, None, None));
+        s.data.covered_day = Some(s.day());
+        let (covered, event, step) = study(&s, &[&a]);
+        assert!(covered);
+        assert_eq!(event.unwrap().id, "lab");
+        let step = step.unwrap();
+        assert_eq!(step.start, s.now);
+        assert_eq!(step.end, s.now + 15 * 60_000);
+        s.data.events[0].start = s.now + 5 * 60_000;
+        assert!(study(&s, &[&a]).2.is_none());
+        s.data.rhythm.calendar = false;
+        assert_eq!(study(&s, &[&a]), (false, None, None));
+    }
+
+    #[test]
+    fn approved_feed_links_are_session_only_and_disconnect_is_scoped() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let secret = "https://school.example/feeds/calendars/user_SECRET.ics";
+        let a = Assignment {
+            id: 1,
+            course_id: 7,
+            course: "BIO101".into(),
+            title: "Read chapter 3".into(),
+            due: s.now,
+            all_day: false,
+            url: "https://school.example/courses/7/assignments/1".into(),
+        };
+        s.navigate(Page::Sources);
+        settle(&mut s, Ok(Draft::Canvas(vec![a], Some(secret.into()))));
+        assert!(s.data.sources.canvas_link.is_none());
+        commit(&mut s).unwrap();
+        let card = Card {
+            id: "x".into(),
+            title: "Read".into(),
+            due: s.now,
+            all_day: false,
+        };
+        settle(
+            &mut s,
+            Ok(Draft::Trello(
+                vec![card],
+                Some("https://trello.com/calendar/SECRET".into()),
+            )),
+        );
+        commit(&mut s).unwrap();
+        assert!(s.data.sources.board_link.is_some());
+        assert_eq!(s.data.sources.canvas_link.as_deref(), Some(secret));
+        let reopened = State::open(root.path()).unwrap();
+        assert_eq!(reopened.data.sources.cards.len(), 1);
+        assert!(
+            reopened.data.sources.board_link.is_none()
+                && reopened.data.sources.canvas_link.is_none()
+        );
+        assert!(!serde_json::to_string(&s.data).unwrap().contains("SECRET"));
+        s.source_draft = Some(Draft::ClearCourse);
+        commit(&mut s).unwrap();
+        assert!(s.data.sources.assignments.is_empty());
+        assert!(s.data.sources.canvas_link.is_none());
+        assert_eq!(s.data.sources.cards.len(), 1);
     }
 }
