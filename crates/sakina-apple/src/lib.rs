@@ -157,3 +157,6 @@ mod host {
 pub use host::menu_requested;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use host::{TimerJob, exclude_backup};
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod bookmark;

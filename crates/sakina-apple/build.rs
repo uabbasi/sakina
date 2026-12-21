@@ -15,6 +15,7 @@ fn output(args: &[&str]) -> String {
 
 fn main() {
     println!("cargo:rerun-if-changed=src/Bridge.swift");
+    println!("cargo:rerun-if-changed=src/Bookmarks.swift");
     println!("cargo:rerun-if-changed=src/Timer.swift");
     println!("cargo:rerun-if-changed=../../Widgets/TimerState.swift");
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
@@ -55,6 +56,7 @@ fn main() {
             "-module-name",
             "SakinaApple",
             "src/Bridge.swift",
+            "src/Bookmarks.swift",
             "src/Timer.swift",
             "-D",
             "SAKINA_RUNE",
