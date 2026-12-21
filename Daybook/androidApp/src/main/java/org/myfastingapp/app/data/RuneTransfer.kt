@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.myfastingapp.app.MyFastingAppApplication
+import org.myfastingapp.app.MyFastingAppContainer
 import org.myfastingapp.app.domain.UserSettings
 
 /**
@@ -18,8 +19,12 @@ import org.myfastingapp.app.domain.UserSettings
  * login details, private feeds, prompts, account tokens or backup settings.
  */
 internal suspend fun Context.exportRuneTransfer(): String = withContext(Dispatchers.IO) {
-    val app = applicationContext as MyFastingAppApplication
-    val container = app.container
+    exportRuneTransfer((applicationContext as MyFastingAppApplication).container)
+}
+
+// The opt-in Rune host opens its own container, without starting legacy workers.
+internal suspend fun Context.exportRuneTransfer(container: MyFastingAppContainer): String {
+    val app = applicationContext
     val settingsBefore = app.myFastingAppSettings.data.first()
     val settings = container.settingsStore.settings.first()
     val sources = app.sources.data.first()
@@ -30,7 +35,7 @@ internal suspend fun Context.exportRuneTransfer(): String = withContext(Dispatch
     val journal = container.database.snapshotForRune(container.repository, settings)
     check(settingsBefore == app.myFastingAppSettings.data.first() && sources == app.sources.data.first()
         && tasks == planner.state.first().tasks && subscriptions == feeds.state.first())
-    encodeRuneTransfer(journal, tasks, sources, subscriptions, settings.skipStartNudgesOn?.toString())
+    return encodeRuneTransfer(journal, tasks, sources, subscriptions, settings.skipStartNudgesOn?.toString())
 }
 
 internal suspend fun MyFastingAppDatabase.snapshotForRune(repository: FastRepository, settings: UserSettings) =
