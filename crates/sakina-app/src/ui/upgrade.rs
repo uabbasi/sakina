@@ -311,10 +311,13 @@ mod tests {
         );
         assert!(preview(&mut s, Source::Android, TRANSFER).is_err());
         let moved = dir.path().join("new-container");
+        let tasks = s.tasks.clone();
+        // A container move happens with the app closed. Windows locks open directories.
+        drop(s);
         std::fs::rename(&source, &moved).unwrap();
         let mut moved = State::open(&moved).unwrap();
         assert_eq!(moved.notes[0].body, "A study group");
-        assert_eq!(moved.tasks, s.tasks);
+        assert_eq!(moved.tasks, tasks);
         let external = tempdir().unwrap();
         moved
             .switch_folder(Some(external.path().to_owned()))
@@ -322,7 +325,7 @@ mod tests {
         assert!(moved.notes.is_empty());
         moved.switch_folder(None).unwrap();
         assert_eq!(moved.notes[0].body, "A study group");
-        assert_eq!(moved.tasks, s.tasks);
+        assert_eq!(moved.tasks, tasks);
     }
     #[test]
     fn rune_settings_cancel_and_confirm() {

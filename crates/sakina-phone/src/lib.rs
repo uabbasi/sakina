@@ -28,7 +28,7 @@ struct Handoff {
     expires_at: i64,
 }
 
-fn address(input: &str) -> Option<String> {
+pub fn address(input: &str) -> Option<String> {
     let value = input.strip_prefix("https://")?;
     let value = value.strip_suffix('/').unwrap_or(value);
     let (host, port) = value.split_once(':').unwrap_or((value, "443"));
