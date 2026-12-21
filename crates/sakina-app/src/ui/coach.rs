@@ -413,7 +413,7 @@ fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
         &review.recipient,
         review.text.clone(),
     );
-    let storage = s.storage.clone();
+    let storage = s.history.clone();
     assistant::record(storage.as_ref(), &log).map_err(message)?;
     let ticket =
         s.coach
@@ -489,7 +489,7 @@ fn generate(s: &mut State, tx: &mut Tx, kind: Local) -> Outcome {
     )
     .map_err(message)?;
     let root = s.root.clone();
-    let storage = s.storage.clone();
+    let storage = s.history.clone();
     s.coach.answer = None;
     begin(s, tx, "Running the local model…", move |active, _| {
         let reply = input
@@ -580,14 +580,14 @@ fn share(s: &mut State) -> Outcome {
         &path.display().to_string(),
         String::from_utf8(checked.encode()?).map_err(message)?,
     );
-    assistant::record(s.storage.as_ref(), &log).map_err(message)?;
+    assistant::record(s.history.as_ref(), &log).map_err(message)?;
     let result = profile.share(&checked);
     log.outcome = if result.is_ok() {
         ai::Outcome::Completed
     } else {
         ai::Outcome::Failed
     };
-    assistant::record(s.storage.as_ref(), &log).map_err(message)?;
+    assistant::record(s.history.as_ref(), &log).map_err(message)?;
     result?;
     s.coach.status = "Saved sakina-brief.json in the selected Hermes profile.".into();
     Ok(())

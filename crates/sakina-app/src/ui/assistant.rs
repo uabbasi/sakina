@@ -191,7 +191,7 @@ fn approve(s: &State, access: Option<Access>, displayed: &str) -> ai::Result<Rev
 fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
     let route = s.data.ai.route;
     let review = approve(s, current_access(route), displayed).map_err(message)?;
-    let storage = s.storage.clone();
+    let storage = s.history.clone();
     begin(s, tx, move |active| {
         let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").map_err(|_| Error::Unauthorized)?;
         let account = review.recipient().to_owned();
@@ -224,7 +224,7 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
         })?
     }
     let root = s.root.clone();
-    let storage = s.storage.clone();
+    let storage = s.history.clone();
     begin(s, tx, move |active| {
         input.desktop(
             &root.join("Models"),
@@ -248,7 +248,7 @@ fn apple_answer(s: &mut State, tx: &mut Tx) -> Outcome {
             Ok(())
         })?
     }
-    let storage = s.storage.clone();
+    let storage = s.history.clone();
     begin(s, tx, move |active| {
         input.run(
             |item| record(storage.as_ref(), item),
@@ -313,7 +313,7 @@ fn history(s: &State, t: Theme, history: &History) -> El {
     if s.assistant.confirm_clear {
         c = c.child(
             t.button("confirm-clear", "Delete all local AI activity", |s| {
-                let dir = s.storage.as_ref();
+                let dir = s.history.as_ref();
                 s.assistant
                     .history
                     .as_ref()
@@ -449,7 +449,7 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
             ));
         }
         c = c.child(controls.child(t.button("activity", "AI activity", |s| {
-            let dir = s.storage.as_ref();
+            let dir = s.history.as_ref();
             s.assistant.history = Some(History::read(dir).map_err(message)?);
             Ok(())
         })));

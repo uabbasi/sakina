@@ -152,3 +152,8 @@ mod host {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+pub use host::menu_requested;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use host::{TimerJob, exclude_backup};

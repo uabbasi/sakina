@@ -38,6 +38,10 @@ pub struct Data {
     #[serde(default)]
     pub prepared_at: Option<i64>,
     pub covered_day: Option<String>,
+    #[serde(default)]
+    pub timer_menu: bool,
+    #[serde(default)]
+    pub timer_notifications: bool,
     pub light: bool,
     pub vault: Option<PathBuf>,
 }
@@ -57,6 +61,8 @@ impl Default for Data {
             rhythm: Default::default(),
             prepared_at: None,
             covered_day: None,
+            timer_menu: false,
+            timer_notifications: false,
             light: false,
             vault: None,
         }
@@ -77,6 +83,8 @@ pub enum Page {
 
 pub struct State {
     pub data: Data,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    pub timer: crate::ui::timer::Session,
     #[cfg(any(target_os = "ios", target_os = "android"))]
     pub paired: crate::ui::paired::Session,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -103,6 +111,7 @@ pub struct State {
     pub notice: String,
     pub preview: Option<Preview>,
     pub demo: bool,
+    pub scripted: bool,
     pub account: String,
     pub drill: Vec<String>,
     pub month: Option<String>,
@@ -111,6 +120,7 @@ pub struct State {
     pub mood: String,
     pub root: PathBuf,
     pub storage: Arc<dyn Storage>,
+    pub history: Arc<dyn Storage>,
     resume: Option<Arc<dyn Storage>>,
     vault_io: Option<Box<dyn Vault>>,
     pub(crate) raw: Option<Vec<u8>>,
@@ -138,6 +148,8 @@ impl State {
     fn empty(root: PathBuf) -> Self {
         Self {
             root,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            timer: Default::default(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
             paired: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -153,6 +165,7 @@ impl State {
             upgrade_draft: None,
             assistant: Default::default(),
             storage: Arc::new(Memory::default()),
+            history: Arc::new(Memory::default()),
             resume: None,
             vault_io: None,
             source_draft: None,
@@ -173,6 +186,7 @@ impl State {
             notice: String::new(),
             preview: None,
             demo: false,
+            scripted: false,
             account: String::new(),
             drill: vec![],
             month: None,
@@ -186,15 +200,10 @@ impl State {
         let root = AppDirs::new("org.sakina.rune")
             .map(|d| d.data().to_owned())
             .unwrap_or_default();
-        if std::env::args().any(|a| {
-            matches!(
-                a.as_str(),
-                "--snap" | "--tree" | "--scene" | "--script" | "--example"
-            )
-        }) {
-            let mut s = Self::empty(root);
-            s.example();
-            return s;
+        let scripted = std::env::args()
+            .any(|a| matches!(a.as_str(), "--snap" | "--tree" | "--scene" | "--script"));
+        if scripted || std::env::args().any(|a| a == "--example") {
+            return Self::example_launch(root, scripted);
         }
         Self::launch_personal(&root).unwrap_or_else(|err| {
             let mut s = Self::empty(root);
@@ -202,6 +211,13 @@ impl State {
             s.notice = format!("Unable to open workspace. Your files are untouched. {err}");
             s
         })
+    }
+    fn example_launch(root: PathBuf, scripted: bool) -> Self {
+        let mut s = Self::empty(root);
+        s.demo = true;
+        s.scripted = scripted;
+        s.example();
+        s
     }
     pub fn open(root: &Path) -> Outcome<Self> {
         if !root.is_absolute() {
@@ -229,7 +245,10 @@ impl State {
         )
     }
     pub fn reload(&mut self) -> Outcome {
-        *self = if self.demo && self.resume.is_none() {
+        if self.scripted {
+            return Err("Scripted scenes are isolated.".into());
+        }
+        *self = if self.blocked || (self.demo && self.resume.is_none()) {
             Self::launch_personal(&self.root)?
         } else {
             Self::with_storage(
@@ -251,6 +270,14 @@ impl State {
     fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
         let mut s = Self::empty(root.into());
         s.storage = storage;
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        {
+            s.history = s.storage.clone();
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            s.history = Arc::new(PrivateHistory(root.join("Activity")));
+        }
         match sakina_modules::Registry::load(s.storage.clone()) {
             Ok(catalog) => s.modules = Some(catalog),
             Err(e) => s.notice = e,
@@ -339,7 +366,10 @@ impl State {
     }
     pub fn example(&mut self) {
         let mut s = Self::empty(self.root.clone());
-        if !self.demo && !self.blocked {
+        s.scripted = self.scripted;
+        if self.demo {
+            s.resume = self.resume.clone();
+        } else if !self.blocked {
             s.resume = Some(self.storage.clone());
         }
         s.demo = true;
@@ -396,7 +426,7 @@ impl State {
         if self.demo || self.blocked {
             return;
         }
-        #[cfg(target_os="android")]
+        #[cfg(target_os = "android")]
         crate::ui::android::refresh(self);
         crate::ui::modules::refresh(self);
         self.now = now();
@@ -541,5 +571,78 @@ impl State {
         self.body = TextEdit::default();
         self.preview = None;
         self.selected = None;
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+struct PrivateHistory(PathBuf);
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+impl PrivateHistory {
+    fn folder(&self) -> std::io::Result<Folder> {
+        match std::fs::create_dir(&self.0) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e),
+        }
+        let folder = Folder::open(&self.0)?;
+        if !sakina_apple::exclude_backup(&self.0) {
+            return Err(std::io::Error::other(
+                "Could not exclude activity from backup.",
+            ));
+        }
+        Ok(folder)
+    }
+}
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+impl Storage for PrivateHistory {
+    fn read(&self, key: &str) -> std::io::Result<Option<Vec<u8>>> {
+        self.folder()?.read(key)
+    }
+    fn replace(&self, key: &str, expected: Option<&[u8]>, new: &[u8]) -> std::io::Result<()> {
+        self.folder()?.replace(key, expected, new)
+    }
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+    #[test]
+    fn retry_reopens_durable_storage_and_never_authorizes_a_memory_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::empty(root.path().to_owned());
+        s.blocked = true;
+        let file = root.path().join(FILE);
+        std::fs::write(&file, b"{").unwrap();
+        assert!(s.reload().is_err());
+        assert!(s.blocked);
+        std::fs::write(&file, serde_json::to_vec(&Data::default()).unwrap()).unwrap();
+        s.reload().unwrap();
+        s.update(|d, now| d.journal.start_fast(now)).unwrap();
+        assert!(
+            State::open(root.path())
+                .unwrap()
+                .data
+                .journal
+                .active_fast()
+                .is_some()
+        );
+    }
+    #[test]
+    fn scripted_scenes_cannot_open_a_personal_vault() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::example_launch(root.path().to_owned(), true);
+        s.example();
+        assert!(s.reload().is_err());
+        assert!(s.demo);
+        assert!(!root.path().join("Notes").exists());
+        let mut interactive = State::example_launch(root.path().to_owned(), false);
+        interactive.reload().unwrap();
+        interactive
+            .update(|d, _| {
+                d.light = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(State::open(root.path()).unwrap().data.light);
     }
 }

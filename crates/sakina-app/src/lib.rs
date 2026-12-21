@@ -21,7 +21,7 @@ pub fn start() {
             let changed =
                 changed | ui::google::poll(s, tx) | ui::phone::poll(s, tx) | ui::coach::poll(s, tx);
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            let changed = changed | ui::apple::poll(s, tx);
+            let changed = changed | ui::apple::poll(s, tx) | ui::timer::poll(s, tx);
             #[cfg(any(target_os = "ios", target_os = "android"))]
             let changed = changed | ui::paired::poll(s, tx);
             if current / 60000 != s.now / 60000 {
@@ -38,11 +38,11 @@ pub fn start() {
             s.tick()
         }
     })
-    .on_open_url(|s,url,_|{
-        #[cfg(target_os="android")]
-        ui::android::open(s,url);
-        #[cfg(not(target_os="android"))]
-        let _=(s,url);
+    .on_open_url(|s, url, _| {
+        #[cfg(target_os = "android")]
+        ui::android::open(s, url);
+        #[cfg(not(target_os = "android"))]
+        let _ = (s, url);
     })
     .run();
 }

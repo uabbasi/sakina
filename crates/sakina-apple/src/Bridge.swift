@@ -7,11 +7,12 @@ import FoundationModels
 #endif
 
 private struct Input: Decodable {
-    enum Kind: String, Decodable { case calendar, lists, reminders, answer }
+    enum Kind: String, Decodable { case calendar, lists, reminders, answer, timer }
     var kind: Kind
     var list: String?
     var instructions: String?
     var prompt: String?
+    var timer: TimerProjection?
 }
 private struct Event: Encodable {
     let id, title: String
@@ -52,6 +53,7 @@ public func allowed(_ events: Bool) -> Bool {
 @MainActor
 private func read(_ input: Input) async throws -> Data? {
     let encoder = JSONEncoder()
+    if input.kind == .timer, let timer = input.timer { return try await applyTimer(timer) }
     if input.kind == .answer {
         #if canImport(FoundationModels)
         if #available(macOS 26, iOS 26, *), let instructions = input.instructions, let prompt = input.prompt,

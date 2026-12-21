@@ -85,3 +85,35 @@ fn malformed_request_returns_without_calling_system_services() {
     assert_eq!(req.poll().unwrap().unwrap(), b"{}");
     assert!(!JOBS.lock().unwrap().contains_key(&req.id));
 }
+
+unsafe extern "C" {
+    fn sakina_exclude_backup(path: *const u8, len: usize) -> bool;
+    #[cfg(target_os = "macos")]
+    fn sakina_timer_menu() -> bool;
+}
+
+pub fn exclude_backup(root: &std::path::Path) -> bool {
+    let bytes = root.as_os_str().as_encoded_bytes();
+    // SAFETY: Swift copies bytes into an owned URL before returning.
+    unsafe { sakina_exclude_backup(bytes.as_ptr(), bytes.len()) }
+}
+#[cfg(target_os = "macos")]
+pub fn menu_requested() -> bool {
+    // SAFETY: Called from the UI poll loop. No borrowed data crosses the ABI.
+    unsafe { sakina_timer_menu() }
+}
+pub struct TimerJob(Request);
+impl TimerJob {
+    pub fn start(state: serde_json::Value) -> Result<Self> {
+        Request::new(serde_json::json!({"kind":"timer","timer":state})).map(Self)
+    }
+    pub fn poll(&self) -> Option<Result<()>> {
+        self.0.poll().map(|r| {
+            r.and_then(|b| match &b[..] {
+                b"true" => Ok(()),
+                b"false" => Err("Daybook notification permission is off in system settings."),
+                _ => Err("Daybook could not schedule notifications."),
+            })
+        })
+    }
+}

@@ -6,6 +6,8 @@ use rune::{
 use sakina_planner::meeting_passages;
 use std::sync::LazyLock;
 
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod android;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod apple;
 pub(crate) mod assistant;
@@ -16,13 +18,13 @@ pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
 pub(crate) mod modules;
-#[cfg(any(target_os="android",test))]
-pub(crate) mod android;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod phone;
 pub(crate) mod sources;
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+pub(crate) mod timer;
 pub(crate) mod upgrade;
 
 fn landscape(bytes: &[u8]) -> Pixels {
@@ -233,7 +235,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h(52.)
         .child(labelled("Sakina", 25., 650., t.ink));
-    if s.demo {
+    if s.scripted {
+        header = header.child(t.small("Example"));
+    } else if s.demo {
         header = header.child(t.button("personal", "Exit example", reload));
     } else if s.page == Page::Today {
         header = header.child(t.button("example", "Try example day", |s| {
@@ -603,12 +607,14 @@ fn settings(s: &State, t: Theme) -> El {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             c = c.child(paired::settings(s, t));
-            #[cfg(target_os="android")]
-            {c=c.child(android::settings(s,t));}
+            #[cfg(target_os = "android")]
+            {
+                c = c.child(android::settings(s, t));
+            }
         }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
-            c = c.child(apple::settings(s, t));
+            c = c.child(apple::settings(s, t)).child(timer::settings(s, t));
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
