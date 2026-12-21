@@ -156,3 +156,54 @@ fn independent_database_handles_detect_conflicts_and_reopen() {
         Some(b"next".to_vec())
     );
 }
+
+#[test]
+fn protection_failure_leaves_zero_private_bytes_and_keeps_the_last_save() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = Folder::open(root.path()).unwrap();
+    folder.replace(DATABASE, None, b"original").unwrap();
+    let reject = |temp: &cap_std::fs::File| {
+        assert_eq!(temp.metadata()?.len(), 0);
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Protection unavailable",
+        ))
+    };
+    for (name, old) in [
+        (DATABASE, Some(b"original".as_slice())),
+        ("ai-history.json", None),
+    ] {
+        let error = folder
+            .replace_with_protection(name, old, b"private", reject)
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(folder.read(name).unwrap().as_deref(), old);
+    }
+    assert!(root.path().read_dir().unwrap().all(|entry| {
+        let name = entry.unwrap().file_name();
+        name == DATABASE || name == ".sakina.lock"
+    }));
+}
+
+#[cfg(target_os = "ios")]
+#[test]
+fn ios_files_keep_complete_protection_through_publication_and_replacement() {
+    use std::os::fd::AsRawFd;
+    let root = tempfile::tempdir().unwrap();
+    let folder = Folder::open(root.path()).unwrap();
+    for name in [
+        DATABASE,
+        TASKS,
+        "ai-history.json",
+        "note.md",
+        "daybook-install.uuid",
+    ] {
+        for (old, new) in [(None, b"v1"), (Some(b"v1".as_slice()), b"v2")] {
+            folder.replace(name, old, new).unwrap();
+            let file = std::fs::File::open(root.path().join(name)).unwrap();
+            // SAFETY: This command reads one live descriptor and takes no third argument.
+            let class = unsafe { libc::fcntl(file.as_raw_fd(), F_GETPROTECTIONCLASS) };
+            assert_eq!(class, 1, "Expected complete protection on {name}");
+        }
+    }
+}
