@@ -1,0 +1,352 @@
+//! Desktop private link. Sharing is opt-in for this process and vault only.
+//! Each paired device starts with task access and no note or cloud access.
+use super::*;
+use sakina_phone::{Command, Gate, Reply, Server};
+use sakina_planner as planner;
+use serde_json::json;
+use std::{collections::HashMap, path::PathBuf, time::Duration};
+use uuid::Uuid;
+
+#[derive(Default)]
+pub(crate) struct Session {
+    server: Option<Server>,
+    origin: TextEdit,
+    owner: TextEdit,
+    grants: HashMap<Uuid, Grant>,
+    #[cfg(target_os = "macos")]
+    setup: Option<String>,
+}
+struct Grant {
+    conversation: String,
+    vault: PathBuf,
+}
+impl Grant {
+    fn new(s: &State) -> Self {
+        Self {
+            conversation: Uuid::new_v4().to_string(),
+            vault: s.vault(),
+        }
+    }
+}
+
+fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
+    if s.demo || s.blocked || !s.vault_ready() {
+        return Reply::unavailable();
+    }
+    let grant = s
+        .phone
+        .grants
+        .get(&device)
+        .filter(|grant| grant.vault == s.vault())
+        .map(|grant| grant.conversation.clone());
+    if let Command::Ask {
+        conversation_id,
+        question,
+    } = command
+    {
+        if grant.as_deref() != Some(conversation_id.as_str()) {
+            return Reply::denied();
+        }
+        // Return only an explicitly shared match. Never forward questions to
+        // a provider or provide file paths, identifiers or whole documents.
+        let found = planner::search(&question, &s.notes);
+        return if let Some(p) = found.first() {
+            Reply::json(
+                &json!({"version":1,"text":p.text,"credit":"Matching passage","sources":[p.title]}),
+            )
+        } else {
+            Reply::json(
+                &json!({"version":1,"text":"No matching passages.","credit":"Local search","sources":[]}),
+            )
+        };
+    }
+    if command != Command::Today {
+        let Ok(previous) = std::str::from_utf8(s.task_bytes.as_deref().unwrap_or_default()) else {
+            return Reply::unavailable();
+        };
+        let changed = match command {
+            Command::Capture { id, title } => planner::capture(previous, &id.to_string(), &title),
+            Command::Complete { id, completed } => {
+                planner::complete(previous, &id.to_string(), completed)
+            }
+            _ => return Reply::invalid(),
+        };
+        match changed {
+            Err(planner::Error::InvalidId | planner::Error::InvalidTitle) => {
+                return Reply::invalid();
+            }
+            Err(planner::Error::Missing) => return Reply::missing(),
+            Err(_) => return Reply::conflict(),
+            Ok(text) if text != previous => {
+                if s.save_tasks(text).is_err() {
+                    return Reply::conflict();
+                }
+            }
+            Ok(_) => {}
+        }
+    }
+    let tasks: Vec<_> = s
+        .tasks
+        .iter()
+        .map(|task| json!({"id":task.id,"title":task.title,"completed":task.done}))
+        .collect();
+    let mut snapshot = json!({"version":1,"student":false,"vaultReady":true,"tasks":tasks});
+    if let Some(id) = grant {
+        snapshot["sharedSections"] = json!([{"title":"My notes","source":"Shared notes folder","example":false,"lines":[],"conversationID":id}]);
+    }
+    Reply::json(&snapshot)
+}
+
+const INTERVAL: Duration = Duration::from_millis(100);
+
+pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(mut server) = s.phone.server.take() else {
+        return false;
+    };
+    if s.demo || s.blocked || !s.vault_ready() {
+        s.phone = Session::default();
+        return true;
+    }
+    match server.poll(|device, command| dispatch(s, device, command)) {
+        Ok(changed) => {
+            s.phone.server = Some(server);
+            tx.wake_after(INTERVAL);
+            changed
+        }
+        Err(_) => {
+            s.phone = Session::default();
+            s.notice = "Phone sharing stopped. Check the private link and start again.".into();
+            true
+        }
+    }
+}
+
+fn start(s: &mut State, tx: &mut Tx, gate: Gate) -> Outcome {
+    if s.demo
+        || s.blocked
+        || !s.vault_ready()
+        || s.page != Page::Settings
+        || s.phone.server.is_some()
+    {
+        return Err("Check the shared folder and phone settings.".into());
+    }
+    let server =
+        Server::start(gate).map_err(|_| "Could not open the private connection on port 47832.")?;
+    s.phone = Session {
+        server: Some(server),
+        ..Session::default()
+    };
+    tx.wake_after(INTERVAL);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn setup(s: &State, t: Theme, mut card: El) -> El {
+    const CLIENT: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    const SCRIPT: &str = include_str!("../../../../Sources/SakinaCore/PhoneConnection.sh");
+    if std::path::Path::new(CLIENT).is_file() {
+        card=card.child(t.small("Run the setup command in Terminal and leave it open. When it says the details are ready, use them here within two minutes."))
+            .child(t.action("phone-setup","Copy setup command",|s,tx|{
+                let id=Uuid::new_v4().to_string();
+                // Embed the bundled helper in a quoted here-document. No
+                // text from an editable field is evaluated in the shell.
+                tx.copy(format!("/bin/bash -s -- connect '{CLIENT}' {} '{id}' <<'SAKINA_PRIVATE_SETUP'\n{SCRIPT}\nSAKINA_PRIVATE_SETUP\n",std::process::id()));
+                s.phone.setup=Some(id);
+                Ok(())
+            }));
+        if let Some(expected) = &s.phone.setup {
+            let expected = expected.clone();
+            card = card.child(
+                t.action("phone-details", "Use copied details", move |_, tx| {
+                    let expected = expected.clone();
+                    tx.read_clipboard(move |s: &mut State, content, tx| {
+                        if s.phone.setup.as_ref() != Some(&expected) || s.page != Page::Settings {
+                            return;
+                        }
+                        let gate = Gate::handoff(
+                            content.text(),
+                            &expected,
+                            chrono::Utc::now().timestamp(),
+                        )
+                        .map_err(message);
+                        if let Err(e) = gate.and_then(|g| start(s, tx, g)) {
+                            s.notice = e;
+                        }
+                    });
+                    Ok(())
+                }),
+            );
+        }
+    }
+    card
+}
+
+pub(super) fn settings(s: &State, t: Theme) -> El {
+    let mut card = t.card().child(t.heading("Private phone link"));
+    if let Some(server) = &s.phone.server {
+        let gate = server.gate();
+        card =
+            card.child(t.body(gate.origin()))
+                .child(t.button("phone-stop", "Stop sharing", |s| {
+                    s.phone = Session::default();
+                    Ok(())
+                }));
+        if let Some(code) = gate.code() {
+            card=card.child(t.small("Open the link from your Tailscale account. Enter this single-use code within ten minutes.")).child(t.heading(code));
+        }
+        card = card.child(t.button("phone-renew", "Get a new code", |s| {
+            if let Some(server) = &mut s.phone.server {
+                server.renew()
+            }
+            Ok(())
+        }));
+        for device in gate.devices() {
+            let id = device.id;
+            let allowed = s.phone.grants.contains_key(&id);
+            card = card
+                .child(t.body(format!("{}  ·  {}", device.label, &id.to_string()[..8])))
+                .child(t.button(
+                    format!("grant-{id}"),
+                    if allowed {
+                        "Stop sharing notes"
+                    } else {
+                        "Allow note questions"
+                    },
+                    move |s| {
+                        let grant = Grant::new(s);
+                        if let Some(server) = &mut s.phone.server
+                            && server.gate().devices().iter().any(|d| d.id == id)
+                        {
+                            server.disconnect_clients();
+                            if allowed {
+                                s.phone.grants.remove(&id);
+                            } else {
+                                s.phone.grants.insert(id, grant);
+                            }
+                        }
+                        Ok(())
+                    },
+                ))
+                .child(t.button(format!("revoke-{id}"), "Remove device", move |s| {
+                    if let Some(server) = &mut s.phone.server {
+                        server.revoke(id)
+                    }
+                    s.phone.grants.remove(&id);
+                    Ok(())
+                }));
+        }
+        return card.child(t.small("Allowing note questions shares matching passages and titles with that device. Refresh the browser to see changes."));
+    }
+    if !s.vault_ready() {
+        return card.child(t.small("Choose a notes folder to share tasks."));
+    }
+    card=card.child(t.small("Paired phones can read tasks, add them and mark them complete. Note access requires separate permission for each phone. Sharing ends when you stop, switch folders or quit."));
+    #[cfg(target_os = "macos")]
+    let card = setup(s, t, card);
+    card.child(t.small("For an existing private Tailscale Serve link to 127.0.0.1:47832, enter the HTTPS address and your exact account login."))
+        .child(text_input(&s.phone.origin,TextStyle::new(15.,450.)).key("phone-origin").label("Private HTTPS address").placeholder("https://device.example.ts.net",t.quiet).h(46.).px(12.).w_full().radius(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.phone.origin))
+        .child(text_input(&s.phone.owner,TextStyle::new(15.,450.)).key("phone-owner").label("Tailscale login").placeholder("Tailscale login",t.quiet).h(46.).px(12.).w_full().radius(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.phone.owner))
+        .child(t.action("phone-start","Start sharing tasks",|s,tx|{
+            let gate=Gate::new(s.phone.origin.text.trim(),s.phone.owner.text.trim()).map_err(message)?;
+            start(s,tx,gate)
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    use tempfile::tempdir;
+
+    struct Browser {
+        gate: Gate,
+        cookie: String,
+    }
+    impl Browser {
+        fn request(path: &str, body: &str, cookie: &str) -> String {
+            let method = if body.is_empty() { "GET" } else { "POST" };
+            format!(
+                "{method} {path} HTTP/1.1\r\nTailscale-User-Login: fixture\r\nX-Forwarded-Proto: https\r\nX-Forwarded-Host: app.ts.net\r\nOrigin: https://app.ts.net\r\nCookie: {cookie}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+        }
+        fn new() -> Self {
+            let mut gate = Gate::new("https://app.ts.net", "fixture").unwrap();
+            let body = json!({"code":gate.code().unwrap()}).to_string();
+            let raw = Self::request("/api/v1/pair", &body, "");
+            let reply = gate
+                .dispatch(raw.as_bytes(), Instant::now(), |_, _| panic!())
+                .unwrap()
+                .unwrap();
+            let cookie = String::from_utf8(reply)
+                .unwrap()
+                .lines()
+                .find_map(|s| s.strip_prefix("Set-Cookie: "))
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned();
+            Self { gate, cookie }
+        }
+        fn call(&mut self, s: &mut State, path: &str, body: &str) -> String {
+            let raw = Self::request(path, body, &self.cookie);
+            String::from_utf8(
+                self.gate
+                    .dispatch(raw.as_bytes(), Instant::now(), |device, cmd| {
+                        dispatch(s, device, cmd)
+                    })
+                    .unwrap()
+                    .unwrap(),
+            )
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn browser_capture_and_completion_are_idempotent_and_durable() {
+        let dir = tempdir().unwrap();
+        let mut state = State::open(dir.path()).unwrap();
+        let mut browser = Browser::new();
+        let id = Uuid::new_v4();
+        for (path, body) in [
+            ("/api/v1/tasks", json!({"id":id,"title":"Print cards"})),
+            ("/api/v1/tasks/complete", json!({"id":id,"completed":true})),
+        ] {
+            for _ in 0..2 {
+                let response = browser.call(&mut state, path, &body.to_string());
+                assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+                assert!(!response.contains("workspace.json"));
+                assert!(!response.contains("sharedSections"));
+            }
+        }
+        let restored = State::open(dir.path()).unwrap();
+        assert_eq!(restored.tasks.len(), 1);
+        assert!(restored.tasks[0].done);
+    }
+    #[test]
+    fn explicit_device_and_folder_grant_required_for_note_access() {
+        let dir = tempdir().unwrap();
+        let mut state = State::open(dir.path()).unwrap();
+        state.notes.push(planner::Note {
+            path: "Private/Harbor.md".into(),
+            body: "Harbor team meets at noon.".into(),
+            modified: 0,
+        });
+        let mut browser = Browser::new();
+        let device = browser.gate.devices()[0].id;
+        let grant = Grant::new(&state);
+        let body = json!({"conversationID":grant.conversation,"question":"Harbor"}).to_string();
+        let denied = |s: &mut State, b: &mut Browser| {
+            assert!(b.call(s, "/api/v1/ask", &body).starts_with("HTTP/1.1 403"))
+        };
+        denied(&mut state, &mut browser);
+        state.phone.grants.insert(device, grant);
+        let result = browser.call(&mut state, "/api/v1/ask", &body);
+        assert!(result.contains("team meets at noon."));
+        assert!(!result.contains("Private/"));
+        denied(&mut state, &mut Browser::new());
+        state.data.vault = Some(dir.path().join("different"));
+        denied(&mut state, &mut browser);
+    }
+}
