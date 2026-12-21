@@ -164,3 +164,58 @@ fn invalid_snapshots_and_provider_errors_never_become_an_answer() {
         assert!(Snapshot::decode(bad).is_err());
     }
 }
+
+#[derive(Default)]
+struct Memory(Option<Vec<u8>>);
+impl saved::Storage for Memory {
+    fn read(&self) -> Result<Option<Vec<u8>>> {
+        Ok(self.0.clone())
+    }
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.0 = Some(bytes.to_vec());
+        Ok(())
+    }
+    fn remove(&mut self) -> Result<()> {
+        self.0 = None;
+        Ok(())
+    }
+}
+
+#[test]
+fn stale_session_must_never_erase_a_new_pair() {
+    fn new() -> Connection {
+        let mut fixture = Fixture::new();
+        let code = fixture.gate.code().unwrap().to_owned();
+        Connection::pair(&mut fixture, "https://test.ts.net:47833", &code).unwrap()
+    }
+    let mut memory = Memory::default();
+    let first = new();
+    assert!(saved::read(&memory).unwrap().is_none());
+    saved::store(&mut memory, &first).unwrap();
+    let restored = saved::read(&memory).unwrap().unwrap();
+    assert_eq!(restored.origin(), first.origin());
+    assert!(restored.cookie == first.cookie);
+    let second = new();
+    assert!(saved::store(&mut memory, &second).is_err());
+    saved::forget(&mut memory, &first).unwrap();
+    saved::store(&mut memory, &second).unwrap();
+    assert!(saved::forget(&mut memory, &first).is_err());
+    assert!(saved::read(&memory).unwrap().unwrap().cookie == second.cookie);
+    saved::forget(&mut memory, &second).unwrap();
+    assert!(saved::read(&memory).unwrap().is_none());
+}
+#[test]
+fn revalidate_saved_pair_before_contacting_a_host() {
+    for (origin, cookie) in [
+        ("https://private.invalid", "__Host-sakina=fake"),
+        ("https://test.ts.net", "other=invalid"),
+        ("https://test.ts.net", "__Host-sakina=x\r\nInjected"),
+    ] {
+        let memory = Memory(Some(
+            json!({"origin":origin,"cookie":cookie})
+                .to_string()
+                .into_bytes(),
+        ));
+        assert!(saved::read(&memory).is_err());
+    }
+}

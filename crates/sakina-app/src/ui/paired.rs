@@ -9,6 +9,8 @@ use std::{
 use uuid::Uuid;
 
 enum Update {
+    #[cfg(target_os = "ios")]
+    Forgotten,
     Paired(Arc<Connection>),
     Snapshot(Snapshot, bool),
     Answer(String, String, Answer),
@@ -65,6 +67,8 @@ impl Session {
         self.answer = None;
         self.error = None;
         match result {
+            #[cfg(target_os = "ios")]
+            Ok(Update::Forgotten) => *self = Session::default(),
             Ok(Update::Paired(pair)) => {
                 *self = Session {
                     pair: Some(pair),
@@ -82,7 +86,7 @@ impl Session {
                 self.answer = Some((section, question, answer))
             }
             Err(error) => {
-                if error == Failure::Expired {
+                if matches!(error, Failure::Expired | Failure::AlreadyPaired) {
                     *self = Session::default()
                 }
                 self.snapshot = None;
@@ -124,6 +128,33 @@ fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
     begin(s, tx, move || {
         Connection::connect(&origin, &code.text).map(|pair| Update::Paired(Arc::new(pair)))
     })
+}
+
+#[cfg(target_os = "ios")]
+fn restore(s: &mut State, tx: &mut Tx) -> Outcome {
+    begin(s, tx, || {
+        let pair = Connection::saved()?.ok_or(Failure::NoSavedPair)?;
+        Ok(Update::Paired(Arc::new(pair)))
+    })
+}
+
+#[cfg(target_os = "ios")]
+fn forget(s: &mut State, tx: &mut Tx) -> Outcome {
+    let pair = s
+        .paired
+        .pair
+        .clone()
+        .ok_or("Reconnect the saved computer first.")?;
+    begin(s, tx, move || {
+        pair.forget()?;
+        Ok(Update::Forgotten)
+    })
+}
+
+#[cfg(not(target_os = "ios"))]
+fn forget(s: &mut State, _: &mut Tx) -> Outcome {
+    s.paired = Session::default();
+    Ok(())
 }
 
 fn update(s: &mut State, tx: &mut Tx, change: Change) -> Outcome {
@@ -206,7 +237,15 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         return c.child(t.small("Contacting the computer…"));
     }
     let Some(pair) = &p.pair else {
-        return c.child(t.small("Connect both devices to Tailscale. On your computer, open Settings and start a private phone link. This session ends when you quit."))
+        #[cfg(target_os = "ios")]
+        let c = c
+            .child(t.action("paired-restore", "Reconnect saved computer", restore))
+            .child(t.small(
+                "Pairing saves this private link in Keychain on this device. Forget removes it.",
+            ));
+        #[cfg(not(target_os = "ios"))]
+        let c = c.child(t.small("This session ends when you quit."));
+        return c.child(t.small("Connect both devices to Tailscale. On your computer, open Settings and start a private phone link."))
         .child(input(t,p,"paired-origin","Private HTTPS address",|p|&p.origin,|p|&mut p.origin))
         .child(input(t,p,"paired-code","One-time code",|p|&p.code,|p|&mut p.code))
         .child(t.action("pair", "Pair with computer",connect));
@@ -217,10 +256,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             .child(t.action("paired-refresh", "Refresh", |s, tx| {
                 update(s, tx, Change::Refresh)
             }))
-            .child(t.button("paired-forget", "Forget", |s| {
-                s.paired = Session::default();
-                Ok(())
-            })),
+            .child(t.action("paired-forget", "Forget", forget)),
     );
     let Some(data) = &p.snapshot else { return c };
     if data
