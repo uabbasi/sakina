@@ -83,7 +83,7 @@ struct Review {
     scope: String,
 }
 enum ResultItem {
-    Linked(Route, String),
+    Linked(Box<Route>, String),
     Rows(serde_json::Value),
     Sent,
     Answer(Vec<String>, String),
@@ -149,7 +149,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 if !route.matches(&scope(s)?) {
                     return Err(CHANGED.into());
                 }
-                s.coach.connection = Some(route);
+                s.coach.connection = Some(*route);
                 s.coach.bot = bot;
                 Ok("Check for messages when ready.".into())
             }
@@ -297,7 +297,8 @@ fn connect(s: &mut State, tx: &mut Tx, channel: Channel) -> Outcome {
         return Err(CHANGED.into());
     }
     let scope = scope(s)?;
-    let key = std::mem::take(&mut s.coach.credential).text;
+    let key = std::mem::take(&mut s.coach.credential.text);
+    s.coach.credential = TextEdit::default();
     begin(s, tx, "Connecting…", move |active, sender| {
         let (route, bot) = if channel == Channel::Signal {
             let route = Route::link_signal(
@@ -319,7 +320,7 @@ fn connect(s: &mut State, tx: &mut Tx, channel: Channel) -> Outcome {
             };
             (route, bot)
         };
-        Ok(ResultItem::Linked(route, bot))
+        Ok(ResultItem::Linked(Box::new(route), bot))
     })
 }
 fn read(s: &mut State, tx: &mut Tx) -> Outcome {
@@ -373,7 +374,7 @@ fn review(s: &mut State) -> Outcome {
     });
     Ok(())
 }
-fn receipt(s: &State, model: String, recipient: &str, text: String) -> ai::Activity {
+fn receipt(_s: &State, model: String, recipient: &str, text: String) -> ai::Activity {
     ai::Activity {
         id: Uuid::new_v4().to_string(),
         time: chrono::Utc::now().timestamp_millis(),

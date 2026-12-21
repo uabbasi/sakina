@@ -216,3 +216,32 @@ fn disabled_planner_sources_keep_records_out_of_today_without_erasing_them() {
     assert!(s.plan.next.is_some() && s.plan.step.is_none());
     assert_eq!(s.tasks.len(), 2);
 }
+
+#[test]
+#[cfg(feature = "sqlite")]
+fn sqlite_example_reload_and_restart_never_fork_into_the_file_workspace() {
+    let temp = tempdir().unwrap();
+    let mut s = State::open_sqlite(temp.path()).unwrap();
+    s.update(|d, now| d.journal.start_fast(now)).unwrap();
+    s.example();
+    s.reload().unwrap();
+    assert!(s.data.journal.active_fast().is_some());
+    drop(s);
+    assert!(
+        State::open_sqlite(temp.path())
+            .unwrap()
+            .data
+            .journal
+            .active_fast()
+            .is_some()
+    );
+    assert!(
+        State::open(temp.path())
+            .unwrap()
+            .data
+            .journal
+            .active_fast()
+            .is_none()
+    );
+    assert!(!temp.path().join("SQLite/workspace.json").exists());
+}

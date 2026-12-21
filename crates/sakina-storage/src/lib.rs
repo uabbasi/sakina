@@ -322,3 +322,8 @@ impl Vault for Folder {
         Folder::create_note(self, title, body)
     }
 }
+
+#[cfg(feature = "sqlite")]
+mod sqlite;
+#[cfg(feature = "sqlite")]
+pub use sqlite::Sqlite;

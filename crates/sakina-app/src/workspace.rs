@@ -17,7 +17,7 @@ pub type Outcome<T = ()> = Result<T, String>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Data {
-    version: u32,
+    pub(crate) version: u32,
     pub journal: Journal,
     #[serde(default)]
     pub android_import: Option<crate::ui::upgrade::Preferences>,
@@ -77,12 +77,16 @@ pub enum Page {
 
 pub struct State {
     pub data: Data,
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub paired: crate::ui::paired::Session,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub apple: crate::ui::apple::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub phone: crate::ui::phone::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub google: crate::ui::google::Session,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub coach: crate::ui::coach::Session,
     pub upgrade_draft: Option<Box<crate::ui::upgrade::Draft>>,
     pub modules: Option<sakina_modules::Registry>,
     pub module_draft: Option<sakina_modules::Manifest>,
@@ -107,8 +111,9 @@ pub struct State {
     pub mood: String,
     pub root: PathBuf,
     pub storage: Arc<dyn Storage>,
+    resume: Option<Arc<dyn Storage>>,
     vault_io: Option<Box<dyn Vault>>,
-    raw: Option<Vec<u8>>,
+    pub(crate) raw: Option<Vec<u8>>,
     pub task_bytes: Option<Vec<u8>>,
     pub blocked: bool,
 }
@@ -133,6 +138,8 @@ impl State {
     fn empty(root: PathBuf) -> Self {
         Self {
             root,
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            paired: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple: Default::default(),
             modules: None,
@@ -141,9 +148,12 @@ impl State {
             phone: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             google: Default::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            coach: Default::default(),
             upgrade_draft: None,
             assistant: Default::default(),
             storage: Arc::new(Memory::default()),
+            resume: None,
             vault_io: None,
             source_draft: None,
             raw: None,
@@ -186,7 +196,7 @@ impl State {
             s.example();
             return s;
         }
-        Self::open(&root).unwrap_or_else(|err| {
+        Self::launch_personal(&root).unwrap_or_else(|err| {
             let mut s = Self::empty(root);
             s.blocked = true;
             s.notice = format!("Unable to open workspace. Your files are untouched. {err}");
@@ -199,6 +209,44 @@ impl State {
         }
         std::fs::create_dir_all(root).map_err(message)?;
         Self::with_storage(root, Arc::new(Folder::open(root).map_err(message)?))
+    }
+    #[cfg(feature = "sqlite")]
+    pub fn open_sqlite(root: &Path) -> Outcome<Self> {
+        if !root.is_absolute() {
+            return Err("App storage is unavailable".into());
+        }
+        let private = root.join("SQLite");
+        let mut options = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            options.mode(0o700);
+        }
+        options.recursive(true).create(&private).map_err(message)?;
+        Self::with_storage(
+            &private,
+            Arc::new(sakina_storage::Sqlite::open(&private).map_err(message)?),
+        )
+    }
+    pub fn reload(&mut self) -> Outcome {
+        *self = if self.demo && self.resume.is_none() {
+            Self::launch_personal(&self.root)?
+        } else {
+            Self::with_storage(
+                &self.root,
+                self.resume.clone().unwrap_or_else(|| self.storage.clone()),
+            )?
+        };
+        Ok(())
+    }
+    fn launch_personal(root: &Path) -> Outcome<Self> {
+        if std::env::args().any(|arg| arg == "--sqlite") {
+            #[cfg(feature = "sqlite")]
+            return Self::open_sqlite(root);
+            #[cfg(not(feature = "sqlite"))]
+            return Err("SQLite support is unavailable.".into());
+        }
+        Self::open(root)
     }
     fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
         let mut s = Self::empty(root.into());
@@ -273,6 +321,7 @@ impl State {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             self.phone = Default::default();
+            self.coach = Default::default();
         }
         next.load_vault()?;
         self.update(|d, _| {
@@ -290,6 +339,9 @@ impl State {
     }
     pub fn example(&mut self) {
         let mut s = Self::empty(self.root.clone());
+        if !self.demo && !self.blocked {
+            s.resume = Some(self.storage.clone());
+        }
         s.demo = true;
         s.data.finance = crate::ui::finance::example();
         s.zone = Tz::America__Los_Angeles;

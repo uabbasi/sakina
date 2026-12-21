@@ -9,11 +9,15 @@ use std::sync::LazyLock;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod apple;
 pub(crate) mod assistant;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod coach;
 mod daybook;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
 pub(crate) mod modules;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod phone;
 pub(crate) mod sources;
@@ -156,8 +160,7 @@ fn labelled(label: impl Into<String>, size: f32, weight: f32, ink: Color) -> El 
         .color(ink)
 }
 fn reload(s: &mut State) -> Outcome {
-    *s = State::open(&s.root)?;
-    Ok(())
+    s.reload()
 }
 const PAGES: &[(Page, &str, &str)] = &[
     (Page::Today, "Today", "today"),
@@ -299,7 +302,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Today => today(s, t, compact),
             Page::Tasks => tasks(s, t),
             Page::Notes => notes(s, t),
-            Page::Ask => assistant::ask(s, t),
+            Page::Ask => {
+                let page = assistant::ask(s, t);
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                let page = if s.demo {
+                    page
+                } else {
+                    col().gap(14.).w_full().child(page).child(coach::room(s, t))
+                };
+                page
+            }
             Page::Daybook => daybook::journal(s, t),
             Page::Finance => finance::overview(s, t),
             Page::Sources => sources::sources(s, t),
@@ -586,13 +598,20 @@ fn settings(s: &State, t: Theme) -> El {
             .child(today_settings(s, t))
             .child(modules::settings(s, t))
             .child(upgrade::upgrade(s, t));
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            c = c.child(paired::settings(s, t));
+        }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             c = c.child(apple::settings(s, t));
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
-            c = c.child(google::settings(s, t)).child(phone::settings(s, t));
+            c = c
+                .child(google::settings(s, t))
+                .child(phone::settings(s, t))
+                .child(coach::settings(s, t));
         }
     }
     c

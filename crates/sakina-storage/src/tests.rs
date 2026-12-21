@@ -133,3 +133,26 @@ fn first_publication_cannot_replace_an_existing_file_or_leave_a_link_alias() {
     );
     assert_eq!(root.path().read_dir().unwrap().count(), 2);
 }
+
+#[test]
+#[cfg(feature = "sqlite")]
+fn independent_database_handles_detect_conflicts_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let one = Sqlite::open(temp.path()).unwrap();
+    let two = Sqlite::open(temp.path()).unwrap();
+    assert_eq!(one.read("workspace.json").unwrap(), None);
+    one.replace("workspace.json", None, b"").unwrap();
+    assert_eq!(two.read("workspace.json").unwrap(), Some(Vec::new()));
+    assert!(two.replace("workspace.json", None, b"wrong").is_err());
+    two.replace("workspace.json", Some(b""), b"next").unwrap();
+    assert!(one.replace("workspace.json", Some(b""), b"lost").is_err());
+    assert!(two.replace("../other", None, b"data").is_err());
+    drop((one, two));
+    assert_eq!(
+        Sqlite::open(temp.path())
+            .unwrap()
+            .read("workspace.json")
+            .unwrap(),
+        Some(b"next".to_vec())
+    );
+}

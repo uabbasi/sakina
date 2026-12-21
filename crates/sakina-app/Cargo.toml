@@ -35,3 +35,12 @@ sakina-google = {path="../sakina-google"}
 
 [target.'cfg(any(target_os="macos",target_os="ios"))'.dependencies]
 sakina-apple = {path="../sakina-apple"}
+
+[features]
+sqlite = ["sakina-storage/sqlite"]
+
+[target.'cfg(any(target_os="ios",target_os="android"))'.dependencies]
+sakina-phone = {path="../sakina-phone", features=["client"]}
+
+[target.'cfg(target_os="android")'.dependencies]
+jni = "0.21.1"
