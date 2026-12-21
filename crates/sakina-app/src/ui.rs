@@ -201,6 +201,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(t.body(&s.notice))
             .child(t.button("retry", "Retry", reload));
     }
+    #[cfg(any(target_os = "android", test))]
+    if s.pending_android.is_some() && s.upgrade_draft.is_some() {
+        return root.px(16.).child(
+            col()
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec::default())
+                .child(upgrade::pending::review(s, t)),
+        );
+    }
     let pad = if compact { 16. } else { 32. };
     let nav = |&(page, name, key): &(Page, &str, &str)| {
         let selected = page == s.page;

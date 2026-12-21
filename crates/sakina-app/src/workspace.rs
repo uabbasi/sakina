@@ -105,6 +105,8 @@ pub struct State {
     pub google: crate::ui::google::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub coach: crate::ui::coach::Session,
+    #[cfg(any(target_os = "android", test))]
+    pub pending_android: Option<Vec<u8>>,
     pub upgrade_draft: Option<Box<crate::ui::upgrade::Draft>>,
     pub modules: Option<sakina_modules::Registry>,
     pub module_draft: Option<sakina_modules::Manifest>,
@@ -178,6 +180,8 @@ impl State {
             google: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             coach: Default::default(),
+            #[cfg(any(target_os = "android", test))]
+            pending_android: None,
             upgrade_draft: None,
             assistant: Default::default(),
             storage: Arc::new(Memory::default()),
@@ -319,6 +323,10 @@ impl State {
             s.notice = format!("Notes could not be opened. Choose a folder in Settings. {e}");
         }
         s.refresh()?;
+        #[cfg(any(target_os = "android", test))]
+        if let Err(e) = crate::ui::upgrade::pending::load(&mut s) {
+            s.notice = e;
+        }
         Ok(s)
     }
     pub fn vault_ready(&self) -> bool {

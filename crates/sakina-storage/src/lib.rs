@@ -48,7 +48,7 @@ fn options() -> OpenOptions {
     opt
 }
 fn limit(name: &str) -> usize {
-    if name == DATABASE {
+    if matches!(name, DATABASE | "pending-android-transfer.json") {
         64 * 1024 * 1024
     } else {
         LIMIT

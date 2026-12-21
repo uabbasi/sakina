@@ -486,3 +486,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod pending;
