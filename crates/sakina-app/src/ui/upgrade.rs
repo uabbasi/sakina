@@ -1,5 +1,5 @@
-//! Explicit, non-destructive upgrade from the native 0.65 apps. The picker
-//! supplies bytes, never paths or implicit access to the original app.
+//! Explicit, non-destructive upgrade from the native 0.65 apps. The file
+//! picker supplies bytes. Apple container access requires a separate review.
 use super::*;
 use sakina_android_transfer::{Extras, RhythmSettings, Transfer};
 use sakina_daybook::{Journal, apple};
@@ -7,6 +7,14 @@ use sakina_finance::Finance;
 use sakina_storage::{Folder, TASKS};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
+
+#[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
+mod saved;
+
+pub(crate) fn apple_folder_name(folder: &str) -> Option<&str> {
+    let suffix = folder.strip_prefix("Apple-")?;
+    (suffix.len() == 20 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(folder)
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Preferences {
@@ -32,6 +40,8 @@ enum Source {
 }
 
 pub(crate) enum Draft {
+    #[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
+    Saved(Box<saved::Review>),
     Android(Box<Transfer>),
     Journal(Box<Journal>),
     Statement(Finance),
@@ -41,6 +51,8 @@ pub(crate) enum Draft {
 impl Draft {
     fn summary(&self) -> String {
         match self {
+            #[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
+            Self::Saved(a) => a.summary(),
             Self::Android(a) => format!(
                 "{} {} personal quotes, {} module readings and {} selected publications. Refresh publications manually after import.",
                 a.summary(),
@@ -76,21 +88,14 @@ impl Draft {
         }
         let d = &s.data;
         let fresh = match self {
+            #[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
+            Self::Saved(a) => {
+                a.check(s)?;
+                empty_workspace(s)?
+            }
             Self::Android(a) => {
                 d.sources.check_android(&a.extras)?;
-                let choices = &d.choices;
-                d.android_import.is_none()
-                    && d.vault.is_none()
-                    && s.tasks.is_empty()
-                    && s.notes.is_empty()
-                    && s.task_bytes.is_none()
-                    && d.finance == Finance::default()
-                    && d.journal == Journal::fresh()
-                    && choices.saved.is_empty()
-                    && choices.dismissed.is_empty()
-                    && choices.untimed.is_empty()
-                    && s.vault().symlink_metadata().map_err(message)?.is_dir()
-                    && s.vault().read_dir().map_err(message)?.next().is_none()
+                empty_workspace(s)?
             }
             Self::Journal(_) => d.journal == Journal::fresh(),
             Self::Statement(_) => d.finance.transactions.is_empty(),
@@ -105,6 +110,25 @@ impl Draft {
         }
         Ok(())
     }
+}
+
+fn empty_workspace(s: &State) -> Outcome<bool> {
+    let d = &s.data;
+    let choices = &d.choices;
+    Ok(s.vault_ready()
+        && d.apple_notes.is_none()
+        && d.android_import.is_none()
+        && d.vault.is_none()
+        && s.tasks.is_empty()
+        && s.notes.is_empty()
+        && s.task_bytes.is_none()
+        && d.finance == Finance::default()
+        && d.journal == Journal::fresh()
+        && choices.saved.is_empty()
+        && choices.dismissed.is_empty()
+        && choices.untimed.is_empty()
+        && s.vault().symlink_metadata().map_err(message)?.is_dir()
+        && s.vault().read_dir().map_err(message)?.next().is_none())
 }
 
 fn preview(s: &mut State, source: Source, bytes: &[u8]) -> Outcome {
@@ -203,6 +227,8 @@ fn commit(s: &mut State) -> Outcome {
     let draft = s.upgrade_draft.take().ok_or("Review a transfer first.")?;
     draft.check(s)?;
     match *draft {
+        #[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
+        Draft::Saved(a) => a.publish(s)?,
         Draft::Android(a) => android(s, *a)?,
         Draft::Journal(j) => s.update(move |d, _| {
             d.journal = *j;
@@ -269,7 +295,15 @@ pub(super) fn upgrade(s: &State, t: Theme) -> El {
             .child(t.button("upgrade-confirm","Import copy",commit))
             .child(t.button("upgrade-cancel","Cancel",|s|{s.upgrade_draft=None;Ok(())}));
     }
-    if s.data.android_import.is_none() {
+    #[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
+    {
+        card=card.child(t.small(if cfg!(target_os="ios") {
+            "Check this app’s saved journal, finances, tasks and local Markdown notes. Linked folders and credentials stay separate."
+        } else {
+            "Check the saved journal and finances in this app’s Application Support folder. Linked folders and credentials stay separate."
+        })).child(t.button("upgrade-apple", "Review saved Apple files", saved::open));
+    }
+    if s.data.android_import.is_none() && s.data.apple_notes.is_none() {
         card=card.child(t.small("In Daybook settings, save a Rune transfer. Choose that file here in an empty workspace."))
             .child(t.action("upgrade-android","Choose Android transfer",|s,tx|choose(s,tx,Source::Android)));
     }
