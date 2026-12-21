@@ -89,6 +89,7 @@ pub enum Page {
 
 pub struct State {
     pub data: Data,
+    pub backup: crate::ui::backup::Session,
     pub daybook: crate::ui::daybook::Session,
     #[cfg(any(target_os = "android", test))]
     pub android_calendar: crate::ui::android::Calendar,
@@ -187,6 +188,7 @@ impl State {
             raw: None,
             task_bytes: None,
             data: Data::default(),
+            backup: Default::default(),
             daybook: Default::default(),
             tasks: vec![],
             notes: vec![],
@@ -414,6 +416,7 @@ impl State {
         self.task_bytes = next.task_bytes;
         self.vault_io = next.vault_io;
         self.assistant = Default::default();
+        self.backup = Default::default();
         self.selected = None;
         self.refresh()
     }
@@ -629,6 +632,7 @@ impl State {
     }
     pub fn navigate(&mut self, page: Page) {
         self.assistant = Default::default();
+        self.backup = Default::default();
         self.upgrade_draft = None;
         self.module_draft = None;
         self.source_draft = None;

@@ -17,7 +17,10 @@ pub fn start() {
             }
             let current = chrono::Utc::now().timestamp_millis();
             tx.wake_at_unix((current / 60000 + 1) * 60000);
-            let changed = atlas | ui::sources::poll(s, tx) | ui::assistant::poll(s, clock, tx);
+            let changed = atlas
+                | ui::backup::poll(s, tx)
+                | ui::sources::poll(s, tx)
+                | ui::assistant::poll(s, clock, tx);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             let changed =
                 changed | ui::google::poll(s, tx) | ui::phone::poll(s, tx) | ui::coach::poll(s, tx);

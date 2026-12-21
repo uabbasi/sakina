@@ -11,6 +11,7 @@ pub(crate) mod android;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod apple;
 pub(crate) mod assistant;
+pub(crate) mod backup;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
 pub(crate) mod daybook;
@@ -672,7 +673,8 @@ fn settings(s: &State, t: Theme) -> El {
             .child(t.button("refresh", "Reload local data", reload))
             .child(today_settings(s, t))
             .child(modules::settings(s, t))
-            .child(upgrade::upgrade(s, t));
+            .child(upgrade::upgrade(s, t))
+            .child(backup::settings(s, t));
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             c = c.child(paired::settings(s, t));

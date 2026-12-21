@@ -1935,6 +1935,7 @@ dependencies = [
  "sakina-android-transfer",
  "sakina-apple",
  "sakina-assistant",
+ "sakina-backup",
  "sakina-coach",
  "sakina-daybook",
  "sakina-finance",
@@ -1969,6 +1970,20 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "unicode-segmentation",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
+name = "sakina-backup"
+version = "0.1.0"
+dependencies = [
+ "sakina-daybook",
+ "sakina-phone",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "ureq",
  "uuid",
 ]

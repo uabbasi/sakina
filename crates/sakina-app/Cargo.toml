@@ -22,6 +22,7 @@ sakina-planner = { path = "../sakina-planner" }
 sakina-sources = { path = "../sakina-sources" }
 sakina-finance = { path = "../sakina-finance" }
 sakina-daybook = { path = "../sakina-daybook" }
+sakina-backup = { path = "../sakina-backup" }
 sakina-storage = { path = "../sakina-storage" }
 
 [lib]
