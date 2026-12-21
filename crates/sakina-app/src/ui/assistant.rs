@@ -3,9 +3,10 @@
 use super::*;
 use sakina_assistant::{self as ai, Access, Activity, Answer, Consent, Error, Review, Route};
 use sakina_planner::search;
+#[cfg(test)]
 use sakina_storage::Folder;
+use sakina_storage::Storage;
 use std::{
-    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -46,22 +47,21 @@ struct History {
     items: Vec<Activity>,
 }
 impl History {
-    fn read(dir: &Folder) -> ai::Result<Self> {
+    fn read(dir: &dyn Storage) -> ai::Result<Self> {
         let bytes = dir.read(HISTORY).map_err(|_| Error::Activity)?;
         let items = serde_json::from_slice(bytes.as_deref().unwrap_or(b"[]"))
             .map_err(|_| Error::Activity)?;
         Ok(Self { bytes, items })
     }
-    fn replace(&self, dir: &Folder, items: &[Activity]) -> ai::Result<()> {
+    fn replace(&self, dir: &dyn Storage, items: &[Activity]) -> ai::Result<()> {
         let bytes = serde_json::to_vec(items).map_err(|_| Error::Activity)?;
         dir.replace(HISTORY, self.bytes.as_deref(), &bytes)
             .map_err(|_| Error::Activity)
     }
 }
 
-fn record(root: &Path, item: &Activity) -> ai::Result<()> {
-    let dir = Folder::open(root).map_err(|_| Error::Activity)?;
-    let mut history = History::read(&dir)?;
+fn record(dir: &dyn Storage, item: &Activity) -> ai::Result<()> {
+    let mut history = History::read(dir)?;
     if item.outcome == ai::Outcome::Unconfirmed {
         history.items.insert(0, item.clone());
     } else {
@@ -74,7 +74,7 @@ fn record(root: &Path, item: &Activity) -> ai::Result<()> {
             .ok_or(Error::Activity)?;
         *row = item.clone();
     }
-    history.replace(&dir, &history.items)
+    history.replace(dir, &history.items)
 }
 
 fn begin(
@@ -191,7 +191,7 @@ fn approve(s: &State, access: Option<Access>, displayed: &str) -> ai::Result<Rev
 fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
     let route = s.data.ai.route;
     let review = approve(s, current_access(route), displayed).map_err(message)?;
-    let root = s.root.clone();
+    let storage = s.storage.clone();
     begin(s, tx, move |active| {
         let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").map_err(|_| Error::Unauthorized)?;
         let account = review.recipient().to_owned();
@@ -205,7 +205,7 @@ fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
                     None
                 }
             },
-            |item| record(&root, item),
+            |item| record(storage.as_ref(), item),
         )
     })
 }
@@ -224,11 +224,12 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
         })?
     }
     let root = s.root.clone();
+    let storage = s.storage.clone();
     begin(s, tx, move |active| {
         input.desktop(
             &root.join("Models"),
             || active.load(Ordering::Acquire),
-            |item| record(&root, item),
+            |item| record(storage.as_ref(), item),
         )
     })
 }
@@ -282,12 +283,12 @@ fn history(s: &State, t: Theme, history: &History) -> El {
     if s.assistant.confirm_clear {
         c = c.child(
             t.button("confirm-clear", "Delete all local AI activity", |s| {
-                let dir = Folder::open(&s.root).map_err(message)?;
+                let dir = s.storage.as_ref();
                 s.assistant
                     .history
                     .as_ref()
                     .ok_or("Open activity again.")?
-                    .replace(&dir, &[])
+                    .replace(dir, &[])
                     .map_err(message)?;
                 cancel(s)
             }),
@@ -406,8 +407,8 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
             ));
         }
         c = c.child(controls.child(t.button("activity", "AI activity", |s| {
-            let dir = Folder::open(&s.root).map_err(message)?;
-            s.assistant.history = Some(History::read(&dir).map_err(message)?);
+            let dir = s.storage.as_ref();
+            s.assistant.history = Some(History::read(dir).map_err(message)?);
             Ok(())
         })));
     }
@@ -471,7 +472,7 @@ mod tests {
         let dir = Folder::open(path).unwrap();
         let request = ai::LocalInput::question(ai::Engine::Apple, "When?", "at noon.").unwrap();
         let result = request.run(
-            |row| record(path, row),
+            |row| record(&dir, row),
             |_| {
                 let pending = History::read(&dir)?;
                 assert_eq!(pending.items.len(), 1);

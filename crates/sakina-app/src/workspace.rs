@@ -1,0 +1,454 @@
+use super::transfer::Preview;
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
+use rune::{TextEdit, dirs::AppDirs};
+use sakina_daybook::Journal;
+use sakina_finance::Finance;
+use sakina_planner::{self as planner, Choices, Event, Note, Plan, Policy, Task};
+use sakina_storage::{Folder, Memory, Storage, Vault};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use uuid::Uuid;
+
+const FILE: &str = "workspace.json";
+pub type Outcome<T = ()> = Result<T, String>;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Data {
+    version: u32,
+    pub journal: Journal,
+    #[serde(default)]
+    pub android_import: Option<crate::ui::upgrade::Preferences>,
+    #[serde(default)]
+    pub ai: sakina_assistant::Preferences,
+    #[serde(default)]
+    pub sources: crate::ui::sources::Store,
+    pub finance: Finance,
+    pub choices: Choices,
+    pub events: Vec<Event>,
+    // Availability is valid only for the local date the owner confirmed.
+    pub covered_day: Option<String>,
+    pub light: bool,
+    pub vault: Option<PathBuf>,
+}
+impl Default for Data {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            android_import: None,
+            ai: Default::default(),
+            sources: Default::default(),
+            journal: Journal::fresh(),
+            finance: Finance::default(),
+            choices: Choices::default(),
+            events: vec![],
+            covered_day: None,
+            light: false,
+            vault: None,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Copy, Clone, Debug)]
+pub enum Page {
+    Today,
+    Tasks,
+    Notes,
+    Ask,
+    Daybook,
+    Finance,
+    Sources,
+    Settings,
+}
+
+pub struct State {
+    pub data: Data,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub phone: crate::ui::phone::Session,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub google: crate::ui::google::Session,
+    pub upgrade_draft: Option<Box<crate::ui::upgrade::Draft>>,
+    pub modules: Option<sakina_modules::Registry>,
+    pub module_draft: Option<sakina_modules::Manifest>,
+    pub assistant: crate::ui::assistant::Session,
+    pub source_draft: Option<crate::ui::sources::Draft>,
+    pub now: i64,
+    pub zone: Tz,
+    pub tasks: Vec<Task>,
+    pub notes: Vec<Note>,
+    pub plan: Plan,
+    pub page: Page,
+    pub input: TextEdit,
+    pub body: TextEdit,
+    pub notice: String,
+    pub preview: Option<Preview>,
+    pub demo: bool,
+    pub account: String,
+    pub drill: Vec<String>,
+    pub month: Option<String>,
+    pub selected: Option<usize>,
+    pub activities: Vec<String>,
+    pub mood: String,
+    pub root: PathBuf,
+    pub storage: Arc<dyn Storage>,
+    vault_io: Option<Box<dyn Vault>>,
+    raw: Option<Vec<u8>>,
+    pub task_bytes: Option<Vec<u8>>,
+    pub blocked: bool,
+}
+
+pub fn message(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+pub fn policy() -> Policy {
+    if cfg!(target_os = "android") {
+        Policy::Android
+    } else if cfg!(target_os = "ios") {
+        Policy::Iphone
+    } else {
+        Policy::Mac
+    }
+}
+fn now() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+impl State {
+    fn empty(root: PathBuf) -> Self {
+        Self {
+            root,
+            modules: None,
+            module_draft: None,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            phone: Default::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            google: Default::default(),
+            upgrade_draft: None,
+            assistant: Default::default(),
+            storage: Arc::new(Memory::default()),
+            vault_io: None,
+            source_draft: None,
+            raw: None,
+            task_bytes: None,
+            data: Data::default(),
+            tasks: vec![],
+            notes: vec![],
+            plan: Plan::default(),
+            page: Page::Today,
+            now: now(),
+            zone: iana_time_zone::get_timezone()
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(Tz::UTC),
+            input: TextEdit::default(),
+            body: TextEdit::default(),
+            notice: String::new(),
+            preview: None,
+            demo: false,
+            account: String::new(),
+            drill: vec![],
+            month: None,
+            selected: None,
+            activities: vec![],
+            mood: String::new(),
+            blocked: false,
+        }
+    }
+    pub fn launch() -> Self {
+        let root = AppDirs::new("org.sakina.rune")
+            .map(|d| d.data().to_owned())
+            .unwrap_or_default();
+        if std::env::args().any(|a| {
+            matches!(
+                a.as_str(),
+                "--snap" | "--tree" | "--scene" | "--script" | "--example"
+            )
+        }) {
+            let mut s = Self::empty(root);
+            s.example();
+            return s;
+        }
+        Self::open(&root).unwrap_or_else(|err| {
+            let mut s = Self::empty(root);
+            s.blocked = true;
+            s.notice = format!("Unable to open workspace. Your files are untouched. {err}");
+            s
+        })
+    }
+    pub fn open(root: &Path) -> Outcome<Self> {
+        if !root.is_absolute() {
+            return Err("App storage is unavailable".into());
+        }
+        std::fs::create_dir_all(root).map_err(message)?;
+        Self::with_storage(root, Arc::new(Folder::open(root).map_err(message)?))
+    }
+    fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
+        let mut s = Self::empty(root.into());
+        s.storage = storage;
+        match sakina_modules::Registry::load(s.storage.clone()) {
+            Ok(catalog) => s.modules = Some(catalog),
+            Err(e) => s.notice = e,
+        }
+        s.raw = s.storage.read(FILE).map_err(message)?;
+        if let Some(raw) = &s.raw {
+            s.data = serde_json::from_slice(raw).map_err(message)?;
+            if s.data.version != 1 {
+                return Err("Unsupported workspace version".into());
+            }
+        }
+        let local = root.join("Notes");
+        if !local.exists() {
+            std::fs::create_dir(&local).map_err(message)?;
+        }
+        if let Err(e) = s.load_vault() {
+            s.notice = format!("Notes could not be opened. Choose a folder in Settings. {e}");
+        }
+        s.refresh()?;
+        Ok(s)
+    }
+    pub fn vault_ready(&self) -> bool {
+        self.vault_io.is_some()
+    }
+    pub fn vault(&self) -> PathBuf {
+        self.data
+            .vault
+            .clone()
+            .or_else(|| {
+                self.data
+                    .android_import
+                    .as_ref()
+                    .and_then(|p| p.folder_name())
+                    .map(|name| self.root.join(name))
+            })
+            .unwrap_or_else(|| self.root.join("Notes"))
+    }
+    fn load_vault(&mut self) -> Outcome {
+        let dir: Box<dyn Vault> = Box::new(Folder::open(&self.vault()).map_err(message)?);
+        let bytes = dir.tasks().map_err(message)?;
+        let tasks = planner::parse_tasks(
+            std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(message)?,
+        )
+        .map_err(message)?;
+        let notes = dir
+            .notes()
+            .map_err(message)?
+            .into_iter()
+            .map(|n| Note {
+                path: n.path,
+                body: n.body,
+                modified: n.modified,
+            })
+            .collect();
+        self.tasks = tasks;
+        self.task_bytes = bytes;
+        self.vault_io = Some(dir);
+        self.notes = notes;
+        Ok(())
+    }
+    pub fn switch_folder(&mut self, path: Option<PathBuf>) -> Outcome {
+        if self.demo {
+            return Err("Leave the example day to select a folder.".into());
+        }
+        let mut next = Self::empty(self.root.clone());
+        next.data.vault = path.clone();
+        next.data.android_import = self.data.android_import.clone();
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            self.phone = Default::default();
+        }
+        next.load_vault()?;
+        self.update(|d, _| {
+            d.vault = path;
+            d.choices = Choices::default();
+            Ok(())
+        })?;
+        self.tasks = next.tasks;
+        self.notes = next.notes;
+        self.task_bytes = next.task_bytes;
+        self.vault_io = next.vault_io;
+        self.assistant = Default::default();
+        self.selected = None;
+        self.refresh()
+    }
+    pub fn example(&mut self) {
+        let mut s = Self::empty(self.root.clone());
+        s.demo = true;
+        s.data.finance = crate::ui::finance::example();
+        s.zone = Tz::America__Los_Angeles;
+        s.now = DateTime::parse_from_rfc3339("2026-11-23T09:35:00-08:00")
+            .unwrap()
+            .timestamp_millis();
+        s.data.covered_day = Some(s.day());
+        let start = s.now + 25 * 60000;
+        s.data.events.push(Event {
+            id: "workshop".into(),
+            title: "Harbor workshop".into(),
+            source: "Example calendar".into(),
+            start,
+            end: Some(start + 3600000),
+            busy: true,
+            all_day: false,
+        });
+        s.tasks.push(Task {
+            due: Some(start),
+            ..Task::new("handouts", "Print the Harbor workshop handouts")
+        });
+        s.tasks.push(Task {
+            due: Some(start + 30 * 3600000),
+            ..Task::new("recap", "Send the Harbor workshop recap")
+        });
+        s.notes.push(Note{path:"Harbor workshop.md".into(),body:"# Harbor workshop\n\nWe agreed to print twelve handouts. Each table will mark a route on its map before we compare routes.\n\nOpen question: Who will lead the first exercise?".into(),modified:s.now});
+        s.refresh().expect("valid example");
+        *self = s;
+    }
+    pub fn day(&self) -> String {
+        self.display(self.now, "%F")
+    }
+    pub fn display(&self, ms: i64, format: &str) -> String {
+        DateTime::from_timestamp_millis(ms)
+            .map(|dt| dt.with_timezone(&self.zone).format(format).to_string())
+            .unwrap_or_default()
+    }
+    pub fn offset(&self, ms: i64) -> i32 {
+        use chrono::Offset;
+        DateTime::from_timestamp_millis(ms).map_or(0, |dt| {
+            dt.with_timezone(&self.zone)
+                .offset()
+                .fix()
+                .local_minus_utc()
+                / 60
+        })
+    }
+    pub fn time(&self, ms: i64) -> String {
+        self.display(ms, "%-I:%M %p")
+    }
+    pub fn tick(&mut self) {
+        if self.demo || self.blocked {
+            return;
+        }
+        self.now = now();
+        if let Err(e) = self.refresh() {
+            self.notice = e;
+        }
+    }
+    pub fn refresh(&mut self) -> Outcome {
+        self.data
+            .choices
+            .for_day(self.now, self.zone.name())
+            .map_err(message)?;
+        self.plan = planner::plan(
+            policy(),
+            self.now,
+            self.zone.name(),
+            &self.data.events,
+            &self.tasks,
+            self.data.covered_day.as_deref() == Some(&self.day()),
+            &self.data.choices,
+        )
+        .map_err(message)?;
+        Ok(())
+    }
+    pub fn update(&mut self, edit: impl FnOnce(&mut Data, i64) -> Outcome) -> Outcome {
+        if self.blocked {
+            return Err("Workspace is unavailable".into());
+        }
+        let mut next = self.data.clone();
+        let time = if self.demo { self.now } else { now() };
+        next.choices
+            .for_day(time, self.zone.name())
+            .map_err(message)?;
+        edit(&mut next, time)?;
+        if !self.demo {
+            let bytes = serde_json::to_vec(&next).map_err(message)?;
+            self.storage
+                .replace(FILE, self.raw.as_deref(), &bytes)
+                .map_err(message)?;
+            self.raw = Some(bytes);
+            self.preview = None;
+        }
+        self.data = next;
+        self.now = time;
+        self.refresh()
+    }
+    pub fn save_tasks(&mut self, text: String) -> Outcome {
+        if self.demo {
+            return Err("Example tasks stay in memory.".into());
+        }
+        let tasks = planner::parse_tasks(&text).map_err(message)?;
+        self.vault_io
+            .as_ref()
+            .ok_or("Choose a notes folder first.")?
+            .save_tasks(self.task_bytes.as_deref(), text.as_bytes())
+            .map_err(message)?;
+        self.tasks = tasks;
+        self.task_bytes = Some(text.into_bytes());
+        self.preview = None;
+        self.refresh()
+    }
+    pub fn edit_task(&mut self, toggle: Option<usize>) -> Outcome {
+        let title = self.input.text.trim();
+        let id = Uuid::new_v4().to_string();
+        if self.demo {
+            if let Some(i) = toggle {
+                self.tasks[i].done = !self.tasks[i].done;
+            } else {
+                planner::capture("", &id, title).map_err(message)?;
+                self.tasks.push(Task::new(id, title));
+            }
+        } else {
+            let previous = std::str::from_utf8(self.task_bytes.as_deref().unwrap_or_default())
+                .map_err(message)?;
+            let text = if let Some(i) = toggle {
+                let task = &self.tasks[i];
+                planner::complete(previous, &task.id, !task.done)
+            } else {
+                planner::capture(previous, &id, title)
+            }
+            .map_err(message)?;
+            self.save_tasks(text)?;
+        }
+        if toggle.is_none() {
+            self.input = TextEdit::default();
+        }
+        self.refresh()
+    }
+    pub fn create_note(&mut self) -> Outcome {
+        let title = self.input.text.trim();
+        if title.is_empty() {
+            return Err("Name the note first.".into());
+        }
+        if self.demo {
+            self.notes.insert(
+                0,
+                Note {
+                    path: format!("{title}.md"),
+                    body: self.body.text.clone(),
+                    modified: self.now,
+                },
+            );
+        } else {
+            self.vault_io
+                .as_ref()
+                .ok_or("Choose a notes folder first.")?
+                .create_note(title, &self.body.text)
+                .map_err(message)?;
+            self.load_vault()?;
+        }
+        self.navigate(Page::Notes);
+        Ok(())
+    }
+    pub fn navigate(&mut self, page: Page) {
+        self.assistant = Default::default();
+        self.upgrade_draft = None;
+        self.module_draft = None;
+        self.source_draft = None;
+        self.page = page;
+        self.notice.clear();
+        self.input = TextEdit::default();
+        self.body = TextEdit::default();
+        self.preview = None;
+        self.selected = None;
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "org.example.week_in_review",
+  "version": 1,
+  "title": "Planning inventory",
+  "cards": [
+    {"kind":"task","label":"Tasks in this vault"},
+    {"kind":"calendar_event","label":"Events in the selected calendar"}
+  ]
+}

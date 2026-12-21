@@ -1,0 +1,40 @@
+#[cfg(test)]
+mod tests;
+mod transfer;
+mod ui;
+mod workspace;
+use rune::{App, AppSpec};
+use transfer::*;
+use ui::view;
+use workspace::*;
+
+pub fn start() {
+    App::new(AppSpec {
+        poll: Some(|s: &mut State, clock, tx| {
+            if s.demo || s.blocked {
+                return false;
+            }
+            let current = chrono::Utc::now().timestamp_millis();
+            tx.wake_at_unix((current / 60000 + 1) * 60000);
+            let changed = ui::sources::poll(s, tx) | ui::assistant::poll(s, clock, tx);
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let changed = changed | ui::google::poll(s, tx) | ui::phone::poll(s, tx);
+            if current / 60000 != s.now / 60000 {
+                s.tick();
+                return true;
+            }
+            changed
+        }),
+        scenes: &[("example", State::example)],
+        ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
+    })
+    .on_focus(|s, focused, _| {
+        if focused {
+            s.tick()
+        }
+    })
+    .run();
+}
+
+#[cfg(target_os = "android")]
+rune::android_main!(start);

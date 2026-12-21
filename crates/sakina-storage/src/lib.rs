@@ -1,0 +1,296 @@
+//! File operations scoped to a user-selected folder. Callers keep the last
+//! bytes they read, so stale windows cannot overwrite each other's changes.
+#[cfg(unix)]
+use cap_fs_ext::OpenOptionsExt;
+use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt};
+use cap_std::fs::{Dir, OpenOptions};
+use std::{
+    io::{self, Error, ErrorKind, Read, Write},
+    path::Path,
+};
+use uuid::Uuid;
+
+pub const TASKS: &str = "Sakina Tasks.md";
+const LIMIT: usize = 4 * 1024 * 1024;
+const DATABASE: &str = "workspace.json";
+
+pub struct Folder(Dir);
+
+#[derive(Debug)]
+pub struct Document {
+    pub path: String,
+    pub modified: i64,
+    pub body: String,
+}
+
+fn invalid() -> Error {
+    Error::new(ErrorKind::InvalidInput, "Unsafe file name, type or size")
+}
+fn conflict() -> Error {
+    Error::other("This file has changed. Refresh before saving.")
+}
+fn check(name: &str) -> io::Result<()> {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control)
+        || name.len() > 255
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+fn options() -> OpenOptions {
+    let mut opt = OpenOptions::new();
+    opt.follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    opt.mode(0o600).custom_flags(libc::O_NONBLOCK);
+    opt
+}
+fn limit(name: &str) -> usize {
+    if name == DATABASE {
+        64 * 1024 * 1024
+    } else {
+        LIMIT
+    }
+}
+impl Folder {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        if !path.symlink_metadata()?.is_dir() {
+            return Err(invalid());
+        }
+        Dir::open_ambient_dir(path, cap_std::ambient_authority()).map(Self)
+    }
+    pub fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        check(name)?;
+        let file = match self.0.open_with(name, options().read(true)) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 || meta.len() > limit(name) as u64 {
+            return Err(invalid());
+        }
+        let mut bytes = Vec::new();
+        file.take(meta.len() + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != meta.len() {
+            return Err(conflict());
+        }
+        Ok(Some(bytes))
+    }
+    pub fn replace(&self, name: &str, old: Option<&[u8]>, new: &[u8]) -> io::Result<()> {
+        check(name)?;
+        if new.len() > limit(name) {
+            return Err(invalid());
+        }
+        let lock = self
+            .0
+            .open_with(
+                ".sakina.lock",
+                options().create(true).read(true).write(true),
+            )?
+            .into_std();
+        lock.lock()?;
+        if self.read(name)?.as_deref() != old {
+            return Err(conflict());
+        }
+        let temp = format!(".sakina-{}", Uuid::new_v4());
+        let mut file = self
+            .0
+            .open_with(&temp, options().write(true).create_new(true))?;
+        let result = (|| {
+            file.write_all(new)?;
+            if old.is_some() {
+                let existing = self.0.open_with(name, options().read(true).write(true))?;
+                let permissions = existing.metadata()?.permissions();
+                if permissions.readonly() {
+                    return Err(Error::new(
+                        ErrorKind::PermissionDenied,
+                        "This file is read-only.",
+                    ));
+                }
+                file.set_permissions(permissions)?;
+            }
+            file.sync_all()?;
+            drop(file);
+            if self.read(name)?.as_deref() != old {
+                return Err(conflict());
+            }
+            if old.is_none() {
+                self.0.hard_link(&temp, &self.0, name)?;
+                self.0.remove_file(&temp)
+            } else {
+                self.0.rename(&temp, &self.0, name)
+            }
+        })();
+        if result.is_err() {
+            let _ = self.0.remove_file(&temp);
+        }
+        result
+    }
+    pub fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
+        let title = title.trim();
+        check(title)?;
+        let name = format!("{title}.md");
+        if name.eq_ignore_ascii_case(TASKS) || name.to_lowercase().starts_with("sakina coach - ") {
+            return Err(invalid());
+        }
+        self.replace(&name, None, format!("# {title}\n\n{body}\n").as_bytes())
+    }
+    pub fn notes(&self) -> io::Result<Vec<Document>> {
+        let mut notes = Vec::new();
+        self.visit("", 0, &mut 8192, &mut (32 * 1024 * 1024), &mut notes)?;
+        notes.sort_by_key(|n| std::cmp::Reverse(n.modified));
+        Ok(notes)
+    }
+    fn visit(
+        &self,
+        prefix: &str,
+        depth: u8,
+        entries: &mut usize,
+        bytes: &mut usize,
+        notes: &mut Vec<Document>,
+    ) -> io::Result<()> {
+        let mut names: Vec<_> = self
+            .0
+            .entries()?
+            .take(*entries)
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        *entries -= names.len();
+        names.sort();
+        for name in names {
+            if check(&name).is_err() {
+                continue;
+            }
+            let lower = name.to_lowercase();
+            let Ok(meta) = self.0.symlink_metadata(&name) else {
+                continue;
+            };
+            if meta.is_dir() && depth < 16 && *entries > 0 {
+                if matches!(
+                    lower.as_str(),
+                    "ai" | "wiki"
+                        | "node_modules"
+                        | "vendor"
+                        | "build"
+                        | "dist"
+                        | "deriveddata"
+                        | "__pycache__"
+                        | "generated"
+                        | "private"
+                        | "archive"
+                        | "archives"
+                        | "trash"
+                        | "cache"
+                        | "templates"
+                ) || [".app", ".bundle", ".photoslibrary"]
+                    .iter()
+                    .any(|s| lower.ends_with(s))
+                {
+                    continue;
+                }
+                if let Ok(child) = self.0.open_dir_nofollow(&name) {
+                    Self(child).visit(
+                        &format!("{prefix}{name}/"),
+                        depth + 1,
+                        entries,
+                        bytes,
+                        notes,
+                    )?;
+                }
+            } else if meta.is_file()
+                && meta.len() <= *bytes as u64
+                && lower.ends_with(".md")
+                && !lower.starts_with("sakina coach - ")
+                && !name.eq_ignore_ascii_case(TASKS)
+            {
+                let Ok(Some(data)) = self.read(&name) else {
+                    continue;
+                };
+                if data.len() > *bytes {
+                    continue;
+                }
+                *bytes -= data.len();
+                let Ok(body) = String::from_utf8(data) else {
+                    continue;
+                };
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| m.into_std().duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |t| t.as_millis() as i64);
+                notes.push(Document {
+                    path: format!("{prefix}{name}"),
+                    body,
+                    modified,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+/// One logical namespace per backend. Each write compares the exact bytes
+/// seen by the caller. A missing value is distinct from an empty document.
+pub trait Storage: Send + Sync {
+    fn read(&self, key: &str) -> io::Result<Option<Vec<u8>>>;
+    fn replace(&self, key: &str, expected: Option<&[u8]>, new: &[u8]) -> io::Result<()>;
+}
+
+impl Storage for Folder {
+    fn read(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        Folder::read(self, key)
+    }
+    fn replace(&self, key: &str, old: Option<&[u8]>, new: &[u8]) -> io::Result<()> {
+        Folder::replace(self, key, old, new)
+    }
+}
+
+#[derive(Default)]
+pub struct Memory(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+impl Storage for Memory {
+    fn read(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        check(key)?;
+        Ok(self.0.lock().map_err(|_| conflict())?.get(key).cloned())
+    }
+    fn replace(&self, key: &str, old: Option<&[u8]>, new: &[u8]) -> io::Result<()> {
+        check(key)?;
+        if new.len() > limit(key) {
+            return Err(invalid());
+        }
+        let mut docs = self.0.lock().map_err(|_| conflict())?;
+        if docs.get(key).map(Vec::as_slice) != old {
+            return Err(conflict());
+        }
+        docs.insert(key.to_string(), new.to_vec());
+        Ok(())
+    }
+}
+
+/// A vault has independent authority and lifetime from application storage.
+pub trait Vault: Send + Sync {
+    fn tasks(&self) -> io::Result<Option<Vec<u8>>>;
+    fn save_tasks(&self, old: Option<&[u8]>, new: &[u8]) -> io::Result<()>;
+    fn notes(&self) -> io::Result<Vec<Document>>;
+    fn create_note(&self, title: &str, body: &str) -> io::Result<()>;
+}
+impl Vault for Folder {
+    fn tasks(&self) -> io::Result<Option<Vec<u8>>> {
+        self.read(TASKS)
+    }
+    fn save_tasks(&self, old: Option<&[u8]>, new: &[u8]) -> io::Result<()> {
+        self.replace(TASKS, old, new)
+    }
+    fn notes(&self) -> io::Result<Vec<Document>> {
+        Folder::notes(self)
+    }
+    fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
+        Folder::create_note(self, title, body)
+    }
+}

@@ -1,0 +1,100 @@
+use super::*;
+
+#[test]
+fn independent_edits_cannot_overwrite_newer_tasks() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    dir.replace(TASKS, None, b"v1").unwrap();
+    assert!(dir.replace(TASKS, None, b"duplicate").is_err());
+    let old = dir.read(TASKS).unwrap();
+    dir.replace(TASKS, old.as_deref(), b"v2").unwrap();
+    assert!(dir.replace(TASKS, old.as_deref(), b"lost").is_err());
+    assert_eq!(dir.read(TASKS).unwrap().unwrap(), b"v2");
+}
+#[test]
+fn notes_respect_scope_and_preserve_existing_files() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    dir.create_note("Tea", "Green").unwrap();
+    for title in [
+        "Tea",
+        "Sakina Tasks",
+        "sakina coach - Work",
+        "../Escape",
+        ".hidden",
+        "a/b",
+        "",
+        "A\nB",
+    ] {
+        assert!(dir.create_note(title, "change").is_err(), "{title}");
+    }
+    for skip in [
+        "AI",
+        "Wiki",
+        "private",
+        "node_modules",
+        ".system",
+        "Photos.photoslibrary",
+    ] {
+        std::fs::create_dir(root.path().join(skip)).unwrap();
+        std::fs::write(root.path().join(skip).join("No.md"), "no").unwrap();
+    }
+    let notes = dir.notes().unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].body, "# Tea\n\nGreen\n");
+}
+#[cfg(unix)]
+#[test]
+fn aliases_do_not_expose_or_overwrite_data() {
+    let root = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let path = other.path().join("private.md");
+    std::fs::write(&path, "private").unwrap();
+    std::os::unix::fs::symlink(&path, root.path().join(TASKS)).unwrap();
+    std::os::unix::fs::symlink(other.path(), root.path().join("linked")).unwrap();
+    std::fs::hard_link(&path, root.path().join("hard.md")).unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    assert!(dir.notes().unwrap().is_empty());
+    assert!(dir.read(TASKS).is_err());
+    assert!(dir.replace(TASKS, None, b"no").is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "private");
+}
+#[cfg(unix)]
+#[test]
+fn respect_read_only_and_preserve_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    let path = root.path().join(TASKS);
+    dir.replace(TASKS, None, b"keep").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o440)).unwrap();
+    assert!(dir.replace(TASKS, Some(b"keep"), b"lost").is_err());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    dir.replace(TASKS, Some(b"keep"), b"yes").unwrap();
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+#[test]
+fn storage_contract_matches_across_backends() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = Folder::open(root.path()).unwrap();
+    let memory = Memory::default();
+    for backend in [&memory as &dyn Storage, &folder] {
+        assert_eq!(backend.read("test.json").unwrap(), None);
+        backend.replace("test.json", None, b"first").unwrap();
+        assert!(backend.replace("test.json", None, b"stale").is_err());
+        assert!(
+            backend
+                .replace("test.json", Some(b"other"), b"stale")
+                .is_err()
+        );
+        assert!(backend.replace("../outside", None, b"escape").is_err());
+        assert_eq!(backend.read("test.json").unwrap().unwrap(), b"first");
+        backend
+            .replace("test.json", Some(b"first"), b"second")
+            .unwrap();
+        assert_eq!(backend.read("test.json").unwrap().unwrap(), b"second");
+    }
+}

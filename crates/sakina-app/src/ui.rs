@@ -1,0 +1,551 @@
+use super::*;
+use rune::{
+    Color, Cx, El, FileDialogOptions, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
+    el, row, text, text_input,
+};
+use sakina_planner::meeting_passages;
+use std::sync::LazyLock;
+
+pub(crate) mod assistant;
+mod daybook;
+pub(crate) mod finance;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod google;
+pub(crate) mod modules;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod phone;
+pub(crate) mod sources;
+pub(crate) mod upgrade;
+
+fn landscape(bytes: &[u8]) -> Pixels {
+    let image = image::load_from_memory(bytes)
+        .expect("bundled landscape")
+        .into_rgba8();
+    Pixels::from_rgba(image.width(), image.height(), image.into_raw())
+}
+static DARK: LazyLock<Pixels> = LazyLock::new(|| {
+    landscape(include_bytes!(
+        "../../../Native/Assets.xcassets/Moonlake.imageset/landscape.jpg"
+    ))
+});
+static LIGHT: LazyLock<Pixels> = LazyLock::new(|| {
+    landscape(include_bytes!(
+        "../../../Native/Assets.xcassets/DawnMeadow.imageset/landscape.jpg"
+    ))
+});
+
+#[derive(Clone, Copy)]
+struct Theme {
+    bg: Color,
+    card: Color,
+    ink: Color,
+    quiet: Color,
+    accent: Color,
+    tint: Color,
+    line: Color,
+}
+impl Theme {
+    fn new(light: bool) -> Self {
+        let [bg, card, ink, quiet, accent, tint, line] = if light {
+            [
+                0xf6f5ef, 0xffffff, 0x172e2e, 0x566866, 0x146351, 0xd9efe5, 0xdce3dc,
+            ]
+        } else {
+            [
+                0x10191f, 0x18262e, 0xf5f5ed, 0xacc0c3, 0x98e4c8, 0x20443f, 0x2c3c45,
+            ]
+        }
+        .map(Color::srgb);
+        Self {
+            bg,
+            card,
+            ink,
+            quiet,
+            accent,
+            tint,
+            line,
+        }
+    }
+    fn card(self) -> El {
+        col()
+            .w_full()
+            .padding(18.)
+            .gap(12.)
+            .radius(16.)
+            .fill(self.card)
+            .border(1., self.line)
+    }
+    fn heading(self, label: impl Into<String>) -> El {
+        labelled(label, 19., 600., self.ink).wrap().w_full()
+    }
+    fn body(self, label: impl Into<String>) -> El {
+        labelled(label, 15., 450., self.ink).wrap().w_full()
+    }
+    fn small(self, label: impl Into<String>) -> El {
+        labelled(label, 13., 450., self.quiet).wrap().w_full()
+    }
+    fn input(self, s: &State, hint: &str) -> El {
+        text_input(&s.input, TextStyle::new(16., 450.))
+            .key("input")
+            .label(hint.to_owned())
+            .placeholder(hint.to_owned(), self.quiet)
+            .h(46.)
+            .w_full()
+            .px(12.)
+            .radius(10.)
+            .fill(self.bg)
+            .border(1., self.line)
+            .color(self.ink)
+            .on_edit(|s: &mut State| &mut s.input)
+    }
+    fn button(
+        self,
+        key: impl Into<String>,
+        name: impl Into<String>,
+        f: impl Fn(&mut State) -> Outcome + 'static,
+    ) -> El {
+        self.action(key, name, move |s, _| f(s))
+    }
+    fn action(
+        self,
+        key: impl Into<String>,
+        name: impl Into<String>,
+        f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
+    ) -> El {
+        let name = name.into();
+        row()
+            .key(key.into())
+            .label(name.clone())
+            .role("button")
+            .focusable(true)
+            .center()
+            .px(13.)
+            .min_h(42.)
+            .radius(10.)
+            .fill(self.tint)
+            .press(self.accent.alpha(0.22))
+            .child(labelled(name, 14., 600., self.accent))
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.notice.clear();
+                if let Err(e) = f(s, tx) {
+                    s.notice = e;
+                }
+            })
+    }
+    fn files(self, kind: FileKind, key: &str) -> El {
+        row()
+            .gap(8.)
+            .child(
+                self.action(format!("import-{key}"), "Import", move |s, tx| {
+                    s.pick(tx, kind);
+                    Ok(())
+                }),
+            )
+            .child(
+                self.action(format!("export-{key}"), "Export", move |s, tx| {
+                    s.export(tx, kind)
+                }),
+            )
+    }
+}
+fn labelled(label: impl Into<String>, size: f32, weight: f32, ink: Color) -> El {
+    text(label.into())
+        .font(TextStyle::new(size, weight))
+        .color(ink)
+}
+fn reload(s: &mut State) -> Outcome {
+    *s = State::open(&s.root)?;
+    Ok(())
+}
+const PAGES: &[(Page, &str, &str)] = &[
+    (Page::Today, "Today", "today"),
+    (Page::Tasks, "Tasks", "tasks"),
+    (Page::Notes, "Notes", "notes"),
+    (Page::Ask, "Ask Sakina", "ask"),
+    (Page::Daybook, "Daybook", "daybook"),
+    (Page::Finance, "Finance", "finance"),
+    (Page::Sources, "Sources", "sources"),
+    (Page::Settings, "Settings", "settings"),
+];
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let t = Theme::new(s.data.light);
+    let compact = cx.window_size().0 < 760.;
+    let [top, right, bottom, left] = cx.safe_area();
+    let mut root = col()
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .pt(top + 12.)
+        .pb(bottom.max(cx.keyboard_inset()) + 8.)
+        .pl(left)
+        .pr(right);
+    if s.blocked {
+        return root
+            .padding(32.)
+            .child(t.heading("Sakina"))
+            .child(t.body(&s.notice))
+            .child(t.button("retry", "Retry", reload));
+    }
+    let pad = if compact { 16. } else { 32. };
+    let nav = |&(page, name, key): &(Page, &str, &str)| {
+        let selected = page == s.page;
+        let button = row()
+            .key(format!("nav-{key}"))
+            .role("button")
+            .label(name)
+            .focusable(true)
+            .h(44.)
+            .px(14.)
+            .center_y()
+            .radius(10.)
+            .fill(if selected { t.tint } else { t.bg })
+            .on_press(move |s: &mut State| {
+                s.tick();
+                s.navigate(page)
+            })
+            .child(labelled(
+                if compact && page == Page::Ask {
+                    "Ask"
+                } else {
+                    name
+                },
+                if compact { 13. } else { 15. },
+                if selected { 650. } else { 480. },
+                if selected { t.accent } else { t.quiet },
+            ));
+        if compact {
+            button.w(0.).grow(1.).px(2.).center()
+        } else {
+            button.w_full()
+        }
+    };
+    let mut header = row()
+        .center_y()
+        .justify_between()
+        .px(pad)
+        .w_full()
+        .h(52.)
+        .child(labelled("Sakina", 25., 650., t.ink));
+    if s.demo {
+        header = header.child(t.button("personal", "Exit example", reload));
+    } else if s.page == Page::Today {
+        header = header.child(t.button("example", "Try example day", |s| {
+            s.example();
+            Ok(())
+        }));
+    }
+    root = root.child(header);
+    let (mut layout, content) = if compact {
+        (
+            col().w_full().grow(1.).min_h(0.).child(
+                col().key("tabs").w_full().px(10.).children(
+                    PAGES
+                        .chunks(4)
+                        .map(|pages| row().w_full().h(44.).children(pages.iter().map(nav))),
+                ),
+            ),
+            col().w_full().min_h(0.).grow(1.),
+        )
+    } else {
+        (
+            row().w_full().grow(1.).min_h(0.).child(
+                col()
+                    .w(194.)
+                    .pl(18.)
+                    .pt(24.)
+                    .gap(4.)
+                    .children(PAGES.iter().map(nav)),
+            ),
+            col().min_w(0.).grow(1.).h_full(),
+        )
+    };
+    let mut content = content
+        .key(format!("scroll-{:?}", s.page))
+        .scroll(ScrollSpec::default())
+        .gap(16.)
+        .px(pad)
+        .pt(18.)
+        .pb(42.);
+    if s.demo {
+        content = content.child(labelled(
+            "EXAMPLE DAY   /   Changes stay in this example",
+            12.,
+            600.,
+            t.accent,
+        ));
+    }
+    if !s.notice.is_empty() {
+        content = content.child(t.body(&s.notice));
+    }
+    if let Some(p) = &s.preview {
+        content = content.child(
+            t.card()
+                .child(t.heading("Review import"))
+                .child(t.body(p.summary(s)))
+                .child(
+                    row()
+                        .gap(8.)
+                        .child(t.button("confirm", "Save import", State::commit_import))
+                        .child(t.button("cancel", "Cancel", |s| {
+                            s.preview = None;
+                            Ok(())
+                        })),
+                ),
+        );
+    } else {
+        let page = match s.page {
+            Page::Today => today(s, t, compact),
+            Page::Tasks => tasks(s, t),
+            Page::Notes => notes(s, t),
+            Page::Ask => assistant::ask(s, t),
+            Page::Daybook => daybook::journal(s, t),
+            Page::Finance => finance::overview(s, t),
+            Page::Sources => sources::sources(s, t),
+            Page::Settings => settings(s, t),
+        };
+        content = content.child(page);
+    }
+    layout = layout.child(content);
+    root.child(layout)
+}
+fn today(s: &State, t: Theme, compact: bool) -> El {
+    let open = s.tasks.iter().filter(|task| !task.done).count();
+    let hero = col()
+        .w_full()
+        .gap(8.)
+        .child(t.small(s.display(s.now, "%A, %B %-d")))
+        .child(labelled(
+            "Your day",
+            if compact { 31. } else { 38. },
+            600.,
+            t.ink,
+        ))
+        .child(t.small(format!(
+            "{open} open tasks    /    {} due today",
+            s.plan.due.len()
+        )))
+        .child(
+            el().w_full()
+                .h(if compact { 100. } else { 156. })
+                .radius(16.)
+                .pixels_fit(if s.data.light { &LIGHT } else { &DARK }, SurfaceFit::Fill),
+        );
+    let mut plan = t.card().child(t.heading("Day plan"));
+    for (i, step) in s.plan.accepted.iter().enumerate() {
+        let task = step.task.clone();
+        plan = plan
+            .child(t.body(&task.title))
+            .child(t.small(format!("{} – {}", s.time(step.start), s.time(step.end))))
+            .child(
+                t.button(format!("unsave-{i}"), "Remove from plan", move |s| {
+                    s.update(|d, _| {
+                        d.choices.remove(&task);
+                        Ok(())
+                    })
+                }),
+            );
+    }
+    if let Some(step) = &s.plan.step {
+        plan = plan
+            .child(t.body(&step.task.title))
+            .child(labelled(
+                format!("{} – {}", s.time(step.start), s.time(step.end)),
+                16.,
+                600.,
+                t.accent,
+            ))
+            .child(t.small(&step.reason))
+            .child(
+                row()
+                    .gap(8.)
+                    .child(t.button("accept", "Add to plan", |s| {
+                        let step = s.plan.step.clone().ok_or("Suggestion expired")?;
+                        s.update(|d, now| {
+                            if step.start >= now && d.choices.add(&step) {
+                                Ok(())
+                            } else {
+                                Err("Refresh to check availability.".into())
+                            }
+                        })
+                    }))
+                    .child(t.button("dismiss", "Dismiss", |s| {
+                        let task = s.plan.step.clone().ok_or("Suggestion expired")?.task;
+                        s.update(|d, _| {
+                            d.choices.dismiss(&task);
+                            Ok(())
+                        })
+                    })),
+            );
+    } else if s.plan.accepted.is_empty() {
+        plan = plan.child(t.small(if open == 0 {
+            "Capture a task to start planning."
+        } else if s.data.covered_day.as_deref() != Some(&s.day()) {
+            "Confirm calendar coverage before scheduling a block."
+        } else {
+            "No 15-minute block available."
+        }));
+    }
+    if !s.data.choices.dismissed.is_empty() {
+        plan = plan.child(t.button("restore", "Restore dismissed", |s| {
+            s.update(|d, _| {
+                d.choices.restore();
+                Ok(())
+            })
+        }));
+    }
+    let mut agenda = t.card().child(t.heading("Next on your calendar"));
+    if let Some(event) = &s.plan.next {
+        agenda = agenda
+            .child(labelled(s.time(event.start), 18., 600., t.accent))
+            .child(t.body(&event.title))
+            .child(t.small(&event.source));
+        for p in meeting_passages(policy(), &event.title, &s.notes)
+            .into_iter()
+            .take(2)
+        {
+            agenda = agenda
+                .child(t.small(format!("{}  ·  Line {}", p.path, p.line)))
+                .child(t.body(p.text));
+        }
+    } else {
+        agenda = agenda.child(t.small("No upcoming events in the available calendar."));
+    }
+    let mut list = t.card().child(t.heading("Open tasks"));
+    for task in s.tasks.iter().filter(|t| !t.done).take(5) {
+        list = list.child(t.body(&task.title));
+    }
+    list = list.child(t.button("tasks", "View or add tasks", |s| {
+        s.navigate(Page::Tasks);
+        Ok(())
+    }));
+    let layout = if compact {
+        col().gap(14.).child(plan).child(agenda).child(list)
+    } else {
+        row()
+            .gap(16.)
+            .child(col().grow(1.).w(0.).gap(16.).child(plan).child(list))
+            .child(col().grow(1.).w(0.).child(agenda))
+    };
+    col()
+        .w_full()
+        .gap(18.)
+        .child(hero)
+        .child(layout.w_full())
+        .child(modules::today(s, t))
+        .child(sources::today(s, t))
+}
+fn tasks(s: &State, t: Theme) -> El {
+    let mut c = col().w_full().gap(14.).child(t.heading("Tasks")).child(
+        t.card()
+            .child(t.input(s, "Task title or add “due YYYY-MM-DD”"))
+            .child(t.button("capture", "Add task", |s| s.edit_task(None))),
+    );
+    for (i, task) in s.tasks.iter().enumerate() {
+        c = c.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(12.)
+                .child(t.button(
+                    format!("toggle-{i}"),
+                    if task.done { "Reopen" } else { "Done" },
+                    move |s| s.edit_task(Some(i)),
+                ))
+                .child(col().w(0.).grow(1.).child(t.body(&task.title))),
+        );
+    }
+    if !s.demo {
+        c = c.child(t.files(FileKind::Tasks, "tasks"));
+    }
+    c
+}
+fn notes(s: &State, t: Theme) -> El {
+    let mut c = col().gap(14.).w_full().child(t.heading("Notes"));
+    if let Some(note) = s.selected.and_then(|i| s.notes.get(i)) {
+        return c
+            .child(t.button("back", "All notes", |s| {
+                s.selected = None;
+                Ok(())
+            }))
+            .child(t.small(&note.path))
+            .child(t.body(&note.body));
+    }
+    c = c.child(
+        t.card()
+            .child(t.input(s, "Note title"))
+            .child(
+                text_input(&s.body, TextStyle::new(15., 450.))
+                    .key("body")
+                    .label("Note body")
+                    .placeholder("Write a note", t.quiet)
+                    .w_full()
+                    .h(112.)
+                    .padding(12.)
+                    .fill(t.bg)
+                    .color(t.ink)
+                    .radius(10.)
+                    .on_edit(|s: &mut State| &mut s.body),
+            )
+            .child(t.button("create", "Save note", State::create_note)),
+    );
+    for (i, n) in s.notes.iter().enumerate() {
+        c = c.child(t.button(format!("note-{i}"), &n.path, move |s| {
+            s.selected = Some(i);
+            Ok(())
+        }));
+    }
+    c
+}
+fn settings(s: &State, t: Theme) -> El {
+    let mut c = col()
+        .gap(14.)
+        .w_full()
+        .child(t.heading("Settings"))
+        .child(t.button(
+            "appearance",
+            if s.data.light {
+                "Use dark theme"
+            } else {
+                "Use light theme"
+            },
+            |s| {
+                s.update(|d, _| {
+                    d.light = !d.light;
+                    Ok(())
+                })
+            },
+        ))
+        .child(t.small(format!("Time zone  ·  {}", s.zone)));
+    if !s.demo {
+        c = c
+            .child(
+                t.card()
+                    .child(t.heading("Notes folder"))
+                    .child(t.small(s.vault().display().to_string()))
+                    .child(t.small(
+                        "Sakina reads Markdown here and writes new notes and Sakina Tasks.md.",
+                    ))
+                    .child(t.action("choose-folder", "Choose folder", |_, tx| {
+                        tx.open_folder(FileDialogOptions::default(), |s: &mut State, result, _| {
+                            match result {
+                                Ok(Some(path)) => {
+                                    if let Err(e) = s.switch_folder(Some(path)) {
+                                        s.notice = e;
+                                    }
+                                }
+                                Err(e) => s.notice = message(e),
+                                _ => {}
+                            }
+                        });
+                        Ok(())
+                    }))
+                    .child(t.button("default-folder", "Use app folder", |s| {
+                        s.switch_folder(None)
+                    })),
+            )
+            .child(t.button("refresh", "Reload local data", reload))
+            .child(modules::settings(s, t))
+            .child(upgrade::upgrade(s, t));
+    }
+    c
+}
