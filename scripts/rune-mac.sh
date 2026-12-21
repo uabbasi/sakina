@@ -36,6 +36,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+if [[ ${SAKINA_INCLUDE_SIGNAL:-1} = 1 ]]; then
+    SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" ARCHS=arm64 bash scripts/embed-signal.sh
+fi
 codesign --sign - "$app"
 codesign --verify --strict "$app"
 "$app/Contents/MacOS/Sakina" --scene example --snap "$stage/Today.png"

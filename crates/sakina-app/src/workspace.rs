@@ -53,9 +53,9 @@ impl Default for Data {
             choices: Choices::default(),
             events: vec![],
             calendar_zone: None,
-            google_calendar_zone:None,
-            rhythm:Default::default(),
-            prepared_at:None,
+            google_calendar_zone: None,
+            rhythm: Default::default(),
+            prepared_at: None,
             covered_day: None,
             light: false,
             vault: None,
@@ -77,6 +77,8 @@ pub enum Page {
 
 pub struct State {
     pub data: Data,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    pub apple: crate::ui::apple::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub phone: crate::ui::phone::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -131,6 +133,8 @@ impl State {
     fn empty(root: PathBuf) -> Self {
         Self {
             root,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            apple: Default::default(),
             modules: None,
             module_draft: None,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -351,9 +355,14 @@ impl State {
             .choices
             .for_day(self.now, self.zone.name())
             .map_err(message)?;
-        let rhythm=&self.data.rhythm;
-        let covered=self.data.covered_day.as_deref()==Some(&self.day());
-        let (events,tasks) = (&self.data.events,&self.tasks);
+        let rhythm = &self.data.rhythm;
+        let covered = self.data.covered_day.as_deref() == Some(&self.day());
+        let (events, tasks) = (&self.data.events, &self.tasks);
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let (apple_events, apple_tasks, covered) =
+            self.apple.planning(events, tasks, covered, &self.day());
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let (events, tasks) = (&apple_events, &apple_tasks);
         self.plan = planner::plan(
             policy(),
             self.now,
@@ -364,12 +373,19 @@ impl State {
             &self.data.choices,
         )
         .map_err(message)?;
-        if !rhythm.suggest { self.plan.step=None; }
+        if !rhythm.suggest {
+            self.plan.step = None;
+        }
         Ok(())
     }
-    pub fn brief_ready(&self)->bool {
-        self.data.prepared_at.is_some_and(|at|self.display(at,"%F")==self.day())
-            || self.display(self.now,"%H%M").parse::<i32>().is_ok_and(|n|(n/100)*60+n%100>=self.data.rhythm.brief_minute)
+    pub fn brief_ready(&self) -> bool {
+        self.data
+            .prepared_at
+            .is_some_and(|at| self.display(at, "%F") == self.day())
+            || self
+                .display(self.now, "%H%M")
+                .parse::<i32>()
+                .is_ok_and(|n| (n / 100) * 60 + n % 100 >= self.data.rhythm.brief_minute)
     }
     pub fn update(&mut self, edit: impl FnOnce(&mut Data, i64) -> Outcome) -> Outcome {
         if self.blocked {

@@ -6,6 +6,8 @@ use rune::{
 use sakina_planner::meeting_passages;
 use std::sync::LazyLock;
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub(crate) mod apple;
 pub(crate) mod assistant;
 mod daybook;
 pub(crate) mod finance;
@@ -309,8 +311,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(layout)
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
-    let rhythm=&s.data.rhythm;
-    let open = s.tasks.iter().filter(|task| rhythm.tasks && !task.done).count();
+    let rhythm = &s.data.rhythm;
+    let open = s
+        .tasks
+        .iter()
+        .filter(|task| rhythm.tasks && !task.done)
+        .count();
     let hero = col()
         .w_full()
         .gap(8.)
@@ -322,9 +328,21 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             t.ink,
         ))
         .child(t.small(if s.brief_ready() {
-            if rhythm.tasks {format!("Morning brief   ·   {open} open tasks   /   {} due today",s.plan.due.len())}
-            else {"Morning brief   ·   Tasks hidden".into()}
-        } else {format!("Morning brief at {:02}:{:02}",rhythm.brief_minute/60,rhythm.brief_minute%60)}))
+            if rhythm.tasks {
+                format!(
+                    "Morning brief   ·   {open} open tasks   /   {} due today",
+                    s.plan.due.len()
+                )
+            } else {
+                "Morning brief   ·   Tasks hidden".into()
+            }
+        } else {
+            format!(
+                "Morning brief at {:02}:{:02}",
+                rhythm.brief_minute / 60,
+                rhythm.brief_minute % 60
+            )
+        }))
         .child(
             el().w_full()
                 .h(if compact { 100. } else { 156. })
@@ -378,15 +396,17 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                     })),
             );
     } else if s.plan.accepted.is_empty() {
-        plan = plan.child(t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
-            "Enable tasks, calendar and suggestions in Settings to plan a block."
-        } else if open == 0 {
-            "Capture a task to start planning."
-        } else if s.data.covered_day.as_deref() != Some(&s.day()) {
-            "Confirm calendar coverage before scheduling a block."
-        } else {
-            "No 15-minute block available."
-        }));
+        plan = plan.child(
+            t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
+                "Enable tasks, calendar and suggestions in Settings to plan a block."
+            } else if open == 0 {
+                "Capture a task to start planning."
+            } else if s.data.covered_day.as_deref() != Some(&s.day()) {
+                "Confirm calendar coverage before scheduling a block."
+            } else {
+                "No 15-minute block available."
+            }),
+        );
     }
     if !s.data.choices.dismissed.is_empty() {
         plan = plan.child(t.button("restore", "Restore dismissed", |s| {
@@ -402,9 +422,13 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             .child(labelled(s.time(event.start), 18., 600., t.accent))
             .child(t.body(&event.title))
             .child(t.small(&event.source));
-        for p in meeting_passages(policy(), &event.title, if rhythm.prep {&s.notes} else {&[]})
-            .into_iter()
-            .take(2)
+        for p in meeting_passages(
+            policy(),
+            &event.title,
+            if rhythm.prep { &s.notes } else { &[] },
+        )
+        .into_iter()
+        .take(2)
         {
             agenda = agenda
                 .child(t.small(format!("{}  ·  Line {}", p.path, p.line)))
@@ -413,7 +437,11 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     } else {
         agenda = agenda.child(t.small("No upcoming events in the available calendar."));
     }
-    let mut list = t.card().child(t.heading(if rhythm.tasks {"Open tasks"} else {"Tasks hidden"}));
+    let mut list = t.card().child(t.heading(if rhythm.tasks {
+        "Open tasks"
+    } else {
+        "Tasks hidden"
+    }));
     for task in s.tasks.iter().filter(|t| rhythm.tasks && !t.done).take(5) {
         list = list.child(t.body(&task.title));
     }
@@ -422,7 +450,12 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         Ok(())
     }));
     if !s.demo {
-        list=list.child(t.button("refresh-brief", "Refresh brief", |s|s.update(|d,now|{d.prepared_at=Some(now);Ok(())})));
+        list = list.child(t.button("refresh-brief", "Refresh brief", |s| {
+            s.update(|d, now| {
+                d.prepared_at = Some(now);
+                Ok(())
+            })
+        }));
     }
     let layout = if compact {
         col().gap(14.).child(plan).child(agenda).child(list)
@@ -550,9 +583,13 @@ fn settings(s: &State, t: Theme) -> El {
                     })),
             )
             .child(t.button("refresh", "Reload local data", reload))
-            .child(today_settings(s,t))
+            .child(today_settings(s, t))
             .child(modules::settings(s, t))
             .child(upgrade::upgrade(s, t));
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            c = c.child(apple::settings(s, t));
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             c = c.child(google::settings(s, t)).child(phone::settings(s, t));
@@ -561,23 +598,48 @@ fn settings(s: &State, t: Theme) -> El {
     c
 }
 
-fn today_settings(s:&State,t:Theme)->El {
-    let r=&s.data.rhythm;
-    let mut c=t.card().child(t.heading("Today"));
-    for (key,label,on) in [("calendar","Calendar",r.calendar),("tasks","Tasks",r.tasks),("suggest","Suggestions",r.suggest),("prep","Meeting preparation",r.prep)] {
-        c=c.child(t.button(format!("today-{key}"),format!("{label} · {}",if on {"On"}else{"Off"}),move|s|s.update(|d,_|{
-            let setting=match key {"calendar"=>&mut d.rhythm.calendar,"tasks"=>&mut d.rhythm.tasks,"suggest"=>&mut d.rhythm.suggest,_=>&mut d.rhythm.prep};
-            *setting=!*setting;
-            Ok(())
-        })));
+fn today_settings(s: &State, t: Theme) -> El {
+    let r = &s.data.rhythm;
+    let mut c = t.card().child(t.heading("Today"));
+    for (key, label, on) in [
+        ("calendar", "Calendar", r.calendar),
+        ("tasks", "Tasks", r.tasks),
+        ("suggest", "Suggestions", r.suggest),
+        ("prep", "Meeting preparation", r.prep),
+    ] {
+        c = c.child(t.button(
+            format!("today-{key}"),
+            format!("{label} · {}", if on { "On" } else { "Off" }),
+            move |s| {
+                s.update(|d, _| {
+                    let setting = match key {
+                        "calendar" => &mut d.rhythm.calendar,
+                        "tasks" => &mut d.rhythm.tasks,
+                        "suggest" => &mut d.rhythm.suggest,
+                        _ => &mut d.rhythm.prep,
+                    };
+                    *setting = !*setting;
+                    Ok(())
+                })
+            },
+        ));
     }
-    c.child(t.small(format!("Morning brief at {:02}:{:02} local time",r.brief_minute/60,r.brief_minute%60)))
-        .child(t.input(s,"Brief time, e.g. 07:30"))
-        .child(t.button("brief-time","Set brief time",|s|{
-            use chrono::Timelike;
-            let time=chrono::NaiveTime::parse_from_str(s.input.text.trim(),"%H:%M").map_err(|_|"Enter a 24-hour time such as 07:30.")?;
-            s.update(|d,_|{d.rhythm.brief_minute=(time.hour()*60+time.minute()) as i32; d.prepared_at=None; Ok(())})?;
-            s.input=TextEdit::default();
+    c.child(t.small(format!(
+        "Morning brief at {:02}:{:02} local time",
+        r.brief_minute / 60,
+        r.brief_minute % 60
+    )))
+    .child(t.input(s, "Brief time, e.g. 07:30"))
+    .child(t.button("brief-time", "Set brief time", |s| {
+        use chrono::Timelike;
+        let time = chrono::NaiveTime::parse_from_str(s.input.text.trim(), "%H:%M")
+            .map_err(|_| "Enter a 24-hour time such as 07:30.")?;
+        s.update(|d, _| {
+            d.rhythm.brief_minute = (time.hour() * 60 + time.minute()) as i32;
+            d.prepared_at = None;
             Ok(())
-        }))
+        })?;
+        s.input = TextEdit::default();
+        Ok(())
+    }))
 }

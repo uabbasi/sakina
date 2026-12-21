@@ -20,12 +20,12 @@ pub(crate) struct Session {
     requested: BTreeSet<Source>,
     grant: Option<Arc<Grant>>,
     pending: Option<Work>,
-    entries: BTreeMap<Source, Vec<Row>>,
+    pub(super) entries: BTreeMap<Source, Vec<Row>>,
     events: Option<(String, Vec<sakina_planner::Event>)>,
     choices: Vec<Sheet>,
     input: TextEdit,
     preview: Option<Workbook>,
-    current: Option<Workbook>,
+    pub(super) current: Option<Workbook>,
     status: String,
 }
 

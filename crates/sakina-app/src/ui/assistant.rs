@@ -332,6 +332,10 @@ fn history(s: &State, t: Theme, history: &History) -> El {
     for item in &history.items {
         let destination = if item.consent.is_some() {
             "ChatGPT"
+        } else if item.model.starts_with("Messenger ·") {
+            "Sent externally"
+        } else if item.model.starts_with("Hermes ·") {
+            "Hermes profile"
         } else {
             "On device"
         };

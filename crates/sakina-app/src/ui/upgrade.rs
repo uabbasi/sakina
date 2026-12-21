@@ -165,8 +165,8 @@ fn android(s: &mut State, a: Transfer) -> Outcome {
     // Publish all tables and a single relative pointer in one atomic save.
     // Before that point only temporary, unreferenced copies exist.
     let saved = s.update(move |d, _| {
-        d.rhythm=prefs.settings.clone();
-        d.prepared_at=prefs.extras.prepared_at;
+        d.rhythm = prefs.settings.clone();
+        d.prepared_at = prefs.extras.prepared_at;
         d.android_import = Some(prefs);
         d.journal = a.journal;
         d.finance = a.finance;
