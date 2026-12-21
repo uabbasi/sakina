@@ -1,6 +1,6 @@
 use super::*;
 pub(crate) use sakina_finance::example;
-use sakina_finance::{Bucket, Finance, Kind, Money, Rank, Snapshot, Sort, transactions_csv};
+use sakina_finance::{Balance, Finance, Kind, Money, Rank, Snapshot, Sort, transactions_csv};
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -22,6 +22,9 @@ pub(crate) struct View {
     sort: Option<Sort>,
     ascending: bool,
     balance_date: Option<String>,
+    balance_map: bool,
+    balance_account: Option<String>,
+    all_months: bool,
     category: Option<String>,
     extra: usize,
     playing: Option<(Instant, usize)>,
@@ -69,16 +72,46 @@ fn color(i: usize) -> Color {
     Color::srgb([0x287b71, 0x375a7f, 0x9a6035, 0x725291, 0x7a6732, 0x934e5a][i % 6])
 }
 
+struct Tile<'a> {
+    name: &'a str,
+    value: Money,
+    account_id: Option<&'a str>,
+}
+impl Tile<'_> {
+    fn area(&self) -> i128 {
+        self.value.abs().cents()
+    }
+}
+fn balance_tiles<'a>(accounts: &[&'a Balance]) -> Vec<Tile<'a>> {
+    let mut items = accounts
+        .iter()
+        .filter(|b| b.balance != Money::ZERO)
+        .map(|b| Tile {
+            name: &b.account,
+            value: b.balance,
+            account_id: Some(&b.account_id),
+        })
+        .collect::<Vec<_>>();
+    items.sort_by_key(|item| std::cmp::Reverse(item.area()));
+    items
+}
+
 // Recursively split close to half the value along the longer side.
 // Exact values and accessible controls are repeated below tiny tiles.
-fn tiles(buckets: &[&Bucket], width: f32, height: f32, offset: usize) -> El {
+fn tiles(buckets: &[Tile<'_>], width: f32, height: f32, offset: usize) -> El {
     let Some(first) = buckets.first() else {
         return el();
     };
     if buckets.len() == 1 {
-        let name = first.name.clone();
+        let name = first.name.to_owned();
+        let account = first.account_id.map(str::to_owned);
+        let key = if account.is_some() {
+            "account"
+        } else {
+            "allocation"
+        };
         let mut item = col()
-            .key(format!("tile-{offset}"))
+            .key(format!("tile-{key}-{offset}"))
             .role("button")
             .focusable(true)
             .label(format!("{} · {}", name, first.value))
@@ -87,7 +120,13 @@ fn tiles(buckets: &[&Bucket], width: f32, height: f32, offset: usize) -> El {
             .center()
             .fill(color(offset))
             .border(1., Color::srgb(0xffffff))
-            .on_press(move |s: &mut State, _: &mut Tx| inspect(s, &name));
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                if let Some(id) = &account {
+                    s.finance_view.balance_account = Some(id.clone());
+                } else {
+                    inspect(s, &name)
+                }
+            });
         if width > 32. && height > 24. {
             let label = first
                 .name
@@ -98,11 +137,11 @@ fn tiles(buckets: &[&Bucket], width: f32, height: f32, offset: usize) -> El {
         }
         return item;
     }
-    let total = buckets.iter().map(|b| b.value.cents()).sum::<i128>();
+    let total = buckets.iter().map(Tile::area).sum::<i128>();
     let mut split = 1;
-    let mut left = first.value.cents();
+    let mut left = first.area();
     for b in &buckets[1..buckets.len() - 1] {
-        let next = left + b.value.cents();
+        let next = left + b.area();
         if (total - 2 * left).abs() <= (total - 2 * next).abs() {
             break;
         }
@@ -376,6 +415,11 @@ fn portfolio(s: &State, t: Theme, f: &Finance) -> El {
             .buckets
             .iter()
             .filter(|b| b.value > Money::ZERO)
+            .map(|b| Tile {
+                name: &b.name,
+                value: b.value,
+                account_id: None,
+            })
             .collect::<Vec<_>>();
         if !positive.is_empty() {
             c = c
@@ -528,18 +572,81 @@ fn balances(s: &State, t: Theme, f: &Finance) -> El {
         ));
     }
     c=c.child(dates).child(t.small("Every account contributes its last reported balance through this date. Brokerage holdings appear separately."));
-    for item in f.accounts(&point.date) {
+    let accounts = f.accounts(&point.date);
+    c = c.child(t.button(
+        "account-map",
+        if s.finance_view.balance_map {
+            "Hide account map"
+        } else {
+            "Show account map"
+        },
+        |s| {
+            s.finance_view.balance_map = !s.finance_view.balance_map;
+            Ok(())
+        },
+    ));
+    if s.finance_view.balance_map {
+        let map = balance_tiles(&accounts);
+        c=c.child(t.small("Area shows each account’s absolute balance. Select a tile for the signed balance and last report date."));
+        if !map.is_empty() {
+            c = c.child(tiles(&map, 244., 180., 0));
+        }
+        if let Some(item) = accounts
+            .iter()
+            .find(|b| Some(&b.account_id) == s.finance_view.balance_account.as_ref())
+        {
+            c = c
+                .child(t.heading(format!("{} · {}", item.account, item.balance)))
+                .child(t.small(format!("Last reported {}", item.date)));
+        }
+    }
+    for item in accounts {
         c = c
             .child(t.body(format!("{} · {}", item.account, item.balance)))
             .child(t.small(format!("{} · {}", item.account_class, item.date)));
     }
+    if !s.demo {
+        c = c.child(t.action(
+            "export-balance-history",
+            "Export balance history",
+            |s, tx| {
+                save_csv(tx, "Sakina balances.csv", book(s).csv(Kind::Balances));
+                Ok(())
+            },
+        ));
+    }
     c
 }
-fn selected<'a>(s: &State, f: &'a Finance) -> Vec<&'a sakina_finance::Transaction> {
-    let month = s
-        .month
+
+fn save_csv(tx: &mut Tx, name: &str, contents: String) {
+    tx.pick_save_file(
+        FileDialogOptions {
+            file_name: Some(name.into()),
+            ..Default::default()
+        },
+        move |s: &mut State, result, _| {
+            s.notice = match result {
+                Ok(Some(file)) => file
+                    .write_bytes(contents.as_bytes())
+                    .map_or_else(message, |_| "Saved CSV.".into()),
+                Ok(None) => String::new(),
+                Err(e) => message(e),
+            }
+        },
+    );
+}
+
+fn selected_month<'a>(s: &'a State, f: &'a Finance) -> Option<&'a str> {
+    if s.finance_view.all_months {
+        return None;
+    }
+    s.month
         .as_deref()
-        .filter(|m| f.transactions.iter().any(|t| t.date.starts_with(m)));
+        .filter(|m| f.transactions.iter().any(|t| t.date.starts_with(m)))
+        .or_else(|| f.transactions.iter().filter_map(|t| t.date.get(..7)).max())
+}
+fn selected<'a>(s: &State, f: &'a Finance) -> Vec<&'a sakina_finance::Transaction> {
+    let month = selected_month(s, f);
     let category = s
         .finance_view
         .category
@@ -555,12 +662,10 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
         );
     }
     let months = f.months();
-    let month = s
-        .month
-        .as_deref()
-        .filter(|date| months.iter().any(|m| m.date == *date));
+    let month = selected_month(s, f);
     let mut periods = tabs().child(t.button("all", mark("All", month.is_none()), |s| {
         s.month = None;
+        s.finance_view.all_months = true;
         s.finance_view.category = None;
         s.finance_view.extra = 0;
         Ok(())
@@ -572,6 +677,7 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
             mark(&date, Some(date.as_str()) == month),
             move |s| {
                 s.month = Some(date.clone());
+                s.finance_view.all_months = false;
                 s.finance_view.category = None;
                 s.finance_view.extra = 0;
                 Ok(())
@@ -636,21 +742,10 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
     if !s.demo && !rows.is_empty() {
         c = c.child(
             t.action("export-ledger", "Export filtered transactions", |s, tx| {
-                let bytes = transactions_csv(selected(s, book(s))).into_bytes();
-                tx.pick_save_file(
-                    FileDialogOptions {
-                        file_name: Some("Sakina transactions.csv".into()),
-                        ..Default::default()
-                    },
-                    move |s: &mut State, result, _| {
-                        s.notice = match result {
-                            Ok(Some(file)) => file
-                                .write_bytes(&bytes)
-                                .map_or_else(message, |_| "Saved filtered transactions.".into()),
-                            Ok(None) => String::new(),
-                            Err(e) => message(e),
-                        }
-                    },
+                save_csv(
+                    tx,
+                    "Sakina transactions.csv",
+                    transactions_csv(selected(s, book(s))),
                 );
                 Ok(())
             }),
@@ -756,6 +851,10 @@ mod tests {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.example();
+        assert_eq!(selected_month(&s, book(&s)), Some("2026-11"));
+        s.finance_view.all_months = true;
+        assert_eq!(selected(&s, book(&s)).len(), 18);
+        s.finance_view.all_months = false;
         s.month = Some("2026-10".into());
         s.finance_view.category = Some("Groceries".into());
         s.input = TextEdit::new("Market");
@@ -763,5 +862,50 @@ mod tests {
         assert_eq!(csv.lines().count(), 2);
         assert!(csv.contains("2026-10-09") && csv.contains("Groceries"));
         assert!(!csv.contains("Paycheck"));
+    }
+
+    #[test]
+    fn account_map_preserves_sign_and_duplicate_account_names() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let mut f = example();
+        f.balances
+            .iter_mut()
+            .for_each(|b| b.account = "Same".into());
+        let accounts = f.accounts("2026-11-20");
+        let map = balance_tiles(&accounts);
+        assert_eq!(map.len(), 2);
+        assert_eq!(map[0].value.cents(), 18462000);
+        assert_eq!(map[1].value.cents(), -153000);
+        assert_eq!(map[1].area(), 153000);
+        assert_ne!(map[0].account_id, map[1].account_id);
+        s.finance_view.balance_map = true;
+        s.finance_view.balance_account = map[1].account_id.map(str::to_owned);
+        let _ = balances(&s, Theme::new(false), &f);
+        assert_eq!(
+            s.finance_view.balance_account.as_deref(),
+            Some("example-card")
+        );
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn tiller_exports_use_only_the_selected_workbook() {
+        use sakina_finance::tiller::Workbook;
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let mut f = example();
+        f.transactions.truncate(3);
+        s.google.current = Some(Workbook {
+            id: "private".into(),
+            title: "Test".into(),
+            snapshot: f,
+        });
+        assert!(book(&s).balances.is_empty());
+        s.finance_view.tiller = true;
+        s.input = TextEdit::new("market");
+        assert_eq!(transactions_csv(selected(&s, book(&s))).lines().count(), 2);
+        assert_eq!(book(&s).csv(Kind::Balances).lines().count(), 7);
+        s.google.current = None;
+        assert!(book(&s).balances.is_empty());
     }
 }
