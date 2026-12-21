@@ -81,3 +81,14 @@ fn count_only_current_authorized_records_and_refuse_stale_writers() {
     index.cover(Kind::CalendarEvent);
     assert_eq!(a.render(&index)[1].count, Some(0));
 }
+
+#[test]
+fn reserved_root_and_children_cannot_be_claimed_by_a_module() {
+    let mut m = Manifest::read(SAMPLE).unwrap();
+    for id in ["org.sakina", "org.sakina.journal"] {
+        m.id = id.into();
+        assert!(m.validate().is_err(), "{id}");
+    }
+    m.id = "org.sakinareader".into();
+    assert!(m.validate().is_ok());
+}

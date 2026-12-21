@@ -51,6 +51,7 @@ impl Manifest {
         }
         if !self.id.contains('.')
             || self.id.len() > 96
+            || self.id == "org.sakina"
             || self.id.starts_with("org.sakina.")
             || self.id.split('.').any(|p| {
                 !p.starts_with(|c: char| c.is_ascii_lowercase())
@@ -97,6 +98,10 @@ pub struct Index {
 impl Index {
     pub fn cover(&mut self, kind: Kind) {
         self.ids.entry(kind).or_default();
+    }
+    /// Suppress a partial count when the host cannot validate this kind.
+    pub fn uncover(&mut self, kind: Kind) {
+        self.ids.remove(&kind);
     }
     pub fn insert(&mut self, record: Record) -> Result<()> {
         let (kind, id) = (record.kind, record.id.clone());
@@ -163,6 +168,10 @@ impl Registry {
             raw,
             catalog,
         })
+    }
+    /// Compare the same catalog across two independently loaded snapshots.
+    pub fn same_revision(&self, other: &Self) -> bool {
+        self.raw == other.raw
     }
     pub fn installed(&self) -> impl Iterator<Item = &Installation> {
         self.catalog.entries.values()
