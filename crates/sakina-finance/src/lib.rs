@@ -4,6 +4,7 @@ mod csv;
 mod migration;
 mod money;
 mod reports;
+pub mod tiller;
 
 pub use csv::{Import, Kind, transactions_csv};
 pub use money::Money;
