@@ -88,6 +88,8 @@ pub const SUPPORTED: &[Kind] = &[
     Kind::Weight,
     Kind::Goal,
     Kind::JournalEntry,
+    Kind::Assignment,
+    Kind::Balance,
 ];
 
 #[derive(Default)]
@@ -102,6 +104,10 @@ impl Index {
     /// Suppress a partial count when the host cannot validate this kind.
     pub fn uncover(&mut self, kind: Kind) {
         self.ids.remove(&kind);
+    }
+    /// A link target can be validated without advertising it for rendering.
+    pub fn context(&mut self, record: Record) -> Result<()> {
+        self.graph.insert(record).map_err(String::from)
     }
     pub fn insert(&mut self, record: Record) -> Result<()> {
         let (kind, id) = (record.kind, record.id.clone());
@@ -212,6 +218,13 @@ impl Registry {
     pub fn enable(&mut self, id: &str, enabled: bool) -> Result<()> {
         let mut next = self.catalog.clone();
         next.entries.get_mut(id).ok_or("Unknown module")?.enabled = enabled;
+        self.save(next)
+    }
+    pub fn uninstall(&mut self, id: &str) -> Result<()> {
+        let mut next = self.catalog.clone();
+        if next.entries.remove(id).ok_or("Unknown module")?.enabled {
+            return Err("Disable the module before removing it".into());
+        }
         self.save(next)
     }
     pub fn requested(&self) -> BTreeSet<Kind> {

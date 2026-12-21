@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "org.example.coverage",
+  "version": 1,
+  "title": "Imported records",
+  "cards": [
+    {"kind": "assignment", "label": "Saved Canvas assignments"},
+    {"kind": "balance", "label": "Dated balance observations"}
+  ]
+}

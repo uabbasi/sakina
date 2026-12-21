@@ -2,7 +2,7 @@
 //! local to this workspace, never persisted or returned to a manifest.
 use super::*;
 use chrono::Offset;
-use sakina_model::{Kind, Quantity, Record, Source, Time};
+use sakina_model::{Kind, Quantity, Record, Relation, Source, Time};
 use sakina_modules::{Index, MAX_BYTES, Manifest, Registry};
 use std::io::Read;
 
@@ -105,6 +105,63 @@ fn project_kind(s: &State, kind: Kind, index: &mut Index) -> Outcome {
             for event in &s.data.events {
                 let mut r = record("calendar", &event.source, &event.id);
                 r.effective = Some(event_time(s, event)?);
+                index.insert(r)?;
+            }
+        }
+        Kind::Assignment if !s.data.sources.assignments.is_empty() => {
+            let mut courses = std::collections::BTreeMap::new();
+            for a in &s.data.sources.assignments {
+                let course = courses.entry(a.course_id);
+                let parent = match course {
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        let id = a.course_id.to_string();
+                        let parent = Record::new(
+                            &format!("course/{id}"),
+                            Kind::Course,
+                            Source::new("canvas", "courses", &id),
+                            s.now,
+                        );
+                        index.context(parent.clone())?;
+                        e.insert(parent)
+                    }
+                };
+                let mut r = record(
+                    "canvas",
+                    &format!("assignments/{}", a.course_id),
+                    &a.id.to_string(),
+                )
+                .link(Relation::PartOf, parent);
+                if !a.all_day {
+                    r.effective = Some(Time::Instant { millis: a.due });
+                }
+                index.insert(r)?;
+            }
+        }
+        Kind::Balance if !s.data.finance.balances.is_empty() => {
+            let mut accounts = std::collections::BTreeMap::new();
+            for b in &s.data.finance.balances {
+                let seq = accounts.len();
+                let parent = match accounts.entry(&b.account_id) {
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        let account = Record::new(
+                            &format!("account/{seq}"),
+                            Kind::Account,
+                            Source::new("finance", "accounts", &b.account_id),
+                            s.now,
+                        );
+                        index.context(account.clone())?;
+                        e.insert(account)
+                    }
+                };
+                let mut r = record("finance", &format!("balances/{}", parent.id), &b.date)
+                    .link(Relation::OfAccount, parent);
+                r.effective = Some(Time::Civil {
+                    day: b.date.parse().map_err(message)?,
+                    minute: None,
+                });
+                r.quantity = Some(Quantity::new(&b.balance.decimal(), "USD"));
                 index.insert(r)?;
             }
         }
@@ -229,6 +286,19 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                         .enable(&id, !on)
                 },
             ));
+        if !on {
+            let id = item.manifest.id.clone();
+            c = c.child(t.button(
+                format!("remove-module-{i}"),
+                "Remove module and grants",
+                move |s| {
+                    s.modules
+                        .as_mut()
+                        .ok_or("Catalog unavailable")?
+                        .uninstall(&id)
+                },
+            ));
+        }
     }
     c.child(t.button("module-sample", "Review example module", |s| {
         s.module_draft = Some(Manifest::read(include_bytes!(
@@ -418,4 +488,72 @@ mod tests {
         s.data.events.push(event);
         assert_eq!(counts(&s), [Some(0), Some(2)]);
     }
+}
+
+#[test]
+fn related_records_are_validated_without_granting_their_parents() {
+    use sakina_finance::{Balance, Money};
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = State::open(dir.path()).unwrap();
+    let pack = Manifest::read(include_bytes!(
+        "../../../../examples/modules/course-and-ledger.json"
+    ))
+    .unwrap();
+    let id = pack.id.clone();
+    state
+        .modules
+        .as_mut()
+        .unwrap()
+        .install(pack, &[Kind::Assignment, Kind::Balance])
+        .unwrap();
+    let counts = |s: &State| {
+        let index = project(s).unwrap();
+        s.modules
+            .as_ref()
+            .unwrap()
+            .render(&index)
+            .into_iter()
+            .map(|card| card.count)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counts(&state), vec![None, None]);
+    for course in [1, 2] {
+        state
+            .data
+            .sources
+            .assignments
+            .push(sakina_sources::Assignment {
+                course_id: course,
+                id: 7,
+                title: "Essay".into(),
+                course: "Writing".into(),
+                url: String::new(),
+                due: 1800000000000,
+                all_day: false,
+            });
+    }
+    for day in ["2026-02-10", "2026-02-11"] {
+        state.data.finance.balances.push(Balance {
+            date: day.into(),
+            account: "Credit".into(),
+            account_id: "cc".into(),
+            account_class: "Liability".into(),
+            balance: Money::from_cents(-135),
+        });
+    }
+    assert_eq!(counts(&state), vec![Some(2), Some(2)]);
+    state.data.finance.balances[0].account_id.clear();
+    assert_eq!(counts(&state), vec![Some(2), None]);
+    let mut registry = state.modules.take().unwrap();
+    assert!(!registry.requested().contains(&Kind::Account));
+    assert!(!registry.requested().contains(&Kind::Course));
+    registry.enable(&id, false).unwrap();
+    registry.uninstall(&id).unwrap();
+    assert_eq!(
+        Registry::load(state.storage.clone())
+            .unwrap()
+            .installed()
+            .count(),
+        0
+    );
 }

@@ -28,10 +28,14 @@ cargo run --locked -p sakina-app
 | `weight` | Recorded weight samples |
 | `goal` | Unarchived journal goals |
 | `journal_entry` | Journal entries, counted once per entry |
+| `assignment` | Saved Canvas assignments across courses, including past deadlines |
+| `balance` | Saved local USD account snapshots, one per account and date |
+
+[Course and ledger example](../examples/modules/course-and-ledger.json) shows how linked records work. Assignment and balance projections validate their course and account references privately. The cards receive only counts. A balance count never represents money. A missing account identifier or duplicate snapshot makes that count unknown.
 
 Counts apply to the selected workspace and follow a change of vault. Do not label an all-time count as weekly or an inventory as remaining work. Missing coverage appears as unknown. A covered empty source returns zero. Counts can be sensitive on a shared screen.
 
-The manifest cannot execute code, fetch a URL, select a file, write a record, receive credentials or read text. Sakina builds an in-memory index of the requested kinds, checks grants and renders the values itself. Disabling an installation stops its cards and requests. Its saved configuration remains available. A damaged catalog disables module access independently of the journal. API 1 supports one installation per ID per workspace.
+The manifest cannot execute code, fetch a URL, select a file, write a record, receive credentials or read text. Sakina builds an in-memory index of the requested kinds, checks grants and renders the values itself. Disabling an installation stops its cards and requests. Its saved configuration remains available until you select **Remove module and grants**. Removing it leaves the source records untouched. A damaged catalog disables module access independently of the journal. API 1 supports one installation per ID per workspace.
 
 ## Contribute a trusted source adapter
 

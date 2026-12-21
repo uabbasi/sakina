@@ -16,7 +16,9 @@
               "fast",
               "weight",
               "goal",
-              "journal_entry"
+              "journal_entry",
+              "assignment",
+              "balance"
             ]
           },
           "label": {

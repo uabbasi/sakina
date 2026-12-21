@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, io::Read};
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Store {
-    assignments: Vec<Assignment>,
+    pub(super) assignments: Vec<Assignment>,
     course: Option<i64>,
     cards: Vec<Card>,
     pub(super) news: Vec<Headline>,
