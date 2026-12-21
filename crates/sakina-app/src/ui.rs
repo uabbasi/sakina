@@ -346,11 +346,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
     let rhythm = &s.data.rhythm;
-    let open = s
+    let open_tasks = s
         .tasks
         .iter()
-        .filter(|task| rhythm.tasks && !task.done)
-        .count();
+        .filter(|task| !task.done)
+        .map(|task| &task.title);
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    let open_tasks = open_tasks.chain(s.apple.selected_reminders().map(|r| &r.title));
+    let open_tasks: Vec<_> = open_tasks.filter(|_| rhythm.tasks).collect();
+    let open = open_tasks.len();
     let hero = col()
         .w_full()
         .gap(8.)
@@ -535,8 +539,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     } else {
         "Tasks hidden"
     }));
-    for task in s.tasks.iter().filter(|t| rhythm.tasks && !t.done).take(5) {
-        list = list.child(t.body(&task.title));
+    for title in open_tasks.into_iter().take(5) {
+        list = list.child(t.body(title));
     }
     list = list.child(t.button("tasks", "View or add tasks", |s| {
         s.navigate(Page::Tasks);
@@ -585,6 +589,15 @@ fn tasks(s: &State, t: Theme) -> El {
                 ))
                 .child(col().w(0.).grow(1.).child(t.body(&task.title))),
         );
+    }
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if s.apple.selected_reminders().next().is_some() {
+        c = c
+            .child(t.heading("Apple Reminders"))
+            .child(t.small("Edit these tasks in Reminders. Refresh the list in Settings."));
+        for item in s.apple.selected_reminders() {
+            c = c.child(t.body(&item.title));
+        }
     }
     if !s.demo {
         c = c.child(t.files(FileKind::Tasks, "tasks"));

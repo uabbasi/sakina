@@ -14,6 +14,11 @@ pub(crate) struct Session {
     job: Option<Job>,
 }
 impl Session {
+    pub(super) fn selected_reminders(&self) -> impl Iterator<Item = &Reminder> {
+        self.reminders
+            .iter()
+            .filter(|item| self.selected.as_ref() == Some(&item.list))
+    }
     pub(crate) fn planning(
         &self,
         events: &[Event],
@@ -35,21 +40,14 @@ impl Session {
                 busy: item.busy,
             }));
         }
-        if let Some(list) = &self.selected {
-            tasks.extend(
-                self.reminders
-                    .iter()
-                    .filter(|item| &item.list == list)
-                    .map(|item| Task {
-                        id: item.id.clone(),
-                        title: item.title.clone(),
-                        source: "Apple Reminders".into(),
-                        due: item.due,
-                        all_day: item.all_day,
-                        done: false,
-                    }),
-            );
-        }
+        tasks.extend(self.selected_reminders().map(|item| Task {
+            id: item.id.clone(),
+            title: item.title.clone(),
+            source: "Apple Reminders".into(),
+            due: item.due,
+            all_day: item.all_day,
+            done: false,
+        }));
         (events, tasks, covered || day.is_some())
     }
     fn disconnect(&mut self, calendar: bool) {

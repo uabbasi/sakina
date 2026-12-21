@@ -62,18 +62,23 @@ struct TimerProjection: Decodable {
     #if os(macOS)
     Menu.shared.update(state)
     #endif
+    var widgetFailed = false
     #if os(macOS) || targetEnvironment(simulator)
-    if let file = DaybookTimerState.file {
-        if state.widget {
-            let start = state.started.map { Date(timeIntervalSince1970: Double($0) / 1000) }
-            let duration = (Double(state.target ?? 0) - Double(state.started ?? 0)) / 1000
-            try JSONEncoder().encode(DaybookTimerState(start: start, target: duration)).write(to: file, options: .atomic)
-        } else if FileManager.default.fileExists(atPath: file.path) {
-            try Data("null".utf8).write(to: file, options: .atomic)
+    do {
+        if let file = DaybookTimerState.file {
+            if state.widget {
+                let start = state.started.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+                let duration = (Double(state.target ?? 0) - Double(state.started ?? 0)) / 1000
+                try JSONEncoder().encode(DaybookTimerState(start: start, target: duration)).write(to: file, options: .atomic)
+            } else if FileManager.default.fileExists(atPath: file.path) {
+                try Data("null".utf8).write(to: file, options: .atomic)
+            }
+            WidgetCenter.shared.reloadTimelines(ofKind: DaybookTimerState.kind)
+        } else if state.widget {
+            widgetFailed = true
         }
-        WidgetCenter.shared.reloadTimelines(ofKind: DaybookTimerState.kind)
-    } else if state.widget {
-        return Data("group".utf8)
+    } catch {
+        widgetFailed = true
     }
     #endif
     guard Bundle.main.bundleIdentifier?.hasSuffix(".rune") == true else { return Data("{}".utf8) }
@@ -108,7 +113,7 @@ struct TimerProjection: Decodable {
             try await center.add(UNNotificationRequest(identifier: prefix + alert.id, content: content, trigger: trigger))
         }
     }
-    return Data("true".utf8)
+    return Data((widgetFailed ? "group" : "true").utf8)
 }
 
 @_cdecl("sakina_exclude_backup")

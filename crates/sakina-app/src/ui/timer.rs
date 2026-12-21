@@ -77,19 +77,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     );
     value["widget"] = Value::Bool(s.data.timer_widget);
     if s.timer.last.as_ref() != Some(&value) || s.timer.prompt {
-        let previously_active = s.timer.last.as_ref().is_some_and(|prev| {
-            ["enabled", "widget", "menu"]
-                .iter()
-                .any(|k| prev[*k] == true)
-        });
+        // Also send an initial disabled projection. A previous process
+        // may have exited before scheduled reminders were removed.
         s.timer.last = Some(value.clone());
-        if !previously_active
-            && !s.data.timer_widget
-            && !s.data.timer_notifications
-            && !s.data.timer_menu
-        {
-            return changed;
-        }
         value["prompt"] = Value::Bool(std::mem::take(&mut s.timer.prompt));
         match sakina_apple::TimerJob::start(value) {
             Ok(job) => {
