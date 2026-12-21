@@ -60,7 +60,7 @@ impl History {
     }
 }
 
-fn record(dir: &dyn Storage, item: &Activity) -> ai::Result<()> {
+pub(super) fn record(dir: &dyn Storage, item: &Activity) -> ai::Result<()> {
     let mut history = History::read(dir)?;
     if item.outcome == ai::Outcome::Unconfirmed {
         history.items.insert(0, item.clone());

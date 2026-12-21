@@ -86,11 +86,14 @@ fn commit(s: &mut State) -> Outcome {
     if s.demo {
         return Err("Return to your workspace to import.".into());
     }
+    let zone = s.zone.name().to_owned();
     let draft = s.source_draft.take().ok_or("Choose a file to review.")?;
     s.update(|d, _| {
         match draft {
             Draft::Calendar(rows) => {
-                d.events = rows;
+                d.events.retain(|e| e.source == "Google Calendar");
+                d.events.extend(rows);
+                d.calendar_zone = Some(zone);
                 d.covered_day = None;
             }
             Draft::Canvas(rows) => {

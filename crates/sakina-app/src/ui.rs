@@ -546,6 +546,10 @@ fn settings(s: &State, t: Theme) -> El {
             .child(t.button("refresh", "Reload local data", reload))
             .child(modules::settings(s, t))
             .child(upgrade::upgrade(s, t));
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            c = c.child(google::settings(s, t)).child(phone::settings(s, t));
+        }
     }
     c
 }

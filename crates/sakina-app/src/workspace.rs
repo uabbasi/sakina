@@ -29,6 +29,8 @@ pub struct Data {
     pub choices: Choices,
     pub events: Vec<Event>,
     // Availability is valid only for the local date the owner confirmed.
+    #[serde(default)]
+    pub calendar_zone: Option<String>,
     pub covered_day: Option<String>,
     pub light: bool,
     pub vault: Option<PathBuf>,
@@ -44,6 +46,7 @@ impl Default for Data {
             finance: Finance::default(),
             choices: Choices::default(),
             events: vec![],
+            calendar_zone: None,
             covered_day: None,
             light: false,
             vault: None,
@@ -328,6 +331,7 @@ impl State {
         if self.demo || self.blocked {
             return;
         }
+        crate::ui::modules::refresh(self);
         self.now = now();
         if let Err(e) = self.refresh() {
             self.notice = e;

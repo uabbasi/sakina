@@ -241,7 +241,9 @@ fn use_calendar(s: &mut State) -> Outcome {
     if s.day() != date {
         return Err("Read today’s calendar again.".into());
     }
+    let zone = s.zone.name().to_owned();
     s.update(|d, _| {
+        d.calendar_zone = Some(zone);
         d.events.retain(|e| e.source != "Google Calendar");
         d.events.extend(events);
         d.covered_day = None;
