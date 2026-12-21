@@ -1,0 +1,405 @@
+//! In-memory desktop Google OAuth. No token or client secret implements
+//! Serialize or Debug. No authorization endpoints are taken from a file.
+#![forbid(unsafe_code)]
+mod reads;
+use oauth2::{CsrfToken, PkceCodeChallenge, PkceCodeVerifier};
+pub use reads::{Event, Row};
+use serde::Deserialize;
+use std::{
+    collections::BTreeSet,
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    time::{Duration, Instant},
+};
+use url::{Url, form_urlencoded};
+
+pub type Result<T> = std::result::Result<T, String>;
+const CLIENT: &str = "Choose a JSON file for a Google Desktop app OAuth client.";
+const BAD: &str = "Invalid response from Google.";
+const DENIED: &str =
+    "Google did not grant the requested permission. Review access and connect again.";
+const OFFLINE: &str = "Unable to reach Google. Check the connection and try again.";
+const EXPIRED: &str = "Google session expired. Connect again.";
+const TOKEN: &str = "https://oauth2.googleapis.com/token";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    Calendar,
+    Gmail,
+    Drive,
+    Fitbit,
+    Tiller,
+}
+pub const SOURCES: [Source; 5] = [
+    Source::Calendar,
+    Source::Gmail,
+    Source::Drive,
+    Source::Fitbit,
+    Source::Tiller,
+];
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Calendar => "Google Calendar",
+            Self::Gmail => "Gmail",
+            Self::Drive => "Google Drive",
+            Self::Fitbit => "Fitbit",
+            Self::Tiller => "Tiller",
+        }
+    }
+    fn scope(self) -> &'static str {
+        match self {
+            Self::Calendar => "https://www.googleapis.com/auth/calendar.events.owned.readonly",
+            Self::Gmail => "https://www.googleapis.com/auth/gmail.metadata",
+            Self::Drive => "https://www.googleapis.com/auth/drive.metadata.readonly",
+            Self::Fitbit => {
+                "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly"
+            }
+            Self::Tiller => "https://www.googleapis.com/auth/spreadsheets.readonly",
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Client {
+    client_id: String,
+    client_secret: Option<String>,
+}
+
+pub struct Attempt {
+    client: Client,
+    listener: TcpListener,
+    state: CsrfToken,
+    verifier: PkceCodeVerifier,
+    redirect: String,
+    scopes: BTreeSet<Source>,
+    url: Url,
+}
+
+pub struct Grant {
+    access: String,
+    expires: Instant,
+    allowed: BTreeSet<Source>,
+}
+
+impl Client {
+    pub fn read(bytes: &[u8]) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Config {
+            installed: Client,
+        }
+        if bytes.len() > 65_536 {
+            return Err(CLIENT.into());
+        }
+        let config: Config = serde_json::from_slice(bytes).map_err(|_| CLIENT)?;
+        let c = config.installed;
+        let prefix = c
+            .client_id
+            .strip_suffix(".apps.googleusercontent.com")
+            .ok_or(CLIENT)?;
+        if c.client_id.len() > 512
+            || !identifier(prefix)
+            || c.client_secret.as_ref().is_some_and(|s| s.len() > 512)
+        {
+            return Err(CLIENT.into());
+        }
+        Ok(c)
+    }
+
+    /// A new random verifier, state and loopback port for every attempt.
+    /// Mobile clients must use their platform's sign-in SDK.
+    pub fn begin(&self, sources: &[Source]) -> Result<Attempt> {
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            return Err("Use desktop Google sign-in.".into());
+        }
+        if sources.is_empty() {
+            return Err("Select at least one source.".into());
+        }
+        let scopes: BTreeSet<_> = sources.iter().copied().collect();
+        let scope = scopes
+            .iter()
+            .map(|s| s.scope())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let state = CsrfToken::new_random_len(32);
+        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|_| "Unable to open local Google sign-in.")?;
+        listener.set_nonblocking(true).map_err(|_| OFFLINE)?;
+        let redirect = format!("http://{}/", listener.local_addr().map_err(|_| OFFLINE)?);
+        let mut url = Url::parse("https://accounts.google.com/o/oauth2/v2/auth").unwrap();
+        url.query_pairs_mut().extend_pairs([
+            ("client_id", self.client_id.as_str()),
+            ("redirect_uri", &redirect),
+            ("response_type", "code"),
+            ("scope", &scope),
+            ("state", state.secret()),
+            ("code_challenge_method", "S256"),
+            ("code_challenge", challenge.as_str()),
+            ("access_type", "online"),
+            ("prompt", "consent"),
+        ]);
+        Ok(Attempt {
+            client: self.clone(),
+            listener,
+            state,
+            verifier,
+            redirect,
+            scopes,
+            url,
+        })
+    }
+}
+
+fn identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || matches!(v, b'-' | b'_'))
+}
+
+impl Attempt {
+    pub fn browser(&self) -> &str {
+        self.url.as_str()
+    }
+    fn callback(&self, path: &str) -> Option<Result<String>> {
+        let parts = path.strip_prefix("/?")?;
+        if parts.contains('#') {
+            return None;
+        }
+        let pairs = form_urlencoded::parse(parts.as_bytes()).collect::<Vec<_>>();
+        let values = |key: &str| {
+            pairs
+                .iter()
+                .filter(|p| p.0 == key)
+                .map(|p| p.1.as_ref())
+                .collect::<Vec<_>>()
+        };
+        if values("state") != [self.state.secret().as_str()] {
+            return None;
+        }
+        if !values("error").is_empty() {
+            return Some(Err(DENIED.into()));
+        }
+        Some(match values("code").as_slice() {
+            [code] if !code.is_empty() => Ok((*code).to_owned()),
+            _ => Err(BAD.into()),
+        })
+    }
+
+    fn accept(&self, mut stream: TcpStream) -> Option<Result<String>> {
+        stream.set_nonblocking(false).ok()?;
+        stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+        stream
+            .set_write_timeout(Some(Duration::from_secs(1)))
+            .ok()?;
+        let mut request = String::new();
+        BufReader::new((&mut stream).take(8192))
+            .read_line(&mut request)
+            .ok()?;
+        let path = request
+            .trim_end()
+            .strip_prefix("GET ")?
+            .strip_suffix(" HTTP/1.1")?;
+        let result = self.callback(path)?;
+        let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Sakina to check the sign-in result.");
+        Some(result)
+    }
+
+    pub fn finish(self, active: impl Fn() -> bool) -> Result<Grant> {
+        let started = Instant::now();
+        while active() {
+            if started.elapsed() > Duration::from_secs(180) {
+                return Err("Google sign-in timed out.".into());
+            }
+            match self.listener.accept() {
+                Ok((stream, peer)) => {
+                    if peer.ip().is_loopback()
+                        && let Some(code) = self.accept(stream)
+                        && active()
+                    {
+                        return self.exchange(&code?);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(80))
+                }
+                Err(_) => return Err("Google sign-in listener closed.".into()),
+            }
+        }
+        Err("Google sign-in cancelled.".into())
+    }
+    fn exchange(&self, code: &str) -> Result<Grant> {
+        let mut form = vec![
+            ("client_id", self.client.client_id.as_str()),
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("code_verifier", self.verifier.secret()),
+            ("redirect_uri", &self.redirect),
+        ];
+        if let Some(secret) = &self.client.client_secret {
+            form.push(("client_secret", secret));
+        }
+        let response = agent().post(TOKEN).send_form(form).map_err(|_| OFFLINE)?;
+        let bytes = read(response, 65_536)?;
+        self.grant(&bytes)
+    }
+    fn grant(&self, bytes: &[u8]) -> Result<Grant> {
+        #[derive(Deserialize)]
+        struct Token {
+            access_token: String,
+            expires_in: u64,
+            scope: String,
+            token_type: String,
+        }
+        let t: Token = serde_json::from_slice(bytes).map_err(|_| BAD)?;
+        if !t.token_type.eq_ignore_ascii_case("Bearer")
+            || t.access_token.is_empty()
+            || !t.access_token.bytes().all(|v| v.is_ascii_graphic())
+            || t.expires_in <= 30
+        {
+            return Err(BAD.into());
+        }
+        let allowed: BTreeSet<_> = self
+            .scopes
+            .iter()
+            .copied()
+            .filter(|s| t.scope.split_whitespace().any(|p| p == s.scope()))
+            .collect();
+        if allowed.is_empty() {
+            return Err(DENIED.into());
+        }
+        let expires = Instant::now()
+            .checked_add(Duration::from_secs(t.expires_in - 30))
+            .ok_or(BAD)?;
+        Ok(Grant {
+            access: t.access_token,
+            allowed,
+            expires,
+        })
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(45)))
+        .build()
+        .new_agent()
+}
+
+fn read(mut response: ureq::http::Response<ureq::Body>, limit: u64) -> Result<Vec<u8>> {
+    let status = response.status().as_u16();
+    let data = response
+        .body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(|_| BAD)?;
+    match status {
+        200 => Ok(data),
+        401 => Err(EXPIRED.into()),
+        403 => {
+            let body = String::from_utf8_lossy(&data);
+            if body.contains("SERVICE_DISABLED") {
+                Err("Enable this service in the Google Cloud project, then retry.".into())
+            } else {
+                Err(DENIED.into())
+            }
+        }
+        429 | 500..=599 => Err("Google is temporarily unavailable. Try again later.".into()),
+        _ => Err(BAD.into()),
+    }
+}
+
+impl Grant {
+    pub fn authorized(&self, source: Source) -> bool {
+        self.allowed.contains(&source)
+    }
+    pub fn expired(&self) -> bool {
+        Instant::now() >= self.expires
+    }
+    pub fn revoke(&self) -> Result<()> {
+        let response = agent()
+            .post("https://oauth2.googleapis.com/revoke")
+            .send_form([("token", self.access.as_str())])
+            .map_err(|_| OFFLINE)?;
+        read(response, 65536).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn attempt() -> Attempt {
+        Client::read(br#"{"installed":{"client_id":"test.apps.googleusercontent.com"}}"#)
+            .unwrap()
+            .begin(&[Source::Gmail, Source::Tiller])
+            .unwrap()
+    }
+    #[test]
+    fn callbacks_require_exact_state_code_and_path() {
+        let a = attempt();
+        let state = a.state.secret();
+        for path in [
+            "/favicon.ico",
+            "/?state=wrong&code=a",
+            &format!("/?state={state}&state={state}&code=x"),
+            &format!("/other?state={state}&code=yes"),
+            &format!("http://example.org/?state={state}&code=x"),
+        ] {
+            assert!(a.callback(path).is_none());
+        }
+        for rest in ["error=access_denied", "code=", "code=A&code=B"] {
+            assert!(
+                a.callback(&format!("/?state={state}&{rest}"))
+                    .unwrap()
+                    .is_err()
+            );
+        }
+        assert_eq!(
+            a.callback(&format!("/?state={state}&code=abc%2Bxyz"))
+                .unwrap()
+                .unwrap(),
+            "abc+xyz"
+        );
+    }
+    #[test]
+    fn token_scopes_cannot_expand_the_requested_sources() {
+        let a = attempt();
+        let grant=a.grant(br#"{"access_token":"example","token_type":"Bearer","expires_in":3600,"scope":"https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.metadata.readonly"}"#).unwrap();
+        assert!(grant.authorized(Source::Tiller));
+        assert!(!grant.authorized(Source::Drive));
+        assert!(!grant.authorized(Source::Gmail));
+        assert!(grant.sheets().is_err());
+        assert!(grant.workbook("https://example.org").is_err());
+        assert!(grant.inbox().is_err());
+        assert!(a.grant(br#"{"access_token":"example","token_type":"Bearer","expires_in":3600,"scope":"other"}"#).is_err());
+    }
+    #[test]
+    fn loopback_ignores_stray_and_reports_valid_denial_without_network() {
+        let a = attempt();
+        let addr = a.listener.local_addr().unwrap();
+        let state = a.state.secret().clone();
+        let handle = std::thread::spawn(move || a.finish(|| true));
+        for code in ["wrong", &state] {
+            let mut client = TcpStream::connect(addr).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            write!(
+                client,
+                "GET /?state={code}&error=access_denied HTTP/1.1\r\nHost: {addr}\r\n\r\n"
+            )
+            .unwrap();
+            let mut line = String::new();
+            let _ = client.read_to_string(&mut line);
+            if code == state {
+                assert!(line.contains("Return to Sakina"));
+            }
+        }
+        assert_eq!(handle.join().unwrap().err().unwrap(), DENIED);
+    }
+}
