@@ -1926,11 +1926,14 @@ dependencies = [
 name = "sakina-app"
 version = "0.70.0-alpha.1"
 dependencies = [
+ "cap-fs-ext",
+ "cap-std",
  "chrono",
  "chrono-tz",
  "iana-time-zone",
  "image",
  "jni",
+ "libc",
  "rune",
  "sakina-android-transfer",
  "sakina-apple",

@@ -45,3 +45,8 @@ sakina-phone = {path="../sakina-phone", features=["client"]}
 
 [target.'cfg(target_os="android")'.dependencies]
 jni = "0.21.1"
+
+[target.'cfg(unix)'.dependencies]
+cap-std = "4"
+cap-fs-ext = "4"
+libc = "0.2"

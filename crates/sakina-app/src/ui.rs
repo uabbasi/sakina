@@ -650,12 +650,15 @@ fn settings(s: &State, t: Theme) -> El {
         .child(t.small(format!("Time zone  ·  {}", s.zone)));
     if !s.demo {
         c = c
+            .child(upgrade::upgrade(s, t))
             .child(
                 t.card()
                     .child(t.heading("Notes folder"))
                     .child(t.small(match &s.data.vault {
                         Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
-                        None if s.data.android_import.is_some() => "Imported app folder".into(),
+                        None if s.data.android_import.is_some() || s.data.apple_notes.is_some() => {
+                            "Imported app folder".into()
+                        }
                         None => "App folder · Notes".into(),
                     }))
                     .child(t.small(
@@ -677,7 +680,7 @@ fn settings(s: &State, t: Theme) -> El {
                     }))
                     .child(t.button(
                         "default-folder",
-                        if s.data.android_import.is_some() {
+                        if s.data.android_import.is_some() || s.data.apple_notes.is_some() {
                             "Use imported folder"
                         } else {
                             "Use app folder"
@@ -688,7 +691,6 @@ fn settings(s: &State, t: Theme) -> El {
             .child(t.button("refresh", "Reload local data", reload))
             .child(today_settings(s, t))
             .child(modules::settings(s, t))
-            .child(upgrade::upgrade(s, t))
             .child(backup::settings(s, t));
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {

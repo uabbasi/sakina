@@ -2,6 +2,8 @@ use super::transfer::Preview;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use rune::{TextEdit, dirs::AppDirs};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+use sakina_apple::bookmark::{self, Bookmark, VaultScope};
 use sakina_daybook::Journal;
 use sakina_finance::Finance;
 use sakina_planner::{self as planner, Choices, Event, Note, Plan, Policy, Task};
@@ -48,6 +50,11 @@ pub struct Data {
     pub timer_notifications: bool,
     pub light: bool,
     pub vault: Option<PathBuf>,
+    #[serde(default)]
+    pub apple_notes: Option<String>,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[serde(default)]
+    vault_bookmark: Option<Bookmark>,
 }
 impl Default for Data {
     fn default() -> Self {
@@ -71,6 +78,9 @@ impl Default for Data {
             timer_notifications: false,
             light: false,
             vault: None,
+            apple_notes: None,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            vault_bookmark: None,
         }
     }
 }
@@ -139,6 +149,8 @@ pub struct State {
     pub history: Arc<dyn Storage>,
     resume: Option<Arc<dyn Storage>>,
     vault_io: Option<Box<dyn Vault>>,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    vault_scope: Option<VaultScope>,
     pub(crate) raw: Option<Vec<u8>>,
     pub task_bytes: Option<Vec<u8>>,
     pub blocked: bool,
@@ -188,6 +200,8 @@ impl State {
             history: Arc::new(Memory::default()),
             resume: None,
             vault_io: None,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            vault_scope: None,
             source_draft: None,
             raw: None,
             task_bytes: None,
@@ -293,7 +307,7 @@ impl State {
         }
         Self::open(root)
     }
-    fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
+    pub(crate) fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
         let mut s = Self::empty(root.into());
         s.storage = storage;
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
@@ -338,6 +352,13 @@ impl State {
             .clone()
             .or_else(|| {
                 self.data
+                    .apple_notes
+                    .as_deref()
+                    .and_then(crate::ui::upgrade::apple_folder_name)
+                    .map(|name| self.root.join(name))
+            })
+            .or_else(|| {
+                self.data
                     .android_import
                     .as_ref()
                     .and_then(|p| p.folder_name())
@@ -379,6 +400,18 @@ impl State {
         Ok(())
     }
     fn load_vault(&mut self) -> Outcome {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if self.data.vault.is_some() && self.vault_scope.is_none() {
+            let grant = self
+                .data
+                .vault_bookmark
+                .as_ref()
+                .ok_or("Choose this folder again to grant access.")?;
+            let scope = bookmark::resolve(grant)?;
+            self.data.vault = Some(scope.path().to_owned());
+            self.data.vault_bookmark = Some(scope.bookmark().clone());
+            self.vault_scope = Some(scope);
+        }
         let dir: Box<dyn Vault> = Box::new(Folder::open(&self.vault()).map_err(message)?);
         let bytes = dir.tasks().map_err(message)?;
         let tasks = planner::parse_tasks(
@@ -406,7 +439,15 @@ impl State {
             return Err("Leave the example day to select a folder.".into());
         }
         let mut next = Self::empty(self.root.clone());
-        next.data.vault = path.clone();
+        next.data.vault = path;
+        next.data.apple_notes = self.data.apple_notes.clone();
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let Some(folder) = &next.data.vault {
+            let scope = bookmark::prepare(folder)?;
+            next.data.vault = Some(scope.path().to_owned());
+            next.data.vault_bookmark = Some(scope.bookmark().clone());
+            next.vault_scope = Some(scope);
+        }
         next.data.android_import = self.data.android_import.clone();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
@@ -415,7 +456,11 @@ impl State {
         }
         next.load_vault()?;
         self.update(|d, _| {
-            d.vault = path;
+            d.vault = next.data.vault;
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                d.vault_bookmark = next.data.vault_bookmark;
+            }
             d.choices = Choices::default();
             Ok(())
         })?;
@@ -423,6 +468,10 @@ impl State {
         self.notes = next.notes;
         self.task_bytes = next.task_bytes;
         self.vault_io = next.vault_io;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            self.vault_scope = next.vault_scope;
+        }
         self.assistant = Default::default();
         self.backup = Default::default();
         self.selected = None;
@@ -687,6 +736,28 @@ impl Storage for PrivateHistory {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn apple_vault_requires_the_saved_grant_on_reload() {
+        let root = tempfile::tempdir().unwrap();
+        let notes = tempfile::tempdir().unwrap();
+        std::fs::write(notes.path().join("Private.md"), "first").unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.switch_folder(Some(notes.path().to_owned())).unwrap();
+        s.reload().unwrap();
+        assert_eq!(s.notes[0].body, "first");
+        s.update(|d, _| {
+            d.vault_bookmark = None;
+            Ok(())
+        })
+        .unwrap();
+        s.reload().unwrap();
+        assert!(!s.vault_ready());
+        assert!(s.notes.is_empty());
+        s.switch_folder(None).unwrap();
+        assert!(s.vault_ready());
+        assert!(s.data.vault_bookmark.is_none());
+    }
     #[test]
     fn retry_reopens_durable_storage_and_never_authorizes_a_memory_fallback() {
         let root = tempfile::tempdir().unwrap();
