@@ -276,3 +276,55 @@ fn month_end_sorting_and_missing_flows() {
         );
     }
 }
+#[test]
+fn atlas_sample_matches_months_buckets_flows_and_holdings() {
+    use sakina_finance::{Rank, example};
+    let f = example();
+    assert_eq!(f.months().len(), 3);
+    assert_eq!(f.months()[2].expense.cents(), 241000);
+    assert_eq!(f.net_worth()[2].net.cents(), 18309000);
+    let all = f.atlas("Example brokerage", None, &[]);
+    assert_eq!(all.len(), 410);
+    assert_eq!(all[0].date, "2025-10-07");
+    let last = all.last().unwrap();
+    assert_eq!(last.total.cents(), 18462000);
+    assert_eq!(last.buckets.len(), 3);
+    let subset = f.atlas(
+        "Example brokerage",
+        Some(3),
+        &["Growth".into(), "US equities".into()],
+    );
+    let start = &subset[0];
+    assert_eq!(start.date, "2026-08-20");
+    let end = subset.last().unwrap();
+    assert_eq!(end.holdings.len(), 2);
+    for field in [Rank::Dollars, Rank::Percent, Rank::Market] {
+        let changes = end.rank(start, field);
+        assert_eq!(changes.len(), 2);
+        let broad = changes.iter().find(|v| v.symbol == "BROAD").unwrap();
+        assert_eq!(broad.moved.unwrap().cents(), 190000);
+        assert_eq!(broad.market.unwrap(), broad.change - broad.moved.unwrap());
+    }
+}
+
+#[test]
+fn ranked_changes_filter_unreported_market_and_zero_opening() {
+    use sakina_finance::Rank;
+    let mut book = Finance::default();
+    load(
+        &mut book,
+        Positions,
+        "Date,Account,Symbol,Value,Cumulative Net Flows\n2026-01-01,X,A,1,\n2026-01-01,X,B,40,0\n2026-01-01,X,C,0,0\n2026-02-01,X,A,8,\n2026-02-01,X,B,20,1\n2026-02-01,X,C,1,1",
+    );
+    let range = book.atlas("X", None, &[]);
+    let rank = |key| {
+        range[1]
+            .rank(&range[0], key)
+            .into_iter()
+            .map(|v| v.symbol)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rank(Rank::Dollars), ["B", "A", "C"]);
+    assert_eq!(rank(Rank::Percent), ["A", "B"]);
+    assert_eq!(rank(Rank::Market), ["B", "C"]);
+}

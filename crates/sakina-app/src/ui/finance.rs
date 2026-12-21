@@ -1,30 +1,244 @@
 use super::*;
-use sakina_finance::{Finance, Import, Kind};
+pub(crate) use sakina_finance::example;
+use sakina_finance::{Bucket, Finance, Kind, Money, Rank, Snapshot, Sort, transactions_csv};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
-pub(crate) fn example() -> Finance {
-    let mut f = Finance::default();
-    for (kind, csv) in [
-        (
-            Kind::Transactions,
-            "Date,Payee,Amount,Category,Account\n2026-11-21,Market,-36.75,Groceries,Cash\n2026-11-12,Studio,805.00,Income,Checking\n2026-11-17,Books,-49.99,Study,Cash",
-        ),
-        (
-            Kind::Positions,
-            "Date,Account,Ticker,Name,Value,Group,Class,Cost Basis\n2026-10-31,Example,LAKE,Lake Fund,1200,Stocks,Equity,910\n2026-10-31,Example,BAY,Bay Notes,800,Bonds,Fixed,790\n2026-11-21,Example,LAKE,Lake Fund,1240,Stocks,Equity,910\n2026-11-21,Example,BAY,Bay Notes,810,Bonds,Fixed,790",
-        ),
-    ] {
-        f.apply(Import::parse(kind, csv.as_bytes(), None).expect("valid example"));
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+enum Lens {
+    #[default]
+    History,
+    Map,
+    Ledger,
+}
+#[derive(Default)]
+pub(crate) struct View {
+    lens: Lens,
+    months: Option<u32>,
+    holding: Option<String>,
+    rank: Rank,
+    sort: Option<Sort>,
+    ascending: bool,
+    balance_date: Option<String>,
+    category: Option<String>,
+    extra: usize,
+    playing: Option<(Instant, usize)>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    tiller: bool,
+}
+const INTERVAL: Duration = Duration::from_millis(160);
+pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let Some((due, last)) = s.finance_view.playing else {
+        return false;
+    };
+    if s.page != Page::Finance || s.preview.is_some() || s.blocked {
+        s.finance_view.playing = None;
+        return false;
     }
-    f
+    let now = Instant::now();
+    if now < due {
+        tx.wake_after(due - now);
+        return false;
+    }
+    let next = (s.selected.unwrap_or(0) + 1).min(last);
+    s.selected = Some(next);
+    s.finance_view.playing = (next < last).then_some((now + INTERVAL, last));
+    if next < last {
+        tx.wake_after(INTERVAL)
+    }
+    true
+}
+fn tabs() -> El {
+    row().w_full().scroll_x().gap(6.)
+}
+fn mark(label: impl AsRef<str>, active: bool) -> String {
+    format!("{}{}", if active { "✓ " } else { "" }, label.as_ref())
+}
+fn inspect(s: &mut State, bucket: &str) {
+    if s.drill.len() < 2 {
+        s.drill.push(bucket.to_owned());
+        s.finance_view.holding = None
+    } else {
+        s.finance_view.holding = Some(bucket.into())
+    }
+    s.finance_view.playing = None;
+}
+fn color(i: usize) -> Color {
+    Color::srgb([0x287b71, 0x375a7f, 0x9a6035, 0x725291, 0x7a6732, 0x934e5a][i % 6])
 }
 
-fn portfolio(s: &State, t: Theme) -> El {
-    let f = &s.data.finance;
+// Recursively split close to half the value along the longer side.
+// Exact values and accessible controls are repeated below tiny tiles.
+fn tiles(buckets: &[&Bucket], width: f32, height: f32, offset: usize) -> El {
+    let Some(first) = buckets.first() else {
+        return el();
+    };
+    if buckets.len() == 1 {
+        let name = first.name.clone();
+        let mut item = col()
+            .key(format!("tile-{offset}"))
+            .role("button")
+            .focusable(true)
+            .label(format!("{} · {}", name, first.value))
+            .w(width)
+            .h(height)
+            .center()
+            .fill(color(offset))
+            .border(1., Color::srgb(0xffffff))
+            .on_press(move |s: &mut State, _: &mut Tx| inspect(s, &name));
+        if width > 32. && height > 24. {
+            let label = first
+                .name
+                .chars()
+                .take(((width - 8.) / 8.) as usize)
+                .collect::<String>();
+            item = item.child(labelled(label, 12., 600., Color::srgb(0xffffff)));
+        }
+        return item;
+    }
+    let total = buckets.iter().map(|b| b.value.cents()).sum::<i128>();
+    let mut split = 1;
+    let mut left = first.value.cents();
+    for b in &buckets[1..buckets.len() - 1] {
+        let next = left + b.value.cents();
+        if (total - 2 * left).abs() <= (total - 2 * next).abs() {
+            break;
+        }
+        left = next;
+        split += 1;
+    }
+    let (a, b) = buckets.split_at(split);
+    let fraction = left as f32 / total as f32;
+    if width >= height {
+        let x = width * fraction;
+        row()
+            .w(width)
+            .h(height)
+            .child(tiles(a, x, height, offset))
+            .child(tiles(b, width - x, height, offset + split))
+    } else {
+        let y = height * fraction;
+        col()
+            .w(width)
+            .h(height)
+            .child(tiles(a, width, y, offset))
+            .child(tiles(b, width, height - y, offset + split))
+    }
+}
+fn history(t: Theme, days: &[Snapshot], rank: Rank) -> El {
+    let mut c = col().w_full().gap(10.);
+    if days.len() < 2 {
+        return c.child(t.small("Import another snapshot for this account to compare dates."));
+    }
+    let max = days
+        .iter()
+        .map(|r| r.total.cents())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let labels = days
+        .iter()
+        .flat_map(|d| d.buckets.iter().map(|b| &b.name))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let count = days.len().min(32);
+    let mut strip = row().gap(1.);
+    for i in 0..count {
+        let index = i * (days.len() - 1) / (count - 1);
+        let day = &days[index];
+        let width = 248. / count as f32 - 1.;
+        let mut bar = col()
+            .w(width)
+            .h(114.)
+            .key(format!("bar-{i}"))
+            .label(format!("{} · {}", day.date, day.total))
+            .role("button")
+            .focusable(true)
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                s.selected = Some(index);
+                s.finance_view.lens = Lens::Map;
+            });
+        bar = bar.child(
+            el().w(width)
+                .h(114. * (max - day.total.cents()) as f32 / max as f32),
+        );
+        for b in &day.buckets {
+            let k = labels.binary_search(&&b.name).unwrap_or(0);
+            bar = bar.child(
+                el().w(width)
+                    .h(114. * b.value.cents() as f32 / max as f32)
+                    .fill(color(k)),
+            );
+        }
+        strip = strip.child(bar);
+    }
+    c = c.child(strip).child(t.small(format!(
+        "{count} of {} snapshots. Select a bar to inspect that date.",
+        days.len()
+    )));
+    for (i, label) in labels.iter().enumerate().take(12) {
+        c = c.child(
+            row()
+                .gap(8.)
+                .child(el().w(12.).h(12.).fill(color(i)))
+                .child(t.small(*label)),
+        );
+    }
+    c = c.child(t.heading("Largest holding moves"));
+    let mut filters = tabs();
+    for (field, label) in [
+        (Rank::Dollars, "Dollars"),
+        (Rank::Percent, "Percent"),
+        (Rank::Market, "Market movement"),
+    ] {
+        filters = filters.child(t.button(
+            format!("rank-{field:?}"),
+            mark(label, field == rank),
+            move |s| {
+                s.finance_view.rank = field;
+                Ok(())
+            },
+        ));
+    }
+    c = c.child(filters).child(t.small(if rank == Rank::Market {
+        "Value change less net flows reported on both dates."
+    } else {
+        "Value changes include deposits and withdrawals. Both dates must report the holding."
+    }));
+    let changes = days[days.len() - 1].rank(&days[0], rank);
+    if changes.is_empty() {
+        c = c.child(t.small("No comparable records in this window."))
+    }
+    for (i, change) in changes.into_iter().take(10).enumerate() {
+        let value = match rank {
+            Rank::Dollars => change.change.to_string(),
+            Rank::Percent => format!(
+                "{:.1}%",
+                change.change_fraction().unwrap_or_default() * 100.
+            ),
+            Rank::Market => change.market.unwrap_or_default().to_string(),
+        };
+        c = c.child(t.button(
+            format!("move-{i}"),
+            format!("{} · {value}", change.name),
+            move |s| {
+                s.finance_view.holding = Some(change.symbol.clone());
+                Ok(())
+            },
+        ));
+    }
+    c
+}
+fn portfolio(s: &State, t: Theme, f: &Finance) -> El {
+    let view = &s.finance_view;
     let accounts = f
         .positions
         .iter()
         .map(|p| &p.account)
-        .collect::<std::collections::BTreeSet<_>>();
+        .collect::<BTreeSet<_>>();
     let mut c = t
         .card()
         .key("portfolio")
@@ -37,172 +251,516 @@ fn portfolio(s: &State, t: Theme) -> El {
     } else {
         *first
     };
-    let mut tabs = row().w_full().scroll_x().gap(6.);
+    let mut account_tabs = tabs();
     for (i, a) in accounts.iter().enumerate() {
         let account = (*a).clone();
-        tabs = tabs.child(t.button(format!("account-{i}"), *a, move |s| {
-            s.account = account.clone();
-            s.drill.clear();
-            s.selected = None;
+        account_tabs = account_tabs.child(t.button(
+            format!("account-{i}"),
+            mark(a, *a == current),
+            move |s| {
+                s.account = account.clone();
+                s.drill.clear();
+                s.selected = None;
+                s.finance_view.holding = None;
+                s.finance_view.playing = None;
+                Ok(())
+            },
+        ));
+    }
+    let mut windows = tabs();
+    for (length, label) in [
+        (Some(1), "1M"),
+        (Some(3), "3M"),
+        (Some(12), "1Y"),
+        (None, "All dates"),
+    ] {
+        windows = windows.child(t.button(
+            format!("range-{label}"),
+            mark(label, length == view.months),
+            move |s| {
+                s.finance_view.months = length;
+                s.selected = None;
+                s.finance_view.playing = None;
+                Ok(())
+            },
+        ));
+    }
+    let mut lenses = tabs();
+    for (lens, label) in [
+        (Lens::History, "Over time"),
+        (Lens::Map, "Map"),
+        (Lens::Ledger, "Ledger"),
+    ] {
+        lenses = lenses.child(t.button(
+            format!("lens-{lens:?}"),
+            mark(label, lens == view.lens),
+            move |s| {
+                s.finance_view.lens = lens;
+                s.finance_view.playing = None;
+                s.selected = None;
+                Ok(())
+            },
+        ));
+    }
+    let mut crumbs = tabs().child(t.button("root-bucket", "All holdings", |s| {
+        s.drill.clear();
+        s.finance_view.holding = None;
+        Ok(())
+    }));
+    for (i, part) in s.drill.iter().enumerate() {
+        crumbs = crumbs.child(t.button(format!("crumb-{i}"), part, move |s| {
+            s.drill.truncate(i + 1);
+            s.finance_view.holding = None;
             Ok(())
         }));
     }
-    c = c.child(tabs);
-    let timeline = f.atlas(current, None, &s.drill);
-    if timeline.is_empty() {
-        return c;
-    }
-    let index = s
-        .selected
-        .unwrap_or(timeline.len() - 1)
-        .min(timeline.len() - 1);
-    let snap = &timeline[index];
     c = c
-        .child(t.small(format!("{}   /   {}", current, snap.date)))
-        .child(labelled(snap.total.to_string(), 28., 600., t.ink));
-    if timeline.len() > 1 {
-        let mut dates = row().w_full().scroll_x().gap(6.);
-        for (i, day) in timeline.iter().enumerate() {
-            dates = dates.child(t.button(format!("date-{i}"), &day.date, move |s| {
-                s.selected = Some(i);
-                Ok(())
-            }));
+        .child(account_tabs)
+        .child(windows)
+        .child(lenses)
+        .child(crumbs);
+    let mut days = f.atlas(current, view.months, &s.drill);
+    let last = days.len() - 1;
+    let index = s.selected.unwrap_or(last).min(last);
+    if view.lens == Lens::Ledger {
+        days[index].sort(view.sort.unwrap_or(Sort::Value), !view.ascending);
+    }
+    let snap = &days[index];
+    c = c
+        .child(t.small(format!(
+            "{} through {} · {} snapshots",
+            days[0].date,
+            days[last].date,
+            days.len()
+        )))
+        .child(labelled(snap.total.to_string(), 28., 600., t.ink))
+        .child(t.small(format!("Market value · {}", snap.date)));
+    if view.lens == Lens::History {
+        c = c.child(history(t, &days, view.rank));
+    } else if last > 0 {
+        let mut dates = tabs();
+        for (i, day) in days.iter().enumerate() {
+            dates =
+                dates.child(
+                    t.button(format!("date-{i}"), mark(&day.date, index == i), move |s| {
+                        s.selected = Some(i);
+                        s.finance_view.playing = None;
+                        Ok(())
+                    }),
+                );
         }
         c = c.child(dates);
-    }
-    if !s.drill.is_empty() {
-        c = c.child(
-            t.button("up", format!("Back from {}", s.drill.join(" / ")), |s| {
-                s.drill.pop();
-                Ok(())
-            }),
-        );
-    }
-    let max = snap
-        .buckets
-        .iter()
-        .map(|b| b.value.cents().unsigned_abs())
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    for (i, b) in snap.buckets.iter().enumerate() {
-        let name = b.name.clone();
-        let tag = format!("{}   ·   {}", b.name, b.value);
-        let label = if s.drill.len() < 2 {
-            t.button(format!("bucket-{i}"), tag, move |s| {
-                s.drill.push(name.clone());
-                Ok(())
-            })
-        } else {
-            t.body(tag)
-        };
-        c = c.child(label).child(
-            el().w(212. * b.value.cents().unsigned_abs() as f32 / max as f32)
-                .h(5.)
-                .fill(t.accent)
-                .radius(3.),
-        );
-    }
-    c = c.child(t.heading("Holdings"));
-    for p in &snap.holdings {
-        c = c.child(t.body(format!("{}   ·   {}   ·   {}", p.symbol, p.name, p.value)));
-        if let Some(b) = p.basis {
-            c = c.child(t.small(format!("Cost basis   {b}")));
-        }
-        for lot in f.open_lots(p) {
-            c = c.child(t.small(format!(
-                "{}   ·   {} shares   ·   {}",
-                lot.acquired, lot.quantity, lot.basis
-            )));
-        }
-    }
-    if index > 0 {
-        c = c.child(t.heading("Change since first snapshot"));
-        for change in snap.changes_since(&timeline[0]) {
-            let market = change
-                .market
-                .map_or_else(|| "Flow data unavailable".into(), |v| format!("Market {v}"));
-            c = c.child(t.small(format!(
-                "{}    {}    {market}",
-                change.symbol, change.change
-            )));
-        }
-    }
-    c
-}
-pub(super) fn overview(s: &State, t: Theme) -> El {
-    let f = &s.data.finance;
-    let mut c = col().gap(14.).w_full().child(t.heading("Finance"));
-    let mut net = t.card().child(t.heading("Net worth"));
-    if f.balances.is_empty() {
-        net = net.child(t.small("Import dated balances for a net worth history."));
-    }
-    for row in f.net_worth().iter().rev() {
-        net = net
-            .child(t.body(format!("{}    {}", row.date, row.net)))
-            .child(t.small(format!(
-                "Assets {}   ·   Liabilities {}",
-                row.assets, row.liabilities
-            )));
-    }
-    if !f.positions.is_empty() {
-        c = c.child(portfolio(s, t));
-    }
-    c = c.child(net);
-    if !f.transactions.is_empty() {
-        let mut ledger = t
-            .card()
-            .child(t.heading("Spending"))
-            .child(t.input(s, "Search transactions"));
-        let mut tabs = row()
-            .scroll_x()
-            .w_full()
-            .gap(6.)
-            .child(t.button("all", "All", |s| {
-                s.month = None;
-                Ok(())
-            }));
-        for (i, m) in f.months().into_iter().rev().enumerate() {
-            let month = m.date;
-            tabs = tabs.child(t.button(
-                format!("month-{i}"),
-                format!("{}   {}", month, m.expense),
-                move |s| {
-                    s.month = Some(month.clone());
+        if view.lens == Lens::Map {
+            c = c.child(t.action(
+                "play",
+                if view.playing.is_some() {
+                    "Pause"
+                } else {
+                    "Play"
+                },
+                move |s, tx| {
+                    if s.finance_view.playing.take().is_none() {
+                        if index == last {
+                            s.selected = Some(0)
+                        }
+                        s.finance_view.playing = Some((Instant::now() + INTERVAL, last));
+                        tx.wake_after(INTERVAL);
+                    }
                     Ok(())
                 },
             ));
         }
-        ledger = ledger.child(tabs);
-        for b in f.categories(s.month.as_deref()) {
-            ledger = ledger.child(t.small(format!("{}   {}", b.name, b.value)));
+    }
+    if view.lens == Lens::Map {
+        let positive = snap
+            .buckets
+            .iter()
+            .filter(|b| b.value > Money::ZERO)
+            .collect::<Vec<_>>();
+        if !positive.is_empty() {
+            c = c
+                .child(t.small("Area shows market value. Select a tile to explore."))
+                .child(tiles(&positive, 244., 180., 0))
         }
-        ledger = ledger.child(t.heading("Transactions"));
-        for tx in f.ledger(s.month.as_deref(), None, &s.input.text) {
-            ledger = ledger
-                .child(t.body(format!("{}   {}", tx.description, tx.amount)))
-                .child(t.small(format!("{}    {}    {}", tx.date, tx.account, tx.category)));
+    }
+    if view.lens == Lens::Ledger {
+        let mut sorts = tabs();
+        for field in [Sort::Value, Sort::Basis, Sort::Holding] {
+            sorts = sorts.child(t.button(
+                format!("sort-{field:?}"),
+                mark(
+                    format!("{field:?}"),
+                    view.sort.unwrap_or(Sort::Value) == field,
+                ),
+                move |s| {
+                    s.finance_view.sort = Some(field);
+                    Ok(())
+                },
+            ));
         }
-        c = c.child(ledger);
+        c = c.child(sorts.child(t.button(
+            "direction",
+            if view.ascending {
+                "Ascending"
+            } else {
+                "Descending"
+            },
+            |s| {
+                s.finance_view.ascending = !s.finance_view.ascending;
+                Ok(())
+            },
+        )));
+        for (i, p) in snap.holdings.iter().enumerate() {
+            let symbol = p.symbol.clone();
+            c = c
+                .child(t.button(
+                    format!("holding-{i}"),
+                    format!("{} · {}", p.name, p.value),
+                    move |s| {
+                        s.finance_view.holding = Some(symbol.clone());
+                        Ok(())
+                    },
+                ))
+                .child(t.small(format!("{} · {}", p.symbol, p.asset_class)));
+        }
+    } else {
+        for (i, b) in snap.buckets.iter().enumerate() {
+            let name = b.name.clone();
+            c = c.child(t.button(
+                format!("bucket-{i}"),
+                format!("{} · {}", name, b.value),
+                move |s| {
+                    inspect(s, &name);
+                    Ok(())
+                },
+            ));
+        }
+    }
+    if let Some(p) = snap
+        .holdings
+        .iter()
+        .find(|p| Some(&p.symbol) == view.holding.as_ref())
+    {
+        c = c
+            .child(t.heading("Holding details"))
+            .child(t.body(format!("{} · {}", p.name, p.value)))
+            .child(t.small(format!(
+                "{} · {} · {} · {}",
+                p.account, p.group, p.asset_class, p.date
+            )));
+        if let Some(shares) = &p.quantity {
+            c = c.child(t.body(format!("{shares} shares")))
+        }
+        if let Some(basis) = p.basis {
+            c = c.child(t.body(format!(
+                "Basis {basis} · Unrealized gain or loss {}",
+                p.value - basis
+            )))
+        } else {
+            c = c.child(t.small("Cost basis unavailable."))
+        }
+        for lot in f.open_lots(p) {
+            c = c.child(t.small(format!(
+                "Acquired {} · {} shares · {} basis",
+                lot.acquired, lot.quantity, lot.basis
+            )));
+        }
+        if let Some(change) = snap
+            .changes_since(&days[0])
+            .iter()
+            .find(|v| v.symbol == p.symbol)
+        {
+            c = c.child(t.body(format!("Change since {} · {}", days[0].date, change.change)));
+            if let (Some(moved), Some(market)) = (change.moved, change.market) {
+                c = c.child(t.body(format!(
+                    "Net money moved {moved} · Market movement {market}"
+                )))
+            } else {
+                c = c.child(t.small("Market movement requires cumulative flows on both dates."))
+            }
+        }
+        if s.demo {
+            c = c.child(t.heading("Trades on record"));
+            if let Some(buy) = f.positions.iter().find(|r| {
+                r.symbol == p.symbol
+                    && r.date <= p.date
+                    && r.net_flows.is_some_and(|v| v > Money::ZERO)
+            }) {
+                let cost = buy.net_flows.unwrap_or_default();
+                c = c.child(t.body(format!("{} · Buy · {cost} at $100 per share", buy.date)))
+            } else {
+                c = c.child(t.small("No earlier trades in this example."))
+            }
+        }
+    }
+    c
+}
+fn balances(s: &State, t: Theme, f: &Finance) -> El {
+    let points = f.net_worth();
+    let mut c = t.card().child(t.heading("Net worth"));
+    let Some(point) = points
+        .iter()
+        .find(|v| Some(&v.date) == s.finance_view.balance_date.as_ref())
+        .or_else(|| points.last())
+    else {
+        return c.child(t.small("Import dated balances for a net worth history."));
+    };
+    c = c
+        .child(labelled(point.net.to_string(), 26., 600., t.ink))
+        .child(t.small(format!(
+            "{} · Assets {} · Liabilities {}",
+            point.date, point.assets, point.liabilities
+        )))
+        .child(t.heading("Balance history"));
+    let mut dates = tabs();
+    for (i, row) in points.iter().enumerate().rev() {
+        let date = row.date.clone();
+        dates = dates.child(t.button(
+            format!("balance-{i}"),
+            mark(
+                format!("{} · {}", row.date, row.net),
+                row.date == point.date,
+            ),
+            move |s| {
+                s.finance_view.balance_date = Some(date.clone());
+                Ok(())
+            },
+        ));
+    }
+    c=c.child(dates).child(t.small("Every account contributes its last reported balance through this date. Brokerage holdings appear separately."));
+    for item in f.accounts(&point.date) {
+        c = c
+            .child(t.body(format!("{} · {}", item.account, item.balance)))
+            .child(t.small(format!("{} · {}", item.account_class, item.date)));
+    }
+    c
+}
+fn selected<'a>(s: &State, f: &'a Finance) -> Vec<&'a sakina_finance::Transaction> {
+    let month = s
+        .month
+        .as_deref()
+        .filter(|m| f.transactions.iter().any(|t| t.date.starts_with(m)));
+    let category = s
+        .finance_view
+        .category
+        .as_deref()
+        .filter(|key| f.categories(month).iter().any(|b| b.name == *key));
+    f.ledger(month, category, s.input.text.trim())
+}
+fn spending(s: &State, t: Theme, f: &Finance) -> El {
+    let mut c = t.card().child(t.heading("Cash flow"));
+    if f.transactions.is_empty() {
+        return c
+            .child(t.small("Import a statement to see monthly income, spending and transactions."));
+    }
+    let months = f.months();
+    let month = s
+        .month
+        .as_deref()
+        .filter(|date| months.iter().any(|m| m.date == *date));
+    let mut periods = tabs().child(t.button("all", mark("All", month.is_none()), |s| {
+        s.month = None;
+        s.finance_view.category = None;
+        s.finance_view.extra = 0;
+        Ok(())
+    }));
+    for (i, m) in months.iter().enumerate().rev() {
+        let date = m.date.clone();
+        periods = periods.child(t.button(
+            format!("month-{i}"),
+            mark(&date, Some(date.as_str()) == month),
+            move |s| {
+                s.month = Some(date.clone());
+                s.finance_view.category = None;
+                s.finance_view.extra = 0;
+                Ok(())
+            },
+        ));
+    }
+    let (income, spent) = months
+        .iter()
+        .filter(|m| month.is_none_or(|d| m.date == d))
+        .fold((Money::ZERO, Money::ZERO), |(i, e), m| {
+            (i + m.income, e + m.expense)
+        });
+    c = c
+        .child(periods)
+        .child(t.body(format!("Income {income} · Spending {spent}")))
+        .child(t.heading(format!("Net cash flow  {}", income - spent)))
+        .child(t.heading("Spending by category"));
+    for (i, b) in f.categories(month).into_iter().enumerate() {
+        let active = s.finance_view.category.as_ref() == Some(&b.name);
+        c = c.child(t.button(
+            format!("cat-{i}"),
+            mark(format!("{} · {}", b.name, b.value), active),
+            move |s| {
+                s.finance_view.category = (!active).then(|| b.name.clone());
+                s.finance_view.extra = 0;
+                Ok(())
+            },
+        ));
+    }
+    if s.finance_view.category.is_some() {
+        c = c.child(t.button("all-categories", "All categories", |s| {
+            s.finance_view.category = None;
+            s.finance_view.extra = 0;
+            Ok(())
+        }));
+    }
+    let rows = selected(s, f);
+    c = c
+        .child(t.heading(format!("Transactions · {}", rows.len())))
+        .child(t.input(s, "Search description, account or category"));
+    let limit = 30 + s.finance_view.extra;
+    for item in rows.iter().take(limit) {
+        c = c
+            .child(t.body(format!("{} · {}", item.description, item.amount)))
+            .child(
+                t.small(
+                    [&item.date, &item.account, &item.category, &item.kind]
+                        .into_iter()
+                        .filter(|v| !v.is_empty())
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                ),
+            );
+    }
+    if rows.len() > limit {
+        c = c.child(t.button("ledger-more", "Show more transactions", |s| {
+            s.finance_view.extra += 50;
+            Ok(())
+        }));
+    }
+    if !s.demo && !rows.is_empty() {
+        c = c.child(
+            t.action("export-ledger", "Export filtered transactions", |s, tx| {
+                let bytes = transactions_csv(selected(s, book(s))).into_bytes();
+                tx.pick_save_file(
+                    FileDialogOptions {
+                        file_name: Some("Sakina transactions.csv".into()),
+                        ..Default::default()
+                    },
+                    move |s: &mut State, result, _| {
+                        s.notice = match result {
+                            Ok(Some(file)) => file
+                                .write_bytes(&bytes)
+                                .map_or_else(message, |_| "Saved filtered transactions.".into()),
+                            Ok(None) => String::new(),
+                            Err(e) => message(e),
+                        }
+                    },
+                );
+                Ok(())
+            }),
+        );
+    }
+    c
+}
+fn book(s: &State) -> &Finance {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !s.demo
+        && s.finance_view.tiller
+        && let Some(workbook) = &s.google.current
+    {
+        return &workbook.snapshot;
+    }
+    &s.data.finance
+}
+pub(super) fn overview(s: &State, t: Theme) -> El {
+    let f = book(s);
+    let mut c = col().gap(14.).w_full().child(t.heading(if s.demo {
+        "Example finances"
+    } else {
+        "Finance"
+    }));
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !s.demo
+        && let Some(workbook) = &s.google.current
+    {
+        let mut sources = tabs();
+        for (tiller, label) in [(false, "Local CSV"), (true, "Tiller")] {
+            sources = sources.child(t.button(
+                format!("finance-source-{label}"),
+                mark(label, s.finance_view.tiller == tiller),
+                move |s| {
+                    s.finance_view = View {
+                        tiller,
+                        ..View::default()
+                    };
+                    s.month = None;
+                    s.input = TextEdit::default();
+                    s.drill.clear();
+                    s.selected = None;
+                    Ok(())
+                },
+            ));
+        }
+        c = c.child(sources);
+        if s.finance_view.tiller {
+            c = c.child(t.small(format!("Selected workbook · {}", workbook.title)))
+        }
+    }
+    c = c.child(spending(s, t, f)).child(balances(s, t, f));
+    if !f.positions.is_empty() {
+        c = c.child(portfolio(s, t, f));
     }
     if !s.demo {
-        let mut files=t.card().child(t.heading("Statements")).child(t.small("Choose a CSV file and review the totals. Enter the statement date for undated holdings."))
+        if std::ptr::eq(f, &s.data.finance) {
+            let mut files=t.card().child(t.heading("Statements")).child(t.small("Choose a CSV file and review the totals. Enter the statement date for undated holdings."))
             .child(text_input(&s.body,TextStyle::new(15.,450.)).key("as-of").label("Statement date").placeholder("YYYY-MM-DD",t.quiet).w_full().h(44.).px(12.).radius(10.).color(t.ink).fill(t.bg).on_edit(|s:&mut State|&mut s.body));
-        for k in [
-            Kind::Transactions,
-            Kind::Balances,
-            Kind::Positions,
-            Kind::Lots,
-        ] {
-            files = files
-                .child(t.body(k.to_string()))
-                .child(t.files(FileKind::Finance(k), &k.to_string()));
+            for k in [
+                Kind::Transactions,
+                Kind::Balances,
+                Kind::Positions,
+                Kind::Lots,
+            ] {
+                files = files
+                    .child(t.body(k.to_string()))
+                    .child(t.files(FileKind::Finance(k), &k.to_string()));
+            }
+            c = c.child(files);
         }
-        c = c.child(files);
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             c = c.child(google::finance(s, t));
         }
     }
     c
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+    #[test]
+    fn atlas_imported_views_drill_to_a_holding_and_show_its_snapshot() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.example();
+        s.finance_view.months = Some(3);
+        let t = Theme::new(false);
+        let _ = portfolio(&s, t, book(&s));
+        inspect(&mut s, "Growth");
+        inspect(&mut s, "US equities");
+        s.finance_view.lens = Lens::Map;
+        let _ = portfolio(&s, t, book(&s));
+        inspect(&mut s, "BROAD");
+        s.finance_view.lens = Lens::Ledger;
+        let _ = portfolio(&s, t, book(&s));
+        assert_eq!(s.finance_view.holding.as_deref(), Some("BROAD"));
+        assert_eq!(s.drill, ["Growth", "US equities"]);
+    }
+    #[test]
+    fn transaction_export_respects_category_period_and_search() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.example();
+        s.month = Some("2026-10".into());
+        s.finance_view.category = Some("Groceries".into());
+        s.input = TextEdit::new("Market");
+        let csv = transactions_csv(selected(&s, book(&s)));
+        assert_eq!(csv.lines().count(), 2);
+        assert!(csv.contains("2026-10-09") && csv.contains("Groceries"));
+        assert!(!csv.contains("Paycheck"));
+    }
 }

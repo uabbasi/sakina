@@ -1,6 +1,8 @@
 //! Local USD records. Parse and review an import before applying it to a copy
 //! of the book. Persist that copy atomically before replacing the current view.
 mod csv;
+mod example;
+pub use example::example;
 mod migration;
 mod money;
 mod reports;
