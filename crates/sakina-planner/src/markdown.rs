@@ -140,13 +140,23 @@ pub fn tasks_markdown(tasks: &[Task]) -> Result<String, Error> {
 pub fn capture(text: &str, id: &str, title: &str) -> Result<String, Error> {
     let title = validate(title)?;
     let id = identifier(id)?;
+    let task = Task::new(id, title);
+    append_tasks(text, [task]).map(|(text, _)| text)
+}
+
+/// Append previously unseen tasks in file order. Parse each document once,
+/// regardless of how many completed rows were selected.
+pub fn merge_tasks(text: &str, imported: &str) -> Result<(String, usize), Error> {
+    append_tasks(text, parse_tasks(imported)?)
+}
+
+fn append_tasks(
+    text: &str,
+    tasks: impl IntoIterator<Item = Task>,
+) -> Result<(String, usize), Error> {
     let doc = Document::read(text)?;
-    if doc.rows.iter().any(|(t, _)| t.id == id) {
-        return Ok(text.into());
-    }
-    if doc.fence.0.is_some() {
-        return Err(Error::Conflict);
-    }
+    let existing: HashSet<_> = doc.rows.into_iter().map(|(t, _)| t.id).collect();
+    let mut count = 0;
     let newline = text
         .find(BREAK)
         .map(|i| {
@@ -158,17 +168,28 @@ pub fn capture(text: &str, id: &str, title: &str) -> Result<String, Error> {
         })
         .unwrap_or("\n");
     let mut result = text.to_owned();
-    if !text.is_empty() && !text.ends_with(BREAK) {
-        result.push_str(newline)
+    for task in tasks {
+        if existing.contains(&task.id) {
+            continue;
+        }
+        if doc.fence.0.is_some() {
+            return Err(Error::Conflict);
+        }
+        let title = validate(&task.title)?;
+        let state = if task.done { 'x' } else { ' ' };
+        if !result.is_empty() && !result.ends_with(BREAK) {
+            result.push_str(newline)
+        }
+        result.push_str(&format!(
+            "- [{state}] {title} {MARKER}{} -->{newline}",
+            task.id.to_ascii_uppercase()
+        ));
+        if result.len() > LIMIT {
+            return Err(Error::TooLarge);
+        }
+        count += 1;
     }
-    result.push_str(&format!(
-        "- [ ] {title} {MARKER}{} -->{newline}",
-        id.to_ascii_uppercase()
-    ));
-    if result.len() > LIMIT {
-        return Err(Error::TooLarge);
-    }
-    Ok(result)
+    Ok((result, count))
 }
 
 pub fn complete(text: &str, id: &str, done: bool) -> Result<String, Error> {
