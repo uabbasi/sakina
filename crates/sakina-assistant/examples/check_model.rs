@@ -11,7 +11,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args_os()
         .nth(2)
         .ok_or("Supply a scratch model directory.")?;
-    let models = std::path::Path::new(&path);
+    let scratch;
+    let models = if path == "--temporary" {
+        scratch = tempfile::tempdir()?;
+        scratch.path()
+    } else {
+        std::path::Path::new(&path)
+    };
     engine.download(models, || true)?;
     println!("Verified {} weights", engine.label());
     let input = LocalInput::question(

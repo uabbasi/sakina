@@ -44,8 +44,9 @@ if [[ ${SAKINA_INCLUDE_SIGNAL:-1} = 1 ]]; then
     SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" ARCHS=arm64 bash scripts/embed-signal.sh
 fi
 scripts/rune-widget.sh mac "$app"
-codesign --sign - "$app"
-codesign --verify --strict "$app"
-"$app/Contents/MacOS/Sakina" --scene example --snap "$stage/Today.png"
+# Render before sandbox signing, since the build output is outside the app container.
+"${CARGO_TARGET_DIR:-target}/debug/sakina-app" --scene example --snap "$stage/Today.png"
+codesign --sign - --entitlements Native/Sakina.entitlements "$app"
+codesign --verify --deep --strict "$app"
 test -s "$stage/Today.png"
 echo "$app"

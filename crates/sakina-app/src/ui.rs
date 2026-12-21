@@ -137,6 +137,11 @@ impl Theme {
             .press(self.accent.alpha(0.22))
             .child(labelled(name, 14., 600., self.accent))
             .on_press(move |s: &mut State, tx: &mut Tx| {
+                // A disappearing button would transfer keyboard focus to the
+                // next editor and scroll the timer out of view on phones.
+                if cfg!(any(target_os = "ios", target_os = "android")) {
+                    tx.blur();
+                }
                 s.notice.clear();
                 if let Err(e) = f(s, tx) {
                     s.notice = e;
