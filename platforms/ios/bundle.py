@@ -15,12 +15,64 @@ BINARY = "sakina-app"
 TARGETS = {"sim": "aarch64-apple-ios-sim", "device": "aarch64-apple-ios"}
 
 
+USAGE = {
+    "NSCalendarsFullAccessUsageDescription": "Read today’s events to prepare your brief and find time for your plan.",
+    "NSRemindersFullAccessUsageDescription": "Show incomplete reminders from the list you select in your daily plan.",
+}
+
+
+def info():
+    """Rune scene and icon declarations plus the permission text required before signing."""
+    rotation = [
+        "UIInterfaceOrientationPortrait",
+        "UIInterfaceOrientationLandscapeLeft",
+        "UIInterfaceOrientationLandscapeRight",
+    ]
+    return {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleDisplayName": "Sakina Rune",
+        "CFBundleExecutable": BINARY,
+        "CFBundleIdentifier": BUNDLE,
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": "SakinaRune",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "0.70",
+        "CFBundleVersion": "1",
+        "LSRequiresIPhoneOS": True,
+        "MinimumOSVersion": MINIMUM,
+        "CADisableMinimumFrameDurationOnPhone": True,
+        "UIApplicationSupportsIndirectInputEvents": True,
+        "UIApplicationSceneManifest": {
+            "UIApplicationSupportsMultipleScenes": False,
+            "UISceneConfigurations": {
+                "UIWindowSceneSessionRoleApplication": [{
+                    "UISceneConfigurationName": "Default Configuration",
+                    "UISceneDelegateClassName": "RuneIosSceneDelegate",
+                }],
+            },
+        },
+        "UIDeviceFamily": [1, 2],
+        "UILaunchScreen": {},
+        "UIRequiredDeviceCapabilities": ["arm64", "metal"],
+        "UISupportedInterfaceOrientations": rotation,
+        "UISupportedInterfaceOrientations~ipad": rotation + ["UIInterfaceOrientationPortraitUpsideDown"],
+        "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconFiles": ["AppIcon60x60"]}},
+        "CFBundleIcons~ipad": {"CFBundlePrimaryIcon": {
+            "CFBundleIconFiles": ["AppIcon60x60", "AppIcon76x76", "AppIcon83.5x83.5"],
+        }},
+        **USAGE,
+    }
+
+
 def verify(app):
     info = plistlib.loads((app / "Info.plist").read_bytes())
     if info.get("CFBundleIdentifier") != BUNDLE:
         raise ValueError("Refusing to install a bundle with a different identity")
     if info.get("MinimumOSVersion") != MINIMUM:
         raise ValueError("iOS deployment target mismatch")
+    for key in USAGE:
+        if not isinstance(info.get(key), str) or not info[key].strip():
+            raise ValueError(f"Missing usage description for {key}")
     scenes = info.get("UIApplicationSceneManifest", {}).get("UISceneConfigurations", {})
     roles = scenes.get("UIWindowSceneSessionRoleApplication", [])
     if not any(role.get("UISceneDelegateClassName") == "RuneIosSceneDelegate" for role in roles):
@@ -71,11 +123,15 @@ def main():
     subprocess.run(command, check=True, env={**os.environ, "IPHONEOS_DEPLOYMENT_TARGET": MINIMUM})
     out = root / "ios" / args.mode / profile
     app = out / "SakinaRune.app"
+    out.mkdir(parents=True, exist_ok=True)
+    plist = out / "SakinaRune-Info.plist"
+    plist.write_bytes(plistlib.dumps(info()))
     command = [
         "bash", script, "--target", args.mode, "--name", "SakinaRune",
         "--binary", root / target / profile / BINARY, "--bin", BINARY,
         "--display-name", "Sakina Rune", "--bundle-id", BUNDLE,
         "--version", "0.70", "--deployment-target", MINIMUM,
+        "--info-plist", plist,
         "--icon", "iOS/Assets.xcassets/AppIcon.appiconset/Sakina.png", "--out", out,
     ]
     if args.sign:

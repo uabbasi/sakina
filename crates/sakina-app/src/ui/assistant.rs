@@ -234,6 +234,36 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
     })
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn apple_answer(s: &mut State, tx: &mut Tx) -> Outcome {
+    if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
+        return Err(message(Error::Denied));
+    }
+    let passage = source(s).ok_or_else(|| message(Error::Denied))?;
+    let input =
+        ai::LocalInput::question(ai::Engine::Apple, &s.input.text, &passage).map_err(message)?;
+    if s.data.ai.engine != ai::Engine::Apple {
+        s.update(|d, _| {
+            d.ai.engine = ai::Engine::Apple;
+            Ok(())
+        })?
+    }
+    let storage = s.storage.clone();
+    begin(s, tx, move |active| {
+        input.run(
+            |item| record(storage.as_ref(), item),
+            |request| {
+                sakina_apple::answer(
+                    request.instructions.as_deref().unwrap_or_default(),
+                    &request.prompt,
+                    || active.load(Ordering::Acquire),
+                )
+                .map_err(|_| Error::Unavailable)
+            },
+        )
+    })
+}
+
 fn cancel(s: &mut State) -> Outcome {
     s.assistant = Session::default();
     s.body = TextEdit::default();
@@ -384,6 +414,14 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                             local(s, tx, ai::Engine::Gemma)
                         })),
                 );
+            }
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if !results.is_empty() && selected != Route::Subscription {
+                controls = controls.child(t.action(
+                    "apple-answer",
+                    "Ask Apple Intelligence",
+                    apple_answer,
+                ));
             }
             if selected.allows_cloud() {
                 if !results.is_empty() {
