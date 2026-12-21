@@ -1,0 +1,271 @@
+//! Phone calendar rows live for one consent session. Dropping a pending
+//! receiver discards its reply even if Android is still finishing the query.
+use super::*;
+use sakina_planner::Event;
+use std::sync::mpsc::Receiver;
+
+#[derive(serde::Deserialize)]
+struct Day {
+    date: String,
+    zone: String,
+    events: Vec<Event>,
+}
+
+#[derive(Default)]
+pub(crate) struct Calendar {
+    connected: bool,
+    day: Option<Day>,
+    reading: Option<Receiver<Outcome<Day>>>,
+    minute: Option<i64>,
+    message: String,
+}
+
+impl Calendar {
+    pub(crate) fn planning(
+        &self,
+        imported: &[Event],
+        covered: bool,
+        date: &str,
+        zone: &str,
+        enabled: bool,
+    ) -> (Vec<Event>, bool) {
+        let mut events = imported.to_vec();
+        if self.connected
+            && enabled
+            && let Some(day) = self
+                .day
+                .as_ref()
+                .filter(|d| d.date == date && d.zone == zone)
+        {
+            events.extend(day.events.iter().cloned());
+            return (events, true);
+        }
+        (events, covered)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn revalidate(&mut self, enabled: bool) {
+        if self.connected && (!enabled || bridge::calendar_status() < 0) {
+            self.disconnect("Calendar access changed. Connect again to read events.");
+        }
+    }
+
+    fn disconnect(&mut self, reason: &str) {
+        *self = Self {
+            message: reason.into(),
+            ..Self::default()
+        };
+    }
+
+    fn receive(&mut self, permitted: bool, date: &str, zone: &str) -> bool {
+        if !permitted {
+            self.disconnect("Calendar access changed. Connect again to read events.");
+            return true;
+        }
+        let Some(rx) = &self.reading else {
+            return false;
+        };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(_) => Err("Calendar read interrupted.".into()),
+        };
+        self.reading = None;
+        match result {
+            Ok(day) if day.date == date && day.zone == zone => {
+                self.message = format!("{} events today", day.events.len());
+                self.day = Some(day);
+            }
+            Ok(_) => self.disconnect("The date or time zone changed. Connect again."),
+            Err(reason) => self.disconnect(&reason),
+        }
+        true
+    }
+}
+
+#[cfg(target_os = "android")]
+fn read() -> Outcome<Day> {
+    let json = bridge::calendar_read()?;
+    if json == "NO_CALENDARS" {
+        return Err("Choose a visible, syncing calendar in your calendar app.".into());
+    }
+    serde_json::from_str(&json).map_err(|_| "Couldn't read the phone calendar.".into())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if !s.android_calendar.connected {
+        return false;
+    }
+    use std::time::Duration;
+    let date = s.day();
+    let state = &mut s.android_calendar;
+    let allowed = s.data.rhythm.calendar && !s.demo && !s.blocked;
+    let status = if allowed {
+        bridge::calendar_status()
+    } else {
+        -1
+    };
+    if status == 0 && state.day.is_none() && state.reading.is_none() {
+        tx.wake_after(Duration::from_millis(150));
+        return false;
+    }
+    let mut changed = state.receive(status == 1, &date, s.zone.name());
+    if state.connected {
+        let minute = s.now / 60_000;
+        if state.reading.is_none() && state.minute != Some(minute) {
+            state.minute = Some(minute);
+            state.day = None;
+            state.message = "Reading today’s calendar…".into();
+            let (send, rx) = std::sync::mpsc::channel();
+            state.reading = Some(rx);
+            std::thread::spawn(move || {
+                let _ = send.send(read());
+            });
+            changed = true;
+        }
+        tx.wake_after(if state.reading.is_some() {
+            Duration::from_millis(125)
+        } else {
+            Duration::from_secs(5)
+        });
+    }
+    if changed && let Err(err) = s.refresh() {
+        s.notice = err;
+    }
+    changed
+}
+
+pub(super) fn settings(s: &State, t: Theme) -> El {
+    let session = &s.android_calendar;
+    let mut card=t.card().child(t.heading("Phone calendar"))
+        .child(t.small("Use today’s visible, syncing calendars for planning. Events stay in memory until you disconnect or quit. Sakina never edits the calendar."));
+    if !session.message.is_empty() {
+        card = card.child(t.body(&session.message));
+    }
+    if let Some(day) = &session.day {
+        for event in day.events.iter().take(12) {
+            let time = if event.all_day {
+                "All day".into()
+            } else {
+                s.time(event.start)
+            };
+            card = card.child(t.small(format!("{time}  ·  {}", event.title)));
+        }
+    }
+    if session.connected {
+        card.child(
+            t.button("phone-calendar-off", "Disconnect phone calendar", |s| {
+                s.android_calendar.disconnect("");
+                s.refresh()
+            }),
+        )
+    } else if !s.data.rhythm.calendar {
+        card.child(t.small("Turn on Calendar in Today settings first."))
+    } else {
+        card.child(
+            t.action("phone-calendar-on", "Read today’s calendar", |s, tx| {
+                if s.demo || s.blocked || !s.data.rhythm.calendar {
+                    return Err("Open your personal calendar settings.".into());
+                }
+                #[cfg(target_os = "android")]
+                bridge::calendar_request()?;
+                s.android_calendar = Calendar {
+                    connected: true,
+                    message: "Waiting for Android permission…".into(),
+                    ..Default::default()
+                };
+                tx.wake_after(std::time::Duration::from_millis(100));
+                Ok(())
+            }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const TODAY: &str = "2026-12-21";
+    fn day() -> Day {
+        Day {
+            date: TODAY.into(),
+            zone: "UTC".into(),
+            events: vec![Event {
+                id: "one".into(),
+                title: "Study group".into(),
+                source: "Phone calendar".into(),
+                start: 100,
+                end: Some(200),
+                busy: true,
+                all_day: false,
+            }],
+        }
+    }
+    #[test]
+    fn native_coverage_expires_and_imported_events_survive_revocation() {
+        let mut calendar = Calendar {
+            connected: true,
+            day: Some(day()),
+            ..Default::default()
+        };
+        assert_eq!(calendar.planning(&[], false, TODAY, "UTC", true).0.len(), 1);
+        for (date, zone, enabled) in [
+            (TODAY, "UTC", false),
+            (TODAY, "Asia/Tokyo", true),
+            ("2026-12-22", "UTC", true),
+        ] {
+            assert_eq!(
+                calendar.planning(&[], false, date, zone, enabled),
+                (vec![], false)
+            );
+        }
+        calendar.receive(false, TODAY, "UTC");
+        assert_eq!(
+            calendar.planning(&[], false, TODAY, "UTC", true),
+            (vec![], false)
+        );
+        let imported = day().events;
+        assert_eq!(
+            calendar.planning(&imported, true, TODAY, "UTC", true),
+            (imported, true)
+        );
+    }
+
+    #[test]
+    fn consent_must_still_be_current_when_the_worker_returns() {
+        let (send, rx) = std::sync::mpsc::channel();
+        let mut session = Calendar {
+            connected: true,
+            reading: Some(rx),
+            ..Default::default()
+        };
+        assert!(!session.receive(true, TODAY, "UTC"));
+        assert!(session.receive(false, TODAY, "UTC"));
+        assert!(send.send(Ok(day())).is_err());
+        assert!(!session.connected);
+        assert!(session.minute.is_none());
+    }
+
+    #[test]
+    fn a_valid_empty_calendar_covers_the_day_but_a_failed_query_does_not() {
+        for success in [true, false] {
+            let (send, rx) = std::sync::mpsc::channel();
+            let mut session = Calendar {
+                connected: true,
+                reading: Some(rx),
+                ..Default::default()
+            };
+            send.send(if success {
+                Ok(Day {
+                    events: vec![],
+                    ..day()
+                })
+            } else {
+                Err("Unavailable".into())
+            })
+            .unwrap();
+            assert!(session.receive(true, TODAY, "UTC"));
+            assert_eq!(session.planning(&[], false, TODAY, "UTC", true).1, success);
+        }
+    }
+}

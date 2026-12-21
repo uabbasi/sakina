@@ -7,6 +7,11 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+mod calendar;
+pub(crate) use calendar::Calendar;
+#[cfg(target_os = "android")]
+pub(crate) use calendar::poll;
+
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 fn snapshot(root: &Path, start: bool, today: &str, now: i64) -> Outcome<String> {
@@ -62,6 +67,8 @@ fn snapshot(root: &Path, start: bool, today: &str, now: i64) -> Outcome<String> 
 /// A widget start goes through the same optimistic workspace commit as the
 /// app. Replace the cached bytes on focus, preserving text still being edited.
 pub(crate) fn refresh(s: &mut State) {
+    #[cfg(target_os = "android")]
+    s.android_calendar.revalidate(s.data.rhythm.calendar);
     if s.demo || s.blocked || !STARTED.swap(false, Ordering::AcqRel) {
         return;
     }
@@ -195,7 +202,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             },
         ));
     }
-    c
+    col()
+        .gap(14.)
+        .w_full()
+        .child(calendar::settings(s, t))
+        .child(c)
 }
 
 #[cfg(target_os = "android")]
@@ -218,6 +229,55 @@ mod bridge {
         if let (Ok(vm), Ok(host)) = (env.get_java_vm(), env.new_global_ref(class)) {
             let _ = HOST.set((vm, host));
         }
+    }
+
+    pub(super) fn calendar_request() -> Outcome {
+        let (vm, class) = HOST.get().ok_or("Android activity unavailable.")?;
+        let mut env = vm.attach_current_thread().map_err(message)?;
+        let class: &JClass = class.as_obj().into();
+        if env
+            .call_static_method(class, "requestCalendar", "()V", &[])
+            .is_err()
+        {
+            let _ = env.exception_clear();
+            return Err("Could not request calendar access.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn calendar_status() -> i32 {
+        let Some((vm, class)) = HOST.get() else {
+            return -1;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return -1;
+        };
+        let class: &JClass = class.as_obj().into();
+        env.call_static_method(class, "calendarStatus", "()I", &[])
+            .and_then(|v| v.i())
+            .unwrap_or_else(|_| {
+                let _ = env.exception_clear();
+                -1
+            })
+    }
+
+    pub(super) fn calendar_read() -> Outcome<String> {
+        let (vm, class) = HOST.get().ok_or("Android activity unavailable.")?;
+        let mut env = vm.attach_current_thread().map_err(message)?;
+        let class: &JClass = class.as_obj().into();
+        let result = env
+            .call_static_method(class, "readCalendar", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l());
+        let Ok(value) = result else {
+            let _ = env.exception_clear();
+            return Err("Android calendar unavailable.".into());
+        };
+        if value.is_null() {
+            return Err("Android calendar unavailable.".into());
+        }
+        let text = JString::from(value);
+        let output: String = env.get_string(&text).map_err(message)?.into();
+        Ok(output)
     }
 
     pub(super) fn request() -> Outcome {
