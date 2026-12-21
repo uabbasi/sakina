@@ -172,7 +172,27 @@ fn now() -> i64 {
     Utc::now().timestamp_millis()
 }
 
+fn unlocked() -> Outcome {
+    #[cfg(target_os = "ios")]
+    if !sakina_apple::protected_data_available() {
+        return Err("Unlock this iPhone and retry.".into());
+    }
+    Ok(())
+}
 impl State {
+    #[cfg(target_os = "ios")]
+    pub(crate) fn lock_if_needed(&mut self) -> bool {
+        if !self.demo
+            && !self.blocked
+            && let Err(reason) = unlocked()
+        {
+            *self = Self::empty(self.root.clone());
+            self.blocked = true;
+            self.notice = reason;
+            return true;
+        }
+        false
+    }
     fn empty(root: PathBuf) -> Self {
         Self {
             root,
@@ -260,13 +280,14 @@ impl State {
         s
     }
     pub fn open(root: &Path) -> Outcome<Self> {
+        unlocked()?;
         if !root.is_absolute() {
             return Err("App storage is unavailable".into());
         }
         std::fs::create_dir_all(root).map_err(message)?;
         Self::with_storage(root, Arc::new(Folder::open(root).map_err(message)?))
     }
-    #[cfg(feature = "sqlite")]
+    #[cfg(all(feature = "sqlite", not(target_os = "ios")))]
     pub fn open_sqlite(root: &Path) -> Outcome<Self> {
         if !root.is_absolute() {
             return Err("App storage is unavailable".into());
@@ -285,6 +306,7 @@ impl State {
         )
     }
     pub fn reload(&mut self) -> Outcome {
+        unlocked()?;
         if self.scripted {
             return Err("Scripted scenes are isolated.".into());
         }
@@ -300,14 +322,15 @@ impl State {
     }
     fn launch_personal(root: &Path) -> Outcome<Self> {
         if std::env::args().any(|arg| arg == "--sqlite") {
-            #[cfg(feature = "sqlite")]
+            #[cfg(all(feature = "sqlite", not(target_os = "ios")))]
             return Self::open_sqlite(root);
-            #[cfg(not(feature = "sqlite"))]
+            #[cfg(any(not(feature = "sqlite"), target_os = "ios"))]
             return Err("SQLite support is unavailable.".into());
         }
         Self::open(root)
     }
     pub(crate) fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
+        unlocked()?;
         let mut s = Self::empty(root.into());
         s.storage = storage;
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
@@ -435,6 +458,7 @@ impl State {
         Ok(())
     }
     pub fn switch_folder(&mut self, path: Option<PathBuf>) -> Outcome {
+        unlocked()?;
         if self.demo {
             return Err("Leave the example day to select a folder.".into());
         }
@@ -536,6 +560,10 @@ impl State {
         self.display(ms, "%-I:%M %p")
     }
     pub fn tick(&mut self) {
+        #[cfg(target_os = "ios")]
+        if self.lock_if_needed() {
+            return;
+        }
         if self.demo || self.blocked {
             return;
         }
@@ -605,6 +633,7 @@ impl State {
             .map_err(message)?;
         edit(&mut next, time)?;
         if !self.demo {
+            unlocked()?;
             let bytes = serde_json::to_vec(&next).map_err(message)?;
             self.storage
                 .replace(FILE, self.raw.as_deref(), &bytes)
@@ -621,6 +650,7 @@ impl State {
         self.refresh()
     }
     pub fn save_tasks(&mut self, text: String) -> Outcome {
+        unlocked()?;
         if self.demo {
             return Err("Example tasks stay in memory.".into());
         }

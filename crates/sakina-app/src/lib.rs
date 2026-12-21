@@ -11,6 +11,10 @@ use workspace::*;
 pub fn start() {
     App::new(AppSpec {
         poll: Some(|s: &mut State, clock, tx| {
+            #[cfg(target_os = "ios")]
+            if s.lock_if_needed() {
+                return true;
+            }
             let atlas = ui::finance::poll(s, tx);
             if s.demo || s.blocked {
                 return atlas;

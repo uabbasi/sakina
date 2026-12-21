@@ -60,7 +60,7 @@ fn limit(name: &str) -> usize {
 const F_GETPROTECTIONCLASS: libc::c_int = 63;
 
 #[cfg(target_os = "ios")]
-fn protect_new_file(file: &cap_std::fs::File) -> io::Result<()> {
+pub fn protect_new_file(file: &cap_std::fs::File) -> io::Result<()> {
     use std::os::fd::AsRawFd;
     const F_SETPROTECTIONCLASS: libc::c_int = 64;
     // XNU bsd/sys/content_protection.h, Class A = NSFileProtectionComplete.
@@ -82,7 +82,7 @@ fn protect_new_file(file: &cap_std::fs::File) -> io::Result<()> {
 }
 
 #[cfg(not(target_os = "ios"))]
-fn protect_new_file(_: &cap_std::fs::File) -> io::Result<()> {
+pub fn protect_new_file(_: &cap_std::fs::File) -> io::Result<()> {
     Ok(())
 }
 

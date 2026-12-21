@@ -218,7 +218,7 @@ fn disabled_planner_sources_keep_records_out_of_today_without_erasing_them() {
 }
 
 #[test]
-#[cfg(feature = "sqlite")]
+#[cfg(all(feature = "sqlite", not(target_os = "ios")))]
 fn sqlite_example_reload_and_restart_never_fork_into_the_file_workspace() {
     let temp = tempdir().unwrap();
     let mut s = State::open_sqlite(temp.path()).unwrap();

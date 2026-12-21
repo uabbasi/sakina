@@ -269,7 +269,9 @@ impl Files {
                 .create_new(true)
                 .follow(FollowSymlinks::No)
                 .mode(0o600);
-            let mut f = dest.open_with(name, &options).map_err(message)?.into_std();
+            let file = dest.open_with(name, &options).map_err(message)?;
+            sakina_storage::protect_new_file(&file).map_err(message)?;
+            let mut f = file.into_std();
             f.write_all(&source.bytes).map_err(message)?;
             f.set_modified(source.modified).map_err(message)?;
             f.sync_all().map_err(message)?;
