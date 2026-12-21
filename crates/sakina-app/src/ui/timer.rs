@@ -75,10 +75,19 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         s.data.timer_notifications,
         s.data.timer_menu,
     );
+    value["widget"] = Value::Bool(s.data.timer_widget);
     if s.timer.last.as_ref() != Some(&value) || s.timer.prompt {
-        let first = s.timer.last.is_none();
+        let previously_active = s.timer.last.as_ref().is_some_and(|prev| {
+            ["enabled", "widget", "menu"]
+                .iter()
+                .any(|k| prev[*k] == true)
+        });
         s.timer.last = Some(value.clone());
-        if first && !s.data.timer_notifications && !s.data.timer_menu {
+        if !previously_active
+            && !s.data.timer_widget
+            && !s.data.timer_notifications
+            && !s.data.timer_menu
+        {
             return changed;
         }
         value["prompt"] = Value::Bool(std::mem::take(&mut s.timer.prompt));
@@ -116,6 +125,21 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         |s| {
             s.update(|d, _| {
                 d.timer_menu = !d.timer_menu;
+                Ok(())
+            })
+        },
+    ));
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    let c = c.child(t.button(
+        "timer-widget",
+        if s.data.timer_widget {
+            "Stop sharing timer with widget"
+        } else {
+            "Show timer in widget"
+        },
+        |s| {
+            s.update(|d, _| {
+                d.timer_widget = !d.timer_widget;
                 Ok(())
             })
         },

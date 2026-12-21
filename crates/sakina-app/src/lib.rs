@@ -42,7 +42,11 @@ pub fn start() {
     .on_open_url(|s, url, _| {
         #[cfg(target_os = "android")]
         ui::android::open(s, url);
-        #[cfg(not(target_os = "android"))]
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        if url == "sakina-rune://daybook" && !s.demo && !s.blocked {
+            s.navigate(Page::Daybook);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
         let _ = (s, url);
     })
     .run();

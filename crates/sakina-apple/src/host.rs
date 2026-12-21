@@ -111,6 +111,7 @@ impl TimerJob {
         self.0.poll().map(|r| {
             r.and_then(|b| match &b[..] {
                 b"true" => Ok(()),
+                b"group" => Err("This build lacks the shared Daybook widget app group."),
                 b"false" => Err("Daybook notification permission is off in system settings."),
                 _ => Err("Daybook could not schedule notifications."),
             })

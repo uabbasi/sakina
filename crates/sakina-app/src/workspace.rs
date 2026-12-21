@@ -41,6 +41,8 @@ pub struct Data {
     pub hidden_prep: std::collections::BTreeSet<String>,
     pub covered_day: Option<String>,
     #[serde(default)]
+    pub timer_widget: bool,
+    #[serde(default)]
     pub timer_menu: bool,
     #[serde(default)]
     pub timer_notifications: bool,
@@ -65,6 +67,7 @@ impl Default for Data {
             hidden_prep: Default::default(),
             covered_day: None,
             timer_menu: false,
+            timer_widget: false,
             timer_notifications: false,
             light: false,
             vault: None,

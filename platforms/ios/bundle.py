@@ -30,6 +30,7 @@ def info():
     ]
     return {
         "CFBundleDevelopmentRegion": "en",
+        "CFBundleURLTypes": [{"CFBundleURLSchemes": ["sakina-rune"]}],
         "CFBundleDisplayName": "Sakina Rune",
         "CFBundleExecutable": BINARY,
         "CFBundleIdentifier": BUNDLE,
@@ -138,6 +139,10 @@ def main():
         command.extend(["--sign", args.sign, "--provisioning-profile", args.profile,
                         "--entitlements", args.entitlements])
     subprocess.run(command, check=True)
+    if args.mode == "sim":
+        subprocess.run(["scripts/rune-widget.sh", "sim", app], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", "platforms/ios/RuneTimer.entitlements", app], check=True)
+        subprocess.run(["codesign", "--verify", "--strict", app], check=True)
     verify(app)
     if args.install:
         subprocess.run(["xcrun", "simctl", "install", "booted", app], check=True)

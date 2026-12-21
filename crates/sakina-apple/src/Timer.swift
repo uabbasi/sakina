@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import WidgetKit
 #if os(macOS)
 import AppKit
 #endif
@@ -11,7 +12,7 @@ struct TimerProjection: Decodable {
         let weekday, minute: Int?
         let due: Int64?
     }
-    let menu, enabled, prompt: Bool
+    let menu, enabled, prompt, widget: Bool
     let started, target: Int64?
     let alerts: [Reminder]
 }
@@ -61,6 +62,21 @@ struct TimerProjection: Decodable {
     #if os(macOS)
     Menu.shared.update(state)
     #endif
+    #if os(macOS) || targetEnvironment(simulator)
+    if let file = DaybookTimerState.file {
+        if state.widget {
+            let start = state.started.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+            let duration = (Double(state.target ?? 0) - Double(state.started ?? 0)) / 1000
+            try JSONEncoder().encode(DaybookTimerState(start: start, target: duration)).write(to: file, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: file.path) {
+            try Data("null".utf8).write(to: file, options: .atomic)
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: DaybookTimerState.kind)
+    } else if state.widget {
+        return Data("group".utf8)
+    }
+    #endif
+    guard Bundle.main.bundleIdentifier?.hasSuffix(".rune") == true else { return Data("{}".utf8) }
     // Never ask the OS for notification permission during startup or import.
     let center = UNUserNotificationCenter.current()
     let prefix = "SakinaRune.Daybook."

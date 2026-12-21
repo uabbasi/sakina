@@ -23,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.sakina.workspace.rune</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>sakina-rune</string></array></dict></array>
 <key>CFBundleName</key><string>Sakina Rune</string>
 <key>CFBundleExecutable</key><string>Sakina</string>
 <key>CFBundleIconFile</key><string>Sakina.icns</string>
@@ -42,6 +43,7 @@ fi
 if [[ ${SAKINA_INCLUDE_SIGNAL:-1} = 1 ]]; then
     SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" ARCHS=arm64 bash scripts/embed-signal.sh
 fi
+scripts/rune-widget.sh mac "$app"
 codesign --sign - "$app"
 codesign --verify --strict "$app"
 "$app/Contents/MacOS/Sakina" --scene example --snap "$stage/Today.png"
