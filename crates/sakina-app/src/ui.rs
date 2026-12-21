@@ -13,7 +13,7 @@ pub(crate) mod apple;
 pub(crate) mod assistant;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
-mod daybook;
+pub(crate) mod daybook;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;

@@ -89,6 +89,7 @@ pub enum Page {
 
 pub struct State {
     pub data: Data,
+    pub daybook: crate::ui::daybook::Session,
     #[cfg(any(target_os = "android", test))]
     pub android_calendar: crate::ui::android::Calendar,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -186,6 +187,7 @@ impl State {
             raw: None,
             task_bytes: None,
             data: Data::default(),
+            daybook: Default::default(),
             tasks: vec![],
             notes: vec![],
             plan: Plan::default(),
