@@ -156,3 +156,13 @@ fn public_board_requires_visibility_check_and_filters_completed_cards() {
         .is_err()
     );
 }
+
+#[test]
+fn mixed_case_components_must_not_drop_busy_events() {
+    let ics=b"BEGIN:VCALENDAR\nBEGIN:vevent\nUID:e\nDTSTART:20261220T110000Z\nSUMMARY:Travel\nEND:vevent\nEND:VCALENDAR";
+    let rows = parse_calendar(ics, LA).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "Travel");
+    let bad=b"BEGIN:VCALENDAR\nBEGIN:VEVENT \nUID:e\nDTSTART:20261220T110000Z\nEND:VEVENT \nEND:VCALENDAR";
+    assert!(parse_calendar(bad, LA).is_err());
+}

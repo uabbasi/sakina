@@ -77,7 +77,13 @@ pub(crate) fn items(bytes: &[u8], version_required: bool) -> Result<Vec<Item>, S
         .replace("\n ", "")
         .replace("\n\t", "");
     let mut lines = normalized.lines().filter(|l| !l.is_empty());
-    if lines.next() != Some("BEGIN:VCALENDAR") || lines.next_back() != Some("END:VCALENDAR") {
+    if !lines
+        .next()
+        .is_some_and(|v| v.eq_ignore_ascii_case("BEGIN:VCALENDAR"))
+        || !lines
+            .next_back()
+            .is_some_and(|v| v.eq_ignore_ascii_case("END:VCALENDAR"))
+    {
         return Err(BAD.into());
     }
     let mut depth = Vec::new();
@@ -89,6 +95,13 @@ pub(crate) fn items(bytes: &[u8], version_required: bool) -> Result<Vec<Item>, S
         let (field, params) = property.split_once(';').unwrap_or((property, ""));
         let key = field.to_ascii_uppercase();
         if key == "BEGIN" {
+            let value = value.to_ascii_uppercase();
+            if !value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            {
+                return Err(BAD.into());
+            }
             if value.is_empty()
                 || value == "VCALENDAR"
                 || depth.len() >= 8
@@ -98,7 +111,8 @@ pub(crate) fn items(bytes: &[u8], version_required: bool) -> Result<Vec<Item>, S
             }
             depth.push(value);
         } else if key == "END" {
-            if depth.pop() != Some(value) {
+            let value = value.to_ascii_uppercase();
+            if depth.pop().as_ref() != Some(&value) {
                 return Err(BAD.into());
             }
             if value == "VEVENT" {
