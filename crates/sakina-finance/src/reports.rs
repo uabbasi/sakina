@@ -292,3 +292,34 @@ impl Snapshot {
             .collect()
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Rank {
+    #[default]
+    Dollars,
+    Percent,
+    Market,
+}
+impl Snapshot {
+    /// Compare only positions present at both endpoints. A share change
+    /// needs a nonzero opening. A market move needs both cumulative flows.
+    pub fn rank(&self, start: &Self, by: Rank) -> Vec<Change> {
+        let mut changes = self.changes_since(start);
+        match by {
+            Rank::Dollars => {
+                changes.sort_by_key(|c| std::cmp::Reverse(c.change.cents().unsigned_abs()))
+            }
+            Rank::Market => {
+                changes.retain(|c| c.market.is_some());
+                changes
+                    .sort_by_key(|c| std::cmp::Reverse(c.market.map(|v| v.cents().unsigned_abs())));
+            }
+            Rank::Percent => {
+                changes.retain(|c| c.change_fraction().is_some());
+                let metric = |c: &Change| c.change_fraction().unwrap_or_default().abs();
+                changes.sort_by(|a, b| metric(b).total_cmp(&metric(a)))
+            }
+        }
+        changes
+    }
+}
