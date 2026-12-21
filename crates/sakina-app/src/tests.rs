@@ -195,3 +195,24 @@ fn broken_module_catalog_does_not_block_journal() {
         b"{"
     );
 }
+
+#[test]
+fn disabled_planner_sources_keep_records_out_of_today_without_erasing_them(){
+ let mut s=State::open(tempdir().unwrap().path()).unwrap();
+ s.example();
+ assert!(s.plan.next.is_some() && s.plan.step.is_some());
+ s.data.rhythm.tasks=false;
+ s.refresh().unwrap();
+ assert!(s.plan.step.is_none() && s.plan.due.is_empty());
+ assert!(s.plan.next.is_some());
+ s.data.rhythm.tasks=true;
+ s.data.rhythm.calendar=false;
+ s.refresh().unwrap();
+ assert!(s.plan.next.is_none() && s.plan.step.is_none());
+ assert!(!s.plan.due.is_empty());
+ s.data.rhythm.calendar=true;
+ s.data.rhythm.suggest=false;
+ s.refresh().unwrap();
+ assert!(s.plan.next.is_some() && s.plan.step.is_none());
+ assert_eq!(s.tasks.len(),2);
+}

@@ -31,6 +31,12 @@ pub struct Data {
     // Availability is valid only for the local date the owner confirmed.
     #[serde(default)]
     pub calendar_zone: Option<String>,
+    #[serde(default)]
+    pub google_calendar_zone: Option<String>,
+    #[serde(default)]
+    pub rhythm: sakina_android_transfer::RhythmSettings,
+    #[serde(default)]
+    pub prepared_at: Option<i64>,
     pub covered_day: Option<String>,
     pub light: bool,
     pub vault: Option<PathBuf>,
@@ -47,6 +53,9 @@ impl Default for Data {
             choices: Choices::default(),
             events: vec![],
             calendar_zone: None,
+            google_calendar_zone:None,
+            rhythm:Default::default(),
+            prepared_at:None,
             covered_day: None,
             light: false,
             vault: None,
@@ -342,17 +351,25 @@ impl State {
             .choices
             .for_day(self.now, self.zone.name())
             .map_err(message)?;
+        let rhythm=&self.data.rhythm;
+        let covered=self.data.covered_day.as_deref()==Some(&self.day());
+        let (events,tasks) = (&self.data.events,&self.tasks);
         self.plan = planner::plan(
             policy(),
             self.now,
             self.zone.name(),
-            &self.data.events,
-            &self.tasks,
-            self.data.covered_day.as_deref() == Some(&self.day()),
+            if rhythm.calendar { events } else { &[] },
+            if rhythm.tasks { tasks } else { &[] },
+            rhythm.calendar && covered,
             &self.data.choices,
         )
         .map_err(message)?;
+        if !rhythm.suggest { self.plan.step=None; }
         Ok(())
+    }
+    pub fn brief_ready(&self)->bool {
+        self.data.prepared_at.is_some_and(|at|self.display(at,"%F")==self.day())
+            || self.display(self.now,"%H%M").parse::<i32>().is_ok_and(|n|(n/100)*60+n%100>=self.data.rhythm.brief_minute)
     }
     pub fn update(&mut self, edit: impl FnOnce(&mut Data, i64) -> Outcome) -> Outcome {
         if self.blocked {
