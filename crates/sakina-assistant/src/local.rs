@@ -288,3 +288,113 @@ fn execute(
     }
     result
 }
+
+#[cfg(all(feature = "https", any(target_os = "macos", target_os = "linux")))]
+impl Engine {
+    fn artifact(self) -> Result<(String, u64)> {
+        let (path, size) = match self {
+            Self::Qwen => (
+                "Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9",
+                1_117_320_736,
+            ),
+            Self::Gemma => (
+                "ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27",
+                806_058_240,
+            ),
+            Self::Apple => return Err(Error::Unavailable),
+        };
+        Ok((
+            format!(
+                "https://huggingface.co/{path}/{}",
+                self.filename().ok_or(Error::Unavailable)?
+            ),
+            size,
+        ))
+    }
+
+    /// Publish only complete, verified weights. A simultaneous install or an
+    /// existing, unexpected file must never be overwritten.
+    pub fn download(self, models: &Path, active: impl Fn() -> bool) -> Result<()> {
+        let (url, size) = self.artifact()?;
+        if !active() {
+            return Err(Error::Interrupted);
+        }
+        std::fs::create_dir_all(models).map_err(|_| Error::Unavailable)?;
+        if models.is_symlink() {
+            return Err(Error::Unavailable);
+        }
+        let path = models.join(self.filename().ok_or(Error::Unavailable)?);
+        if path.try_exists().map_err(|_| Error::Unavailable)? {
+            return self.verify(&path, active);
+        }
+        let agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(5)
+            .timeout_global(Some(std::time::Duration::from_secs(3600)))
+            .build()
+            .new_agent();
+        let mut response = agent.get(url).call().map_err(|_| Error::Unavailable)?;
+        if response.status().as_u16() != 200 {
+            return Err(Error::Unavailable);
+        }
+        self.install(
+            models,
+            response.body_mut().with_config().limit(size + 1).reader(),
+            active,
+        )
+    }
+
+    fn install(self, models: &Path, mut data: impl Read, active: impl Fn() -> bool) -> Result<()> {
+        use std::io::Write;
+        let (_, size) = self.artifact()?;
+        let path = models.join(self.filename().ok_or(Error::Unavailable)?);
+        let mut temp = tempfile::NamedTempFile::new_in(models).map_err(|_| Error::Unavailable)?;
+        let mut buf = vec![0; 256 * 1024];
+        let mut total = 0;
+        loop {
+            if !active() {
+                return Err(Error::Interrupted);
+            }
+            let n = data.read(&mut buf).map_err(|_| Error::Interrupted)?;
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+            if total > size {
+                return Err(Error::TooLarge);
+            }
+            temp.write_all(&buf[..n]).map_err(|_| Error::Unavailable)?;
+        }
+        temp.as_file().sync_all().map_err(|_| Error::Unavailable)?;
+        self.verify(temp.path(), &active)?;
+        if !active() {
+            return Err(Error::Interrupted);
+        }
+        temp.persist_noclobber(path)
+            .map_err(|_| Error::Unavailable)?;
+        Ok(())
+    }
+}
+#[cfg(all(test, feature = "https", any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn incomplete_or_canceled_model_installs_leave_no_usable_weights() {
+    for engine in [Engine::Qwen, Engine::Gemma] {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            engine.install(dir.path(), &b"bad"[..], || true),
+            Err(Error::Integrity)
+        ));
+        assert!(matches!(
+            engine.download(dir.path(), || false),
+            Err(Error::Interrupted)
+        ));
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+        let path = dir.path().join(engine.filename().unwrap());
+        std::fs::write(&path, b"prior").unwrap();
+        assert!(matches!(
+            engine.download(dir.path(), || true),
+            Err(Error::Integrity)
+        ));
+        assert_eq!(std::fs::read(path).unwrap(), b"prior");
+    }
+}

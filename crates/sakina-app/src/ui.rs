@@ -426,6 +426,44 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             }),
         );
     }
+    if rhythm.tasks {
+        for (i, task) in s.tasks.iter().enumerate().filter(|(_, t)| !t.done) {
+            let key = (task.source.clone(), task.id.clone());
+            if s.data.choices.untimed.contains(&key) {
+                plan = plan
+                    .child(t.body(&task.title))
+                    .child(t.small("Planned without a time"))
+                    .child(t.button(
+                        format!("remove-untimed-{i}"),
+                        "Remove from plan",
+                        move |s| {
+                            s.update(|d, _| {
+                                d.choices.untimed.remove(&key);
+                                Ok(())
+                            })
+                        },
+                    ));
+            }
+        }
+        if policy() == sakina_planner::Policy::Android
+            && rhythm.suggest
+            && s.plan.step.is_none()
+            && let Some(task) = s.plan.ahead.clone()
+        {
+            plan = plan.child(t.body(&task.title)).child(t.button(
+                "untimed",
+                "Add without a time",
+                move |s| {
+                    s.update(|d, _| {
+                        d.choices
+                            .untimed
+                            .insert((task.source.clone(), task.id.clone()));
+                        Ok(())
+                    })
+                },
+            ));
+        }
+    }
     if !s.data.choices.dismissed.is_empty() {
         plan = plan.child(t.button("restore", "Restore dismissed", |s| {
             s.update(|d, _| {
@@ -599,7 +637,11 @@ fn settings(s: &State, t: Theme) -> El {
             .child(
                 t.card()
                     .child(t.heading("Notes folder"))
-                    .child(t.small(s.vault().display().to_string()))
+                    .child(t.small(match &s.data.vault {
+                        Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
+                        None if s.data.android_import.is_some() => "Imported app folder".into(),
+                        None => "App folder · Notes".into(),
+                    }))
                     .child(t.small(
                         "Sakina reads Markdown here and writes new notes and Sakina Tasks.md.",
                     ))
@@ -617,9 +659,15 @@ fn settings(s: &State, t: Theme) -> El {
                         });
                         Ok(())
                     }))
-                    .child(t.button("default-folder", "Use app folder", |s| {
-                        s.switch_folder(None)
-                    })),
+                    .child(t.button(
+                        "default-folder",
+                        if s.data.android_import.is_some() {
+                            "Use imported folder"
+                        } else {
+                            "Use app folder"
+                        },
+                        |s| s.switch_folder(None),
+                    )),
             )
             .child(t.button("refresh", "Reload local data", reload))
             .child(today_settings(s, t))

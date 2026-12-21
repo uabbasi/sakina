@@ -40,6 +40,7 @@ pub(crate) struct Session {
     reply: Option<(String, Answer)>,
     history: Option<History>,
     confirm_clear: bool,
+    downloading: bool,
 }
 
 struct History {
@@ -116,6 +117,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
     };
     s.assistant.work = None;
+    s.assistant.downloading = false;
     match answer {
         Ok(reply) => s.assistant.reply = Some((s.input.text.clone(), reply)),
         Err(e) => s.notice = message(e),
@@ -379,7 +381,11 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
         if s.assistant.work.is_some() {
             return t
                 .card()
-                .child(t.heading("Writing an answer…"))
+                .child(t.heading(if s.assistant.downloading {
+                    "Downloading and verifying model…"
+                } else {
+                    "Writing an answer…"
+                }))
                 .child(t.body(&s.input.text))
                 .child(t.button("stop-answer", "Stop", cancel));
         }
@@ -426,6 +432,35 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                     "Ask Apple Intelligence",
                     apple_answer,
                 ));
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            if selected != Route::Subscription {
+                for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")]
+                {
+                    let dir = s.root.join("Models");
+                    if engine
+                        .filename()
+                        .is_some_and(|name| dir.join(name).is_file())
+                    {
+                        continue;
+                    }
+                    controls = controls.child(t.action(
+                        format!("download-{}", engine.label()),
+                        format!("Download {} · {size}", engine.label()),
+                        move |s, tx| {
+                            let dir = dir.clone();
+                            begin(s, tx, move |active| {
+                                engine.download(&dir, || active.load(Ordering::Acquire))?;
+                                Ok(Answer {
+                                    text: "Verified and installed locally.".into(),
+                                    model: engine.label().into(),
+                                })
+                            })?;
+                            s.assistant.downloading = true;
+                            Ok(())
+                        },
+                    ));
+                }
             }
             if selected.allows_cloud() {
                 if !results.is_empty() {
