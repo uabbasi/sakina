@@ -1,0 +1,37 @@
+"""Verify the development APK can launch Rune without replacing either Daybook app."""
+
+import pathlib
+import subprocess
+import sys
+import zipfile
+
+
+def verify(apk: pathlib.Path, tools: pathlib.Path, abi: str) -> None:
+    subprocess.run([tools / "apksigner", "verify", apk], check=True)
+    subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)
+    manifest = subprocess.check_output([tools / "aapt2", "dump", "badging", apk], text=True)
+    for field in (
+        "package: name='io.abbasi.sakina.rune.dev'",
+        "launchable-activity: name='dev.rune.RuneActivity'",
+        "minSdkVersion:'36'",
+        "targetSdkVersion:'36'",
+    ):
+        if field not in manifest:
+            raise SystemExit(f"APK failed manifest check for {field}")
+    library = f"lib/{abi}/libsakina_app.so"
+    with zipfile.ZipFile(apk) as package:
+        libraries = [s for s in package.namelist() if s.endswith("/libsakina_app.so")]
+        if libraries != [library]:
+            raise SystemExit(f"Expected only {library}, found {libraries}")
+        with package.open(library) as stream:
+            header = stream.read(20)
+        if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != {
+            "arm64-v8a": 183,
+            "x86_64": 62,
+        }[abi]:
+            raise SystemExit(f"Unexpected ELF header for {abi}")
+    print(f"Verified {apk}")
+
+
+if __name__ == "__main__":
+    verify(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3])
