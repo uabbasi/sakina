@@ -1,0 +1,189 @@
+[
+  {
+    "schema": 1,
+    "kind": "course",
+    "id": "c1",
+    "source": {
+      "provider": "canvas",
+      "instance": "demo",
+      "key": "c1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [],
+    "effective": null
+  },
+  {
+    "schema": 1,
+    "kind": "assignment",
+    "id": "a1",
+    "source": {
+      "provider": "canvas",
+      "instance": "demo",
+      "key": "a1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "part_of",
+        "target": "c1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": {
+      "precision": "civil",
+      "day": "2027-01-20",
+      "minute": null
+    }
+  },
+  {
+    "schema": 1,
+    "kind": "task",
+    "id": "t1",
+    "source": {
+      "provider": "vault",
+      "instance": "demo",
+      "key": "t1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "supports",
+        "target": "a1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": null
+  },
+  {
+    "schema": 1,
+    "kind": "plan_block",
+    "id": "b1",
+    "source": {
+      "provider": "planner",
+      "instance": "demo",
+      "key": "b1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "schedules",
+        "target": "t1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": {
+      "precision": "interval",
+      "start": 1800000000000,
+      "end": 1800001800000
+    }
+  },
+  {
+    "schema": 1,
+    "kind": "focus_session",
+    "id": "f1",
+    "source": {
+      "provider": "local",
+      "instance": "demo",
+      "key": "f1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "realizes",
+        "target": "b1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": {
+      "precision": "interval",
+      "start": 1800000060000,
+      "end": 1800001260000
+    }
+  },
+  {
+    "schema": 1,
+    "kind": "note",
+    "id": "n1",
+    "source": {
+      "provider": "vault",
+      "instance": "demo",
+      "key": "n1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "about",
+        "target": "c1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": null
+  },
+  {
+    "schema": 1,
+    "kind": "passage",
+    "id": "p1",
+    "source": {
+      "provider": "vault",
+      "instance": "demo",
+      "key": "p1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "part_of",
+        "target": "n1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": null
+  },
+  {
+    "schema": 1,
+    "kind": "answer",
+    "id": "reply1",
+    "source": {
+      "provider": "assistant",
+      "instance": "demo",
+      "key": "reply1"
+    },
+    "revision": 1,
+    "recorded_ms": 1800000000000,
+    "retired": false,
+    "links": [
+      {
+        "relation": "derived_from",
+        "target": "p1",
+        "revision": 1,
+        "locator": "lines 4-6"
+      },
+      {
+        "relation": "about",
+        "target": "a1",
+        "revision": 1,
+        "locator": null
+      }
+    ],
+    "effective": null
+  }
+]
