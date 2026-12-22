@@ -14,6 +14,11 @@ pub(crate) struct Session {
     job: Option<Job>,
 }
 impl Session {
+    #[cfg(target_os = "macos")]
+    pub(super) fn permitted(&self) -> bool {
+        (self.day.is_none() || Read::Calendar.permitted())
+            && (self.lists.is_none() || Read::Lists.permitted())
+    }
     pub(super) fn selected_reminders(&self) -> impl Iterator<Item = &Reminder> {
         self.reminders
             .iter()

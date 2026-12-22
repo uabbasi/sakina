@@ -1,5 +1,6 @@
 //! Desktop private link. Sharing is opt-in for this process and vault only.
 //! Each paired device starts with task access and no note or cloud access.
+use super::coach::Topic;
 use super::*;
 use sakina_phone::{Command, Gate, Reply, Server};
 use sakina_planner as planner;
@@ -13,8 +14,58 @@ pub(crate) struct Session {
     origin: TextEdit,
     owner: TextEdit,
     grants: HashMap<Uuid, Grant>,
+    summaries: HashMap<Uuid, Vec<Summary>>,
+    review: Option<(Uuid, Summary)>,
     #[cfg(target_os = "macos")]
     setup: Option<String>,
+}
+impl Session {
+    pub(crate) fn cancel_review(&mut self) {
+        self.review = None;
+    }
+}
+// A grant covers the displayed lines only. A source refresh cannot
+// extend it to new information or to a different vault.
+#[derive(Clone, PartialEq)]
+struct Summary {
+    vault: PathBuf,
+    topic: Topic,
+    lines: Vec<String>,
+}
+impl Summary {
+    fn read(s: &State, topic: Topic) -> Option<Self> {
+        if !s.vault_ready() || s.demo || s.blocked {
+            return None;
+        }
+        #[cfg(target_os = "macos")]
+        if topic == Topic::Day && !s.apple.permitted() {
+            return None;
+        }
+        let lines: Vec<String> = coach::lines(s, topic)
+            .into_iter()
+            .take(8)
+            .map(|line| line.chars().take(850).collect())
+            .collect();
+        (!lines.is_empty()).then(|| Self {
+            vault: s.vault(),
+            topic,
+            lines,
+        })
+    }
+    fn valid(&self, s: &State) -> bool {
+        Self::read(s, self.topic).as_ref() == Some(self)
+    }
+}
+fn sections(s: &State, device: Uuid) -> Vec<serde_json::Value> {
+    let Some(rows) = s.phone.summaries.get(&device) else {
+        return vec![];
+    };
+    if rows.is_empty() || s.storage.read("workspace.json").ok().as_ref() != Some(&s.raw) {
+        return vec![];
+    }
+    rows.iter().filter(|copy| copy.valid(s)).map(|copy|
+        json!({"title":copy.topic.name(),"source":"Reviewed summary","example":false,"lines":copy.lines})
+    ).collect()
 }
 struct Grant {
     conversation: String,
@@ -97,8 +148,12 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         .map(|task| json!({"id":task.id,"title":task.title,"completed":task.done}))
         .collect();
     let mut snapshot = json!({"version":1,"student":false,"vaultReady":true,"tasks":tasks});
+    let mut shared = sections(s, device);
     if let Some(id) = grant {
-        snapshot["sharedSections"] = json!([{"title":"My notes","source":"Shared notes folder","example":false,"lines":[],"conversationID":id}]);
+        shared.push(json!({"title":"My notes","source":"Shared notes folder","example":false,"lines":[],"conversationID":id}));
+    }
+    if !shared.is_empty() {
+        snapshot["sharedSections"] = shared.into();
     }
     Reply::json(&snapshot)
 }
@@ -187,6 +242,63 @@ fn setup(s: &State, t: Theme, mut card: El) -> El {
     card
 }
 
+fn summary_controls(s: &State, t: Theme, mut card: El, id: Uuid) -> El {
+    if let Some((device, copy)) = &s.phone.review
+        && *device == id
+    {
+        card = card.child(t.heading(format!("Review · {}", copy.topic.name())));
+        for line in &copy.lines {
+            card = card.child(t.body(line));
+        }
+        return card.child(t.small("Only these lines will be shared with this device until they change or sharing stops."))
+            .child(t.button(format!("summary-confirm-{id}"),"Share these lines", move |s| {
+                let (selected,copy)=s.phone.review.take().ok_or("Review the summary again.")?;
+                if selected!=id || !copy.valid(s) || !s.phone.server.as_ref().is_some_and(|host|host.gate().devices().iter().any(|d|d.id==id)) {
+                    return Err("The source or phone changed. Review again.".into());
+                }
+                s.phone.summaries.entry(id).or_default().push(copy);
+                Ok(())
+            }))
+            .child(t.button(format!("summary-cancel-{id}"),"Cancel",|s|{s.phone.review=None;Ok(())}));
+    }
+    for topic in [
+        Topic::Day,
+        Topic::News,
+        Topic::Finance,
+        Topic::Inbox,
+        Topic::Health,
+    ] {
+        let active = s
+            .phone
+            .summaries
+            .get(&id)
+            .is_some_and(|items| items.iter().any(|c| c.topic == topic));
+        if !active && Summary::read(s, topic).is_none() {
+            continue;
+        }
+        let action = if active { "Stop sharing" } else { "Review" };
+        card = card.child(t.button(
+            format!("summary-{id}-{topic:?}"),
+            format!("{action} · {}", topic.name()),
+            move |s| {
+                if active {
+                    if let Some(host) = &mut s.phone.server {
+                        host.disconnect_clients();
+                    }
+                    if let Some(items) = s.phone.summaries.get_mut(&id) {
+                        items.retain(|c| c.topic != topic);
+                    }
+                } else {
+                    let copy = Summary::read(s, topic).ok_or("Source unavailable.")?;
+                    s.phone.review = Some((id, copy));
+                }
+                Ok(())
+            },
+        ));
+    }
+    card
+}
+
 pub(super) fn settings(s: &State, t: Theme) -> El {
     let mut card = t.card().child(t.heading("Private phone link"));
     if let Some(server) = &s.phone.server {
@@ -238,8 +350,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                         server.revoke(id)
                     }
                     s.phone.grants.remove(&id);
+                    s.phone.summaries.remove(&id);
+                    s.phone.review = None;
                     Ok(())
                 }));
+            card = summary_controls(s, t, card, id);
         }
         return card.child(t.small("Allowing note questions shares matching passages and titles with that device. Refresh the browser to see changes."));
     }
@@ -329,6 +444,25 @@ mod tests {
         let restored = State::open(dir.path()).unwrap();
         assert_eq!(restored.tasks.len(), 1);
         assert!(restored.tasks[0].done);
+    }
+    #[test]
+    fn summaries_bind_to_reviewed_lines_device_and_vault() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let mut browser = Browser::new();
+        let device = browser.gate.devices()[0].id;
+        s.data.finance = crate::ui::finance::example();
+        let copy = Summary::read(&s, Topic::Finance).unwrap();
+        let read = |s: &mut State, b: &mut Browser| b.call(s, "/api/v1/today", "");
+        assert!(!read(&mut s, &mut browser).contains("sharedSections"));
+        s.phone.summaries.insert(device, vec![copy]);
+        assert!(read(&mut s, &mut browser).contains("Reviewed summary"));
+        assert!(!read(&mut s, &mut Browser::new()).contains("Reviewed summary"));
+        s.data.finance = Default::default();
+        assert!(!read(&mut s, &mut browser).contains("Reviewed summary"));
+        s.data.finance = crate::ui::finance::example();
+        s.data.vault = Some(dir.path().join("new"));
+        assert!(!read(&mut s, &mut browser).contains("Reviewed summary"));
     }
     #[test]
     fn explicit_device_and_folder_grant_required_for_note_access() {

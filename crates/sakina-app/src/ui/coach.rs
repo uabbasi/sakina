@@ -19,7 +19,7 @@ use std::{
 use uuid::Uuid;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
-enum Topic {
+pub(super) enum Topic {
     #[default]
     Day,
     Finance,
@@ -28,7 +28,7 @@ enum Topic {
     Health,
 }
 impl Topic {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Day => "Day planner",
             Self::Finance => "Finance",
@@ -221,7 +221,7 @@ fn day(s: &State) -> Vec<String> {
     }
     facts
 }
-fn lines(s: &State, topic: Topic) -> Vec<String> {
+pub(super) fn lines(s: &State, topic: Topic) -> Vec<String> {
     match topic {
         Topic::Day => day(s),
         Topic::Finance => {

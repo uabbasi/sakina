@@ -823,7 +823,9 @@ impl State {
     }
     pub fn navigate(&mut self, page: Page) {
         self.assistant = Default::default();
-        self.backup = Default::default();
+        self.backup.leave_settings();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.phone.cancel_review();
         self.upgrade_draft = None;
         self.module_draft = None;
         self.source_draft = None;
