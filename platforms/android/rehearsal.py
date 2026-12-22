@@ -124,8 +124,13 @@ def exercise(directory, transport):
             if not re.search(r"topResumedActivity=.*" + re.escape(APP + "/dev.rune.RuneActivity"), activities):
                 return None
             frame = subprocess.check_output([ADB, "-t", transport, "exec-out", "screencap"], timeout=12)
+            # During the Activity transition Android can briefly return a
+            # partial frame. Wait for a complete RGBA or RGBX buffer.
+            if len(frame) < 16:
+                return None
             width, height, fmt, _ = struct.unpack_from("<4I", frame)
-            require(fmt == 1 and len(frame) == width * height * 4 + 16, "Unexpected screen format")
+            if fmt not in (1, 2) or len(frame) != width * height * 4 + 16:
+                return None
             def green(y):
                 offset = 16 + 4 * (width * y + width // 3)
                 r, g, b = frame[offset:offset+3]
