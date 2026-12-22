@@ -23,6 +23,9 @@ internal object DaybookBridge {
 
     @Volatile var foreground = WeakReference<Activity>(null)
 
+    @JvmStatic fun folderCommand(action: Int) = PhoneTree.command(action, foreground.get())
+    @JvmStatic fun readFolder(grant: Long) = PhoneTree.read(grant)
+
     @JvmStatic fun nanoStart(prompt: String) = NanoRequests.start(prompt)
     @JvmStatic fun nanoPoll(id: Long): String? = NanoRequests.poll(id)
     @JvmStatic fun nanoFinish(id: Long) = NanoRequests.finish(id)
@@ -83,6 +86,7 @@ class DaybookApplication : Application(), Application.ActivityLifecycleCallbacks
 
     override fun onCreate() {
         super.onCreate()
+        PhoneTree.app = this
         val root = timerRoot()
         root.mkdirs()
         watcher = object : FileObserver(root, FileObserver.MOVED_TO or FileObserver.DELETE or FileObserver.CLOSE_WRITE) {
