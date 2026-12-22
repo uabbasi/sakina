@@ -110,7 +110,7 @@ impl Graph {
         }
         Self::open_during_recovery(root)
     }
-    fn open_during_recovery(root: &Path) -> Result<Self> {
+    pub(super) fn open_during_recovery(root: &Path) -> Result<Self> {
         let mut files = BTreeMap::new();
         scan(
             Folder::open(root).map_err(|e| format!("Cannot open this folder. {e}"))?,

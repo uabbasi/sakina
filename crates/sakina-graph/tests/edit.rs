@@ -1,0 +1,241 @@
+use sakina_graph::{Change, Choice, Graph};
+use std::{fs, path::Path};
+use tempfile::tempdir;
+
+fn save(graph: &Graph, change: Change) -> Graph {
+    let preview = graph.preview(&change).unwrap();
+    assert!(!preview.summary.trim().is_empty());
+    assert_eq!(graph.preview(&change).unwrap().digest, preview.digest);
+    graph.apply(&change, &preview.digest).unwrap()
+}
+fn example(root: &Path) -> Graph {
+    save(
+        &Graph::open(root).unwrap(),
+        Change::Init {
+            name: String::new(),
+            sample: true,
+        },
+    )
+}
+fn decide(graph: &Graph, choice: Choice) -> Change {
+    Change::Review {
+        id: graph.suggestions[0].id.clone(),
+        choice,
+    }
+}
+
+#[test]
+fn preview_is_read_only_and_bound_to_folder_action_and_every_note() {
+    let root = tempdir().unwrap();
+    let other = tempdir().unwrap();
+    let graph = Graph::open(root.path()).unwrap();
+    let init = Change::Init {
+        name: "Alice".into(),
+        sample: false,
+    };
+    let preview = graph.preview(&init).unwrap();
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    assert!(
+        Graph::open(other.path())
+            .unwrap()
+            .apply(&init, &preview.digest)
+            .is_err()
+    );
+    let graph = graph.apply(&init, &preview.digest).unwrap();
+    let owner = graph.notes.iter().find(|n| n.owner).unwrap();
+    assert_eq!(owner.name, "Alice");
+    assert!(!owner.id.starts_with("path:"));
+    fs::rename(root.path().join("Me.md"), root.path().join("Alice.md")).unwrap();
+    let graph = Graph::open(root.path()).unwrap();
+    assert!(graph.lookup(&owner.id).unwrap().owner);
+    assert!(graph.preview(&init).is_err());
+    let add = Change::AddPerson {
+        name: "Jamie".into(),
+    };
+    let digest = graph.preview(&add).unwrap().digest;
+    assert!(
+        graph
+            .apply(
+                &Change::AddPerson {
+                    name: "Charlie".into()
+                },
+                &digest
+            )
+            .is_err()
+    );
+    fs::write(root.path().join("new.md"), "new").unwrap();
+    assert!(graph.apply(&add, &digest).is_err());
+    assert!(!root.path().join("People/Jamie.md").exists());
+}
+
+#[test]
+fn appends_without_rewriting_and_prevents_duplicate_inverse_and_malformed_links() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let raw = "---\r\nextra:  old   # keep\r\n---\r\n# Jane\r\n\r\n*verbatim*  ";
+    fs::write(root.join("Me.md"), raw).unwrap();
+    let graph = Graph::open(root).unwrap();
+    for title in [
+        "",
+        "../escape",
+        "a#b",
+        ".hidden",
+        "Injected\n## Connections",
+        "[[x]]",
+        "x|bad",
+    ] {
+        assert!(
+            graph
+                .preview(&Change::AddPerson { name: title.into() })
+                .is_err()
+        );
+    }
+    let graph = save(
+        &graph,
+        Change::AddPerson {
+            name: "Jamie".into(),
+        },
+    );
+    assert!(
+        graph
+            .preview(&Change::AddPerson {
+                name: "jamie".into()
+            })
+            .is_err()
+    );
+    let link = |who: &str, role: &str, target: &str| Change::Link {
+        from: who.into(),
+        relation: role.into(),
+        to: target.into(),
+    };
+    let graph = save(&graph, link("Jane", " PARENT   of ", "Jamie"));
+    let patched = fs::read_to_string(root.join("Me.md")).unwrap();
+    assert!(patched.starts_with(&format!(
+        "{raw}\r\n\r\n## Connections\r\n\r\n- Parent of [[Jamie]]\r\n"
+    )));
+    assert_eq!(patched.matches("sakina-id:").count(), 1);
+    assert!(!patched.replace("\r\n", "").contains('\n'));
+    assert!(!graph.lookup("Jane").unwrap().id.starts_with("path:"));
+    assert!(graph.preview(&link("Jamie", "Child of", "Jane")).is_err());
+    assert!(graph.preview(&link("Jane", "Unknown", "Jamie")).is_err());
+    assert!(graph.preview(&link("Jamie", "Parent of", "Jane")).is_err());
+    assert!(graph.preview(&link("Jane", "Parent of", "Jane")).is_err());
+}
+
+#[test]
+fn review_yes_preserves_prose_binds_identity_and_never_recreates_a_line() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let graph = example(root);
+    let robin = root.join("People/Robin Park.md");
+    let before = fs::read_to_string(&robin).unwrap();
+    let graph = save(&graph, decide(&graph, Choice::Yes));
+    assert!(graph.suggestions.is_empty());
+    let after = fs::read_to_string(&robin).unwrap();
+    assert_eq!(
+        after,
+        before.replace(
+            "- Works at [[Harbor School]]",
+            "- Works at [[Harbor School]]\n- Teaches [[Sam Rivera]]"
+        )
+    );
+    let edge = graph
+        .connections
+        .iter()
+        .find(|e| e.relation == "Teaches")
+        .unwrap();
+    assert!(edge.source.contains("History/"));
+    assert!(edge.source.contains("Review/"));
+    fs::write(&robin, before).unwrap();
+    let rebuilt = Graph::open(root).unwrap();
+    assert!(rebuilt.suggestions.is_empty());
+    assert!(!rebuilt.connections.iter().any(|e| e.relation == "Teaches"));
+    fs::write(&robin, after).unwrap();
+    fs::rename(
+        root.join("People/Sam Rivera.md"),
+        root.join("People/Original.md"),
+    )
+    .unwrap();
+    fs::write(root.join("People/Sam Rivera.md"), "# Another person\n").unwrap();
+    let rebuilt = Graph::open(root).unwrap();
+    assert!(!rebuilt.connections.iter().any(|e| e.relation == "Teaches"));
+    assert!(!rebuilt.issues.is_empty());
+}
+
+#[test]
+fn edit_and_no_suppress_the_original_but_later_preserves_the_question() {
+    for choice in [Choice::Edit("Friend of".into()), Choice::No, Choice::Later] {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let graph = example(root);
+        let review = decide(&graph, choice.clone());
+        let preview = graph.preview(&review).unwrap();
+        assert!(
+            graph
+                .apply(&decide(&graph, Choice::Yes), &preview.digest)
+                .is_err()
+        );
+        let graph = save(&graph, review);
+        assert_eq!(
+            graph.suggestions.len(),
+            usize::from(matches!(choice, Choice::Later))
+        );
+        assert!(!graph.connections.iter().any(|e| e.relation == "Teaches"));
+        if !matches!(choice, Choice::Later) {
+            fs::write(root.join("Review/Elsewhere.md"),"# Another question?\n\n- **Who** [[Sam Rivera]]\n- **Possible connection** Taught by [[Robin Park]]\n").unwrap();
+            let graph = Graph::open(root).unwrap();
+            assert!(graph.suggestions.is_empty());
+            assert_eq!(
+                graph
+                    .connections
+                    .iter()
+                    .any(|e| e.relation == "Friend of" && e.source.contains("History/")),
+                matches!(choice, Choice::Edit(_))
+            );
+        }
+    }
+}
+
+#[test]
+fn damaged_history_cannot_replay_and_changed_evidence_is_flagged() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let graph = example(root);
+    let yes = decide(&graph, Choice::Yes);
+    let digest = graph.preview(&yes).unwrap().digest;
+    let event = root.join("Days/Science night.md");
+    let evidence = fs::read_to_string(&event).unwrap();
+    fs::write(&event, format!("Revised\n{evidence}")).unwrap();
+    assert!(graph.apply(&yes, &digest).is_err());
+    fs::write(&event, &evidence).unwrap();
+    let graph = save(&graph, yes);
+    let history = graph
+        .notes
+        .iter()
+        .find(|n| n.path.starts_with("History/") && n.name == "Connection decision")
+        .unwrap();
+    let path = root.join(&history.path);
+    fs::write(&event, format!("Revised\n{evidence}")).unwrap();
+    let graph = Graph::open(root).unwrap();
+    let e = graph
+        .connections
+        .iter()
+        .find(|e| e.relation == "Teaches")
+        .unwrap();
+    assert!(!e.source.contains("Confirmed"));
+    assert!(graph.issues.iter().any(|i| i.path == history.path));
+    let decision = fs::read_to_string(&path).unwrap();
+    for malformed in [
+        decision.replace("Confirmed", "Edited"),
+        decision
+            .split("<!-- sakina-decision-")
+            .next()
+            .unwrap()
+            .into(),
+    ] {
+        fs::write(&path, malformed).unwrap();
+        let graph = Graph::open(root).unwrap();
+        assert!(graph.suggestions.is_empty());
+        assert!(graph.issues.iter().any(|i| i.path == history.path));
+    }
+}

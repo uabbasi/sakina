@@ -144,6 +144,17 @@ impl Folder {
         }
         Ok(Some(bytes))
     }
+    /// Remove a private staging file only if the bytes still match the
+    /// operation that owns it. The caller holds the operation-wide lock.
+    pub fn remove_checked(&self, name: &str, expected: &[u8]) -> io::Result<()> {
+        if self.read(name)?.as_deref() != Some(expected) {
+            return Err(conflict());
+        }
+        self.0.remove_file(name)?;
+        #[cfg(unix)]
+        let _ = self.0.open(".").and_then(|dir| dir.sync_all());
+        Ok(())
+    }
     /// Stage a complete transfer before exposing it to the destination.
     /// Files providers may reject protection or exclusive rename. Fail closed.
     pub fn create_export(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
