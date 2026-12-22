@@ -1,0 +1,160 @@
+// Exercise the shipped server and UI with an isolated, fictional workspace.
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+const { chromium } = createRequire(import.meta.url)('playwright-core')
+const cli = process.env.SAKINA_CLI || './target/debug/sakina'
+const root = mkdtempSync(join(tmpdir(), 'sakina-web-test-'))
+const errors = []
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true,
+})
+async function session(args, verify) {
+  const child = spawn(cli, ['--json', ...args], {
+    env: { ...process.env, SAKINA_VAULT: '', TMPDIR: root }, stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const exited = once(child, 'exit')
+  const lines = createInterface({input: child.stdout})
+  try {
+    const first = await once(lines, 'line', { signal: AbortSignal.timeout(15000) })
+    const url = new URL(JSON.parse(first[0]).url)
+    assert.equal(url.hostname, '127.0.0.1')
+    const page = await browser.newPage({viewport:{width:1180, height:830}})
+    page.setDefaultTimeout(10000)
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('request', r => {
+      if (new URL(r.url()).origin !== url.origin || r.url().includes('token=')) errors.push('Unexpected network request')
+    })
+    await page.goto(url.href)
+    try {
+      await page.locator('nav').waitFor()
+      assert(!page.url().includes('token='))
+      await verify(page, url)
+    } catch (e) {
+      console.error('UI alert', await page.locator('#alert').textContent())
+      throw e
+    } finally {
+      await page.close()
+    }
+  } finally {
+    child.kill('SIGINT')
+    const [code] = await exited
+    assert.equal(code, 0, 'server did not exit cleanly')
+  }
+}
+function views(page) {
+  const link = name => page.getByRole('link', { name, exact:true })
+  const go = async name => {
+    await link(name).click()
+    await page.locator('nav [aria-current=page][aria-label="' + name + '"]').waitFor()
+    await page.locator('main h1').waitFor()
+    assert.doesNotMatch(await page.locator('main h1').innerText(), /unavailable/i)
+  }
+  const click = name => page.getByRole('button',{name, exact:true}).click()
+  const see = text => page.getByText(text, {exact:true}).first().waitFor()
+  return { link, go, click, see }
+}
+try {
+  await session(['--example', 'serve'], async (page, url) => {
+    const {go, click, see, link} = views(page)
+    const auth = { Authorization: 'Bearer ' + url.hash.slice(7), 'Content-Type': 'application/json' }
+    const post = (headers, body = '{"method":"settings"}') => fetch(url.origin + '/api', {method:'POST', headers, body})
+    assert.equal((await post({})).status, 401)
+    assert.equal((await fetch(url.origin + '/events')).status, 401)
+    assert.equal((await post({...auth, Origin:'https://example.org'})).status, 403)
+    assert.equal((await post({...auth, 'Content-Type':'text/plain'})).status, 415)
+    assert.equal((await post(auth, '{')).status, 400)
+    assert.equal((await post(auth, '{"method":"tasks","path":"other"}')).status, 400)
+    assert.equal((await fetch(url.origin + '/workspace.json')).status, 404)
+    const shell = await fetch(url.origin)
+    assert.equal(shell.headers.get('cache-control'),'no-store')
+    assert.match(shell.headers.get('content-security-policy'),/frame-ancestors 'none'/)
+    assert(!(await shell.text()).includes('Harbor'))
+    await click('Add to plan')
+    await click('Remove from plan')
+    await go('Tasks')
+    await page.getByLabel(/^Task title/).fill('Fold map')
+    await click('Add task')
+    await see('Fold map')
+    await page.locator('.line').filter({ hasText:'Fold map' }).getByRole('button',{name:'Done'}).click()
+    await see('Reopen')
+    await go('Notes')
+    const text = 'Sequoia <img src=x onerror=alert(1)>'
+    await page.getByLabel('Note title').fill('Field trip')
+    await page.getByLabel('Note body').fill(text)
+    await click('Save note')
+    await click('Field trip.md')
+    await page.getByText(text).waitFor()
+    assert.equal(await page.locator('main img').count(),0)
+    await go('Ask Sakina')
+    await page.getByRole('searchbox').fill('Sequoia')
+    await page.getByText(text).waitFor()
+    await go('Daybook')
+    await page.getByLabel(/weight in kg/).fill('74.2')
+    await click('Save weight')
+    await see('74.2 kg')
+    await page.getByRole('radio').first().check()
+    await page.getByLabel('Check-in note').fill('Walked in the park')
+    await click('Save check-in')
+    await see('Check-in saved.')
+    await click('Start fast')
+    await click('End fast')
+    await click('Keep fasting')
+    await go('Knowledge graph')
+    await click('Add person')
+    await page.getByLabel('Person’s name').fill('Avery Cole')
+    await click('Preview')
+    await see('Review changes')
+    await click('Save changes')
+    await see('Saved to this folder.')
+    await page.reload()
+    await page.getByText('Avery Cole').first().waitFor()
+    await go('Finance')
+    await click('Transactions')
+    await page.locator('tbody tr').first().waitFor()
+    await go('Sources')
+    await see('Bring the telescope')
+    await go('Settings')
+    await click('Disable Notes')
+    await click('Enable Notes')
+    await link('Ask Sakina').waitFor()
+    await page.setViewportSize({width:375, height:812})
+    for (const label of ['Today','Tasks','Notes','Ask Sakina','Daybook','Finance','Sources','Knowledge graph','Settings']) {
+      await go(label)
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), label + ' overflowed')
+    }
+  })
+  assert.deepEqual(readdirSync(root), [], 'example files survived graceful shutdown')
+  await session(['--workspace', root, 'serve'], async page => {
+    const {go, link, click, see} = views(page)
+    const run = (...args) => execFileSync(cli, ['--workspace', root, ...args])
+    await go('Tasks')
+    const field = page.getByLabel(/^Task title/)
+    await field.fill('Unsaved draft')
+    run('tasks', 'add', 'From the CLI')
+    await see('Refresh now')
+    assert.equal(await field.inputValue(),'Unsaved draft')
+    await click('Refresh now')
+    await see('From the CLI')
+    run('plugins','disable','tasks')
+    await link('Tasks').waitFor({state:'detached'})
+    assert.equal(await link('Today').count(), 0)
+    run('plugins','enable','tasks')
+    await link('Today').waitFor()
+  })
+  await session(['--workspace',root,'serve','--allow','tasks','--read-only'], async page => {
+    await views(page).see('From the CLI')
+    assert.equal(await page.locator('nav a').count(),2)
+    assert.equal(await page.locator('main form, main button').count(),0)
+  })
+  assert.deepEqual(errors, [])
+  console.log('Browser checks passed for all nine pages, limited sessions and CLI edits.')
+} finally {
+  await browser.close()
+  rmSync(root, {recursive:true, force:true})
+}

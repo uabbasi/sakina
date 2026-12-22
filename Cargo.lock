@@ -2042,6 +2042,7 @@ dependencies = [
  "sakina-modules",
  "sakina-phone",
  "sakina-planner",
+ "sakina-service",
  "sakina-sources",
  "sakina-storage",
  "serde",
