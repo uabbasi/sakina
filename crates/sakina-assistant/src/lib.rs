@@ -242,3 +242,6 @@ impl Activity {
 }
 mod local;
 pub use local::*;
+
+#[cfg(all(feature = "https", any(target_os = "macos", target_os = "linux")))]
+pub mod desktop;

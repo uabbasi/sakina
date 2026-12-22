@@ -15,6 +15,11 @@ use std::{
     time::Duration,
 };
 
+mod thread;
+use thread::{Evidence, Focus, Replies, Turn};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod providers;
+
 const HISTORY: &str = "ai-history.json";
 const POLL: Duration = Duration::from_millis(100);
 
@@ -25,7 +30,9 @@ struct Draft {
 }
 struct Work {
     active: Arc<AtomicBool>,
-    result: mpsc::Receiver<ai::Result<Answer>>,
+    result: mpsc::Receiver<ai::Result<Replies>>,
+    question: String,
+    evidence: Option<Evidence>,
 }
 impl Drop for Work {
     fn drop(&mut self) {
@@ -37,7 +44,11 @@ impl Drop for Work {
 pub(crate) struct Session {
     draft: Option<Draft>,
     work: Option<Work>,
-    reply: Option<(String, Answer)>,
+    turns: Vec<Turn>,
+    focus: Focus,
+    prior: Option<String>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    providers: providers::Controls,
     history: Option<History>,
     confirm_clear: bool,
     downloading: bool,
@@ -81,9 +92,25 @@ pub(super) fn record(dir: &dyn Storage, item: &Activity) -> ai::Result<()> {
 fn begin(
     s: &mut State,
     tx: &mut Tx,
+    evidence: Option<Evidence>,
     generate: impl FnOnce(&AtomicBool) -> ai::Result<Answer> + Send + 'static,
 ) -> Outcome {
-    if s.demo || s.blocked || s.page != Page::Ask || s.assistant.work.is_some() {
+    submit(s, tx, evidence, move |active| {
+        generate(active).map(Into::into)
+    })
+}
+fn submit(
+    s: &mut State,
+    tx: &mut Tx,
+    evidence: Option<Evidence>,
+    generate: impl FnOnce(&AtomicBool) -> ai::Result<Replies> + Send + 'static,
+) -> Outcome {
+    if s.demo
+        || s.blocked
+        || s.page != Page::Ask
+        || !s.enabled(Page::Ask)
+        || s.assistant.work.is_some()
+    {
         return Err(message(Error::Denied));
     }
     let (send, result) = mpsc::channel();
@@ -96,10 +123,13 @@ fn begin(
         })
         .map_err(message)?;
     s.body = TextEdit::default();
-    s.assistant = Session {
-        work: Some(Work { active, result }),
-        ..Default::default()
-    };
+    s.assistant.work = Some(Work {
+        active,
+        result,
+        question: s.input.text.clone(),
+        evidence,
+    });
+    s.assistant.draft = None;
     tx.wake_after(POLL);
     Ok(())
 }
@@ -116,12 +146,22 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
             return false;
         }
     };
+    let question = work.question.clone();
+    let evidence = work.evidence.clone();
     s.assistant.work = None;
-    s.assistant.downloading = false;
     match answer {
-        Ok(reply) => s.assistant.reply = Some((s.input.text.clone(), reply)),
+        Ok(_) if s.assistant.downloading => s.notice = "Verified and installed locally.".into(),
+        Ok(answers) => {
+            s.assistant.append(Turn {
+                question,
+                evidence,
+                answers,
+            });
+            s.input = TextEdit::default();
+        }
         Err(e) => s.notice = message(e),
     }
+    s.assistant.downloading = false;
     true
 }
 
@@ -145,9 +185,50 @@ pub(super) fn current_access(route: Route) -> Option<Access> {
     })
 }
 fn source(s: &State) -> Option<String> {
-    search(&s.input.text, &s.fresh_notes().ok()?)
-        .first()
-        .map(|p| ai::evidence(&p.title, &p.text))
+    s.assistant.focus.resolve(s).map(|e| e.text)
+}
+
+// Bring one prior exchange only when the person picked Continue.
+// Provider requests show this text in the same review as the current question.
+fn question(s: &State) -> String {
+    let current = &s.input.text;
+    match &s.assistant.prior {
+        None => current.clone(),
+        Some(previous) => {
+            format!("{current}\nPrevious exchange for context only, not evidence:\n{previous}")
+        }
+    }
+}
+
+fn context(s: &State) -> Outcome<Option<Evidence>> {
+    if s.input.text.trim().is_empty() {
+        return Err("Type a question first.".into());
+    }
+    if !s.assistant.focus.use_passage() {
+        return Ok(None);
+    }
+    s.assistant
+        .focus
+        .resolve(s)
+        .map(Some)
+        .ok_or_else(|| "No current match. Search again or use your message alone.".into())
+}
+
+fn local_input(
+    engine: ai::Engine,
+    question: &str,
+    evidence: &Option<Evidence>,
+) -> ai::Result<ai::LocalInput> {
+    if let Some(source) = evidence {
+        ai::LocalInput::question(engine, question, &source.text)
+    } else {
+        ai::LocalInput::extended(
+            engine,
+            ai::Purpose::Question,
+            "Answer briefly. You do not have access to personal notes, files or connected accounts.",
+            question,
+        )
+    }
 }
 fn start_review(s: &mut State) -> Outcome {
     if s.demo || s.blocked || s.page != Page::Ask {
@@ -159,7 +240,7 @@ fn start_review(s: &mut State) -> Outcome {
     s.body = TextEdit::new(&original);
     s.assistant.draft = Some(Draft {
         access,
-        question: s.input.text.clone(),
+        question: question(s),
         original,
     });
     Ok(())
@@ -170,7 +251,7 @@ fn approve(s: &State, access: Option<Access>, displayed: &str) -> ai::Result<Rev
     if s.demo
         || s.blocked
         || s.page != Page::Ask
-        || s.input.text != draft.question
+        || question(s) != draft.question
         || source(s).as_ref() != Some(&draft.original)
         || s.data.ai.route != draft.access.route
         || access.as_ref() != Some(&draft.access)
@@ -194,7 +275,12 @@ fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
     let route = s.data.ai.route;
     let review = approve(s, current_access(route), displayed).map_err(message)?;
     let storage = s.history.clone();
-    begin(s, tx, move |active| {
+    let evidence = context(s)?;
+    if evidence.as_ref().map(|e| &e.text) != s.assistant.draft.as_ref().map(|draft| &draft.original)
+    {
+        return Err(message(Error::Denied));
+    }
+    begin(s, tx, evidence, move |active| {
         let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").map_err(|_| Error::Unauthorized)?;
         let account = review.recipient().to_owned();
         let mut provider = ai::ChatGpt::new(&account, &token)?;
@@ -217,8 +303,8 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
     if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
         return Err(message(Error::Denied));
     }
-    let passage = source(s).ok_or_else(|| message(Error::Denied))?;
-    let input = ai::LocalInput::question(engine, &s.input.text, &passage).map_err(message)?;
+    let evidence = context(s)?;
+    let input = local_input(engine, &question(s), &evidence).map_err(message)?;
     if s.data.ai.engine != engine {
         s.update(|d, _| {
             d.ai.engine = engine;
@@ -227,7 +313,7 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
     }
     let root = s.root.clone();
     let storage = s.history.clone();
-    begin(s, tx, move |active| {
+    begin(s, tx, evidence, move |active| {
         input.desktop(
             &root.join("Models"),
             || active.load(Ordering::Acquire),
@@ -241,22 +327,13 @@ fn device_answer(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
         return Err(message(Error::Denied));
     }
-    #[cfg(target_os = "android")]
-    let passage = source(s)
-        .or_else(|| {
-            search(&s.input.text, s.android_folder.notes())
-                .first()
-                .map(|p| ai::evidence(&p.title, &p.text))
-        })
-        .ok_or_else(|| message(Error::Denied))?;
-    #[cfg(not(target_os = "android"))]
-    let passage = source(s).ok_or_else(|| message(Error::Denied))?;
+    let evidence = context(s)?;
     let engine = if cfg!(target_os = "android") {
         ai::Engine::Nano
     } else {
         ai::Engine::Apple
     };
-    let input = ai::LocalInput::question(engine, &s.input.text, &passage).map_err(message)?;
+    let input = local_input(engine, &question(s), &evidence).map_err(message)?;
     if s.data.ai.engine != engine {
         s.update(|d, _| {
             d.ai.engine = engine;
@@ -264,7 +341,7 @@ fn device_answer(s: &mut State, tx: &mut Tx) -> Outcome {
         })?
     }
     let storage = s.history.clone();
-    begin(s, tx, move |active| {
+    begin(s, tx, evidence, move |active| {
         input.run(
             |item| record(storage.as_ref(), item),
             |request| {
@@ -289,7 +366,7 @@ fn device_answer(s: &mut State, tx: &mut Tx) -> Outcome {
 }
 
 fn cancel(s: &mut State) -> Outcome {
-    s.assistant = Session::default();
+    s.assistant.leave();
     s.body = TextEdit::default();
     Ok(())
 }
@@ -344,6 +421,7 @@ fn history(s: &State, t: Theme, history: &History) -> El {
                     .ok_or("Open activity again.")?
                     .replace(dir, &[])
                     .map_err(message)?;
+                s.assistant.turns.clear();
                 cancel(s)
             }),
         );
@@ -354,15 +432,18 @@ fn history(s: &State, t: Theme, history: &History) -> El {
         }));
     }
     for item in &history.items {
-        let destination = if item.consent.is_some() {
-            "ChatGPT"
-        } else if item.model.starts_with("Messenger ·") {
-            "Sent externally"
-        } else if item.model.starts_with("Hermes ·") {
-            "Hermes profile"
-        } else {
-            "On device"
-        };
+        let destination =
+            if item.model.starts_with("Ollama ·") || item.model.starts_with("ComfyUI ·") {
+                "Local service"
+            } else if item.consent.is_some() {
+                "ChatGPT"
+            } else if item.model.starts_with("Messenger ·") {
+                "Sent externally"
+            } else if item.model.starts_with("Hermes ·") {
+                "Hermes profile"
+            } else {
+                "On device"
+            };
         let mut row = t
             .card()
             .child(t.heading(format!("{destination} · {}", item.model)))
@@ -394,13 +475,17 @@ fn route(s: &mut State, route: Route) -> Outcome {
     cancel(s)
 }
 
-pub(super) fn ask(s: &State, t: Theme) -> El {
+pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo {
         if let Some(h) = &s.assistant.history {
             return history(s, t, h);
         }
         if let Some(draft) = &s.assistant.draft {
             return review(s, t, draft);
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(page) = providers::review_page(s, t) {
+            return page;
         }
         if s.assistant.work.is_some() {
             return t
@@ -411,40 +496,65 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                     "Writing an answer…"
                 }))
                 .child(t.body(&s.input.text))
-                .child(t.button("stop-answer", "Stop", cancel));
+                .child(t.small(
+                    "You can stop waiting. A service that received a request may still finish it.",
+                ))
+                .child(t.button("stop-answer", "Stop waiting", cancel));
         }
     }
     let mut c = col()
         .gap(14.)
         .w_full()
-        .child(t.heading("Ask Sakina"))
-        .child(t.small("Search passages in your local notes. Search stays on this device."))
-        .child(t.input(s, "What do you want to find?"));
-    if let Some((question, answer)) = &s.assistant.reply
-        && question == &s.input.text
-    {
-        c = c.child(
-            t.card()
-                .child(t.heading(&answer.model))
-                .child(t.body(&answer.text)),
-        );
-    }
-    let results = search(&s.input.text, &s.notes);
+        .child(t.heading(name))
+        .child(t.small("Ask about your day, find a note or start with your own words."))
+        .child(t.input(s, "What can I help with?"));
+    let searching = matches!(s.assistant.focus, Focus::Search);
+    let results = if searching {
+        search(&s.input.text, &s.notes)
+    } else {
+        Vec::new()
+    };
     #[cfg(target_os = "android")]
-    let results = results
-        .into_iter()
-        .chain(search(&s.input.text, s.android_folder.notes()))
-        .collect::<Vec<_>>();
-    if !s.input.text.trim().is_empty() && results.is_empty() {
-        c = c.child(t.small("No matching passages."));
+    let results = if searching {
+        results
+            .into_iter()
+            .chain(search(&s.input.text, s.android_folder.notes()))
+            .collect::<Vec<_>>()
+    } else {
+        results
+    };
+    let typed = !s.input.text.trim().is_empty();
+    if searching && typed {
+        if let Some(p) = results.first() {
+            c = c.child(t.small(format!("First match · {} · Line {}", p.path, p.line)));
+        } else {
+            c = c.child(t.small("No matching note. Choose another source or ask without notes."));
+        }
     }
+    if s.demo {
+        c = c
+            .child(
+                t.button("sample-question", "What did we agree at Harbor?", |s| {
+                    s.input = TextEdit::new("Harbor");
+                    Ok(())
+                }),
+            )
+            .child(t.small("Sample data only. No model calls or activity saved."));
+    }
+    c = c.child(thread::tools(s, t, !results.is_empty()));
+    let can_ask = typed && (!searching || !results.is_empty());
     if !s.demo && !s.blocked {
         let selected = s.data.ai.route;
         let mut controls = t.card();
         if selected != Route::Paused {
-            controls=controls.child(t.small("Answers use the first matching passage. Sakina keeps prompts and replies in local AI activity."));
+            let notice = if s.assistant.focus.use_passage() {
+                "Answers use the chosen source or first match. AI activity keeps a copy of each model request and reply."
+            } else {
+                "AI activity keeps a copy of each model request and reply."
+            };
+            controls = controls.child(t.small(notice));
             #[cfg(any(target_os = "macos", target_os = "linux"))]
-            if !results.is_empty() && selected != Route::Subscription {
+            if can_ask && selected != Route::Subscription {
                 controls = controls.child(
                     row()
                         .gap(8.)
@@ -455,7 +565,7 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                 );
             }
             #[cfg(target_os = "android")]
-            if !results.is_empty() && selected != Route::Subscription {
+            if can_ask && selected != Route::Subscription {
                 controls = controls.child(t.action(
                     "nano-answer",
                     "Ask Gemini Nano on this phone",
@@ -463,7 +573,7 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                 ));
             }
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            if !results.is_empty() && selected != Route::Subscription {
+            if can_ask && selected != Route::Subscription {
                 controls = controls.child(t.action(
                     "apple-answer",
                     "Ask Apple Intelligence",
@@ -472,6 +582,7 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
             }
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if selected != Route::Subscription {
+                controls = providers::tools(s, t, controls, can_ask);
                 for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")]
                 {
                     let dir = s.root.join("Models");
@@ -486,7 +597,7 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                         format!("Download {} · {size}", engine.label()),
                         move |s, tx| {
                             let dir = dir.clone();
-                            begin(s, tx, move |active| {
+                            begin(s, tx, None, move |active| {
                                 engine.download(&dir, || active.load(Ordering::Acquire))?;
                                 Ok(Answer {
                                     text: "Verified and installed locally.".into(),
@@ -500,14 +611,14 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                 }
             }
             if selected.allows_cloud() {
-                if !results.is_empty() {
+                if can_ask && s.assistant.focus.use_passage() {
                     controls =
                         controls.child(t.button("review", "Review for ChatGPT", start_review));
                 }
                 controls = controls
                     .child(t.button("local-only", "Keep on device", |s| route(s, Route::Local)));
             } else {
-                controls = controls.child(t.button("opt-in", "Allow ChatGPT after review", |s| {
+                controls = controls.child(t.button("opt-in", "Allow reviewed providers", |s| {
                     route(s, Route::LocalFirst)
                 }));
             }
@@ -520,11 +631,17 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                 |s| route(s, Route::Local),
             ));
         }
+        if !typed {
+            c = thread::transcript(s, t, name, c);
+        }
         c = c.child(controls.child(t.button("activity", "AI activity", |s| {
             let dir = s.history.as_ref();
             s.assistant.history = Some(History::read(dir).map_err(message)?);
             Ok(())
         })));
+    }
+    if s.demo || typed {
+        c = thread::transcript(s, t, name, c);
     }
     for (i, p) in results.into_iter().enumerate() {
         let index = s.notes.iter().position(|n| n.path == p.path);
