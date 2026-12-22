@@ -7,7 +7,7 @@ use sakina_apple::bookmark::{self, Bookmark, VaultScope};
 use sakina_daybook::Journal;
 use sakina_finance::Finance;
 use sakina_planner::{self as planner, Choices, Event, Note, Plan, Policy, Task};
-use sakina_storage::{Folder, Memory, Storage, Vault};
+use sakina_storage::{Folder, LocalNotes, Memory, Storage, Vault, VaultProvider};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -161,6 +161,7 @@ pub struct State {
     pub storage: Arc<dyn Storage>,
     pub history: Arc<dyn Storage>,
     resume: Option<Arc<dyn Storage>>,
+    vault_provider: Arc<dyn VaultProvider>,
     vault_io: Option<Box<dyn Vault>>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     vault_scope: Option<VaultScope>,
@@ -235,6 +236,7 @@ impl State {
             storage: Arc::new(Memory::default()),
             history: Arc::new(Memory::default()),
             resume: None,
+            vault_provider: Arc::new(LocalNotes),
             vault_io: None,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             vault_scope: None,
@@ -342,9 +344,10 @@ impl State {
         *self = if self.blocked || (self.demo && self.resume.is_none()) {
             Self::launch_personal(&self.root)?
         } else {
-            Self::with_storage(
+            Self::with_providers(
                 &self.root,
                 self.resume.clone().unwrap_or_else(|| self.storage.clone()),
+                self.vault_provider.clone(),
             )?
         };
         Ok(())
@@ -358,10 +361,26 @@ impl State {
         }
         Self::open(root)
     }
-    pub(crate) fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
+    fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
+        Self::with_providers(root, storage, Arc::new(LocalNotes))
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn reopen(&self) -> Outcome<Self> {
+        Self::with_providers(
+            &self.root,
+            self.storage.clone(),
+            self.vault_provider.clone(),
+        )
+    }
+    fn with_providers(
+        root: &Path,
+        storage: Arc<dyn Storage>,
+        vault_provider: Arc<dyn VaultProvider>,
+    ) -> Outcome<Self> {
         unlocked()?;
         let mut s = Self::empty(root.into());
         s.storage = storage;
+        s.vault_provider = vault_provider;
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         {
             s.history = s.storage.clone();
@@ -380,10 +399,6 @@ impl State {
             if s.data.version != 1 {
                 return Err("Unsupported workspace version".into());
             }
-        }
-        let local = root.join("Notes");
-        if !local.exists() {
-            std::fs::create_dir(&local).map_err(message)?;
         }
         if let Err(e) = s.load_vault() {
             s.notice = format!("Notes could not be opened. Choose a folder in Settings. {e}");
@@ -416,7 +431,7 @@ impl State {
                     .and_then(|p| p.folder_name())
                     .map(|name| self.root.join(name))
             })
-            .unwrap_or_else(|| self.root.join("Notes"))
+            .unwrap_or_else(|| self.vault_provider.location(&self.root))
     }
     pub fn fresh_notes(&self) -> Outcome<Vec<Note>> {
         let vault = self
@@ -478,7 +493,30 @@ impl State {
             self.data.vault_bookmark = Some(scope.bookmark().clone());
             self.vault_scope = Some(scope);
         }
-        let dir: Box<dyn Vault> = Box::new(Folder::open(&self.vault()).map_err(message)?);
+        if self
+            .data
+            .android_import
+            .as_ref()
+            .is_some_and(|p| p.folder_name().is_none())
+            || self
+                .data
+                .apple_notes
+                .as_deref()
+                .is_some_and(|name| crate::ui::upgrade::apple_folder_name(name).is_none())
+            || (self.data.apple_notes.is_some() && self.data.android_import.is_some())
+        {
+            return Err("Invalid imported notes location.".into());
+        }
+        let dir: Box<dyn Vault> = if self.data.vault.is_some()
+            || self.data.android_import.is_some()
+            || self.data.apple_notes.is_some()
+        {
+            Box::new(Folder::open(&self.vault()).map_err(message)?)
+        } else {
+            self.vault_provider
+                .open_default(&self.root)
+                .map_err(message)?
+        };
         let bytes = dir.tasks().map_err(message)?;
         let tasks = planner::parse_tasks(
             std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(message)?,
@@ -507,6 +545,7 @@ impl State {
             return Err("Leave the example day to select a folder.".into());
         }
         let mut next = Self::empty(self.root.clone());
+        next.vault_provider = self.vault_provider.clone();
         next.data.vault = path;
         next.data.apple_notes = self.data.apple_notes.clone();
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -549,6 +588,7 @@ impl State {
     pub fn example(&mut self) {
         let mut s = Self::empty(self.root.clone());
         s.scripted = self.scripted;
+        s.vault_provider = self.vault_provider.clone();
         if self.demo {
             s.resume = self.resume.clone();
         } else if !self.blocked {
@@ -851,6 +891,49 @@ mod startup_tests {
         s.switch_folder(None).unwrap();
         assert!(s.vault_ready());
         assert!(s.data.vault_bookmark.is_none());
+    }
+    #[test]
+    fn invalid_import_pointer_cannot_open_a_different_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        std::fs::write(s.vault().join("Private.md"), "private").unwrap();
+        s.update(|d, _| {
+            d.apple_notes = Some("../other".into());
+            Ok(())
+        })
+        .unwrap();
+        s.reload().unwrap();
+        assert!(!s.vault_ready());
+        assert!(s.notes.is_empty());
+    }
+    #[test]
+    fn default_provider_survives_example_reload_and_explicit_folder_switch() {
+        struct Alternate;
+        impl VaultProvider for Alternate {
+            fn location(&self, root: &Path) -> PathBuf {
+                root.join("Study")
+            }
+            fn open_default(&self, root: &Path) -> std::io::Result<Box<dyn Vault>> {
+                Ok(Box::new(Folder::open(&self.location(root))?))
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("Study")).unwrap();
+        let mut s =
+            State::with_providers(root, Arc::new(Memory::default()), Arc::new(Alternate)).unwrap();
+        s.input = TextEdit::new("Assignment");
+        s.edit_task(None).unwrap();
+        s.example();
+        s.reload().unwrap();
+        assert_eq!(s.tasks[0].title, "Assignment");
+        let external = tempfile::tempdir().unwrap();
+        s.switch_folder(Some(external.path().into())).unwrap();
+        assert!(s.tasks.is_empty());
+        s.switch_folder(None).unwrap();
+        assert_eq!(s.tasks[0].title, "Assignment");
+        assert!(!root.join("Notes").exists());
+        assert!(!root.join(FILE).exists());
     }
     #[test]
     fn prep_and_brief_expire_with_local_choices() {

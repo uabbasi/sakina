@@ -344,6 +344,32 @@ impl Storage for Memory {
     }
 }
 
+/// A trusted adapter for the app's default notes collection. Each call
+/// reopens the same logical collection for the supplied workspace. Explicit
+/// folder grants and staged legacy imports always use their own folder.
+pub trait VaultProvider: Send + Sync {
+    /// A stable, distinct scope for consent checks, including after reopen.
+    /// Never use another provider's location, even when its records match.
+    fn location(&self, workspace: &Path) -> std::path::PathBuf;
+    fn open_default(&self, workspace: &Path) -> io::Result<Box<dyn Vault>>;
+}
+
+pub struct LocalNotes;
+impl VaultProvider for LocalNotes {
+    fn location(&self, workspace: &Path) -> std::path::PathBuf {
+        workspace.join("Notes")
+    }
+    fn open_default(&self, workspace: &Path) -> io::Result<Box<dyn Vault>> {
+        let path = self.location(workspace);
+        match std::fs::create_dir(&path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e),
+        }
+        Ok(Box::new(Folder::open(&path)?))
+    }
+}
+
 /// A vault has independent authority and lifetime from application storage.
 pub trait Vault: Send + Sync {
     fn tasks(&self) -> io::Result<Option<Vec<u8>>>;

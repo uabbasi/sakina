@@ -667,7 +667,7 @@ impl BriefInputs {
     fn verify(&self, s: &State, copy: &Brief, session: SessionRows) -> Outcome {
         // Reopen the active document provider, including SQLite. The new
         // state reads the vault again and has no session-only EventKit rows.
-        let mut fresh = State::with_storage(&s.root, Arc::clone(&s.storage))?;
+        let mut fresh = s.reopen()?;
         let mut current = Self::read(&fresh, session)?;
         if &current != self || (self.rhythm.tasks && s.task_bytes != fresh.task_bytes) {
             return Err(CHANGED.into());

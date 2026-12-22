@@ -81,7 +81,14 @@ fn storage_contract_matches_across_backends() {
     let root = tempfile::tempdir().unwrap();
     let folder = Folder::open(root.path()).unwrap();
     let memory = Memory::default();
-    for backend in [&memory as &dyn Storage, &folder] {
+    #[cfg(feature = "sqlite")]
+    let database = Sqlite::open(root.path()).unwrap();
+    for backend in [
+        &memory as &dyn Storage,
+        &folder,
+        #[cfg(feature = "sqlite")]
+        &database,
+    ] {
         assert_eq!(backend.read("test.json").unwrap(), None);
         backend.replace("test.json", None, b"first").unwrap();
         assert!(backend.replace("test.json", None, b"stale").is_err());
