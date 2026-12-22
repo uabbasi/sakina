@@ -21,8 +21,18 @@ struct Reading {
     presets: Vec<Quote>,
 }
 
+// An iCalendar UID can contain an address or a private URL. Keep it for
+// local planning and hidden-prep matching, including on nested plan events.
+pub(super) fn event(e: &planner::Event) -> Value {
+    json!({
+        "title": e.title, "source": e.source, "start": e.start, "end": e.end,
+        "busy": e.busy, "all_day": e.all_day
+    })
+}
+
 pub(super) fn sources(w: &Workspace) -> Result<Value> {
     let events: Vec<planner::Event> = field(w, "events")?;
+    let events: Vec<_> = events.iter().map(event).collect();
     let saved: Sources = field(w, "sources")?;
     let assignments: Vec<_> = saved
         .assignments

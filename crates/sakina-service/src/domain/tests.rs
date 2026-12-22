@@ -280,3 +280,39 @@ fn service_example_round_trip_and_prep_use_only_permitted_notes() {
             .is_err()
     );
 }
+
+#[test]
+fn calendar_ids_stay_local_in_sources_and_nested_plans() {
+    let mut w = workspace();
+    let uid = "workshop-private@example.invalid";
+    w.data["covered_day"] = json!("2026-10-15");
+    w.data["events"] = json!([{"id":uid, "title":"Workshop", "source":"Calendar",
+        "start": w.now + 30*60_000, "end": w.now + 60*60_000, "busy":true, "all_day":false}]);
+    let task = run(&mut w, "tasks.add", &json!({"title":"Print handouts"})).unwrap();
+    let id = &task[0]["id"];
+    let sources = run(&mut w, "sources", &json!({})).unwrap();
+    let today = run(&mut w, "today", &json!({})).unwrap();
+    let proposed = &today["plan"]["step"];
+    assert_eq!(proposed["task"]["id"], *id);
+    for event in [
+        &sources["events"][0],
+        &today["events"][0],
+        &today["plan"]["next"],
+        &proposed["boundary"],
+    ] {
+        assert_eq!(event["title"], "Workshop");
+        assert_eq!(event["busy"], true);
+        assert!(event.get("id").is_none());
+    }
+    let accepted = run(
+        &mut w,
+        "today.plan",
+        &json!({"choice":"accept","id":id,"start":proposed["start"]}),
+    )
+    .unwrap();
+    assert_eq!(accepted["plan"]["accepted"][0]["task"]["id"], *id);
+    for reply in [sources, today, accepted] {
+        assert!(!reply.to_string().contains(uid));
+    }
+    assert_eq!(w.data["events"][0]["id"], uid);
+}
