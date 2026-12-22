@@ -8,9 +8,12 @@ use std::{
 };
 
 mod calendar;
+mod nano;
 pub(crate) use calendar::Calendar;
 #[cfg(target_os = "android")]
 pub(crate) use calendar::poll;
+#[cfg(target_os = "android")]
+pub(crate) use nano::nano;
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -219,7 +222,7 @@ mod bridge {
     };
     use std::sync::OnceLock;
 
-    static HOST: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
+    pub(super) static HOST: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_io_abbasi_sakina_rune_DaybookBridge_bind(
