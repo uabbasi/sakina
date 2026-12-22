@@ -2004,6 +2004,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakina-cli"
+version = "0.1.0"
+dependencies = [
+ "sakina-graph",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "sakina-coach"
 version = "0.1.0"
 dependencies = [
