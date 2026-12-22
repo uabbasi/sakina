@@ -299,7 +299,8 @@ impl Decision {
     fn read(text: &str) -> Option<Self> {
         let (visible, footer) = text.rsplit_once(MARK)?;
         let hex = footer.strip_suffix(" -->\n")?;
-        if !hex.len().is_multiple_of(2) || !hex.is_ascii() {
+        if !hex.len().is_multiple_of(2) || !hex.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+        {
             return None;
         }
         let bytes = (0..hex.len())
@@ -365,9 +366,9 @@ impl Graph {
         if from.id == to.id
             || [from, to]
                 .iter()
-                .any(|n| matches!(area(&n.path).as_str(), "history" | "review"))
+                .any(|n| matches!(area(&n.path).as_str(), "history" | "review" | "conflicts"))
         {
-            return Err("Choose two distinct notes outside Review and History.".into());
+            return Err("Choose two distinct notes outside Review, History and Conflicts.".into());
         }
         if let Some(r) = accepted
             && self
@@ -548,9 +549,12 @@ pub(super) fn reconcile(graph: &mut Graph) {
         if d.source == "local-review" {
             reviewed.insert(d.item.clone());
         }
-        let stale = d.revisions.iter().any(|(id, digest)| {
-            *id != d.subject && *id != d.object && revisions.get(id) != Some(digest)
-        });
+        // Either endpoint can be evidence for an inference (for example, a
+        // student's school). A direct owner link only asserts its written line.
+        let stale = d.source == "local-review"
+            && d.revisions
+                .iter()
+                .any(|(id, digest)| revisions.get(id) != Some(digest));
         if stale {
             issues.push(issue(
                 "The reviewed evidence changed or is missing. Check the original notes.",
@@ -581,7 +585,12 @@ pub(super) fn reconcile(graph: &mut Graph) {
                 continue;
             }
             located = true;
-            if !stale {
+            if stale {
+                attribution.entry(i).or_insert_with(Vec::new).push(format!(
+                    "{} · Suggestion evidence changed · {}",
+                    from.path, h.path
+                ));
+            } else {
                 let source = notes
                     .get(&d.item)
                     .map_or("Source unclear", |n| n.path.as_str());

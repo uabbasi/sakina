@@ -239,3 +239,88 @@ fn damaged_history_cannot_replay_and_changed_evidence_is_flagged() {
         assert!(graph.issues.iter().any(|i| i.path == history.path));
     }
 }
+
+#[test]
+fn interrupted_batch_preserves_both_sides_and_stops_readers_until_reconciled() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let graph = example(root);
+    let robin = root.join("People/Robin Park.md");
+    let before = fs::read_to_string(&robin).unwrap();
+    let mut permissions = fs::metadata(&robin).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&robin, permissions).unwrap();
+    let yes = decide(&graph, Choice::Yes);
+    let digest = graph.preview(&yes).unwrap().digest;
+    assert!(
+        graph
+            .apply(&yes, &digest)
+            .unwrap_err()
+            .contains("Sakina Recovery")
+    );
+    assert_eq!(fs::read_to_string(&robin).unwrap(), before);
+    assert!(Graph::open(root).unwrap_err().contains("Sakina Recovery"));
+    assert!(graph.apply(&yes, &digest).is_err());
+    let recovery = root.join("Sakina Recovery");
+    let plan: serde_json::Value =
+        serde_json::from_slice(&fs::read(recovery.join("Plan.json")).unwrap()).unwrap();
+    let entry = plan
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == "People/Robin Park.md")
+        .unwrap();
+    let copy =
+        |field: &str| fs::read_to_string(recovery.join(entry[field].as_str().unwrap())).unwrap();
+    assert_eq!(copy("original"), before);
+    assert!(copy("proposed").contains("- Teaches [[Sam Rivera]]"));
+}
+
+#[test]
+#[cfg(unix)]
+fn busy_root_and_symlinked_destinations_refuse_writes() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let remote = tempdir().unwrap();
+    let graph = Graph::open(root).unwrap();
+    let add = Change::AddPerson { name: "Ari".into() };
+    let digest = graph.preview(&add).unwrap().digest;
+    let lock = fs::File::open(root).unwrap();
+    lock.try_lock().unwrap();
+    assert!(graph.apply(&add, &digest).is_err());
+    drop(lock);
+    std::os::unix::fs::symlink(remote.path(), root.join("People")).unwrap();
+    assert!(graph.apply(&add, &digest).is_err());
+    assert!(!remote.path().join("Ari.md").exists());
+    assert!(!root.join("Sakina Recovery/Plan.json").exists());
+}
+
+#[test]
+fn edited_endpoint_never_confirms_an_inference_silently() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let graph = example(root);
+    let graph = save(&graph, decide(&graph, Choice::Yes));
+    let sam = root.join("People/Sam Rivera.md");
+    let raw = fs::read_to_string(&sam).unwrap();
+    assert!(
+        graph
+            .connections
+            .iter()
+            .any(|e| e.source.contains("Confirmed"))
+    );
+    fs::write(
+        &sam,
+        raw.replace("- Goes to [[Harbor School]]", "School unknown"),
+    )
+    .unwrap();
+    let graph = Graph::open(root).unwrap();
+    assert!(graph.suggestions.is_empty());
+    let e = graph
+        .connections
+        .iter()
+        .find(|e| e.relation == "Teaches")
+        .unwrap();
+    assert!(!e.source.contains("Confirmed"));
+    assert!(graph.issues.iter().any(|i| i.path.starts_with("History/")));
+}
