@@ -72,7 +72,7 @@ function details(ctx, info) {
   } else {
     body = [listing(related, link => {
       const target = state.notes.get(link.to);
-      return item(link.relation + "  ·  " + humanName(target), link.source_label, () => openNote(ctx, target));
+      return item(link.relation + "  ·  " + humanName(target), link.source_label + (link.line ? "  ·  Line " + link.line : ""), () => openNote(ctx, target));
     }, "No connections in this note yet.", "compact"),
     canLink(note) && ctx.editable && button("Add connection", () => navigate(ctx, {edit: "link", filter: ""}))];
   }
@@ -157,7 +157,7 @@ function editor(ctx) {
       }, input("name", init ? "Your name" : "Person’s name", {required:true, value:state.name}),
       actions(submit("Preview"), cancel)));
   }
-  const relation = select("relation", [["","Choose a connection"], ...data.relations], state.relation || "");
+  const relation = select("relation", [["","Choose a connection"], ...data.relations], state.relation || "", "Connection");
   relation.addEventListener("change", () => { state.relation = relation.value; });
   if (state.edit === "correct") {
     const question = data.suggestions.find(q => q.id === state.question);
@@ -201,7 +201,7 @@ export function knowledge(ctx) {
   if (!config.graph) return box("stack", name, card(heading("No graph folder connected"),
     p("Start the Sakina server with a separate graph folder using --vault, or try --example for a fictional family."),
     small("Your Notes folder stays separate. Anyone with access to a synced folder may see its notes and decisions.")));
-  const header = box("bar", box("grow compact", name,
+  const header = box("bar", box("grow compact graph-title", name,
     small(config.example ? "Fictional example  ·  Changes stay in this example" : "Markdown notes  ·  Separate from Notes and Ask Sakina")),
     actions(!state.draft && !state.edit && button("Refresh", ctx.refresh),
       button("Close", () => { ctx.state = {closed:true}; ctx.dirty = false; ctx.redraw(); })));
@@ -222,6 +222,7 @@ export function knowledge(ctx) {
   button("Review  ·  " + data.suggestions.length, () => navigate(ctx, {section:"review"})),
   data.issues.length > 0 && button("Check  ·  " + data.issues.length, () => navigate(ctx, {section:"issues"})),
   ctx.editable && button("Add person", () => navigate(ctx, {edit:"add"})));
+  nav.classList.add("graph-nav");
   if (state.section === "issues") return box("stack", header, nav,
     card(heading("Check these notes"), small("Edit the files in your Markdown editor, then refresh."),
       listing(data.issues, issue => box("compact", p(issue.message), small(issue.path + "  ·  Line " + issue.line)), "No issues.")));

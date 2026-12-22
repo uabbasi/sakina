@@ -91,7 +91,8 @@ nav a {
 }
 nav a[aria-current] { background: var(--tint); color: var(--accent); font-weight: 650; }
 nav a:focus-visible { outline-offset: -2px; }
-nav a:hover { color: var(--ink); background-color: var(--card); }
+nav a:not([aria-current]):hover { color: var(--ink); background-color: var(--card); }
+nav .long { white-space: nowrap; font-size: 14px; }
 nav .short { display: none; }
 .workspace { grid-column: 2; padding: 18px 32px 50px; }
 nav[hidden] + .workspace { grid-column: 1 / -1; max-width: 640px; width: 100%; justify-self: center; }
@@ -201,7 +202,10 @@ progress { accent-color: var(--accent); height: 10px; width: 100%; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; text-align: left; }
 th { font-weight: 550; font-size: 13px; color: var(--quiet); }
 td, th { padding: 10px 8px; vertical-align: top; }
-td { border-top: 1px solid var(--line); }
+td { border-top: 1px solid var(--line); overflow-wrap: normal; }
+th { white-space: nowrap; }
+.profile { scroll-margin-top: 170px; }
+.bar > .graph-title { flex-basis: 360px; }
 td:first-child, th:first-child { padding-left: 0; }
 td:last-child, th:last-child { padding-right: 0; }
 td.money, th.money, .date { white-space: nowrap; }
@@ -213,6 +217,8 @@ td.money, th.money, .date { white-space: nowrap; }
   .workspace { padding-inline: 20px; }
   .notebook { grid-template-columns: 200px minmax(0, 1fr); }
   .split { grid-template-columns: 1fr; }
+  .daily > .stack { display: contents; }
+  .daily > .stack > :last-child { order: 1; }
 }
 @media (max-width: 759px) {
   .shell { display: flex; flex-direction: column; }
@@ -239,6 +245,18 @@ td.money, th.money, .date { white-space: nowrap; }
   .card { padding: 15px; }
   .tabs { gap: 6px; }
   .tabs button { flex: 1 1 auto; }
+  .tabs:has(button:nth-child(4):last-child), .graph-nav, .presets, .tabs:has(button:nth-child(6):last-child) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 6px;
+  }
+  .tabs:has(button:nth-child(6):last-child), .presets { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .tabs button, .presets button, .graph-nav button { padding-inline:5px; }
+  .daily > .stack { display: contents; }
+  .daily > .stack > :last-child { order: 1; }
+  .graph-title h1 { font-size: 24px; }
+  .graph-title + .actions { flex: 1 1 100%; }
+  .graph-title + .actions > button { flex: 1; }
   input[type="search"] { font-size: 16px; }
   :where(button, input, textarea, select, main, #alert, #notice, [id]) { scroll-margin-top: 172px; }
 }
