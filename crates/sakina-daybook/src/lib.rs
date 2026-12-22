@@ -34,3 +34,4 @@ pub use daylio::{DaylioRead, read_daylio_csv};
 pub mod apple;
 mod preview;
 pub use preview::{Changes, Summary};
+pub mod note;

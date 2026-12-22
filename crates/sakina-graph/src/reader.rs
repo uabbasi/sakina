@@ -327,6 +327,18 @@ impl Graph {
             .filter_map(|to| self.lookup(to).ok())
             .collect()
     }
+    /// Detect external edits, including edits to properties and hidden bindings.
+    pub fn revision(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for (path, text) in &self.files {
+            for field in [path, text] {
+                hash.update((field.len() as u64).to_be_bytes());
+                hash.update(field.as_bytes());
+            }
+        }
+        format!("{:x}", hash.finalize())
+    }
     pub fn read_only(&self) -> bool {
         self.store.is_none()
     }
