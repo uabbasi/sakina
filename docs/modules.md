@@ -31,9 +31,9 @@ cargo run --locked -p sakina-app
 | `assignment` | Saved Canvas assignments across courses, including past deadlines |
 | `balance` | Saved local USD account snapshots, one per account and date |
 
-[Course and ledger example](../examples/modules/course-and-ledger.json) shows how linked records work. Assignment and balance projections validate their course and account references privately. The cards receive only counts. A balance count never represents money. A missing account identifier or duplicate snapshot makes that count unknown.
+[Course and ledger example](../examples/modules/course-and-ledger.json) shows how linked records work. Assignment and balance projections validate their course and account references privately. The cards receive only counts. A balance count never represents money. Finance preserves the 0.65 fallback to the account label when an import omits its identifier. Two accounts with the same label can therefore be ambiguous. Supply stable account IDs whenever possible. The graph uses opaque account numbers scoped to a single projection. An empty key after import or duplicate account and date makes the count unknown.
 
-Counts apply to the selected workspace and follow a change of vault. Do not label an all-time count as weekly or an inventory as remaining work. Missing coverage appears as unknown. A covered empty source returns zero. Counts can be sensitive on a shared screen.
+Counts apply to the selected workspace and follow a change of vault. Do not label an all-time count as weekly or an inventory as remaining work. Task counts refresh on focus and the minute tick. An unreadable task file or missing coverage appears as unknown. A covered empty source returns zero. Counts can be sensitive on a shared screen.
 
 The manifest cannot execute code, fetch a URL, select a file, write a record, receive credentials or read text. Sakina builds an in-memory index of the requested kinds, checks grants and renders the values itself. Disabling an installation stops its cards and requests. Its saved configuration remains available until you select **Remove module and grants**. Removing it leaves the source records untouched. A damaged catalog disables module access independently of the journal. API 1 supports one installation per ID per workspace.
 
@@ -49,7 +49,7 @@ A compiled adapter runs with application privileges and requires code review. It
 
 ## Supply storage
 
-Implement [Storage](../crates/sakina-storage/src/lib.rs) for one namespace per workspace. The host injects `Arc<dyn Storage>`. The workspace, local module catalog and assistant activity use independent keys. Backends treat values as opaque bytes. File and in-memory implementations share a contract test.
+Implement [Storage](../crates/sakina-storage/src/lib.rs) for one namespace per workspace. The host injects `Arc<dyn Storage>`. The workspace, local module catalog and assistant activity use independent keys. Backends treat values as opaque bytes. The folder, SQLite and in-memory implementations share contract tests.
 
 - `read(key)` returns missing, a complete value (including empty bytes), or an error. Reject traversal, hidden names and invalid keys. Apply size bounds before reading untrusted bytes.
 - `replace(key, expected, new)` compares exact prior bytes. `None` means create only. A mismatch must leave the existing value intact. Serialize competing writers and publish each complete document atomically. Never silently retry with an updated expectation.
@@ -68,4 +68,4 @@ cargo run --locked -p sakina-app --features sqlite -- --sqlite
 cargo test --locked -p sakina-storage --features sqlite
 ```
 
-A build without the feature refuses the flag. Apple hosts keep the AI activity file in a separate directory excluded from system backups, including in SQLite mode. The Android native widget bridge uses only the default folder workspace.
+The iOS host refuses this flag even if the feature is compiled. It uses file protection on individual documents. Other builds require the feature to accept the flag. Apple hosts keep the AI activity file in a separate directory excluded from system backups, including in SQLite mode. The Android native widget bridge uses only the default folder workspace.

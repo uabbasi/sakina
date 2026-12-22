@@ -94,7 +94,7 @@ fn project_kind(s: &State, kind: Kind, index: &mut Index) -> Outcome {
         )
     };
     match kind {
-        Kind::Task if s.vault_ready() => {
+        Kind::Task if s.vault_ready() && !s.tasks_unavailable => {
             for task in &s.tasks {
                 index.insert(record("vault", &task.source, &task.id))?;
             }
@@ -141,6 +141,9 @@ fn project_kind(s: &State, kind: Kind, index: &mut Index) -> Outcome {
         Kind::Balance if !s.data.finance.balances.is_empty() => {
             let mut accounts = std::collections::BTreeMap::new();
             for b in &s.data.finance.balances {
+                if b.account_id.trim().is_empty() {
+                    return Err("Unknown account".into());
+                }
                 let seq = accounts.len();
                 let parent = match accounts.entry(&b.account_id) {
                     std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
@@ -148,7 +151,7 @@ fn project_kind(s: &State, kind: Kind, index: &mut Index) -> Outcome {
                         let account = Record::new(
                             &format!("account/{seq}"),
                             Kind::Account,
-                            Source::new("finance", "accounts", &b.account_id),
+                            Source::new("finance", "accounts", &seq.to_string()),
                             s.now,
                         );
                         index.context(account.clone())?;
@@ -462,6 +465,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn task_counts_follow_external_edits_and_fail_closed_on_corruption() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        install(&mut s, Kind::CalendarEvent);
+        let path = s.vault().join(sakina_storage::TASKS);
+        for (content, expected) in [
+            (
+                &b"- [ ] First <!-- sakina-task:8cd2bb0a-5287-46fa-b013-9208ed771e21 -->\n"[..],
+                Some(1),
+            ),
+            (&b"\xff"[..], None),
+            (&b""[..], Some(0)),
+        ] {
+            std::fs::write(&path, content).unwrap();
+            s.tick();
+            assert_eq!(counts(&s)[0], expected);
+        }
+    }
     #[test]
     fn disabled_today_sources_do_not_project_counts() {
         let dir = tempdir().unwrap();

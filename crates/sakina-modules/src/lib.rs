@@ -29,8 +29,10 @@ pub struct Manifest {
 }
 
 fn label(s: &str) -> bool {
-    !s.trim().is_empty()
-        && s.len() <= 96
+    s.chars().any(|c| {
+        !c.is_whitespace()
+            && !matches!(c, '\u{ad}'|'\u{200b}'..='\u{200f}'|'\u{2060}'..='\u{206f}'|'\u{feff}')
+    }) && s.len() <= 96
         && !s
             .chars()
             .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))

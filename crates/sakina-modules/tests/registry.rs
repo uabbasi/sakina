@@ -44,6 +44,11 @@ fn untrusted_definitions_cannot_execute_or_escape() {
         );
     }
     let mut m = Manifest::read(SAMPLE).unwrap();
+    for blank in ["\u{200b}", "\u{2060}", "   "] {
+        let mut hidden = m.clone();
+        hidden.cards[0].label = blank.into();
+        assert!(hidden.validate().is_err());
+    }
     m.id = "../system".into();
     assert!(m.validate().is_err());
 }

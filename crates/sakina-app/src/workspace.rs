@@ -56,6 +56,18 @@ pub struct Data {
     #[serde(default)]
     vault_bookmark: Option<Bookmark>,
 }
+impl Data {
+    fn align_day(&mut self, at: i64, zone: Tz) -> Outcome<bool> {
+        let prior = self.choices.date.clone();
+        self.choices.for_day(at, zone.name()).map_err(message)?;
+        let changed = !prior.is_empty() && prior != self.choices.date;
+        if changed {
+            self.hidden_prep.clear();
+            self.prepared_at = None;
+        }
+        Ok(changed)
+    }
+}
 impl Default for Data {
     fn default() -> Self {
         Self {
@@ -125,6 +137,7 @@ pub struct State {
     pub now: i64,
     pub zone: Tz,
     pub tasks: Vec<Task>,
+    pub tasks_unavailable: bool,
     pub notes: Vec<Note>,
     pub plan: Plan,
     pub page: Page,
@@ -232,6 +245,7 @@ impl State {
             backup: Default::default(),
             daybook: Default::default(),
             tasks: vec![],
+            tasks_unavailable: false,
             notes: vec![],
             plan: Plan::default(),
             page: Page::Today,
@@ -420,8 +434,22 @@ impl State {
             })
             .collect())
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn fresh_tasks(&mut self) -> Outcome {
+        match self.read_tasks() {
+            Ok(()) => {
+                self.tasks_unavailable = false;
+                Ok(())
+            }
+            Err(e) => {
+                self.tasks_unavailable = true;
+                self.tasks.clear();
+                self.task_bytes = None;
+                self.refresh()?;
+                Err(e)
+            }
+        }
+    }
+    fn read_tasks(&mut self) -> Outcome {
         let vault = self
             .vault_io
             .as_ref()
@@ -466,6 +494,7 @@ impl State {
                 modified: n.modified,
             })
             .collect();
+        self.tasks_unavailable = false;
         self.tasks = tasks;
         self.task_bytes = bytes;
         self.vault_io = Some(dir);
@@ -503,6 +532,7 @@ impl State {
             d.choices = Choices::default();
             Ok(())
         })?;
+        self.tasks_unavailable = false;
         self.tasks = next.tasks;
         self.notes = next.notes;
         self.task_bytes = next.task_bytes;
@@ -584,17 +614,34 @@ impl State {
         }
         #[cfg(target_os = "android")]
         crate::ui::android::refresh(self);
+        if let Some(zone) = iana_time_zone::get_timezone()
+            .ok()
+            .and_then(|name| name.parse::<Tz>().ok())
+            && zone != self.zone
+        {
+            self.zone = zone;
+            self.data.covered_day = None;
+            self.opened_prep = None;
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                self.apple = Default::default();
+            }
+        }
         crate::ui::modules::refresh(self);
+        if self.vault_ready()
+            && let Err(e) = self.fresh_tasks()
+        {
+            self.notice = format!("Tasks unavailable. {e}");
+        }
         self.now = now();
         if let Err(e) = self.refresh() {
             self.notice = e;
         }
     }
     pub fn refresh(&mut self) -> Outcome {
-        self.data
-            .choices
-            .for_day(self.now, self.zone.name())
-            .map_err(message)?;
+        if self.data.align_day(self.now, self.zone)? {
+            self.opened_prep = None;
+        }
         let rhythm = &self.data.rhythm;
         let covered = self.data.covered_day.as_deref() == Some(&self.day());
         let (events, tasks) = (&self.data.events, &self.tasks);
@@ -643,9 +690,7 @@ impl State {
         }
         let mut next = self.data.clone();
         let time = if self.demo { self.now } else { now() };
-        next.choices
-            .for_day(time, self.zone.name())
-            .map_err(message)?;
+        next.align_day(time, self.zone)?;
         edit(&mut next, time)?;
         if !self.demo {
             unlocked()?;
@@ -675,12 +720,16 @@ impl State {
             .ok_or("Choose a notes folder first.")?
             .save_tasks(self.task_bytes.as_deref(), text.as_bytes())
             .map_err(message)?;
+        self.tasks_unavailable = false;
         self.tasks = tasks;
         self.task_bytes = Some(text.into_bytes());
         self.preview = None;
         self.refresh()
     }
     pub fn edit_task(&mut self, toggle: Option<usize>) -> Outcome {
+        if self.tasks_unavailable || toggle.is_some_and(|i| i >= self.tasks.len()) {
+            return Err("Tasks changed. Check the file and reload local data.".into());
+        }
         let title = self.input.text.trim();
         let id = Uuid::new_v4().to_string();
         if self.demo {
@@ -802,6 +851,19 @@ mod startup_tests {
         s.switch_folder(None).unwrap();
         assert!(s.vault_ready());
         assert!(s.data.vault_bookmark.is_none());
+    }
+    #[test]
+    fn prep_and_brief_expire_with_local_choices() {
+        let mut d = Data::default();
+        let zone = Tz::America__Los_Angeles;
+        assert!(!d.align_day(0, zone).unwrap());
+        d.hidden_prep.insert("occurrence".into());
+        d.prepared_at = Some(0);
+        assert!(!d.align_day(8 * 3600000 - 1, zone).unwrap());
+        assert_eq!(d.hidden_prep.len(), 1);
+        assert!(d.align_day(8 * 3600000, zone).unwrap());
+        assert!(d.hidden_prep.is_empty());
+        assert!(d.prepared_at.is_none());
     }
     #[test]
     fn retry_reopens_durable_storage_and_never_authorizes_a_memory_fallback() {

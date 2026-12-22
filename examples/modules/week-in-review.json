@@ -5,6 +5,6 @@
   "title": "Planning inventory",
   "cards": [
     {"kind":"task","label":"Tasks in this vault"},
-    {"kind":"calendar_event","label":"Events in the selected calendar"}
+    {"kind":"calendar_event","label":"Saved calendar events"}
   ]
 }

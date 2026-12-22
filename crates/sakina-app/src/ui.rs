@@ -577,7 +577,13 @@ fn tasks(s: &State, t: Theme) -> El {
             .child(t.input(s, "Task title or add “due YYYY-MM-DD”"))
             .child(t.button("capture", "Add task", |s| s.edit_task(None))),
     );
+    if s.tasks_unavailable {
+        c = c.child(
+            t.body("The task file is unreadable. Check the folder, then reload local data."),
+        );
+    }
     for (i, task) in s.tasks.iter().enumerate() {
+        let displayed = task.clone();
         c = c.child(
             row()
                 .w_full()
@@ -586,7 +592,12 @@ fn tasks(s: &State, t: Theme) -> El {
                 .child(t.button(
                     format!("toggle-{i}"),
                     if task.done { "Reopen" } else { "Done" },
-                    move |s| s.edit_task(Some(i)),
+                    move |s| {
+                        if s.tasks.get(i) != Some(&displayed) {
+                            return Err("Tasks changed. Review the list again.".into());
+                        }
+                        s.edit_task(Some(i))
+                    },
                 ))
                 .child(col().w(0.).grow(1.).child(t.body(&task.title))),
         );
