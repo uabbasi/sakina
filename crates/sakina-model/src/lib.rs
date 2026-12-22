@@ -413,3 +413,6 @@ impl Graph {
         true
     }
 }
+
+/// Person-centred facts, distinct from the module exchange format.
+pub mod personal;
