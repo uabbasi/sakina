@@ -120,7 +120,8 @@ impl Graph {
             &mut (32 * 1024 * 1024),
         )?;
         let mut graph = Self::parse(files);
-        graph.root = Some(root.to_path_buf());
+        graph.root =
+            Some(std::path::absolute(root).map_err(|_| "Cannot locate the selected folder.")?);
         Ok(graph)
     }
     pub fn example() -> Self {
@@ -181,7 +182,6 @@ impl Graph {
                 n.person = false;
             }
         }
-        let mut seen = BTreeSet::new();
         for (i, links) in pending.iter().enumerate() {
             let n = &graph.notes[i];
             let category = area(&n.path);
@@ -224,15 +224,13 @@ impl Graph {
                         _ => {}
                     }
                 } else if let Role::Connection(p) = link.role {
-                    if seen.insert(key(&n.id, p, &to)) {
-                        graph.connections.push(Connection {
-                            from: n.id.clone(),
-                            to,
-                            relation: p.into(),
-                            source: n.path.clone(),
-                            line: link.line,
-                        });
-                    }
+                    graph.connections.push(Connection {
+                        from: n.id.clone(),
+                        to,
+                        relation: p.into(),
+                        source: n.path.clone(),
+                        line: link.line,
+                    });
                 } else {
                     graph.mentions.push(Mention {
                         from: n.id.clone(),
@@ -262,6 +260,20 @@ impl Graph {
             }
         }
         edit::reconcile(&mut graph);
+        // Reconcile each written line before coalescing inverse or repeated facts.
+        let mut seen = BTreeMap::new();
+        for c in std::mem::take(&mut graph.connections) {
+            let k = key(&c.from, &c.relation, &c.to);
+            if let Some(&i) = seen.get(&k) {
+                let primary: &mut Connection = &mut graph.connections[i];
+                primary
+                    .source
+                    .push_str(&format!(" · {} (line {})", c.source, c.line));
+            } else {
+                seen.insert(k, graph.connections.len());
+                graph.connections.push(c);
+            }
+        }
         graph.check_parents();
         graph
     }

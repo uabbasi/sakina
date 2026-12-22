@@ -162,6 +162,23 @@ fn inspect(raw: &str) -> Layout {
             levels.push(tag);
         }
     }
+    // A CRLF may be emitted as a separate HTML event on the same line.
+    layout.ids.dedup();
+    if layout.footer < raw.len()
+        && raw[layout.footer..].lines().any(|l| {
+            let s = l.trim();
+            !(s.is_empty()
+                || s == "<!-- sakina-owner -->"
+                || ((s.starts_with("<!-- sakina-id:") || s.starts_with("<!-- sakina-decision-"))
+                    && s.ends_with("-->")))
+        })
+    {
+        layout.issues.push((
+            raw[..layout.footer].lines().count() + 1,
+            "Move the identifying lines to the end of this note.".into(),
+        ));
+        layout.footer = raw.len();
+    }
     layout
 }
 
@@ -180,57 +197,43 @@ fn day(value: &str) -> Option<String> {
         .filter(|d| d.to_string() == value)
         .map(|_| value.into())
 }
-fn simple(value: &str) -> String {
-    value.trim().trim_matches(['"', '\'']).to_owned()
-}
-fn properties(text: &str, note: &mut Note, issues: &mut Vec<(usize, String)>) {
-    let mut list = None;
-    for (i, line) in text.lines().enumerate().skip(1) {
-        if line.trim().is_empty() || line.trim().starts_with('#') {
-            continue;
-        }
-        if let Some(value) = line.trim().strip_prefix("- ") {
-            if let Some(items) = &mut list as &mut Option<&mut Vec<String>> {
-                items.push(simple(value));
-            }
-            continue;
-        }
-        list = None;
-        if line.starts_with(char::is_whitespace) {
-            continue;
-        }
-        let Some((k, v)) = line.split_once(':') else {
-            continue;
-        };
-        let value = v.trim();
-        match k {
-            "date" => {
-                note.date = day(&simple(value));
-                if note.date.is_none() {
-                    issues.push((i + 1, "Use a date such as 2026-10-08.".into()));
-                }
-            }
-            "aliases" | "tags" => {
-                let items = if k == "aliases" {
-                    &mut note.aliases
-                } else {
-                    &mut note.tags
-                };
-                if value.is_empty() {
-                    list = Some(items);
-                } else if let Some(inner) =
-                    value.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
-                {
-                    items.extend(inner.split(',').map(simple).filter(|a| !a.is_empty()));
-                } else {
-                    issues.push((i + 1, format!("Use a list for {k}.")));
-                }
-            }
-            _ => {}
-        }
-    }
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Properties {
+    aliases: Vec<String>,
+    tags: Vec<String>,
+    date: Option<String>,
 }
 
+fn properties(text: &str, note: &mut Note, issues: &mut Vec<(usize, String)>) {
+    if text.is_empty() {
+        return;
+    }
+    // Parse only supported properties. Never serialize this back over the author's file.
+    let inner = text.trim_end().strip_suffix("---").unwrap_or(text);
+    match serde_yaml_ng::from_str::<Option<Properties>>(inner) {
+        Ok(Some(props)) => {
+            note.aliases = props.aliases;
+            note.tags = props.tags;
+            if let Some(value) = props.date {
+                note.date = day(&value);
+                if note.date.is_none() {
+                    let line = text
+                        .lines()
+                        .position(|s| s.starts_with("date:"))
+                        .unwrap_or_default()
+                        + 1;
+                    issues.push((line, "Use a date such as 2026-10-08.".into()));
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(e) => issues.push((
+            e.location().map_or(1, |l| l.line()),
+            "Check the properties at the top of the note. Use lists for aliases and tags.".into(),
+        )),
+    }
+}
 fn decimal(s: &str) -> bool {
     let unsigned = s.strip_prefix('-').unwrap_or(s);
     let mut parts = unsigned.split('.');
@@ -285,11 +288,11 @@ pub(super) fn parse(path: &str, raw: &str, issues: &mut Vec<Issue>) -> (Note, Ve
     let owner = info.owner || fold(path) == "me.md";
     let mut note = Note {
         id: format!("path:{path}"),
-        name: info.title.unwrap_or_else(|| stem.to_owned()),
+        name: info.title.clone().unwrap_or_else(|| stem.to_owned()),
         path: path.into(),
         aliases: vec![],
         tags: vec![],
-        date: None,
+        date: day(stem).or_else(|| info.title.as_deref().and_then(day)),
         owner,
         person: owner || area(path) == "people",
         body: raw[info.properties_end..info.footer.max(info.properties_end)]
@@ -313,9 +316,6 @@ pub(super) fn parse(path: &str, raw: &str, issues: &mut Vec<Issue>) -> (Note, Ve
         }
     }
     properties(&raw[..info.properties_end], &mut note, &mut info.issues);
-    if note.date.is_none() && info.properties_end == 0 {
-        note.date = day(stem).or_else(|| day(&note.name));
-    }
     let mut repeats = BTreeSet::new();
     for (line, section, text) in info.readings {
         if let Some(r) = reading(&section, &text, note.date.as_deref(), line) {

@@ -179,3 +179,67 @@ fn symlinks_and_hardlinks_are_never_read() {
     fs::hard_link(secret, dir.path().join("Another.md")).unwrap();
     assert!(Graph::open(dir.path()).is_err());
 }
+
+#[test]
+fn front_matter_is_optional_and_cannot_assign_an_assistant() {
+    let graph = read(&[
+        (
+            "Days/2026-10-11.md",
+            "---\ntags: [morning, weekend]\naliases: [\"Tea, late\"]\nassistant: allow\n---\n# Morning\n\n## Check-in\n- Mood Happy\n",
+        ),
+        ("Me.md", ""),
+    ]);
+    let day = graph.lookup("Tea, late").unwrap();
+    assert_eq!(day.tags, ["morning", "weekend"]);
+    assert_eq!(day.readings[0].date, "2026-10-11");
+    assert_eq!(graph.timeline(&graph.lookup("Me").unwrap().id), [day]);
+    assert!(!day.body.contains("assistant"));
+    assert!(graph.lookup("Tea").is_err());
+}
+#[test]
+fn invalid_identity_and_unfinished_edits_are_visible() {
+    let graph = read(&[
+        (
+            "People/Test.md",
+            "# Test\n\n<!-- sakina-id: wrong -->\n\nKeep this sentence.",
+        ),
+        ("Me.md", "---\nbroken: [\n---\n# Hi"),
+    ]);
+    assert!(graph.issues.len() >= 2);
+    assert!(
+        graph
+            .notes
+            .iter()
+            .any(|n| n.body.contains("Keep this sentence."))
+    );
+}
+#[test]
+fn one_relationship_can_have_several_sources() {
+    let graph = read(&[
+        (
+            "Me.md",
+            "## Connections\n- Parent of [[Fran]]\n- Parent of [[Fran]]",
+        ),
+        ("People/Fran.md", "## Connections\n- Child of [[Me]]"),
+    ]);
+    assert_eq!(graph.connections.len(), 1);
+    assert!(graph.connections[0].source.contains("People/Fran.md"));
+    assert!(graph.connections[0].source.contains("Me.md"));
+}
+#[test]
+fn heading_is_display_text_only_and_unsaved_claims_have_no_authority() {
+    let graph = read(&[
+        ("People/F.md", "# Fran"),
+        ("Me.md", "## Connections\n- Parent of [[Fran]]"),
+        ("History/Claim.md", "## Connections\n- Parent of [[F]]"),
+        ("Review/Claim.md", "## Connections\n- Parent of [[F]]"),
+    ]);
+    assert!(graph.connections.is_empty() && graph.mentions.is_empty());
+    assert!(graph.lookup("Fran").is_ok());
+    assert!(
+        graph
+            .issues
+            .iter()
+            .any(|i| i.line == 2 && i.path == "Me.md")
+    );
+}
