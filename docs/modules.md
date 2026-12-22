@@ -7,7 +7,7 @@ The lifecycle draws on Home Assistant's [integration manifests](https://develope
 ## Publish a card pack
 
 1. Copy [the example](../examples/modules/week-in-review.json). Choose a stable reverse-domain ID under a domain you control. Use lowercase ASCII segments starting with a letter, then letters, digits or underscores. Reserve `org.sakina` and its descendants for the host. IDs and labels are limited to 96 UTF-8 bytes. The host checks syntax, without verifying publisher identity.
-2. Set `api` to 1 and `version` to a positive 32-bit unsigned integer. Include a plain title and one to eight cards. A card contains only `label` and `kind`. Keep the entire UTF-8 JSON file within 16 KiB. Avoid control characters and directional overrides.
+2. Set `api` to 1 and `version` to a positive 32-bit unsigned integer. Include a plain title and one to eight cards. Use JSON objects for the manifest and each card. A card contains only the string fields `label` and `kind`. Keep the entire UTF-8 JSON file within 16 KiB. Avoid control characters and directional overrides.
 3. Validate offline. The [JSON Schema](module.schema.json) helps editors. The Rust validator also enforces byte limits and safe labels.
 
 ```sh
@@ -33,7 +33,7 @@ cargo run --locked -p sakina-app
 
 [Course and ledger example](../examples/modules/course-and-ledger.json) shows how linked records work. Assignment and balance projections validate their course and account references privately. The cards receive only counts. A balance count never represents money. Finance preserves the 0.65 fallback to the account label when an import omits its identifier. Two accounts with the same label can therefore be ambiguous. Supply stable account IDs whenever possible. The graph uses opaque account numbers scoped to a single projection. An empty key after import or duplicate account and date makes the count unknown.
 
-Counts apply to the selected workspace and follow a change of vault. Do not label an all-time count as weekly or an inventory as remaining work. Task counts refresh on focus and the minute tick. An unreadable task file or missing coverage appears as unknown. A covered empty source returns zero. Counts can be sensitive on a shared screen.
+Counts apply to the selected workspace and follow a change of vault. Do not label an all-time count as weekly or an inventory as remaining work. Task counts refresh on focus and the minute tick. An unreadable task file or missing coverage appears as unknown. A covered empty source returns zero. Saving an empty Google Calendar snapshot records zero events even before you confirm availability for scheduling. Counts can be sensitive on a shared screen.
 
 The manifest cannot execute code, fetch a URL, select a file, write a record, receive credentials or read text. Sakina builds an in-memory index of the requested kinds, checks grants and renders the values itself. Disabling an installation stops its cards and requests. Its saved configuration remains available until you select **Remove module and grants**. Removing it leaves the source records untouched. A damaged catalog disables module access independently of the journal. API 1 supports one installation per ID per workspace.
 

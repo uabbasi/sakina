@@ -3,7 +3,10 @@
 #![forbid(unsafe_code)]
 use sakina_model::{Graph, Kind, Record};
 use sakina_storage::Storage;
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Serialize,
+    de::{self, MapAccess, Visitor},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -28,6 +31,25 @@ pub struct Manifest {
     pub cards: Vec<Card>,
 }
 
+// Serde also accepts positional arrays for structs and objects for unit
+// variants. The published JSON schema requires named fields and string kinds.
+// Parse into the strict type first so duplicate fields cannot be lost in Value.
+fn decode<T: de::DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T> {
+    let typed: T = serde_json::from_slice(bytes)
+        .map_err(|e| format!("Invalid module near line {}", e.line()))?;
+    let expected = serde_json::to_vec(&typed).map_err(|e| e.to_string())?;
+    // App-written catalogs normally match byte-for-byte. Publisher key order,
+    // indentation and JSON escaping are all insignificant.
+    if bytes != expected {
+        let value =
+            |b: &[u8]| serde_json::from_slice::<serde_json::Value>(b).map_err(|e| e.to_string());
+        if value(bytes)? != value(&expected)? {
+            return Err("Use JSON objects with named fields and string record kinds".into());
+        }
+    }
+    Ok(typed)
+}
+
 fn label(s: &str) -> bool {
     s.chars().any(|c| {
         !c.is_whitespace()
@@ -42,8 +64,7 @@ impl Manifest {
         if bytes.len() > MAX_BYTES {
             return Err("Module is too large".into());
         }
-        let m: Self = serde_json::from_slice(bytes)
-            .map_err(|e| format!("Invalid module near line {}", e.line()))?;
+        let m: Self = decode(bytes)?;
         m.validate()?;
         Ok(m)
     }
@@ -135,8 +156,37 @@ pub struct Installation {
 #[serde(deny_unknown_fields)]
 struct Catalog {
     version: u16,
+    #[serde(deserialize_with = "installations")]
     entries: BTreeMap<String, Installation>,
 }
+
+// Unlike a struct, BTreeMap normally lets a later entry silently replace
+// an earlier one. Ambiguous grants must disable the catalog instead.
+fn installations<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<BTreeMap<String, Installation>, D::Error> {
+    struct Entries;
+    impl<'de> Visitor<'de> for Entries {
+        type Value = BTreeMap<String, Installation>;
+        fn expecting(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+            fmt.write_str("one installation per module ID")
+        }
+        fn visit_map<M: MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some((id, item)) = map.next_entry()? {
+                if entries.insert(id, item).is_some() {
+                    return Err(de::Error::custom("Duplicate module ID"));
+                }
+            }
+            Ok(entries)
+        }
+    }
+    d.deserialize_map(Entries)
+}
+
 pub struct Registry {
     storage: Arc<dyn Storage>,
     raw: Option<Vec<u8>>,
@@ -153,8 +203,7 @@ impl Registry {
     pub fn load(storage: Arc<dyn Storage>) -> Result<Self> {
         let raw = storage.read(FILE).map_err(|e| e.to_string())?;
         let catalog = if let Some(bytes) = raw.as_ref() {
-            let catalog: Catalog =
-                serde_json::from_slice(bytes).map_err(|_| "Unreadable module catalog")?;
+            let catalog: Catalog = decode(bytes).map_err(|_| "Unreadable module catalog")?;
             if catalog.version != 1 {
                 return Err("Unsupported module catalog".into());
             }

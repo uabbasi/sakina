@@ -97,3 +97,41 @@ fn reserved_root_and_children_cannot_be_claimed_by_a_module() {
     m.id = "org.sakinareader".into();
     assert!(m.validate().is_ok());
 }
+
+#[test]
+fn published_object_shapes_and_string_kinds_are_required() {
+    for bad in [
+        r#"[1,"org.example.cards",1,"Pack",[{"label":"Tasks","kind":"task"}]]"#,
+        r#"{"api":1,"id":"org.example.cards","version":1,"title":"Pack","cards":[["Tasks","task"]]}"#,
+        r#"{"api":1,"id":"org.example.cards","version":1,"title":"Pack","cards":[{"label":"Tasks","kind":{"task":null}}]}"#,
+        r#"{"api":1,"id":"org.example.cards","version":1,"title":"Pack","cards":[{"label":"Tasks","kind":"weight","kind":"task"}]}"#,
+    ] {
+        assert!(Manifest::read(bad.as_bytes()).is_err(), "accepted {bad}");
+    }
+    for bytes in [
+        SAMPLE,
+        include_bytes!("../../../examples/modules/course-and-ledger.json"),
+    ] {
+        let pack = Manifest::read(bytes).unwrap();
+        let normalized = serde_json::to_vec(&pack).unwrap();
+        assert_eq!(Manifest::read(&normalized).unwrap().reads(), pack.reads());
+    }
+}
+
+#[test]
+fn a_catalog_cannot_load_positional_cards_or_duplicate_installations() {
+    use sakina_storage::Storage;
+    let good = r#"{"manifest":{"api":1,"id":"org.example.cards","version":1,"title":"Pack","cards":[{"label":"Tasks","kind":"task"}]},"enabled":true,"grants":["task"]}"#;
+    let off = good.replace("true", "false");
+    let positional = good.replace(r#"{"label":"Tasks","kind":"task"}"#, r#"["Tasks","task"]"#);
+    for body in [
+        format!(r#""org.example.cards":{positional}"#),
+        format!(r#""org.example.cards":{off},"org.example.cards":{good}"#),
+    ] {
+        let backend = Arc::new(Memory::default());
+        let bytes = format!(r#"{{"version":1,"entries":{{{body}}}}}"#).into_bytes();
+        backend.replace("modules.json", None, &bytes).unwrap();
+        assert!(Registry::load(backend.clone()).is_err(), "accepted {body}");
+        assert_eq!(backend.read("modules.json").unwrap(), Some(bytes));
+    }
+}
