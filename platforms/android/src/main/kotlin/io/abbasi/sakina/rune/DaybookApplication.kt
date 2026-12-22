@@ -23,6 +23,12 @@ internal object DaybookBridge {
 
     @Volatile var foreground = WeakReference<Activity>(null)
 
+    @JvmStatic external fun driveCopy(root: String, now: Long): ByteArray?
+    @JvmStatic fun driveStart(id: String, request: String, bytes: ByteArray?) =
+        DriveHost.start(foreground.get(), id, request, bytes)
+    @JvmStatic fun drivePoll(id: String) = DriveHost.poll(id)
+    @JvmStatic fun driveCancel(id: String) = DriveHost.cancel(id)
+
     @JvmStatic fun folderCommand(action: Int) = PhoneTree.command(action, foreground.get())
     @JvmStatic fun readFolder(grant: Long) = PhoneTree.read(grant)
 
