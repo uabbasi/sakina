@@ -549,6 +549,7 @@ impl State {
         self.notes = notes;
         Ok(())
     }
+    #[cfg(any(not(target_os = "android"), test))]
     pub fn switch_folder(&mut self, path: Option<PathBuf>) -> Outcome {
         unlocked()?;
         if self.demo {

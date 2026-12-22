@@ -33,5 +33,25 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios-sim aarch64-apple-ios
           scripts/rune-ios.sh sim
-          scripts/rune-ios.sh device
+          scripts/rune-ios.sh device --widget
           SAKINA_INCLUDE_MODELS=0 SAKINA_INCLUDE_SIGNAL=0 scripts/rune-mac.sh
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android cross-build tools
+        run: |
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018"
+      - name: Build and verify Android host and test APKs
+        run: |
+          scripts/rune-android.sh arm64-v8a
+          scripts/rune-android.sh arm64-v8a --timer-tests

@@ -29,6 +29,8 @@
         <provider android:name="dev.rune.RuneShareProvider"
             android:authorities="${applicationId}.rune.share"
             android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name="io.abbasi.sakina.rune.FolderPickerActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" />
         <activity android:name="io.abbasi.sakina.rune.CalendarPermissionActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" />
     </application>
