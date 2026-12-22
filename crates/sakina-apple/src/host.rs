@@ -87,9 +87,15 @@ fn malformed_request_returns_without_calling_system_services() {
 }
 
 unsafe extern "C" {
+    fn sakina_timer_widget_available() -> bool;
     fn sakina_exclude_backup(path: *const u8, len: usize) -> bool;
     #[cfg(target_os = "macos")]
     fn sakina_timer_menu() -> bool;
+}
+
+pub fn timer_widget_available() -> bool {
+    // SAFETY: The synchronous Swift function takes no arguments and returns a bool.
+    unsafe { sakina_timer_widget_available() }
 }
 
 pub fn exclude_backup(root: &std::path::Path) -> bool {

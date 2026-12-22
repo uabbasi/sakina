@@ -119,8 +119,14 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             })
         },
     ));
-    #[cfg(all(target_os = "ios", target_abi = "sim"))]
-    let c = c.child(t.button(
+    if !sakina_apple::timer_widget_available() {
+        #[cfg(target_os = "macos")]
+        let c = c.child(
+            t.small("The timer widget needs a Mac build signed with the shared Daybook app group."),
+        );
+        return c;
+    }
+    c.child(t.button(
         "timer-widget",
         if s.data.timer_widget {
             "Stop sharing timer with widget"
@@ -133,8 +139,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                 Ok(())
             })
         },
-    ));
-    c
+    ))
 }
 
 #[test]
