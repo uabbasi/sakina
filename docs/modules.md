@@ -4,6 +4,19 @@ Use a local module to add cards to Today. Use a compiled adapter to bring a new 
 
 The lifecycle draws on Home Assistant's [integration manifests](https://developers.home-assistant.io/docs/creating_integration_manifest/) and [configuration entries](https://developers.home-assistant.io/docs/config_entries_index/). A module declares its capabilities. The host owns setup, grants, enablement and rendering. Each Sakina workspace keeps its own installation state.
 
+## Add a built-in plugin
+
+Use a card pack for a declarative set of counts. To contribute a new page or operation, submit a reviewed Rust change with tests. Sakina compiles built-in plugins into the app. Dropping a manifest into a folder cannot install executable code or create an API method.
+
+1. Choose a stable, unique ID and plain-language title. Register it in [the plugin catalog](../crates/sakina-modules/src/features.rs). Declare required plugins, read methods and write methods separately. Keep dependencies acyclic. Each method belongs to one plugin. Include a read with the same name as the plugin so the service can refresh after a save.
+2. Put business rules in a reusable Rust library. Implement the [service adapter](../crates/sakina-service/src/domain.rs) using named parameters and explicit output fields. Keep credentials, private provider identifiers and local paths out of the result. Read optional data only when its plugin is available.
+3. Update the [service](../crates/sakina-service/src/lib.rs) for the plugin's storage, revision inputs, authorization and conditional writes. Keep paths and grants under host control. Add a new storage provider through the existing storage traits. Document format changes, migration and how to disable the feature without deleting records.
+4. Register the page on supported native platforms, the web view and CLI commands. Use the same ID throughout. Include empty, read-only, error and revoked states. Settings must stay available when every plugin is off. Render user text as text. Require review for changes to the graph.
+5. Test denied calls directly, including missing dependencies, read-only writes and stale revisions. Verify that disabled records stay out of other pages, search results and change notices in limited sessions. Test reopen with native and CLI clients. Include synthetic examples, desktop and narrow browser coverage and the supported platforms in the pull request.
+6. Run `scripts/rune-check.sh` on a supported desktop test host and the [browser checks](application-services.md#test-the-browser). Update the feature table and command reference with the required data, capabilities and limitations.
+
+The registry stores the workspace's disabled IDs in version 1 of `features.json` through the selected storage provider. Configuration changes use conditional replacement. A session can further narrow access. A plugin preference never supplies a new device, network or phone grant.
+
 ## Publish a card pack
 
 1. Copy [the example](../examples/modules/week-in-review.json). Choose a stable reverse-domain ID under a domain you control. Use lowercase ASCII segments starting with a letter, then letters, digits or underscores. Reserve `org.sakina` and its descendants for the host. IDs and labels are limited to 96 UTF-8 bytes. The host checks syntax, without verifying publisher identity.

@@ -6,6 +6,17 @@ Sakina brings a private personal assistant and the Daybook journal to Mac, iPhon
 
 Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
 
+## Try the local web app and CLI
+
+With Rust installed, run these commands from the repository root.
+
+```sh
+cargo run --locked -p sakina-cli -- --example today
+cargo run --locked -p sakina-cli -- --example serve
+```
+
+Open the private link on this computer. Try the day plan, notes, journal and Personal Knowledge Graph with fictional records. Choose **Settings → Plugins** to change which features appear. Press Ctrl+C to stop the server. See [local workspaces and permissions](docs/application-services.md) and the [CLI reference](crates/sakina-cli/README.md).
+
 ## Build the Rust and Rune preview
 
 The Rust workspace runs the shared Sakina app on desktop and mobile. For an isolated example with fictional records, install Rust with rustup and run the following commands at the repository root.
