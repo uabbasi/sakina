@@ -20,7 +20,11 @@ In Settings, choose **Read today’s calendar** and authorize Android’s calend
 
 Native events refresh every minute while connected. **Disconnect phone calendar** clears them from planning. Revoking Android permission or closing the session also clears them. Event titles stay in memory. Dismissing meeting prep keeps the event ID. An imported file and its separate daily confirmation survive disconnection.
 
-## Isolated timer and calendar tests
+## On-device answers
+
+In Ask, search for a passage and choose **Ask Gemini Nano on this phone**. The phone checks the system model’s status for that request. If the model is unavailable, Sakina leaves the passage available and does not request a download or send the question to another service. Stop cancels the request. The bridge closes its model client and drops the reply. Sakina keeps the activity record locally.
+
+## Isolated timer, calendar and Nano tests
 
 Use a disposable Android 16 emulator. The following commands require its explicit serial number in `ANDROID_SERIAL`. They install only the test sandbox and its instrumentation runner. The build script by itself does not install anything.
 
@@ -38,9 +42,9 @@ device shell am instrument -w "$app.test/androidx.test.runner.AndroidJUnitRunner
 device shell appwidget revokebind --package "$app" --user "$user_id"
 ```
 
-The build runs the host policy tests. Instrumentation exercises JNI against synthetic state, binds both widgets to a test launcher, inflates the supported layouts, checks goal delivery and tests timer-card dismissal. It also checks calendar permission loss, missing providers and DST behavior. Expect eight passing instrumentation tests.
+The build runs the host policy tests. Instrumentation exercises JNI against synthetic state, binds both widgets to a test launcher, inflates the supported layouts, checks goal delivery and tests timer-card dismissal. It also checks calendar permission loss, missing providers and DST behavior. Five Nano checks cover the JNI signatures, unavailable models, empty replies, provider errors and cancellation during status checks or generation. Expect thirteen passing instrumentation tests.
 
-The sandbox APK links a synthetic calendar provider in place of Android’s content resolver. To test the permission flow, launch the sandbox and select **Read today’s calendar**. Grant permission and verify that Today shows “Fictional workshop”. Revoke permission in Android settings and verify that the workshop disappears.
+The sandbox APK links a synthetic calendar provider in place of Android’s content resolver. It omits ML Kit and answers explicit Nano requests with “Fictional answer from the sandbox.” To test the permission flow, launch the sandbox and select **Read today’s calendar**. Grant permission and verify that Today shows “Fictional workshop”. Revoke permission in Android settings and verify that the workshop disappears.
 
 ## Rehearse a same-ID upgrade and rollback
 

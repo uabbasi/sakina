@@ -30,6 +30,7 @@ android {
         jniLibs.directories.add(staging.resolve("jni").path)
         res.directories.add(staging.resolve("res").path)
     }
+    if (sandbox) sourceSets.getByName("androidTest").kotlin.directories.add("src/sandboxTest/kotlin")
     buildTypes.getByName("release") {
         // Never signed. The only supported output of this host is assembleDebug.
         signingConfig = null
@@ -37,6 +38,9 @@ android {
 }
 
 dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // The instrumentation host cannot contact a real model or initiate a download.
+    if (!sandbox) implementation("com.google.mlkit:genai-prompt:1.0.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
