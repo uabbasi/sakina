@@ -363,6 +363,9 @@ fn task_title(s: &State, title: &str, due: i64) -> String {
 }
 
 fn capture(s: &mut State, title: &str) -> Outcome {
+    if !s.enabled(Page::Tasks) {
+        return Err("Turn on Tasks in Settings before adding a task.".into());
+    }
     if s.tasks.iter().any(|task| task.title == title) {
         return Err("This task is already in your list.".into());
     }
@@ -667,25 +670,29 @@ fn canvas(s: &State, t: Theme) -> El {
         return c.child(t.small("No upcoming assignments in this export."));
     }
     c = c.child(course_brief(s, t, &rows));
-    c = c.child(t.small(
-        "A study task uses the local due date. Finishing it does not submit your assignment.",
-    ));
+    if s.enabled(Page::Tasks) {
+        c = c.child(t.small(
+            "A study task uses the local due date. Finishing it does not submit your assignment.",
+        ));
+    }
     for a in rows {
-        let title = task_title(s, &format!("Study for {}", a.title), a.due);
         c = c
             .child(t.body(&a.title))
-            .child(t.small(when(s, a.due, a.all_day)))
-            .child(
+            .child(t.small(when(s, a.due, a.all_day)));
+        if s.enabled(Page::Tasks) {
+            let title = task_title(s, &format!("Study for {}", a.title), a.due);
+            c = c.child(
                 t.button(format!("study-{}", a.id), "Add study task", move |s| {
                     capture(s, &title)
                 }),
-            )
-            .child(link(
-                t,
-                format!("assignment-{}", a.id),
-                "Open in Canvas",
-                &a.url,
-            ));
+            );
+        }
+        c = c.child(link(
+            t,
+            format!("assignment-{}", a.id),
+            "Open in Canvas",
+            &a.url,
+        ));
     }
     c
 }
@@ -710,13 +717,15 @@ fn trello(s: &State, t: Theme) -> El {
         }));
     }
     for (i, card) in s.data.sources.cards.iter().enumerate() {
-        let title = task_title(s, &card.title, card.due);
         c = c
             .child(t.body(&card.title))
-            .child(t.small(when(s, card.due, card.all_day)))
-            .child(t.button(format!("card-{i}"), "Add local task", move |s| {
+            .child(t.small(when(s, card.due, card.all_day)));
+        if s.enabled(Page::Tasks) {
+            let title = task_title(s, &card.title, card.due);
+            c = c.child(t.button(format!("card-{i}"), "Add local task", move |s| {
                 capture(s, &title)
             }));
+        }
     }
     c
 }
@@ -1045,6 +1054,16 @@ fn settle(s: &mut State, result: Outcome<Draft>) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn disabled_tasks_cannot_be_created_from_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.set_plugin("tasks", false).unwrap();
+        assert!(capture(&mut s, "Study botany").is_err());
+        assert!(s.tasks.is_empty());
+        assert!(s.task_bytes.is_none());
+    }
 
     #[test]
     fn calendar_needs_review_and_separate_daily_coverage() {

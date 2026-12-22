@@ -6,6 +6,7 @@ use rune::{TextEdit, dirs::AppDirs};
 use sakina_apple::bookmark::{self, Bookmark, VaultScope};
 use sakina_daybook::Journal;
 use sakina_finance::Finance;
+use sakina_modules::features::Features;
 use sakina_planner::{self as planner, Choices, Event, Note, Plan, Policy, Task};
 use sakina_storage::{Folder, LocalNotes, Memory, Storage, Vault, VaultProvider};
 use serde::{Deserialize, Serialize};
@@ -111,7 +112,25 @@ pub enum Page {
     Settings,
 }
 
+impl Page {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Today => "today",
+            Self::Tasks => "tasks",
+            Self::Notes => "notes",
+            Self::Ask => "ask",
+            Self::Daybook => "daybook",
+            Self::Finance => "finance",
+            Self::Sources => "sources",
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            Self::Knowledge => "knowledge",
+            Self::Settings => "settings",
+        }
+    }
+}
+
 pub struct State {
+    pub features: Outcome<Features>,
     pub data: Data,
     pub backup: crate::ui::backup::Session,
     pub daybook: crate::ui::daybook::Session,
@@ -229,6 +248,7 @@ impl State {
             paired: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             apple: Default::default(),
+            features: Ok(Features::default()),
             modules: None,
             module_draft: None,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -702,7 +722,39 @@ impl State {
             self.notice = e;
         }
     }
+    pub fn enabled(&self, page: Page) -> bool {
+        page == Page::Settings || self.features.as_ref().is_ok_and(|f| f.enabled(page.key()))
+    }
+
+    fn refresh_plugins(&mut self) {
+        self.features = Features::load(self.storage.as_ref());
+        if !self.enabled(Page::Notes) {
+            self.opened_prep = None;
+        }
+        if !self.enabled(self.page) {
+            self.navigate(Page::Settings);
+        }
+    }
+
+    pub fn set_plugin(&mut self, id: &str, enabled: bool) -> Outcome {
+        if self.blocked {
+            return Err("Workspace is unavailable.".into());
+        }
+        if !self.demo {
+            unlocked()?;
+        }
+        let result = match &mut self.features {
+            Ok(features) => features.set(self.storage.as_ref(), id, enabled),
+            Err(error) => Err(error.clone()),
+        };
+        // A stale toggle should show the latest selection and surface the
+        // failed conditional write. Never replay it against newer preferences.
+        self.refresh_plugins();
+        result
+    }
+
     pub fn refresh(&mut self) -> Outcome {
+        self.refresh_plugins();
         if self.data.align_day(self.now, self.zone)? {
             self.opened_prep = None;
         }
@@ -859,8 +911,14 @@ impl State {
         self.source_draft = None;
         self.confirm_fast = None;
         self.opened_prep = None;
-        self.page = page;
         self.notice.clear();
+        let page = if self.enabled(page) {
+            page
+        } else {
+            self.notice = "This page is unavailable. Check Plugins in Settings.".into();
+            Page::Settings
+        };
+        self.page = page;
         self.input = TextEdit::default();
         self.body = TextEdit::default();
         self.preview = None;
