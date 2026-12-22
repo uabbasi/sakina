@@ -20,6 +20,8 @@ mod drive;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod knowledge;
 pub(crate) mod modules;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
@@ -182,6 +184,8 @@ const PAGES: &[(Page, &str, &str)] = &[
     (Page::Daybook, "Daybook", "daybook"),
     (Page::Finance, "Finance", "finance"),
     (Page::Sources, "Sources", "sources"),
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    (Page::Knowledge, "Knowledge graph", "knowledge"),
     (Page::Settings, "Settings", "settings"),
 ];
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -232,10 +236,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 s.navigate(page)
             })
             .child(labelled(
-                if compact && page == Page::Ask {
-                    "Ask"
-                } else {
-                    name
+                match page {
+                    Page::Ask if compact => "Ask",
+                    #[cfg(any(target_os = "macos", target_os = "linux"))]
+                    Page::Knowledge if compact => "Graph",
+                    _ => name,
                 },
                 if compact { 13. } else { 15. },
                 if selected { 650. } else { 480. },
@@ -270,7 +275,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             col().w_full().grow(1.).min_h(0.).child(
                 col().key("tabs").w_full().px(10.).children(
                     PAGES
-                        .chunks(4)
+                        .chunks(PAGES.len().div_ceil(2))
                         .map(|pages| row().w_full().h(44.).children(pages.iter().map(nav))),
                 ),
             ),
@@ -296,7 +301,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(pad)
         .pt(18.)
         .pb(42.);
-    if s.demo {
+    let show_example_day = s.demo;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let show_example_day = show_example_day && s.page != Page::Knowledge;
+    if show_example_day {
         content = content.child(labelled(
             "EXAMPLE DAY   /   Changes stay in this example",
             12.,
@@ -340,6 +348,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Daybook => daybook::journal(s, t),
             Page::Finance => finance::overview(s, t),
             Page::Sources => sources::sources(s, t),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
             Page::Settings => settings(s, t),
         };
         content = content.child(page);
