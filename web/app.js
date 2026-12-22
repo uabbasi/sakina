@@ -171,6 +171,7 @@ function context(route, config, snapshot) {
 
 async function load(requested) {
   const id = ++generation;
+  const priorRevision = liveRevision;
   loading = true;
   current = null;
   status(alert);
@@ -199,18 +200,21 @@ async function load(requested) {
     main.replaceChildren(card(title("Workspace unavailable"),
       p(error.message), button("Retry", () => load(requested))));
   } finally {
-    if (id === generation) loading = false;
+    if (id === generation) {
+      loading = false;
+      if (liveRevision !== priorRevision) checkRevision();
+    }
   }
 }
 
 function checkRevision() {
   const ctx = current;
-  if (!ctx || loading || writing || !liveRevision || ctx.revision === liveRevision || ctx.stale) return;
-  if (!ctx.dirty) {
+  if (!ctx || loading || writing || !liveRevision || ctx.revision === liveRevision) return;
+  if (!ctx.dirty && !ctx.stale && !ctx.state.closed) {
     load(ctx.route);
     return;
   }
-  changed(ctx);
+  if (!ctx.state.closed) changed(ctx);
   // A changed grant must hide a revoked plugin even while editing.
   api("settings").then(({data}) => {
     if (!ctx.active) return;
@@ -262,7 +266,10 @@ main.addEventListener("input", event => {
   if (current && event.target.type !== "search") current.dirty = true;
 });
 window.addEventListener("hashchange", () => {
-  if (token) load(location.hash.slice(1));
+  // Opening another private link in this tab only changes the fragment.
+  // Reinitialize before allowing requests against the new session.
+  if (location.hash.startsWith("#token=")) location.reload();
+  else if (token) load(location.hash.slice(1));
 });
 if (!token) invalidate();
 else load(location.hash.slice(1)).then(() => { if (token) subscribe(); });
@@ -344,15 +351,17 @@ function today(ctx) {
       title("Your day"), small((brief_ready ? "Morning brief" : "Today") + "   ·   " + open.length +
         (open.length === 1 ? " open task" : " open tasks") + "   /   " + plan.due.length + " due today"),
       box("landscape")),
-    box("split", box("stack", planCard, openCard), agenda));
+    box("split daily", box("stack", planCard, openCard), agenda));
 }
 
 function tasks(ctx) {
   const rows = ctx.data;
   const capture = ctx.editable && card(form(data => {
     const title = data.get("title").trim();
-    if (title) ctx.write("tasks.add", {title}, "Task added.");
-  }, input("title", "Task title or add “due YYYY-MM-DD”", { required: true, maxlength: 300 }), submit("Add task")));
+    if (title) ctx.write("tasks.add", {title}, "Task added.", () => { ctx.state.task = ""; });
+  }, input("title", "Task title or add “due YYYY-MM-DD”", { required: true, maxlength: 300,
+    value: ctx.state.task, input: e => { ctx.state.task = e.target.value; } }), submit("Add task")));
+  if (ctx.state.task) ctx.dirty = true;
   return box("stack", title("Tasks"), capture,
     card(heading("Tasks  ·  " + rows.length), listing(rows, task => box("line",
       ctx.editable && button(task.done ? "Reopen" : "Done", () =>
@@ -381,11 +390,11 @@ function notes(ctx) {
   }
   filter("");
   return box("stack", title("Notes"),
-    ctx.editable && card(form(data => ctx.write("notes.create", {
+    ctx.editable && (ctx.state.capture ??= card(form(data => ctx.write("notes.create", {
       title: data.get("title").trim(), body: data.get("body"),
-    }, "Note saved."), input("title", "Note title", { required: true }),
+    }, "Note saved.", () => { delete ctx.state.capture; }), input("title", "Note title", { required: true }),
     el("textarea", { "aria-label": "Note body", name: "body", placeholder: "Write a note", rows: 4 }),
-    submit("Save note"))),
+    submit("Save note")))),
     ctx.data.length > 5 && input("query", "Find a note", { type: "search", input: e => filter(e.target.value) }),
     list);
 }

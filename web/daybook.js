@@ -31,7 +31,7 @@ function fasting(ctx) {
         step: "any", required: true, value: 16});
       const plans = [[13, "13:11"], [16, "16:8"], [18, "18:6"], [20, "20:4"], [23, "OMAD"], [24, "24h"]];
       return form(data => save({hours: Number(data.get("hours"))}, "Fast started."),
-        actions(plans.map(([value, label]) => button(label, () => {
+        box("actions presets", plans.map(([value, label]) => button(label, () => {
           hours.value = value;
           hours.dispatchEvent(new Event("input", {bubbles: true}));
         }))), field("Target hours", hours), submit("Start fast"));
