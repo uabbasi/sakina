@@ -682,7 +682,7 @@ impl BriefInputs {
             } else {
                 vec![]
             },
-            covered: rhythm.calendar && s.data.covered_day.as_deref() == Some(&s.day()),
+            covered: rhythm.calendar && s.imported_calendar_covered(),
             session,
         })
     }

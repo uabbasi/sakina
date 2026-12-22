@@ -460,7 +460,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 "Enable tasks, calendar and suggestions in Settings to plan a block."
             } else if open == 0 {
                 "Capture a task to start planning."
-            } else if s.data.covered_day.as_deref() != Some(&s.day()) {
+            } else if !s.calendar_confirmed() {
                 "Confirm calendar coverage before scheduling a block."
             } else {
                 "No 15-minute block available."

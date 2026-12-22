@@ -72,7 +72,11 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
         prepared = None;
     }
     let rhythm: RhythmSettings = field(w, "rhythm")?;
-    let covered = rhythm.calendar && w.data["covered_day"].as_str() == Some(day.as_str());
+    // Web and CLI only see saved imports. Live device events stay in native memory.
+    let covered = rhythm.calendar
+        && w.data["apple_calendar"] != true
+        && w.data["android_calendar_required"] != true
+        && w.data["covered_day"].as_str() == Some(day.as_str());
     let events: Vec<Event> = if rhythm.calendar {
         field(w, "events")?
     } else {

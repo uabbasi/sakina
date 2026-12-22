@@ -81,7 +81,8 @@ fn snapshot(root: &Path, start: bool, today: &str, now: i64) -> Outcome<String> 
 /// app. Replace the cached bytes on focus, preserving text still being edited.
 pub(crate) fn refresh(s: &mut State) {
     #[cfg(target_os = "android")]
-    s.android_calendar.revalidate(s.data.rhythm.calendar);
+    s.android_calendar
+        .revalidate(s.data.rhythm.calendar && s.enabled(Page::Sources));
     if s.demo || s.blocked || !STARTED.swap(false, Ordering::AcqRel) {
         return;
     }

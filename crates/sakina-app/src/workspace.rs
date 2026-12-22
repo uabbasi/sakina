@@ -46,6 +46,8 @@ pub struct Data {
     pub apple_calendar: bool,
     #[serde(default)]
     pub apple_calendar_scoped: bool,
+    #[serde(default)]
+    pub android_calendar_required: bool,
     pub covered_day: Option<String>,
     #[serde(default)]
     pub timer_widget: bool,
@@ -91,6 +93,7 @@ impl Default for Data {
             hidden_prep: Default::default(),
             apple_calendar: false,
             apple_calendar_scoped: false,
+            android_calendar_required: false,
             covered_day: None,
             timer_menu: false,
             timer_widget: false,
@@ -791,8 +794,26 @@ impl State {
         };
         // A stale toggle should show the latest selection and surface the
         // failed conditional write. Never replay it against newer preferences.
-        self.refresh_plugins();
-        result
+        let refreshed = self.refresh();
+        result.and(refreshed)
+    }
+
+    // A saved confirmation can outlive the phone session that supplied the
+    // events. Consumers without the device rows must never assume free time.
+    pub(crate) fn calendar_confirmed(&self) -> bool {
+        #[cfg(any(test, target_os = "android"))]
+        let phone = self.android_calendar.connected();
+        #[cfg(not(any(test, target_os = "android")))]
+        let phone = false;
+        self.data.covered_day.as_deref() == Some(&self.day())
+            && (!self.data.android_calendar_required || phone)
+            && (!self.data.apple_calendar || cfg!(any(target_os = "macos", target_os = "ios")))
+    }
+
+    pub(crate) fn imported_calendar_covered(&self) -> bool {
+        !self.data.apple_calendar
+            && !self.data.android_calendar_required
+            && self.calendar_confirmed()
     }
 
     pub fn refresh(&mut self) -> Outcome {
@@ -801,7 +822,7 @@ impl State {
             self.opened_prep = None;
         }
         let rhythm = &self.data.rhythm;
-        let covered = self.data.covered_day.as_deref() == Some(&self.day());
+        let covered = self.calendar_confirmed();
         let (events, tasks) = (&self.data.events, &self.tasks);
         #[cfg(target_os = "android")]
         let (phone_events, covered) = self.android_calendar.planning(
