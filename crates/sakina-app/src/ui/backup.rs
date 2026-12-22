@@ -18,6 +18,8 @@ const POLL: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 pub(crate) struct Session {
+    #[cfg(any(target_os = "android", test))]
+    pub(super) drive: drive::Session,
     address: TextEdit,
     listing: Option<Arc<Listing>>,
     review: Option<Snapshot>,
@@ -56,13 +58,13 @@ enum Reply {
     Download(Vec<u8>),
 }
 
-struct Snapshot {
+pub(super) struct Snapshot {
     at: i64,
     bytes: Vec<u8>,
-    counts: String,
+    pub(super) counts: String,
 }
 
-fn available(s: &State) -> Outcome {
+pub(super) fn available(s: &State) -> Outcome {
     if s.demo || s.blocked || s.scripted || s.page != Page::Settings || s.preview.is_some() {
         return Err("Return to Settings to review a private backup.".into());
     }
@@ -84,7 +86,7 @@ fn installation(s: &State) -> Outcome<Uuid> {
     Ok(id)
 }
 
-fn snapshot(s: &State) -> Outcome<Snapshot> {
+pub(super) fn snapshot(s: &State) -> Outcome<Snapshot> {
     available(s)?;
     let journal = &s.data.journal;
     let (fasts, weights, entries) = (
@@ -103,7 +105,7 @@ fn snapshot(s: &State) -> Outcome<Snapshot> {
 }
 
 impl Snapshot {
-    fn confirm(self, s: &State) -> Outcome<Vec<u8>> {
+    pub(super) fn confirm(self, s: &State) -> Outcome<Vec<u8>> {
         available(s)?;
         if self.bytes != s.data.journal.backup(self.at, std::env::consts::OS)? {
             return Err("Your journal changed. Review the backup again.".into());
@@ -162,7 +164,10 @@ fn accept(s: &mut State, reply: Reply) -> Outcome {
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    automatic::poll(s, tx) | manual_poll(s, tx)
+    let changed = automatic::poll(s, tx) | manual_poll(s, tx);
+    #[cfg(target_os = "android")]
+    let changed = changed | drive::poll(s, tx);
+    changed
 }
 
 fn manual_poll(s: &mut State, tx: &mut Tx) -> bool {
@@ -229,6 +234,8 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         server(s, t)
     };
     let panel = col().w_full().gap(12.).child(remote);
+    #[cfg(target_os = "android")]
+    let panel = panel.child(drive::settings(s, t));
     if cfg!(target_os = "android") {
         panel.child(t.small(
             "Use Daybook export to save a local copy or choose the private backup receiver above.",

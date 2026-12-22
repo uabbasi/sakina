@@ -35,6 +35,9 @@
             android:authorities="${applicationId}.rune.share"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <activity android:name=".DriveConsentActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:exported="false" />
         <activity android:name=".FolderPickerActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:exported="false" />

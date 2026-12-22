@@ -40,7 +40,11 @@ android {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // The instrumentation host cannot contact a real model or initiate a download.
-    if (!sandbox) implementation("com.google.mlkit:genai-prompt:1.0.0")
+    if (!sandbox) {
+        implementation("com.google.mlkit:genai-prompt:1.0.0")
+        implementation("com.google.android.gms:play-services-auth:22.0.0")
+        implementation("androidx.work:work-runtime-ktx:2.12.0")
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

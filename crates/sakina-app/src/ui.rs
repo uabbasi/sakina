@@ -15,6 +15,8 @@ pub(crate) mod backup;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
 pub(crate) mod daybook;
+#[cfg(any(target_os = "android", test))]
+mod drive;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;

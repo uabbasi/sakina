@@ -219,7 +219,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
 }
 
 #[cfg(target_os = "android")]
-mod bridge {
+pub(super) mod bridge {
     use super::*;
     use jni::{
         JNIEnv, JavaVM,
@@ -228,7 +228,7 @@ mod bridge {
     };
     use std::sync::OnceLock;
 
-    pub(super) static HOST: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
+    pub(in crate::ui) static HOST: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_io_abbasi_sakina_rune_DaybookBridge_bind(
