@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 const STALE: &str = "The folder or the choice changed. Preview it again before saving.";
+const DAMAGED: &str = "Connections and reviews are paused. This decision is damaged or incomplete. Compare it with the original notes.";
 const OWNER: &str = "<!-- sakina-owner -->";
 const MARK: &str = "<!-- sakina-decision-v1: ";
 
@@ -41,9 +42,12 @@ impl Graph {
         Ok(format!("{:x}", digest.finalize()))
     }
     pub fn preview(&self, change: &Change) -> Result<Preview> {
+        let digest = self.digest(change)?;
+        let plan = self.plan(change)?;
+        store::validate(&plan.files)?;
         Ok(Preview {
-            digest: self.digest(change)?,
-            summary: self.plan(change)?.summary,
+            digest,
+            summary: plan.summary,
         })
     }
     pub fn apply(&self, change: &Change, digest: &str) -> Result<Self> {
@@ -149,6 +153,20 @@ impl Graph {
         let note = parsed.lookup(&id)?;
         if note.name != name || note.owner != owner || !note.person {
             return Err("Choose a plain, unambiguous name.".into());
+        }
+        // A new filename can turn a previously unresolved wiki or Markdown
+        // link into a real relationship. Creating a person cannot approve it.
+        if let Some(issue) = parsed.issues.iter().find(|i| i.message == DAMAGED) {
+            return Err(format!(
+                "Check {} before adding a person. {DAMAGED}",
+                issue.path
+            ));
+        }
+        if let Some(edge) = parsed.connections.iter().find(|e| e.to == id) {
+            return Err(format!(
+                "Creating {path} would activate “{}” in {} at line {}. Review that link or choose a different name.",
+                edge.relation, edge.source, edge.line
+            ));
         }
         Ok(Plan {
             summary: format!(
@@ -610,12 +628,15 @@ pub(super) fn reconcile(graph: &mut Graph) {
                 || Uuid::parse_str(stem(&n.path)).is_ok()
                 || n.name == "Connection decision")
         {
-            // We cannot safely tell which question a damaged record covered.
+            // The affected endpoints are untrustworthy. Falling back to
+            // authored links could transfer an approval to a reused filename.
+            graph.connections.clear();
             graph.suggestions.clear();
+            graph.evidence_ids.clear();
             issues.push(Issue {
-                path:n.path.clone(),
-                line:1,
-                message:"Review is paused. This decision is damaged or incomplete. Compare it with the original notes.".into()
+                path: n.path.clone(),
+                line: 1,
+                message: DAMAGED.into(),
             });
         }
     }

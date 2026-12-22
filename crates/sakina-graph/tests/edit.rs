@@ -324,3 +324,85 @@ fn edited_endpoint_never_confirms_an_inference_silently() {
     assert!(!e.source.contains("Confirmed"));
     assert!(graph.issues.iter().any(|i| i.path.starts_with("History/")));
 }
+
+#[test]
+fn damaged_history_never_redirects_a_reviewed_edge_to_a_new_occupant() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let graph = example(root);
+    let graph = save(&graph, decide(&graph, Choice::Yes));
+    let history = graph
+        .notes
+        .iter()
+        .find(|n| n.name == "Connection decision")
+        .unwrap();
+    let file = root.join(&history.path);
+    let decision = fs::read_to_string(&file).unwrap();
+    fs::rename(
+        root.join("People/Sam Rivera.md"),
+        root.join("People/Original.md"),
+    )
+    .unwrap();
+    fs::write(root.join("People/Sam Rivera.md"), "# Another person\n").unwrap();
+    for text in [
+        decision.clone(),
+        decision.replace("Confirmed", "Edited"),
+        decision
+            .split("<!-- sakina-decision-")
+            .next()
+            .unwrap()
+            .to_owned(),
+    ] {
+        fs::write(&file, text).unwrap();
+        let rebuilt = Graph::open(root).unwrap();
+        let replacement = rebuilt.lookup("Another person").unwrap();
+        assert!(
+            !rebuilt
+                .related(&replacement.id)
+                .iter()
+                .any(|e| e.relation == "Taught by")
+        );
+        assert!(rebuilt.suggestions.is_empty());
+        assert!(rebuilt.issues.iter().any(|i| i.path == history.path));
+    }
+}
+
+#[test]
+fn creating_a_person_cannot_silently_resolve_a_relationship() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    for target in ["[[Nora]]", "[[People/Nora|N]]", "[N](People/Nora.md)"] {
+        let raw = format!("# Me\n\n## Connections\n- Parent of {target}\n");
+        fs::write(root.join("Me.md"), &raw).unwrap();
+        let graph = Graph::open(root).unwrap();
+        let add = Change::AddPerson {
+            name: "Nora".into(),
+        };
+        let error = graph.preview(&add).unwrap_err();
+        assert!(error.contains("Me.md") && error.contains("Parent of"));
+        assert!(!root.join("People/Nora.md").exists());
+        assert_eq!(fs::read_to_string(root.join("Me.md")).unwrap(), raw);
+        assert!(
+            graph
+                .preview(&Change::AddPerson {
+                    name: "Other".into()
+                })
+                .is_ok()
+        );
+    }
+}
+
+#[test]
+fn preview_rejects_a_patch_that_would_exceed_the_note_size_limit() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("Me.md"), "A".repeat(4 * 1024 * 1024)).unwrap();
+    fs::write(root.join("Nora.md"), "# Nora\n").unwrap();
+    let graph = Graph::open(root).unwrap();
+    let add = Change::Link {
+        from: "Me".into(),
+        relation: "Friend of".into(),
+        to: "Nora".into(),
+    };
+    assert!(graph.preview(&add).is_err());
+}
