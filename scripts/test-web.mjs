@@ -30,13 +30,31 @@ async function session(args, verify) {
     page.on('request', r => {
       if (new URL(r.url()).origin !== url.origin || r.url().includes('token=')) errors.push('Unexpected network request')
     })
+    if (args.join(' ') === '--example serve') {
+      // Hold the real first event until after the first write. A late notice
+      // from before a save must never replace the newer response.
+      await page.addInitScript(() => {
+        if (location.hash.startsWith('#token=')) {
+          const fetch = window.fetch.bind(window)
+          const release = new Promise(resolve => { window.releaseFirst = resolve })
+          window.fetch = async (...args) => {
+            const response = await fetch(...args)
+            if (args[0] !== '/events') return response
+            window.eventReady = true
+            await release
+            return response
+          }
+        }
+      })
+    }
     await page.goto(url.href)
     try {
       await page.locator('nav').waitFor()
       assert(!page.url().includes('token='))
       await verify(page, url)
     } catch (e) {
-      console.error('UI alert', await page.locator('#alert').textContent())
+      console.error('Current view', await page.title(), 'alert', await page.locator('#alert').textContent(),
+        'notice', await page.locator('#notice').textContent(), errors)
       throw e
     } finally {
       await page.close()
@@ -75,7 +93,12 @@ try {
     assert.equal(shell.headers.get('cache-control'),'no-store')
     assert.match(shell.headers.get('content-security-policy'),/frame-ancestors 'none'/)
     assert(!(await shell.text()).includes('Harbor'))
+    await page.waitForFunction(() => window.eventReady)
     await click('Dismiss prep')
+    await see('Meeting prep dismissed.')
+    const check = page.waitForResponse(r => r.url().endsWith('/api') && r.request().postDataJSON().method === 'settings')
+    await page.evaluate(() => window.releaseFirst())
+    await check
     await see('Meeting prep dismissed.')
     await page.reload()
     await click('Open meeting prep')

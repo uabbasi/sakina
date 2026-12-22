@@ -257,17 +257,19 @@ async function load(requested) {
 function checkRevision() {
   const ctx = current;
   if (!ctx || loading || writing || !liveRevision || ctx.revision === liveRevision) return;
-  if (!ctx.dirty && !ctx.stale && !ctx.state.closed) {
-    load(ctx.route);
-    return;
-  }
-  if (!ctx.state.closed) changed(ctx);
-  // A changed grant must hide a revoked plugin even while editing.
-  api("settings").then(({data}) => {
-    if (!ctx.active) return;
-    navigation(data, ctx.route);
+  // A notice can arrive after a newer write response. Check the server's
+  // current revision before replacing the page or marking a draft stale.
+  const event = liveRevision;
+  const seen = ctx.revision;
+  api("settings").then(({data, revision}) => {
+    if (!ctx.active || loading || writing || event !== liveRevision ||
+        seen !== ctx.revision || revision === ctx.revision) return;
+    // A revoked page must close even with unsaved input.
     if (!enabled(data, ctx.route) || (ctx.route === "knowledge" && !data.graph) ||
-      data.read_only !== ctx.config.read_only) load(ctx.route);
+        data.read_only !== ctx.config.read_only ||
+        (!ctx.dirty && !ctx.stale && !ctx.state.closed)) return load(ctx.route);
+    navigation(data, ctx.route);
+    if (!ctx.state.closed) changed(ctx);
   }).catch(error => ctx.error(error));
 }
 
