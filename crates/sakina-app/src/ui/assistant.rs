@@ -125,7 +125,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     true
 }
 
-fn current_access(route: Route) -> Option<Access> {
+pub(super) fn current_access(route: Route) -> Option<Access> {
     if !route.allows_cloud() {
         return None;
     }
@@ -389,6 +389,8 @@ fn route(s: &mut State, route: Route) -> Outcome {
         d.ai.route = route;
         Ok(())
     })?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    s.phone.disable_cloud();
     cancel(s)
 }
 

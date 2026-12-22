@@ -1,5 +1,6 @@
 //! Desktop private link. Sharing is opt-in for this process and vault only.
 //! Each paired device starts with task access and no note or cloud access.
+mod cloud;
 use super::coach::Topic;
 use super::*;
 use sakina_phone::{Command, Gate, Reply, Server};
@@ -20,6 +21,15 @@ pub(crate) struct Session {
     setup: Option<String>,
 }
 impl Session {
+    pub(super) fn disable_cloud(&mut self) {
+        for (id, grant) in &mut self.grants {
+            if grant.cloud.take().is_some()
+                && let Some(host) = &mut self.server
+            {
+                host.set_cloud_review(*id, false);
+            }
+        }
+    }
     pub(crate) fn cancel_review(&mut self) {
         self.review = None;
     }
@@ -68,12 +78,14 @@ fn sections(s: &State, device: Uuid) -> Vec<serde_json::Value> {
     ).collect()
 }
 struct Grant {
+    cloud: Option<cloud::Permit>,
     conversation: String,
     vault: PathBuf,
 }
 impl Grant {
     fn new(s: &State) -> Self {
         Self {
+            cloud: None,
             conversation: Uuid::new_v4().to_string(),
             vault: s.vault(),
         }
@@ -83,6 +95,15 @@ impl Grant {
 fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
     if s.demo || s.blocked || !s.vault_ready() {
         return Reply::unavailable();
+    }
+    match command {
+        Command::CloudReview {
+            conversation_id,
+            question,
+            excerpt,
+        } => return cloud::preview(s, device, &conversation_id, question, excerpt),
+        Command::CloudSend { review_id } => return cloud::send(s, device, review_id),
+        _ => (),
     }
     let grant = s
         .phone
@@ -150,7 +171,7 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
     let mut snapshot = json!({"version":1,"student":false,"vaultReady":true,"tasks":tasks});
     let mut shared = sections(s, device);
     if let Some(id) = grant {
-        shared.push(json!({"title":"My notes","source":"Shared notes folder","example":false,"lines":[],"conversationID":id}));
+        shared.push(json!({"title":"My notes","source":"Shared notes folder","example":false,"lines":[],"conversationID":id,"allowsCloudReview":cloud::allowed(s,device)}));
     }
     if !shared.is_empty() {
         snapshot["sharedSections"] = shared.into();
@@ -168,6 +189,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         s.phone = Session::default();
         return true;
     }
+    cloud::poll(s);
     match server.poll(|device, command| dispatch(s, device, command)) {
         Ok(changed) => {
             s.phone.server = Some(server);
@@ -337,6 +359,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                         {
                             server.disconnect_clients();
                             if allowed {
+                                server.set_cloud_review(id, false);
                                 s.phone.grants.remove(&id);
                             } else {
                                 s.phone.grants.insert(id, grant);
@@ -354,6 +377,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                     s.phone.review = None;
                     Ok(())
                 }));
+            if allowed {
+                card = cloud::controls(s, t, card, id);
+            }
             card = summary_controls(s, t, card, id);
         }
         return card.child(t.small("Allowing note questions shares matching passages and titles with that device. Refresh the browser to see changes."));
