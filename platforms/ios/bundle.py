@@ -93,6 +93,12 @@ def verify(app):
     privacy = plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes())
     if privacy.get("NSPrivacyTracking") is not False:
         raise ValueError("Missing non-tracking privacy manifest")
+    if not any(
+        item.get("NSPrivacyAccessedAPIType") == "NSPrivacyAccessedAPICategoryFileTimestamp"
+        and {"C617.1", "3B52.1"} <= set(item.get("NSPrivacyAccessedAPITypeReasons", []))
+        for item in privacy.get("NSPrivacyAccessedAPITypes", [])
+    ):
+        raise ValueError("Declare file metadata access in the sandbox and user-selected folders")
 
 
 def paths(target):
@@ -234,7 +240,7 @@ def main():
         "--binary", root / target / profile / BINARY, "--bin", BINARY,
         "--display-name", "Sakina Rune", "--bundle-id", BUNDLE,
         "--version", "0.70", "--deployment-target", MINIMUM,
-        "--info-plist", plist,
+        "--info-plist", plist, "--privacy-manifest", Path(__file__).with_name("PrivacyInfo.xcprivacy"),
         "--icon", "iOS/Assets.xcassets/AppIcon.appiconset/Sakina.png", "--out", out,
     ]
     if args.sign and not args.widget:

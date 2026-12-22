@@ -33,7 +33,7 @@ class BundleTests(unittest.TestCase):
         (self.app / "sakina-app").write_bytes(b"example")
         (self.app / "sakina-app").chmod(0o755)
         (self.app / "AppIcon60x60@3x.png").write_bytes(b"icon")
-        (self.app / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps({"NSPrivacyTracking": False}))
+        (self.app / "PrivacyInfo.xcprivacy").write_bytes(Path(bundle.__file__).with_name("PrivacyInfo.xcprivacy").read_bytes())
 
     def verify(self):
         (self.app / "Info.plist").write_bytes(plistlib.dumps(self.info))
@@ -62,6 +62,15 @@ class BundleTests(unittest.TestCase):
         self.verify()
         self.assertIn("AppIcon60x60", self.info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"])
         self.assertIn("AppIcon76x76", self.info["CFBundleIcons~ipad"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"])
+
+    def test_rejects_missing_container_or_picker_reasons(self):
+        path = self.app / "PrivacyInfo.xcprivacy"
+        privacy = plistlib.loads(path.read_bytes())
+        for reasons in (["C617.1"], ["3B52.1"], []):
+            privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"] = reasons
+            path.write_bytes(plistlib.dumps(privacy))
+            with self.assertRaises(ValueError):
+                self.verify()
 
     def test_requires_a_runnable_executable(self):
         (self.app / "sakina-app").chmod(0o644)
