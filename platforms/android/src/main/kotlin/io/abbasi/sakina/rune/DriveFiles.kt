@@ -1,5 +1,6 @@
 package io.abbasi.sakina.rune
 
+import java.io.OutputStream
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.time.Instant
@@ -17,6 +18,25 @@ private val namePattern = Regex("""daybook-backup(?:-[0-9]{8}T[0-9]{6}Z-[a-f0-9-
 private val stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", java.util.Locale.ROOT).withZone(ZoneOffset.UTC)
 
 internal class DriveRefusal(val reason: String) : Exception()
+
+// Opening the TLS output stream can block while the grant is revoked.
+// Once a POST may have reached Drive, retrying can create a duplicate copy.
+internal class DriveWrite {
+    var canRetry = true
+        private set
+
+    fun write(stream: OutputStream, data: ByteArray, active: () -> Boolean) {
+        var offset = 0
+        while (offset < data.size) {
+            if (!active()) throw DriveRefusal("cancelled")
+            val count = minOf(16 * 1024, data.size - offset)
+            canRetry = false
+            stream.write(data, offset, count)
+            offset += count
+        }
+    }
+}
+
 internal data class DriveAccount(val id: String, val label: String)
 internal data class DriveCopy(val id: String, val name: String, val version: String, val modified: String) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name)

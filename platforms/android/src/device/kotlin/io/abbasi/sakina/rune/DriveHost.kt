@@ -32,7 +32,12 @@ private const val WORK = "sakina_rune_drive_daily"
 private fun Context.drivePrefs() = getSharedPreferences("rune_drive", Context.MODE_PRIVATE)
 
 // Never store a bearer token, forward it to a redirect, or log provider errors.
-private fun session(context: Context, active: () -> Boolean, ask: ((PendingIntent) -> AuthorizationResult)? = null): DriveFiles {
+private fun session(
+    context: Context,
+    active: () -> Boolean,
+    post: DriveWrite = DriveWrite(),
+    ask: ((PendingIntent) -> AuthorizationResult)? = null,
+): DriveFiles {
     if (!active()) throw DriveRefusal("cancelled")
     val request = AuthorizationRequest.Builder().setRequestedScopes(listOf(Scope(SCOPE))).build()
     val auth = Tasks.await(Identity.getAuthorizationClient(context).authorize(request), 60, TimeUnit.SECONDS)
@@ -57,7 +62,7 @@ private fun session(context: Context, active: () -> Boolean, ask: ((PendingInten
                 client.doOutput = true
                 client.setFixedLengthStreamingMode(body.size)
                 client.setRequestProperty("Content-Type", type)
-                client.outputStream.use { it.write(body) }
+                client.outputStream.use { post.write(it, body, active) }
             }
             when (client.responseCode) {
                 in 200..299 -> client.inputStream.use {
@@ -240,16 +245,17 @@ class RuneDriveWorker(context: Context, params: WorkerParameters) : Worker(conte
         val id = inputData.getString("daily") ?: return Result.failure()
         fun active() = !isStopped && id == prefs.getString("daily", null)
         if (!active()) return Result.success()
+        val post = DriveWrite()
         return try {
             val bytes = DaybookBridge.driveCopy(context.timerRoot().path, System.currentTimeMillis())
                 ?: throw DriveRefusal("empty")
-            val api = session(context, ::active)
+            val api = session(context, ::active, post)
             api.requireAccount(requireNotNull(prefs.getString("account", null)))
             DriveHost.send(context, api, bytes, ::active)
             Result.success()
         } catch (_: Exception) {
             synchronized(DriveHost) { if (active()) prefs.edit().putBoolean("issue", true).apply() }
-            if (active() && runAttemptCount < 3) Result.retry() else Result.success()
+            if (active() && post.canRetry && runAttemptCount < 3) Result.retry() else Result.success()
         }
     }
 }

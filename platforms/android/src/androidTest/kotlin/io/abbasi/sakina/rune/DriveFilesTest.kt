@@ -1,5 +1,7 @@
 package io.abbasi.sakina.rune
 
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.URLDecoder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +18,38 @@ class DriveFilesTest {
         JSONObject().put("id", id).put("name", name).put("parents", JSONArray().put("folder"))
             .put("mimeType", "application/json").put("modifiedTime", "2026-01-02T10:30:00Z")
             .put("version", "7").put("ownedByMe", true).put("shared", false).put("trashed", false)
+
+    @Test fun cancellationDuringConnectOrWriteStopsRemainingBytes() {
+        val attempt = DriveWrite()
+        val output = ByteArrayOutputStream()
+        assertThrows(DriveRefusal::class.java) {
+            attempt.write(output, journal) { false }
+        }
+        assertEquals(0, output.size())
+        assertTrue(attempt.canRetry)
+        var checks = 0
+        assertThrows(DriveRefusal::class.java) {
+            attempt.write(output, ByteArray(65536)) { ++checks == 1 }
+        }
+        assertTrue(output.size() in 1..65535)
+        assertFalse(attempt.canRetry)
+    }
+
+    @Test fun neverAutomaticallyRetriesAnUncertainPost() {
+        val attempt = DriveWrite()
+        val output = object : ByteArrayOutputStream() {
+            override fun write(buffer: ByteArray, off: Int, len: Int) {
+                throw IOException("reply interrupted")
+            }
+        }
+        assertThrows(IOException::class.java) { attempt.write(output, journal) { true } }
+        assertFalse(attempt.canRetry)
+        val sent = DriveWrite()
+        val copy = ByteArrayOutputStream()
+        sent.write(copy, journal) { true }
+        assertArrayEquals(journal, copy.toByteArray())
+        assertFalse(sent.canRetry)
+    }
 
     @Test fun checksAccountBeforeTransfer() {
         val api = DriveFiles { path, body, _ ->
