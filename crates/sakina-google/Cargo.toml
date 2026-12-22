@@ -13,3 +13,6 @@ serde_json = "1"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 url = "2"
 sakina-finance = { path = "../sakina-finance" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"

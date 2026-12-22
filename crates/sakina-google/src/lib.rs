@@ -1,9 +1,13 @@
-//! In-memory desktop Google OAuth. No token or client secret implements
+//! Desktop OAuth with optional macOS Keychain storage. No public credential implements
 //! Serialize or Debug. No authorization endpoints are taken from a file.
 #![forbid(unsafe_code)]
 mod reads;
+#[cfg(any(target_os = "macos", test))]
+mod saved;
 use oauth2::{CsrfToken, PkceCodeChallenge, PkceCodeVerifier};
-pub use reads::{Event, Row};
+pub use reads::{Contact, ContactPage, Event, Row};
+#[cfg(target_os = "macos")]
+pub use saved::Keychain;
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -20,18 +24,26 @@ const DENIED: &str =
     "Google did not grant the requested permission. Review access and connect again.";
 const OFFLINE: &str = "Unable to reach Google. Check the connection and try again.";
 const EXPIRED: &str = "Google session expired. Connect again.";
+/// Distinguish an invalidated session from offline or rate-limited reads.
+/// A permission change must invalidate a preview immediately.
+pub fn access_lost(error: &str) -> bool {
+    matches!(error, DENIED | EXPIRED)
+}
+
 const TOKEN: &str = "https://oauth2.googleapis.com/token";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Source {
     Calendar,
+    Contacts,
     Gmail,
     Drive,
     Fitbit,
     Tiller,
 }
-pub const SOURCES: [Source; 5] = [
+pub const SOURCES: [Source; 6] = [
     Source::Calendar,
+    Source::Contacts,
     Source::Gmail,
     Source::Drive,
     Source::Fitbit,
@@ -41,6 +53,7 @@ impl Source {
     pub fn name(self) -> &'static str {
         match self {
             Self::Calendar => "Google Calendar",
+            Self::Contacts => "Google Contacts",
             Self::Gmail => "Gmail",
             Self::Drive => "Google Drive",
             Self::Fitbit => "Fitbit",
@@ -50,6 +63,7 @@ impl Source {
     fn scope(self) -> &'static str {
         match self {
             Self::Calendar => "https://www.googleapis.com/auth/calendar.events.owned.readonly",
+            Self::Contacts => "https://www.googleapis.com/auth/contacts.readonly",
             Self::Gmail => "https://www.googleapis.com/auth/gmail.metadata",
             Self::Drive => "https://www.googleapis.com/auth/drive.metadata.readonly",
             Self::Fitbit => {
@@ -73,6 +87,7 @@ pub struct Attempt {
     verifier: PkceCodeVerifier,
     redirect: String,
     scopes: BTreeSet<Source>,
+    offline: bool,
     url: Url,
 }
 
@@ -80,6 +95,13 @@ pub struct Grant {
     access: String,
     expires: Instant,
     allowed: BTreeSet<Source>,
+    refresh: Option<Login>,
+}
+
+struct Login {
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    client: Client,
+    token: String,
 }
 
 impl Client {
@@ -92,14 +114,20 @@ impl Client {
             return Err(CLIENT.into());
         }
         let config: Config = serde_json::from_slice(bytes).map_err(|_| CLIENT)?;
-        let c = config.installed;
+        config.installed.validate()
+    }
+
+    fn validate(self) -> Result<Self> {
+        let c = self;
         let prefix = c
             .client_id
             .strip_suffix(".apps.googleusercontent.com")
             .ok_or(CLIENT)?;
         if c.client_id.len() > 512
             || !identifier(prefix)
-            || c.client_secret.as_ref().is_some_and(|s| s.len() > 512)
+            || c.client_secret
+                .as_ref()
+                .is_some_and(|s| s.len() > 512 || !s.bytes().all(|v| v.is_ascii_graphic()))
         {
             return Err(CLIENT.into());
         }
@@ -109,6 +137,16 @@ impl Client {
     /// A new random verifier, state and loopback port for every attempt.
     /// Mobile clients must use their platform's sign-in SDK.
     pub fn begin(&self, sources: &[Source]) -> Result<Attempt> {
+        self.authorize(sources, false)
+    }
+
+    /// Request a refresh token only after the user chooses to remember this connection.
+    #[cfg(target_os = "macos")]
+    pub fn begin_remembered(&self, sources: &[Source]) -> Result<Attempt> {
+        self.authorize(sources, true)
+    }
+
+    fn authorize(&self, sources: &[Source], offline: bool) -> Result<Attempt> {
         if cfg!(any(target_os = "android", target_os = "ios")) {
             return Err("Use desktop Google sign-in.".into());
         }
@@ -136,7 +174,7 @@ impl Client {
             ("state", state.secret()),
             ("code_challenge_method", "S256"),
             ("code_challenge", challenge.as_str()),
-            ("access_type", "online"),
+            ("access_type", if offline { "offline" } else { "online" }),
             ("prompt", "consent"),
         ]);
         Ok(Attempt {
@@ -146,6 +184,7 @@ impl Client {
             verifier,
             redirect,
             scopes,
+            offline,
             url,
         })
     }
@@ -240,44 +279,87 @@ impl Attempt {
         if let Some(secret) = &self.client.client_secret {
             form.push(("client_secret", secret));
         }
-        let response = agent().post(TOKEN).send_form(form).map_err(|_| OFFLINE)?;
-        let bytes = read(response, 65_536)?;
+        let bytes = exchange(form)?;
         self.grant(&bytes)
     }
     fn grant(&self, bytes: &[u8]) -> Result<Grant> {
-        #[derive(Deserialize)]
-        struct Token {
-            access_token: String,
-            expires_in: u64,
-            scope: String,
-            token_type: String,
-        }
-        let t: Token = serde_json::from_slice(bytes).map_err(|_| BAD)?;
-        if !t.token_type.eq_ignore_ascii_case("Bearer")
-            || t.access_token.is_empty()
-            || !t.access_token.bytes().all(|v| v.is_ascii_graphic())
-            || t.expires_in <= 30
-        {
-            return Err(BAD.into());
-        }
-        let allowed: BTreeSet<_> = self
-            .scopes
+        parse_grant(
+            bytes,
+            &self.scopes,
+            self.offline.then_some(&self.client),
+            None,
+        )
+    }
+}
+
+fn exchange(form: Vec<(&str, &str)>) -> Result<Vec<u8>> {
+    let response = agent().post(TOKEN).send_form(form).map_err(|_| OFFLINE)?;
+    match response.status().as_u16() {
+        400 => Err("Google rejected the sign-in. Disconnect and sign in again.".into()),
+        401 => Err("Google rejected this app client. Check the setup and try again.".into()),
+        _ => read(response, 65_536),
+    }
+}
+
+fn valid_token(token: &str) -> bool {
+    !token.is_empty() && token.len() <= 16_384 && token.bytes().all(|v| v.is_ascii_graphic())
+}
+
+fn parse_grant(
+    bytes: &[u8],
+    requested: &BTreeSet<Source>,
+    client: Option<&Client>,
+    previous: Option<&str>,
+) -> Result<Grant> {
+    #[derive(Deserialize)]
+    struct Token {
+        access_token: String,
+        expires_in: u64,
+        scope: Option<String>,
+        token_type: String,
+        refresh_token: Option<String>,
+    }
+    let t: Token = serde_json::from_slice(bytes).map_err(|_| BAD)?;
+    if !t.token_type.eq_ignore_ascii_case("Bearer")
+        || !valid_token(&t.access_token)
+        || t.expires_in <= 30
+    {
+        return Err(BAD.into());
+    }
+    let allowed: BTreeSet<_> = match t.scope.as_deref() {
+        Some(scope) => requested
             .iter()
             .copied()
-            .filter(|s| t.scope.split_whitespace().any(|p| p == s.scope()))
-            .collect();
-        if allowed.is_empty() {
-            return Err(DENIED.into());
-        }
-        let expires = Instant::now()
-            .checked_add(Duration::from_secs(t.expires_in - 30))
-            .ok_or(BAD)?;
-        Ok(Grant {
-            access: t.access_token,
-            allowed,
-            expires,
-        })
+            .filter(|s| scope.split_whitespace().any(|p| p == s.scope()))
+            .collect(),
+        // An unchanged refresh can omit scope. First sign-in must affirm the actual grants.
+        None if previous.is_some() => requested.clone(),
+        None => return Err(BAD.into()),
+    };
+    if allowed.is_empty() {
+        return Err(DENIED.into());
     }
+    let expires = Instant::now()
+        .checked_add(Duration::from_secs(t.expires_in - 30))
+        .ok_or(BAD)?;
+    let refresh = if let Some((client, token)) = client.zip(t.refresh_token.as_deref().or(previous))
+    {
+        if !valid_token(token) {
+            return Err(BAD.into());
+        }
+        Some(Login {
+            client: client.clone(),
+            token: token.into(),
+        })
+    } else {
+        None
+    };
+    Ok(Grant {
+        access: t.access_token,
+        allowed,
+        expires,
+        refresh,
+    })
 }
 
 fn agent() -> ureq::Agent {
@@ -322,12 +404,20 @@ impl Grant {
         Instant::now() >= self.expires
     }
     pub fn revoke(&self) -> Result<()> {
-        let response = agent()
-            .post("https://oauth2.googleapis.com/revoke")
-            .send_form([("token", self.access.as_str())])
-            .map_err(|_| OFFLINE)?;
-        read(response, 65536).map(|_| ())
+        let token = self
+            .refresh
+            .as_ref()
+            .map_or(&self.access, |login| &login.token);
+        revoke(token)
     }
+}
+
+fn revoke(token: &str) -> Result<()> {
+    let response = agent()
+        .post("https://oauth2.googleapis.com/revoke")
+        .send_form([("token", token)])
+        .map_err(|_| OFFLINE)?;
+    read(response, 65536).map(|_| ())
 }
 
 #[cfg(test)]
@@ -339,6 +429,16 @@ mod tests {
             .begin(&[Source::Gmail, Source::Tiller])
             .unwrap()
     }
+    #[test]
+    fn permission_loss_is_distinct_from_transient_errors() {
+        for error in [DENIED, EXPIRED] {
+            assert!(access_lost(error));
+        }
+        for error in [OFFLINE, BAD, CLIENT] {
+            assert!(!access_lost(error));
+        }
+    }
+
     #[test]
     fn callbacks_require_exact_state_code_and_path() {
         let a = attempt();

@@ -1,10 +1,10 @@
 //! Desktop Google sign-in and explicitly requested read-only previews.
-//! Credentials, browser callbacks, metadata and workbooks are session-only.
+//! Previews are session-only. Remembering sign-in requires a separate Keychain opt-in.
 use super::*;
 use sakina_finance::tiller::{Sheet, Workbook, spreadsheet_id};
-use sakina_google::{Client, Grant, Row, SOURCES, Source};
+use sakina_google::{Client, Contact, ContactPage, Grant, Row, SOURCES, Source};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     io::Read,
     sync::{
         Arc,
@@ -14,10 +14,27 @@ use std::{
     time::Duration,
 };
 
+#[cfg(target_os = "macos")]
+mod keychain;
+
+struct Selection(BTreeSet<Source>);
+impl Default for Selection {
+    fn default() -> Self {
+        Self(BTreeSet::from([Source::Calendar]))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Session {
     client: Option<Client>,
-    requested: BTreeSet<Source>,
+    client_invalid: bool,
+    requested: Selection,
+    advanced: bool,
+    contacts: Option<ContactPage>,
+    queue: VecDeque<Source>,
+    failures: BTreeMap<Source, String>,
+    #[cfg(target_os = "macos")]
+    keychain: keychain::Storage,
     grant: Option<Arc<Grant>>,
     pending: Option<Work>,
     pub(super) entries: BTreeMap<Source, Vec<Row>>,
@@ -31,6 +48,12 @@ pub(crate) struct Session {
 
 enum Reply {
     SignedIn(Grant),
+    #[cfg(target_os = "macos")]
+    NoLogin,
+    #[cfg(target_os = "macos")]
+    Saved,
+    Disconnected,
+    Contacts(ContactPage),
     Revoked,
     Metadata(Source, Vec<Row>),
     Calendar(String, Vec<sakina_planner::Event>),
@@ -38,7 +61,24 @@ enum Reply {
     Preview(Workbook),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Job {
+    Read(Source),
+    SignIn,
+    #[cfg(target_os = "macos")]
+    Restore,
+    #[cfg(target_os = "macos")]
+    Save,
+    Disconnect,
+}
+impl Job {
+    fn cancellable(self) -> bool {
+        matches!(self, Self::SignIn | Self::Read(_))
+    }
+}
+
 struct Work {
+    job: Job,
     receiver: mpsc::Receiver<Outcome<Reply>>,
     active: Arc<AtomicBool>,
 }
@@ -52,9 +92,10 @@ fn run(
     s: &mut State,
     tx: &mut Tx,
     status: &str,
+    job: Job,
     operation: impl FnOnce(Arc<AtomicBool>) -> Outcome<Reply> + Send + 'static,
 ) -> Outcome {
-    if s.demo || s.google.pending.is_some() {
+    if !available(s) || s.google.pending.is_some() {
         return Err("Wait for Google or cancel the current request.".into());
     }
     let (send, receiver) = mpsc::channel();
@@ -64,13 +105,23 @@ fn run(
         let _ = send.send(operation(worker));
     })
     .map_err(message)?;
-    s.google.pending = Some(Work { receiver, active });
+    s.google.pending = Some(Work {
+        receiver,
+        active,
+        job,
+    });
     s.google.status = status.into();
     tx.wake_after(POLL);
     Ok(())
 }
 
 impl Session {
+    pub(crate) fn contacts(&self) -> &[Contact] {
+        self.contacts.as_ref().map_or(&[], |page| &page.contacts)
+    }
+    pub(crate) fn connected(&self) -> bool {
+        self.grant.as_ref().is_some_and(|g| !g.expired())
+    }
     fn access(&self, source: Source) -> Outcome<Arc<Grant>> {
         self.grant
             .as_ref()
@@ -80,7 +131,27 @@ impl Session {
     }
 
     fn apply(&mut self, result: Outcome<Reply>) {
-        self.pending = None;
+        if let Some(work) = self.pending.take() {
+            if let Job::Read(source) = work.job {
+                if let Err(error) = &result {
+                    if sakina_google::access_lost(error) {
+                        // Revocation must also withdraw data from Coach and the graph review.
+                        #[cfg(target_os = "macos")]
+                        let saved = self.keychain.saved();
+                        *self = Self::default();
+                        #[cfg(target_os = "macos")]
+                        self.keychain.invalidated(saved);
+                        self.status = error.clone();
+                        return;
+                    }
+                    self.failures.insert(source, error.clone());
+                } else {
+                    self.failures.remove(&source);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            self.keychain.completed(work.job, &result);
+        }
         self.status = match result {
             Err(e) => e,
             Ok(Reply::SignedIn(grant)) => {
@@ -90,8 +161,25 @@ impl Session {
                     .map(Source::name)
                     .collect::<Vec<_>>()
                     .join(", ");
+                self.queue = [Source::Calendar, Source::Contacts, Source::Gmail]
+                    .into_iter()
+                    .filter(|s| grant.authorized(*s))
+                    .collect();
                 self.grant = Some(Arc::new(grant));
                 format!("Read access granted for {approved}.")
+            }
+            #[cfg(target_os = "macos")]
+            Ok(Reply::NoLogin) => String::new(),
+            #[cfg(target_os = "macos")]
+            Ok(Reply::Saved) => "Saved sign-in in Keychain.".into(),
+            Ok(Reply::Disconnected) => {
+                *self = Self::default();
+                "Disconnected on this device.".into()
+            }
+            Ok(Reply::Contacts(page)) => {
+                let count = page.contacts.len();
+                self.contacts = Some(page);
+                format!("{count} Google contacts in this preview.")
             }
             Ok(Reply::Revoked) => {
                 *self = Self::default();
@@ -123,70 +211,167 @@ impl Session {
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(work) = &s.google.pending else {
+    if !available(s) {
         return false;
-    };
-    let result = match work.receiver.try_recv() {
-        Ok(r) => r,
-        Err(mpsc::TryRecvError::Disconnected) => Err("Google request stopped.".into()),
-        Err(mpsc::TryRecvError::Empty) => {
-            tx.wake_after(POLL);
-            return false;
+    }
+    let mut changed = false;
+    if let Some(work) = &s.google.pending {
+        let result = match work.receiver.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Disconnected) => Err("Google request stopped.".into()),
+            Err(mpsc::TryRecvError::Empty) => {
+                tx.wake_after(POLL);
+                return false;
+            }
+        };
+        s.google.apply(result);
+        changed = true;
+    }
+    if s.google.grant.is_some() && !s.google.connected() {
+        // Drop stale previews and stop using fields from old scopes before refresh.
+        #[cfg(target_os = "macos")]
+        let saved = s.google.keychain.saved();
+        s.google = Session::default();
+        #[cfg(target_os = "macos")]
+        if !saved {
+            s.google.keychain.session_only();
         }
-    };
-    s.google.apply(result);
-    true
+        s.google.status = "Google session expired. Connect again.".into();
+        changed = true;
+    }
+    #[cfg(target_os = "macos")]
+    if keychain::poll(s, tx) {
+        return true;
+    }
+    if let Some(source) = s.google.queue.pop_front() {
+        if let Err(error) = refresh(s, tx, source) {
+            s.google.status = error;
+            tx.wake_after(POLL);
+        }
+        return true;
+    }
+    changed
 }
 
 fn choose(s: &mut State, tx: &mut Tx) -> Outcome {
-    if s.demo {
-        return Err("Exit the example before connecting.".into());
+    if !available(s) {
+        return Err("Google sign-in is unavailable.".into());
     }
-    tx.pick_file(FileDialogOptions::default(), |s: &mut State, result, _| {
-        if s.demo
-            || s.page != Page::Settings
-            || s.google.grant.is_some()
-            || s.google.pending.is_some()
-        {
-            return;
-        }
-        let read = (|| {
-            let Some(file) = result.map_err(message)? else {
-                return Ok(());
-            };
-            let mut bytes = Vec::new();
-            file.reader()
-                .map_err(message)?
-                .take(65537)
-                .read_to_end(&mut bytes)
-                .map_err(message)?;
-            s.google.client = Some(Client::read(&bytes)?);
-            s.google.status = "Desktop client selected. Choose access below.".into();
-            Ok(())
-        })();
-        if let Err(e) = read {
-            s.google.status = e;
-        }
-    });
+    let page = s.page;
+    tx.pick_file(
+        FileDialogOptions::default(),
+        move |s: &mut State, result, _| {
+            if !available(s)
+                || s.page != page
+                || s.google.grant.is_some()
+                || s.google.pending.is_some()
+            {
+                return;
+            }
+            let read = (|| {
+                let Some(file) = result.map_err(|_| "Could not open the selected client file.")?
+                else {
+                    return Ok(());
+                };
+                s.google.client = Some(read_client(
+                    file.reader()
+                        .map_err(|_| "Could not read the selected client file.")?,
+                )?);
+                s.google.client_invalid = false;
+                s.google.status = "Desktop client selected. Choose access below.".into();
+                Ok(())
+            })();
+            if let Err(e) = read {
+                // An invalid custom client must never fall back to another identity.
+                s.google.client = None;
+                s.google.client_invalid = true;
+                s.google.status = e;
+            }
+        },
+    );
     Ok(())
 }
 
-fn sign_in(s: &mut State, tx: &mut Tx) -> Outcome {
-    if s.demo || s.google.pending.is_some() || s.google.grant.is_some() {
+fn read_client(reader: impl Read) -> Outcome<Client> {
+    let mut bytes = Vec::new();
+    reader
+        .take(65537)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Could not read the client file.")?;
+    Client::read(&bytes)
+}
+
+fn app_client(executable: &std::path::Path) -> Option<std::path::PathBuf> {
+    let bin = executable.parent()?;
+    let contents = bin.parent()?;
+    if bin.ends_with("MacOS") && contents.ends_with("Contents") {
+        Some(contents.join("Resources").join("SakinaGoogleClient.json"))
+    } else {
+        None
+    }
+}
+
+fn available(s: &State) -> bool {
+    !s.demo && !s.scripted && !s.blocked && s.enabled(Page::Sources)
+}
+
+fn client_path() -> Option<std::path::PathBuf> {
+    // A signed bundle must never silently inherit a different app identity.
+    let executable = std::env::current_exe().ok()?;
+    app_client(&executable)
+        .or_else(|| std::env::var_os("SAKINA_GOOGLE_CLIENT_FILE").map(Into::into))
+}
+
+pub(crate) fn configured(s: &State) -> bool {
+    available(s)
+        && !s.google.client_invalid
+        && (s.google.client.is_some() || client_path().is_some_and(|p| p.is_file()))
+}
+
+fn default_client() -> Outcome<Client> {
+    let path = client_path();
+    let missing = "Sakina’s Google sign-in is missing from this build. Use Advanced to choose your own client or install a configured build.";
+    let file = std::fs::File::open(path.ok_or(missing)?).map_err(|_| missing)?;
+    read_client(file).map_err(|_| {
+        "Sakina’s Google sign-in is misconfigured. Try Advanced or install a configured build."
+            .into()
+    })
+}
+
+pub(crate) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
+    if !available(s) || s.google.pending.is_some() || s.google.grant.is_some() {
         return Err("Start a new Google session first.".into());
     }
-    let client = s
-        .google
-        .client
-        .as_ref()
-        .ok_or("Choose a Google Desktop app client file.")?;
-    let attempt = client.begin(&s.google.requested.iter().copied().collect::<Vec<_>>())?;
+    #[cfg(target_os = "macos")]
+    if s.google.keychain.retry_needed() {
+        return Err("Retry or disconnect your saved connection first.".into());
+    }
+    if s.google.client_invalid {
+        return Err("Choose a valid client or clear your selection first.".into());
+    }
+    let sources = s.google.requested.0.iter().copied().collect::<Vec<_>>();
+    if sources.is_empty() {
+        return Err("Choose at least one Google service.".into());
+    }
+    let client = match &s.google.client {
+        Some(own) => own.clone(),
+        None => default_client()?,
+    };
+    #[cfg(target_os = "macos")]
+    let attempt = if s.google.keychain.remember {
+        client.begin_remembered(&sources)?
+    } else {
+        client.begin(&sources)?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let attempt = client.begin(&sources)?;
     tx.open_url(attempt.browser())
         .map_err(|_| "Could not open the system browser.")?;
     run(
         s,
         tx,
         "Waiting for Google sign-in in your browser…",
+        Job::SignIn,
         move |active| {
             attempt
                 .finish(|| active.load(Ordering::Acquire))
@@ -200,44 +385,54 @@ fn refresh(s: &mut State, tx: &mut Tx, source: Source) -> Outcome {
     let local = s.day();
     let day = local.parse::<chrono::NaiveDate>().map_err(message)?;
     let zone = s.zone;
-    run(s, tx, "Reading selected source…", move |_| {
-        let rows = match source {
-            Source::Calendar => {
-                let events = grant
-                    .calendar(day, zone)?
-                    .into_iter()
-                    .map(|e| sakina_planner::Event {
-                        id: e.id,
-                        title: e.title,
-                        start: e.start,
-                        end: e.end,
-                        busy: e.busy,
-                        all_day: e.all_day,
-                        source: "Google Calendar".into(),
+    run(
+        s,
+        tx,
+        "Reading selected source…",
+        Job::Read(source),
+        move |_| {
+            let rows = match source {
+                Source::Calendar => {
+                    let events = grant
+                        .calendar(day, zone)?
+                        .into_iter()
+                        .map(|e| sakina_planner::Event {
+                            id: e.id,
+                            title: e.title,
+                            start: e.start,
+                            end: e.end,
+                            busy: e.busy,
+                            all_day: e.all_day,
+                            source: "Google Calendar".into(),
+                        })
+                        .collect();
+                    return Ok(Reply::Calendar(local, events));
+                }
+                Source::Contacts => return Ok(Reply::Contacts(grant.contacts(None)?)),
+                Source::Drive => grant.files()?,
+                Source::Gmail => grant.inbox()?,
+                Source::Fitbit => grant
+                    .steps(day)?
+                    .map(|count| Row {
+                        title: format!("{count} steps"),
+                        detail: local,
+                        link: None,
                     })
-                    .collect();
-                return Ok(Reply::Calendar(local, events));
-            }
-            Source::Drive => grant.files()?,
-            Source::Gmail => grant.inbox()?,
-            Source::Fitbit => grant
-                .steps(day)?
-                .map(|count| Row {
-                    title: format!("{count} steps"),
-                    detail: local,
-                    link: None,
-                })
-                .into_iter()
-                .collect(),
-            Source::Tiller => return Ok(Reply::Sheets(grant.sheets()?)),
-        };
-        Ok(Reply::Metadata(source, rows))
-    })
+                    .into_iter()
+                    .collect(),
+                Source::Tiller => return Ok(Reply::Sheets(grant.sheets()?)),
+            };
+            Ok(Reply::Metadata(source, rows))
+        },
+    )
 }
 
 fn use_calendar(s: &mut State) -> Outcome {
-    let (date, events) = s.google.events.clone().ok_or("Read the calendar first.")?;
     s.tick();
+    if !available(s) || s.google.failures.contains_key(&Source::Calendar) {
+        return Err("Refresh Google Calendar before saving.".into());
+    }
+    let (date, events) = s.google.events.clone().ok_or("Read the calendar first.")?;
     if s.day() != date {
         return Err("Read today’s calendar again.".into());
     }
@@ -255,59 +450,207 @@ fn use_calendar(s: &mut State) -> Outcome {
 }
 
 fn cancel(s: &mut State) -> Outcome {
+    if s.google
+        .pending
+        .as_ref()
+        .is_some_and(|w| !w.job.cancellable())
+    {
+        return Err("Wait for Google to finish.".into());
+    }
+    s.google.queue.clear();
     s.google.pending = None;
     s.google.status = "Stopped waiting for Google.".into();
     Ok(())
 }
 
+fn disconnect(s: &mut State, tx: &mut Tx, revoke: bool) -> Outcome {
+    #[cfg(target_os = "macos")]
+    if s.google.keychain.saved() || s.google.keychain.retry_needed() {
+        return keychain::disconnect(s, tx, revoke);
+    }
+    if revoke {
+        let grant = s.google.grant.clone().ok_or("Connect first.")?;
+        run(
+            s,
+            tx,
+            "Revoking Google access…",
+            Job::Disconnect,
+            move |_| {
+                grant.revoke()?;
+                Ok(Reply::Revoked)
+            },
+        )
+    } else {
+        s.google.apply(Ok(Reply::Disconnected));
+        Ok(())
+    }
+}
+
+fn disconnect_buttons(c: El, t: Theme) -> El {
+    c.child(t.action("google-disconnect","Disconnect on this device",|s,tx|disconnect(s,tx,false)))
+     .child(t.action("google-revoke","Revoke access at Google",|s,tx|disconnect(s,tx,true)))
+     .child(t.small("Disconnect clears sign-in and previews. Saved calendar copies stay in your workspace. Revoking at Google can also affect other apps using the same project."))
+}
+
+fn controls(s: &State, t: Theme, mut c: El) -> El {
+    let session = &s.google;
+    let ready = configured(s);
+    if !ready && !session.client_invalid {
+        c=c.child(t.small("This build needs a Google client. Choose one from your own project in Advanced, or skip Google for now."));
+    }
+    c=c.child(t.small("Choose what to preview after sign-in. Google handles your password in your browser. Sakina requests read access only."));
+    for source in SOURCES {
+        let description = match source {
+            Source::Calendar => {
+                "Events on calendars you own. Preview today on your primary calendar."
+            }
+            Source::Contacts => {
+                "Contact list access. Preview 20 names, addresses and organizations at a time."
+            }
+            Source::Gmail => {
+                "Message metadata access. Preview the sender and subject of three inbox messages."
+            }
+            Source::Drive => "Read Drive metadata, including recent spreadsheet names.",
+            Source::Fitbit => "Read Google Health activity and fitness data for today’s steps.",
+            Source::Tiller => {
+                "Read Google Sheets. Sakina reads selected Tiller columns on request."
+            }
+        };
+        if !session.advanced
+            && !matches!(source, Source::Calendar | Source::Contacts | Source::Gmail)
+            && !session.requested.0.contains(&source)
+        {
+            continue;
+        }
+        let selected = session.requested.0.contains(&source);
+        c = c
+            .child(t.button(
+                format!("select-{source:?}"),
+                format!("{}{}", if selected { "✓ " } else { "" }, source.name()),
+                move |s| {
+                    if !s.google.requested.0.remove(&source) {
+                        s.google.requested.0.insert(source);
+                    }
+                    Ok(())
+                },
+            ))
+            .child(t.small(description));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        c=c.child(t.button("google-remember",if session.keychain.remember{"✓ Keep me signed in on this Mac"}else{"Keep me signed in on this Mac"}, |s|{
+            s.google.keychain.remember=!s.google.keychain.remember;
+            Ok(())
+        })).child(t.small("Optional. Save credentials in Keychain and refresh these previews when you return."));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        c = c.child(t.small("This sign-in ends when you quit."));
+    }
+    if session.client.is_some() || session.client_invalid {
+        c = c
+            .child(t.small(if session.client_invalid {
+                "Your selected client is unavailable."
+            } else {
+                "Using your own Google Desktop client."
+            }))
+            .child(t.button(
+                "google-default-client",
+                if client_path().is_some_and(|p| p.is_file()) {
+                    "Use Sakina’s client"
+                } else {
+                    "Clear selected client"
+                },
+                |s| {
+                    s.google.client = None;
+                    s.google.client_invalid = false;
+                    s.google.status.clear();
+                    Ok(())
+                },
+            ));
+    }
+    if ready {
+        if session.requested.0.is_empty() {
+            c = c.child(t.small("Select a service to sign in."));
+        } else {
+            c = c.child(t.action("google-sign-in", "Continue with Google", connect));
+        }
+    }
+    c = c.child(t.button(
+        "google-advanced",
+        if session.advanced {
+            "Hide advanced options"
+        } else {
+            "Advanced · More services and setup"
+        },
+        |s| {
+            s.google.advanced = !s.google.advanced;
+            Ok(())
+        },
+    ));
+    if session.advanced || !ready {
+        c=c.child(t.heading("Advanced · Your own Google client"))
+           .child(t.small("Choose the OAuth client JSON for a Desktop app. Enable the APIs for the services you select. An API key alone cannot sign in."))
+           .child(t.action("google-client","Choose desktop client JSON",choose))
+           .child(t.action("google-console","Open Google Cloud credentials",|_,tx|tx.open_url("https://console.cloud.google.com/apis/credentials").map_err(|_|"Could not open Google Cloud.".into())));
+    }
+    c
+}
+
 pub(super) fn settings(s: &State, t: Theme) -> El {
-    if s.demo || cfg!(any(target_os = "ios", target_os = "android")) {
+    if !available(s) {
         return col();
     }
     let session = &s.google;
-    let mut c=t.card().child(t.heading("Google connections"))
-        .child(t.small("Read-only access for this session. Closing the app forgets credentials and previews. Calendar events you explicitly save remain on this device."));
+    let mut c = t.card().child(t.heading("Google connections"));
     if !session.status.is_empty() {
         c = c.child(t.body(&session.status));
     }
-    if session.pending.is_some() {
-        return c.child(t.button("cancel-google", "Stop waiting", cancel));
+    if let Some(work) = &session.pending {
+        return if work.job.cancellable() {
+            c.child(t.button("cancel-google", "Stop waiting", cancel))
+        } else {
+            c
+        };
+    }
+    #[cfg(target_os = "macos")]
+    if session.keychain.retry_needed() {
+        return disconnect_buttons(
+            c.child(t.action("google-retry", "Retry saved sign-in", keychain::restore)),
+            t,
+        );
     }
     let Some(grant) = &session.grant else {
-        c = c.child(t.action("google-client", "Choose desktop client JSON", choose));
-        if session.client.is_none() {
-            return c;
-        }
-        for source in SOURCES {
-            let description = match source {
-                Source::Calendar => "Read events on calendars you own.",
-                Source::Drive => "Read Drive metadata, including recent spreadsheet names.",
-                Source::Gmail => {
-                    "Read message metadata. Sakina requests the subject and sender for three inbox messages."
-                }
-                Source::Fitbit => "Read Google Health activity and fitness data for today's steps.",
-                Source::Tiller => {
-                    "Read Google Sheets. Sakina reads selected Tiller columns on request."
-                }
-            };
-            let selected = session.requested.contains(&source);
-            c = c
-                .child(t.button(
-                    format!("select-{source:?}"),
-                    format!("{}{}", if selected { "✓ " } else { "" }, source.name()),
-                    move |s| {
-                        if !s.google.requested.remove(&source) {
-                            s.google.requested.insert(source);
-                        }
-                        Ok(())
-                    },
-                ))
-                .child(t.small(description));
-        }
-        return c.child(t.action("google-sign-in", "Continue in browser", sign_in));
+        return controls(s, t, c);
     };
-    if grant.expired() {
-        c = c.child(t.small("Session expired. Disconnect and sign in again."));
+    #[cfg(target_os = "macos")]
+    {
+        c = c.child(t.small(session.keychain.summary()));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        c = c.child(t.small("Sign-in and previews last until you disconnect or quit."));
+    }
+    let names = SOURCES
+        .into_iter()
+        .filter(|source| grant.authorized(*source))
+        .map(Source::name)
+        .collect::<Vec<_>>()
+        .join(", ");
+    c = c.child(t.small(format!(
+        "Google granted read access for {names}. Disconnect to switch accounts or change services."
+    )));
+    if !session.connected() {
+        return disconnect_buttons(
+            c.child(t.small("Session expired. Disconnect and sign in again.")),
+            t,
+        );
+    }
+    for (source, error) in &session.failures {
+        c = c.child(t.small(format!(
+            "{} · {error} Earlier previews may be out of date.",
+            source.name()
+        )));
     }
     for source in SOURCES
         .into_iter()
@@ -325,6 +668,41 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             format!("Read {}", source.name()),
             move |s, tx| refresh(s, tx, source),
         ));
+        if source == Source::Contacts {
+            if let Some(page) = &session.contacts {
+                if page.contacts.is_empty() {
+                    c = c.child(t.small("No contacts on this page."));
+                }
+                for contact in session.contacts() {
+                    c = c.child(t.body(&contact.name));
+                    if let Some(email) = &contact.email {
+                        c = c.child(t.small(email));
+                    }
+                    if let Some(org) = &contact.organization {
+                        c = c.child(t.small(format!("Organization · {org}")));
+                    }
+                }
+                if page.next.is_some() {
+                    c = c.child(t.action("google-contacts-next", "Next contacts", |s, tx| {
+                        let grant = s.google.access(Source::Contacts)?;
+                        let token = s
+                            .google
+                            .contacts
+                            .as_ref()
+                            .and_then(|p| p.next.clone())
+                            .ok_or("Refresh contacts first.")?;
+                        run(
+                            s,
+                            tx,
+                            "Reading contacts…",
+                            Job::Read(Source::Contacts),
+                            move |_| Ok(Reply::Contacts(grant.contacts(Some(&token))?)),
+                        )
+                    }));
+                }
+            }
+            continue;
+        }
         if let Some(rows) = session.entries.get(&source) {
             for (i, r) in rows.iter().enumerate() {
                 c = c.child(t.body(&r.title)).child(t.small(&r.detail));
@@ -355,21 +733,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         c=c.child(t.small("Saving replaces the previously saved Google Calendar events. Imported calendar files stay separate."))
             .child(t.button("save-calendar","Save calendar events",use_calendar));
     }
-    c.child(
-        t.button("google-disconnect", "Disconnect on this device", |s| {
-            s.google = Session::default();
-            Ok(())
-        }),
-    )
-    .child(
-        t.action("google-revoke", "Revoke access at Google", |s, tx| {
-            let grant = s.google.grant.clone().ok_or("Connect first.")?;
-            run(s, tx, "Revoking Google access…", move |_| {
-                grant.revoke()?;
-                Ok(Reply::Revoked)
-            })
-        }),
-    )
+    disconnect_buttons(c, t)
 }
 
 fn load(s: &mut State, tx: &mut Tx, input: &str) -> Outcome {
@@ -378,13 +742,17 @@ fn load(s: &mut State, tx: &mut Tx, input: &str) -> Outcome {
         .to_owned();
     let grant = s.google.access(Source::Tiller)?;
     s.google.preview = None;
-    run(s, tx, "Reading selected Tiller columns…", move |_| {
-        grant.workbook(&id).map(Reply::Preview)
-    })
+    run(
+        s,
+        tx,
+        "Reading selected Tiller columns…",
+        Job::Read(Source::Tiller),
+        move |_| grant.workbook(&id).map(Reply::Preview),
+    )
 }
 
 pub(super) fn finance(s: &State, t: Theme) -> El {
-    if s.demo || cfg!(any(target_os = "ios", target_os = "android")) {
+    if !available(s) {
         return col();
     }
     let session = &s.google;
@@ -484,6 +852,116 @@ pub(super) fn finance(s: &State, t: Theme) -> El {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+    #[test]
+    fn bundled_desktop_client_path_and_default_scope_are_explicit() {
+        use std::path::Path;
+        let app = Path::new("/Applications/Sakina Rune.app/Contents/MacOS/Sakina");
+        assert_eq!(
+            app_client(app).unwrap(),
+            Path::new("/Applications/Sakina Rune.app/Contents/Resources/SakinaGoogleClient.json")
+        );
+        assert!(app_client(Path::new("/tmp/target/debug/sakina-app")).is_none());
+        assert!(app_client(Path::new("/tmp/MacOS/Sakina")).is_none());
+        let s = Session::default();
+        assert_eq!(s.requested.0, BTreeSet::from([Source::Calendar]));
+        assert!(s.client.is_none() && !s.advanced && !s.connected());
+        assert!(read_client(&b"{}"[..]).is_err());
+        assert!(read_client(&vec![0; 65537][..]).is_err());
+        assert!(
+            read_client(&br#"{"web":{"client_id":"wrong.apps.googleusercontent.com"}}"#[..])
+                .is_err()
+        );
+        #[cfg(target_os = "macos")]
+        assert!(!s.keychain.remember);
+    }
+
+    #[test]
+    fn configured_custom_client_is_ignored_in_demo_and_when_sources_off() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let client = || {
+            Client::read(br#"{"installed":{"client_id":"demo.apps.googleusercontent.com"}}"#)
+                .unwrap()
+        };
+        s.google.client = Some(client());
+        assert!(configured(&s));
+        s.google.client_invalid = true;
+        assert!(!configured(&s));
+        s.google.client_invalid = false;
+        s.set_plugin("sources", false).unwrap();
+        s.google.client = Some(client());
+        assert!(!configured(&s));
+        s.set_plugin("sources", true).unwrap();
+        s.demo = true;
+        assert!(!configured(&s));
+        s.demo = false;
+        s.scripted = true;
+        assert!(!configured(&s));
+    }
+
+    #[test]
+    fn cancelled_read_cannot_publish_a_late_page_or_read_another_service() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let (tx, receiver) = mpsc::channel();
+        let active = Arc::new(AtomicBool::new(true));
+        s.google.pending = Some(Work {
+            job: Job::Read(Source::Contacts),
+            receiver,
+            active: active.clone(),
+        });
+        s.google.queue.push_back(Source::Gmail);
+        cancel(&mut s).unwrap();
+        assert!(!active.load(Ordering::Acquire));
+        assert!(
+            tx.send(Ok(Reply::Contacts(ContactPage {
+                contacts: vec![],
+                next: None
+            })))
+            .is_err()
+        );
+        assert!(s.google.queue.is_empty() && s.google.contacts.is_none());
+    }
+
+    #[test]
+    fn contact_preview_is_temporary_and_disconnect_drops_all_pages() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.google.apply(Ok(Reply::Contacts(ContactPage {
+            contacts: vec![Contact {
+                id: "people/cPrivate".into(),
+                name: "Sample contact".into(),
+                email: Some("sample@example.org".into()),
+                organization: None,
+            }],
+            next: Some("private-cursor".into()),
+        })));
+        s.update(|data, _| {
+            data.light = true;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(s.google.contacts()[0].name, "Sample contact");
+        let raw = std::fs::read_to_string(root.path().join("workspace.json")).unwrap();
+        for sensitive in [
+            "people/cPrivate",
+            "Sample contact",
+            "sample@example.org",
+            "private-cursor",
+        ] {
+            assert!(!raw.contains(sensitive));
+        }
+        s.google.apply(Ok(Reply::Disconnected));
+        assert!(s.google.contacts.is_none());
+        assert!(
+            State::open(root.path())
+                .unwrap()
+                .google
+                .contacts()
+                .is_empty()
+        );
+    }
+
     #[test]
     fn google_preview_and_credentials_never_enter_workspace() {
         let root = tempdir().unwrap();

@@ -7,6 +7,17 @@ use serde_json::json;
 use std::collections::HashSet;
 use url::Url;
 
+pub struct Contact {
+    pub id: String,
+    pub name: String,
+    pub email: Option<String>,
+    pub organization: Option<String>,
+}
+pub struct ContactPage {
+    pub contacts: Vec<Contact>,
+    pub next: Option<String>,
+}
+
 pub struct Row {
     pub title: String,
     pub detail: String,
@@ -41,6 +52,7 @@ fn endpoint(base: &str, query: &[(&str, &str)]) -> Url {
 }
 fn allowed_endpoint(source: Source, url: &Url) -> bool {
     let (host, path) = match source {
+        Source::Contacts => ("people.googleapis.com", "/v1/people/me/connections"),
         Source::Gmail => ("gmail.googleapis.com", "/gmail/v1/users/me/messages"),
         Source::Drive => ("www.googleapis.com", "/drive/v3/files"),
         Source::Tiller => ("sheets.googleapis.com", "/v4/spreadsheets/"),
@@ -101,6 +113,9 @@ impl Grant {
             self.request(Source::Tiller, &Url::parse(url).map_err(|_| BAD)?, None)
         })
     }
+    pub fn contacts(&self, cursor: Option<&str>) -> Result<ContactPage> {
+        contacts(cursor, |url| self.request(Source::Contacts, url, None))
+    }
     pub fn inbox(&self) -> Result<Vec<Row>> {
         inbox(|url| self.request(Source::Gmail, url, None))
     }
@@ -129,6 +144,105 @@ impl Grant {
             })
             .transpose()
     }
+}
+
+// One page per explicit action. Do not download the entire address book.
+fn contacts(
+    cursor: Option<&str>,
+    get: impl FnOnce(&Url) -> Result<Vec<u8>>,
+) -> Result<ContactPage> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        #[serde(default)]
+        connections: Vec<Person>,
+        next_page_token: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Person {
+        resource_name: String,
+        #[serde(default)]
+        names: Vec<Name>,
+        #[serde(default)]
+        email_addresses: Vec<Email>,
+        #[serde(default)]
+        organizations: Vec<Organization>,
+    }
+    #[derive(Deserialize)]
+    struct Name {
+        #[serde(rename = "displayName")]
+        display: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Email {
+        value: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Organization {
+        name: Option<String>,
+    }
+
+    let mut url = endpoint(
+        "https://people.googleapis.com/v1/people/me/connections",
+        &[
+            ("personFields", "names,emailAddresses,organizations"),
+            ("sources", "READ_SOURCE_TYPE_CONTACT"),
+            ("sortOrder", "LAST_MODIFIED_DESCENDING"),
+            ("pageSize", "20"),
+            (
+                "fields",
+                "nextPageToken,connections(resourceName,names(displayName),emailAddresses(value),organizations(name))",
+            ),
+        ],
+    );
+    if let Some(token) = cursor {
+        url.query_pairs_mut().append_pair("pageToken", token);
+    }
+    let page: Page = decode(&get(&url)?)?;
+    if page
+        .next_page_token
+        .as_deref()
+        .is_some_and(|token| token.is_empty() || token.len() > 4096 || Some(token) == cursor)
+    {
+        return Err(BAD.into());
+    }
+    let mut contacts = Vec::new();
+    let mut seen = HashSet::new();
+    for person in page.connections {
+        if !person
+            .resource_name
+            .strip_prefix("people/")
+            .is_some_and(identifier)
+            || !seen.insert(person.resource_name.clone())
+        {
+            return Err(BAD.into());
+        }
+        let text = |s: String| (!s.trim().is_empty()).then(|| clean(&s, ""));
+        let email = person
+            .email_addresses
+            .into_iter()
+            .find_map(|e| e.value.and_then(text));
+        let name = person
+            .names
+            .into_iter()
+            .find_map(|n| n.display.and_then(text))
+            .unwrap_or_else(|| "Unnamed contact".into());
+        let organization = person
+            .organizations
+            .into_iter()
+            .find_map(|o| o.name.and_then(text));
+        contacts.push(Contact {
+            id: person.resource_name,
+            name,
+            email,
+            organization,
+        });
+    }
+    Ok(ContactPage {
+        contacts,
+        next: page.next_page_token,
+    })
 }
 
 fn inbox(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
@@ -400,6 +514,45 @@ mod tests {
         assert!(
             calendar(day, chrono_tz::UTC, |_| Ok(
                 br#"{"nextPageToken":"x"}"#.to_vec()
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn contacts_read_one_page_and_keep_distinct_people_with_the_same_name() {
+        let page = contacts(None,|u|{
+            assert!(allowed_endpoint(Source::Contacts,u));
+            assert!(!allowed_endpoint(Source::Gmail,u));
+            assert_eq!(u.path(),"/v1/people/me/connections");
+            let query = u.query_pairs().collect::<std::collections::HashMap<_,_>>();
+            assert_eq!(query["sources"],"READ_SOURCE_TYPE_CONTACT");
+            assert_eq!(query["personFields"],"names,emailAddresses,organizations");
+            assert_eq!(query["pageSize"],"20");
+            assert!(!query.contains_key("pageToken"));
+            Ok(br#"{"connections":[{"resourceName":"people/c01","names":[{"displayName":"Alex  Park"}],"emailAddresses":[{"value":"test@example.org"}],"organizations":[{"name":"School"}]},{"resourceName":"people/c02","names":[{"displayName":"Alex Park"}]}],"nextPageToken":"a+b&c"}"#.to_vec())
+        }).unwrap();
+        assert_eq!(page.contacts.len(), 2);
+        assert_eq!(page.contacts[0].name, page.contacts[1].name);
+        assert_ne!(page.contacts[0].id, page.contacts[1].id);
+        assert_eq!(page.contacts[0].email.as_deref(), Some("test@example.org"));
+        assert_eq!(page.contacts[0].organization.as_deref(), Some("School"));
+        assert!(page.contacts[1].organization.is_none());
+        let next = contacts(page.next.as_deref(), |u| {
+            assert!(u.query().unwrap().contains("pageToken=a%2Bb%26c"));
+            Ok(b"{}".to_vec())
+        })
+        .unwrap();
+        assert!(next.contacts.is_empty() && next.next.is_none());
+        assert!(
+            contacts(Some("again"), |_| Ok(
+                br#"{"nextPageToken":"again"}"#.to_vec()
+            ))
+            .is_err()
+        );
+        assert!(
+            contacts(None, |_| Ok(
+                br#"{"connections":[{"resourceName":"../x"}]}"#.to_vec()
             ))
             .is_err()
         );
