@@ -1,0 +1,334 @@
+//! Human-readable views. JSON callers receive the full service data.
+use chrono::DateTime;
+use chrono_tz::Tz;
+use serde_json::Value;
+
+fn rows(data: &Value) -> &[Value] {
+    data.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn names(data: &Value) -> String {
+    rows(data).iter().map(text).collect::<Vec<_>>().join(", ")
+}
+
+fn time(value: &Value, zone: Tz) -> String {
+    value
+        .as_i64()
+        .and_then(DateTime::from_timestamp_millis)
+        .map(|d| {
+            d.with_timezone(&zone)
+                .format("%Y-%m-%d %H:%M %Z")
+                .to_string()
+        })
+        .unwrap_or_else(|| "—".into())
+}
+
+fn tasks(lines: &mut Vec<String>, tasks: &Value) {
+    lines.push(format!("Tasks · {}", rows(tasks).len()));
+    for task in rows(tasks) {
+        let mark = if task["done"] == true { "x" } else { " " };
+        lines.push(format!(
+            "[{mark}] {}  ·  {}",
+            text(&task["title"]),
+            text(&task["id"])
+        ));
+    }
+}
+
+fn today(lines: &mut Vec<String>, data: &Value, zone: Tz) {
+    lines.push(format!("Today · {} · {zone}", text(&data["day"])));
+    if data["covered"] != true {
+        lines.push("Calendar coverage is incomplete.".into());
+    }
+    for event in rows(&data["events"]) {
+        lines.push(format!(
+            "{}  ·  {}",
+            time(&event["start"], zone),
+            text(&event["title"])
+        ));
+    }
+    for step in rows(&data["plan"]["accepted"]) {
+        lines.push(format!(
+            "Planned · {}  ·  {}  ·  {}",
+            time(&step["start"], zone),
+            text(&step["task"]["title"]),
+            text(&step["task"]["id"])
+        ));
+    }
+    let step = &data["plan"]["step"];
+    if !step.is_null() {
+        lines.push(format!(
+            "Proposed · {}  ·  {}  ·  {}\n  {}  ·  start {}",
+            time(&step["start"], zone),
+            text(&step["task"]["title"]),
+            text(&step["reason"]),
+            text(&step["task"]["id"]),
+            step["start"]
+        ));
+    }
+    for item in rows(&data["prep"]) {
+        lines.push(format!(
+            "{}  ·  {}",
+            text(&item["path"]),
+            text(&item["text"])
+        ));
+    }
+    tasks(lines, &data["tasks"]);
+}
+
+fn daybook(lines: &mut Vec<String>, data: &Value, zone: Tz) {
+    lines.push(format!(
+        "Daybook · {} · {zone}\nMoods · {}\nActivities · {}",
+        text(&data["day"]),
+        names(&data["moods"]),
+        names(&data["activities"])
+    ));
+    for goal in rows(&data["goals"]) {
+        let archived = if goal["archived"] == true {
+            " (archived)"
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "Goal · {} · {}× {}{archived}",
+            text(&goal["title"]),
+            goal["times"],
+            text(&goal["repeat"])
+        ));
+    }
+    for fast in rows(&data["fasts"]) {
+        let end = if fast["end"].is_null() {
+            "ongoing".into()
+        } else {
+            time(&fast["end"], zone)
+        };
+        lines.push(format!(
+            "Fast · {} to {end}  ·  target {} h",
+            time(&fast["start"], zone),
+            fast["target_hours"]
+        ));
+    }
+    for weight in rows(&data["weights"]) {
+        lines.push(format!(
+            "{}  ·  {} kg",
+            time(&weight["at"], zone),
+            weight["kg"]
+        ));
+    }
+    for entry in rows(&data["entries"]) {
+        // A recorded local minute in a daylight-saving gap has no UTC instant.
+        let at = match (entry["at"].is_null(), entry["minute"].as_u64()) {
+            (true, Some(minute)) if minute < 1440 => format!(
+                "{} {:02}:{:02} {zone}",
+                text(&entry["date"]),
+                minute / 60,
+                minute % 60
+            ),
+            _ => time(&entry["at"], zone),
+        };
+        lines.push(format!(
+            "{}  ·  {}  ·  {}\n{}",
+            at,
+            text(&entry["mood"]),
+            names(&entry["activities"]),
+            text(&entry["note"])
+        ));
+    }
+}
+
+fn plugins(lines: &mut Vec<String>, data: &Value) {
+    let source = if data["example"] == true {
+        "Example"
+    } else {
+        "Workspace"
+    };
+    let access = if data["read_only"] == true {
+        "read only"
+    } else {
+        "editable"
+    };
+    let graph = if data["graph"] == true {
+        "attached"
+    } else {
+        "unavailable"
+    };
+    lines.push(format!("{source} · {access} · graph {graph}"));
+    for plugin in rows(&data["plugins"]) {
+        let state = if plugin["enabled"] == true {
+            "on"
+        } else if plugin["installed"] == true {
+            "blocked"
+        } else {
+            "off"
+        };
+        let mut line = format!(
+            "{state:7}  {}  ·  {}  ·  {}",
+            text(&plugin["id"]),
+            text(&plugin["title"]),
+            text(&plugin["description"])
+        );
+        let requires = names(&plugin["requires"]);
+        if !requires.is_empty() {
+            line.push_str(&format!("  ·  requires {requires}"));
+        }
+        lines.push(line);
+    }
+}
+
+fn knowledge(lines: &mut Vec<String>, data: &Value) {
+    lines.push(format!(
+        "Knowledge · {} notes · {} issues",
+        rows(&data["notes"]).len(),
+        rows(&data["issues"]).len()
+    ));
+    for note in rows(&data["notes"]) {
+        lines.push(format!("{}  ·  {}", text(&note["path"]), text(&note["id"])));
+    }
+    for suggestion in rows(&data["suggestions"]) {
+        lines.push(format!(
+            "{}  ·  {}\n{}",
+            text(&suggestion["question"]),
+            text(&suggestion["id"]),
+            text(&suggestion["evidence"])
+        ));
+    }
+}
+
+pub fn render(method: &str, data: &Value) -> String {
+    let zone = text(&data["zone"]).parse().unwrap_or(chrono_tz::UTC);
+    let mut lines = Vec::new();
+    match method {
+        "settings" | "plugin.set" => plugins(&mut lines, data),
+        "today" | "today.plan" => today(&mut lines, data, zone),
+        "tasks" | "tasks.add" | "tasks.set" => tasks(&mut lines, data),
+        "notes" | "notes.create" | "ask" => {
+            let (heading, key) = if method == "ask" {
+                ("Passages", "text")
+            } else {
+                ("Notes", "body")
+            };
+            lines.push(format!("{heading} · {}", rows(data).len()));
+            for note in rows(data) {
+                lines.push(format!("{}\n{}", text(&note["path"]), text(&note[key])));
+            }
+        }
+        "knowledge" | "knowledge.apply" => knowledge(&mut lines, data),
+        "knowledge.preview" => {
+            lines.push(format!("Preview · no changes saved\n{}\n\nTo confirm, repeat this command with --confirm {}",text(&data["summary"]),text(&data["digest"])));
+        }
+        "knowledge.show" => {
+            lines.push(format!(
+                "{}\n{}",
+                text(&data["note"]["path"]),
+                text(&data["note"]["body"])
+            ));
+            for edge in rows(&data["related"]) {
+                lines.push(format!(
+                    "{} {}  ·  {}",
+                    text(&edge["relation"]),
+                    text(&edge["to"]),
+                    text(&edge["source"])
+                ));
+            }
+            for note in rows(&data["timeline"]) {
+                lines.push(format!(
+                    "{}  ·  {}",
+                    text(&note["date"]),
+                    text(&note["path"])
+                ));
+            }
+        }
+        "finance" => {
+            lines.push(format!(
+                "Finance · USD · {} transactions",
+                rows(&data["transactions"]).len()
+            ));
+            if let Some(worth) = rows(&data["net_worth"]).last() {
+                lines.push(format!(
+                    "Net worth · {} · {}",
+                    text(&worth["date"]),
+                    text(&worth["net"])
+                ));
+            }
+            for row in rows(&data["balances"]) {
+                lines.push(format!(
+                    "{}  ·  {}  ·  {}",
+                    text(&row["date"]),
+                    text(&row["account"]),
+                    text(&row["balance"])
+                ));
+            }
+            for row in rows(&data["positions"]) {
+                lines.push(format!(
+                    "{}  ·  {}  ·  {}",
+                    text(&row["account"]),
+                    text(&row["symbol"]),
+                    text(&row["value"])
+                ));
+            }
+            for row in rows(&data["transactions"]) {
+                lines.push(format!(
+                    "{}  ·  {}  ·  {}  ·  {}  ·  {}",
+                    text(&row["date"]),
+                    text(&row["account"]),
+                    text(&row["category"]),
+                    text(&row["description"]),
+                    text(&row["amount"])
+                ));
+            }
+        }
+        "sources" => {
+            for section in ["events", "assignments", "cards", "news", "quotes"] {
+                lines.push(format!("{section} · {}", rows(&data[section]).len()));
+                for item in rows(&data[section]) {
+                    if section == "quotes" {
+                        lines.push(format!(
+                            "{}  ·  {}",
+                            text(&item["text"]),
+                            text(&item["attribution"])
+                        ));
+                    } else if section == "news" {
+                        lines.push(format!(
+                            "{}  ·  {}",
+                            text(&item["title"]),
+                            text(&item["description"])
+                        ));
+                    } else {
+                        let when = if section == "events" {
+                            &item["start"]
+                        } else {
+                            &item["due"]
+                        };
+                        lines.push(format!("{}  ·  {}", time(when, zone), text(&item["title"])));
+                    }
+                }
+            }
+        }
+        m if m.starts_with("daybook") => daybook(&mut lines, data, zone),
+        _ => lines.push(data.to_string()),
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render;
+    use serde_json::json;
+
+    #[test]
+    fn daybook_does_not_lose_a_civil_time_in_the_spring_gap() {
+        let data = json!({"zone":"America/Los_Angeles","entries":[{"date":"2026-03-08","minute":150,"at":null}]});
+        assert!(render("daybook", &data).contains("2026-03-08 02:30 America/Los_Angeles"));
+    }
+
+    #[test]
+    fn money_uses_decimal_text_even_above_the_float_integer_limit() {
+        let value = "9007199254740993.01";
+        let data = json!({"net_worth":[{"date":"2026-03-08","net":value}]});
+        assert!(render("finance", &data).contains(value));
+    }
+}

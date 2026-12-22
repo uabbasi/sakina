@@ -1,6 +1,8 @@
-//! Owner-operated, local command line for a Markdown personal knowledge graph.
+//! Owner-operated, local command line for Sakina and Markdown personal knowledge graphs.
 #![forbid(unsafe_code)]
+mod app;
 mod args;
+mod display;
 mod read;
 mod source;
 mod write;
@@ -32,7 +34,7 @@ impl Output {
     }
 }
 
-fn run(action: Action) -> Result<Output> {
+fn run(action: Action, json_mode: bool) -> Result<Output> {
     match action {
         Action::Help => {
             let help = format!(
@@ -50,6 +52,7 @@ fn run(action: Action) -> Result<Output> {
                 json!({"cli_version":version}),
             ))
         }
+        Action::App(app) => app.run(json_mode),
         Action::Read(source, query) => {
             let graph = match source {
                 Source::Vault(path) => Graph::open(&path)?,
@@ -66,7 +69,7 @@ fn main() -> ExitCode {
     let json_mode = raw.iter().take_while(|v| *v != "--").any(|v| v == "--json");
     let result = args::parse(raw, env::var_os("SAKINA_VAULT"))
         .map_err(|e| (2, e))
-        .and_then(|action| run(action).map_err(|e| (1, e)));
+        .and_then(|action| run(action, json_mode).map_err(|e| (1, e)));
     match result {
         Ok(output) => {
             let text = if json_mode {

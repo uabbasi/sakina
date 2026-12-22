@@ -10,7 +10,11 @@ path = "src/main.rs"
 
 [dependencies]
 sakina-graph = { path = "../sakina-graph" }
+sakina-service = { path = "../sakina-service" }
+sakina-web = { path = "../sakina-web" }
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
 
 [dev-dependencies]
 tempfile = "3"
