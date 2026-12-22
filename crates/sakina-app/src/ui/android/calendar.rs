@@ -21,6 +21,10 @@ pub(crate) struct Calendar {
 }
 
 impl Calendar {
+    pub(crate) fn connected(&self) -> bool {
+        self.connected
+    }
+
     pub(crate) fn planning(
         &self,
         imported: &[Event],
@@ -30,7 +34,7 @@ impl Calendar {
         enabled: bool,
     ) -> (Vec<Event>, bool) {
         let mut events = imported.to_vec();
-        if self.connected
+        if self.connected()
             && enabled
             && let Some(day) = self
                 .day
@@ -38,9 +42,12 @@ impl Calendar {
                 .filter(|d| d.date == date && d.zone == zone)
         {
             events.extend(day.events.iter().cloned());
-            return (events, true);
+            // A successful read only contributes events. Only the owner can
+            // confirm that they represent all commitments for this day.
+            return (events, covered);
         }
-        (events, covered)
+        // Even a prior confirmation cannot stand in for a pending or stale read.
+        (events, covered && !self.connected())
     }
 
     #[cfg(target_os = "android")]
@@ -95,6 +102,10 @@ fn read() -> Outcome<Day> {
     serde_json::from_str(&json).map_err(|_| "Couldn't read the phone calendar.".into())
 }
 
+fn available(s: &State) -> bool {
+    !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Sources)
+}
+
 #[cfg(target_os = "android")]
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if !s.android_calendar.connected {
@@ -102,8 +113,8 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     }
     use std::time::Duration;
     let date = s.day();
+    let allowed = available(s) && s.data.rhythm.calendar;
     let state = &mut s.android_calendar;
-    let allowed = s.data.rhythm.calendar && !s.demo && !s.blocked;
     let status = if allowed {
         bridge::calendar_status()
     } else {
@@ -140,9 +151,12 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn settings(s: &State, t: Theme) -> El {
+    if !available(s) {
+        return col();
+    }
     let session = &s.android_calendar;
     let mut card=t.card().child(t.heading("Phone calendar"))
-        .child(t.small("Use today’s visible, syncing calendars for planning. Event titles stay in memory. Dismissing prep saves the event ID. Sakina never edits the calendar."));
+        .child(t.small("Read visible calendars that sync to this phone. Confirm today’s commitments in Sources before scheduling. Titles stay in memory. Dismissing prep saves the event ID. Sakina never edits your calendar."));
     if !session.message.is_empty() {
         card = card.child(t.body(&session.message));
     }
@@ -168,8 +182,15 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     } else {
         card.child(
             t.action("phone-calendar-on", "Read today’s calendar", |s, tx| {
-                if s.demo || s.blocked || !s.data.rhythm.calendar {
+                if !available(s) || !s.data.rhythm.calendar {
                     return Err("Open your personal calendar settings.".into());
+                }
+                // A confirmation made before adding this source cannot cover it.
+                if s.data.covered_day.is_some() {
+                    s.update(|d, _| {
+                        d.covered_day = None;
+                        Ok(())
+                    })?;
                 }
                 #[cfg(target_os = "android")]
                 bridge::calendar_request()?;
@@ -179,7 +200,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                     ..Default::default()
                 };
                 tx.wake_after(std::time::Duration::from_millis(100));
-                Ok(())
+                s.refresh()
             }),
         )
     }
@@ -218,7 +239,7 @@ mod tests {
             ("2026-12-22", "UTC", true),
         ] {
             assert_eq!(
-                calendar.planning(&[], false, date, zone, enabled),
+                calendar.planning(&[], true, date, zone, enabled),
                 (vec![], false)
             );
         }
@@ -249,8 +270,8 @@ mod tests {
             day: Some(occupied),
             ..Default::default()
         };
-        let suggestion = |session: &Calendar| {
-            let (events, covered) = session.planning(&[], false, TODAY, "UTC", true);
+        let suggestion = |session: &Calendar, confirmed: bool| {
+            let (events, covered) = session.planning(&[], confirmed, TODAY, "UTC", true);
             plan(
                 Policy::Android,
                 now,
@@ -263,9 +284,13 @@ mod tests {
             .unwrap()
             .step
         };
-        assert_eq!(suggestion(&calendar).unwrap().start, end);
+        assert!(suggestion(&calendar, false).is_none());
+        assert_eq!(suggestion(&calendar, true).unwrap().start, end);
+        calendar.day = None;
+        assert!(suggestion(&calendar, true).is_none());
         calendar.disconnect("");
-        assert!(suggestion(&calendar).is_none());
+        assert!(!calendar.connected());
+        assert!(suggestion(&calendar, false).is_none());
     }
     #[test]
     fn consent_must_still_be_current_when_the_worker_returns() {
@@ -283,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_empty_calendar_covers_the_day_but_a_failed_query_does_not() {
+    fn even_a_valid_empty_calendar_needs_explicit_confirmation() {
         for success in [true, false] {
             let (send, rx) = std::sync::mpsc::channel();
             let mut session = Calendar {
@@ -301,7 +326,34 @@ mod tests {
             })
             .unwrap();
             assert!(session.receive(true, TODAY, "UTC"));
-            assert_eq!(session.planning(&[], false, TODAY, "UTC", true).1, success);
+            assert!(!session.planning(&[], false, TODAY, "UTC", true).1);
+            assert_eq!(session.connected(), success);
+            if success {
+                assert!(session.planning(&[], true, TODAY, "UTC", true).1);
+            }
         }
+    }
+
+    #[test]
+    fn disabling_sources_removes_the_permission_button() {
+        use rune::{Env, Runtime};
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Settings);
+        let mut rt = Runtime::new(
+            s,
+            |s, _| settings(s, Theme::new(false)),
+            (393., 852.),
+            Env::new(true, 2.),
+        );
+        rt.frame(0.);
+        assert!(rt.find("phone-calendar-on").is_some());
+        rt.state.set_plugin("sources", false).unwrap();
+        rt.invalidate();
+        rt.frame(0.02);
+        assert!(!available(&rt.state));
+        assert!(rt.find("phone-calendar-on").is_none());
+        rt.state.example();
+        assert!(!available(&rt.state));
     }
 }
