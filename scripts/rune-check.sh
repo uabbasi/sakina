@@ -14,3 +14,6 @@ output="${CARGO_TARGET_DIR:-target}/rune-tests"
 mkdir -p "$output"
 cargo run --quiet --locked -p sakina-app -- --scene example --snap "$output/Today.png"
 test -s "$output/Today.png"
+cargo run --quiet --locked -p sakina-cli -- --example check
+cargo run --quiet --locked -p sakina-app -- --scene knowledge --snap "$output/Knowledge.png"
+test -s "$output/Knowledge.png"

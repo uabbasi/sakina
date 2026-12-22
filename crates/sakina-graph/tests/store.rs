@@ -86,3 +86,18 @@ fn no_path_traversal_from_provider() {
         .insert("../People/Sam.md".into(), "# Sam".into());
     assert!(Graph::from_store(Arc::new(memory)).is_err());
 }
+
+#[test]
+fn mismatched_directory_case_is_detected_before_staging() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("people")).unwrap();
+    let g = Graph::open(dir.path()).unwrap();
+    let change = Change::AddPerson {
+        name: "Jane".into(),
+    };
+    let preview = g.preview(&change).unwrap();
+    let result = g.apply(&change, &preview.digest);
+    assert!(result.is_err());
+    assert!(!dir.path().join("Sakina Recovery/Plan.json").exists());
+    assert!(!dir.path().join("People/Jane.md").exists());
+}

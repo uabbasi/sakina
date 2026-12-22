@@ -107,19 +107,23 @@ impl MarkdownStore for Local {
         self.verify()?;
         let _lock = lock(&self.root)?;
         self.verify()?;
-        if read_files(&self.root)? != *base {
+        let mut remaining = 8192;
+        if read_with_budget(&self.root, &mut remaining)? != *base {
             return Err("The folder changed. Preview it again.".into());
         }
-        publish(&self.root, base, next)
+        publish(&self.root, base, next, remaining)
     }
 }
 fn read_files(root: &Path) -> Result<Files> {
+    read_with_budget(root, &mut 8192)
+}
+fn read_with_budget(root: &Path, entries: &mut usize) -> Result<Files> {
     let mut files = Files::new();
     scan(
         Folder::open(root).map_err(|e| format!("Cannot open this folder. {e}"))?,
         "",
         &mut files,
-        &mut 8192,
+        entries,
         &mut (32 * 1024 * 1024),
     )?;
     Ok(files)
@@ -202,8 +206,30 @@ struct RecoveryEntry<'a> {
 /// Stage exact before and after copies *before* publishing any Markdown.
 /// Recovery is a comparison aid only. No path or action is ever loaded from
 /// an untrusted manifest. If interrupted, leave the copies for manual review.
-fn publish(root: &Path, before: &Files, after: &Files) -> Result<()> {
+fn publish(root: &Path, before: &Files, after: &Files, remaining: usize) -> Result<()> {
     let folder = Folder::open(root).map_err(|e| e.to_string())?;
+    // Preflight new directories on case-insensitive volumes and reserve
+    // enough room to enumerate staged copies, locks and the final notes.
+    let top = folder.children(&mut 8192).map_err(|e| e.to_string())?;
+    let mut required = 4;
+    for (path, _) in after.iter().filter(|(p, t)| before.get(*p) != Some(t)) {
+        required += 4 + path.matches('/').count();
+        if !before.contains_key(path)
+            && let Some((name, _)) = path.split_once('/')
+            && let Some((existing, _)) = top
+                .iter()
+                .find(|(other, dir)| *dir && name != other && fold(name) == fold(other))
+        {
+            return Err(format!(
+                "The folder is named {existing}. Use the spelling {name} before saving."
+            ));
+        }
+    }
+    if remaining < required {
+        return Err(
+            "There are too many files to stage a safe save. Choose a smaller folder.".into(),
+        );
+    }
     let mut changes = Vec::new();
     let mut copies = Vec::new();
     let tx = Uuid::new_v4().to_string();

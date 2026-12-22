@@ -243,3 +243,16 @@ fn heading_is_display_text_only_and_unsaved_claims_have_no_authority() {
             .any(|i| i.line == 2 && i.path == "Me.md")
     );
 }
+
+#[test]
+fn section_allows_subheadings_but_stops_at_a_peer() {
+    let graph = read(&[
+        (
+            "Me.md",
+            "## Connections\n### Family\n- Parent of [[Fran]]\n## More\n- Teaches [[Fran]]",
+        ),
+        ("People/Fran.md", ""),
+    ]);
+    assert_eq!(graph.connections.len(), 1);
+    assert_eq!(graph.connections[0].relation, "Parent of");
+}

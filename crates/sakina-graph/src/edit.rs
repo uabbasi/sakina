@@ -424,8 +424,13 @@ impl Graph {
         let source_link = source.map(|n| wiki(self, n)).transpose()?;
         let source_label = source_link.as_deref().unwrap_or("Added by owner");
         let mut summary = format!(
-            "{:?} · {} → {} → {}\n{} → {}\nFrom {}",
-            action,
+            "{} · {} → {} → {}\n{} → {}\nFrom {}",
+            match action {
+                Action::Added => "Add",
+                Action::Confirmed => "Confirm",
+                Action::Edited => "Correct",
+                Action::Rejected => "Decline",
+            },
             from.name,
             accepted.unwrap_or(proposed),
             to.name,
@@ -434,16 +439,16 @@ impl Graph {
             source.map_or("owner", |n| &n.path)
         );
         if let Some((s, _)) = review {
-            summary.push_str(&format!("\nProposed: {proposed} {target}\n{}", s.evidence));
+            summary.push_str(&format!(
+                "\nSuggested connection · {proposed} {target}\n{}",
+                s.evidence
+            ));
         }
         if let Some(line) = &line {
-            summary.push_str(&format!(
-                "\nAdd to {} under Connections:\n{line}",
-                from.path
-            ));
+            summary.push_str(&format!("\nAdd to {} under Connections\n{line}", from.path));
         } else {
             summary.push_str(
-                "\nSuppress this suggestion and its inverse. No connection will be added.",
+                "\nKeep this question out of Review for both people. Leave their connections unchanged.",
             );
         }
         if !issued.is_empty() {

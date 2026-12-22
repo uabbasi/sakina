@@ -69,12 +69,12 @@ fn inspect(raw: &str) -> Layout {
                 if *level == HeadingLevel::H1 && layout.title.is_none() && !heading.is_empty() {
                     layout.title = Some(heading.to_owned());
                 }
-                section = if *level == HeadingLevel::H2 {
-                    fold(heading)
-                } else {
-                    String::new()
-                };
-                if section == "connections" {
+                match level {
+                    HeadingLevel::H1 => section.clear(),
+                    HeadingLevel::H2 => section = fold(heading),
+                    _ => {}
+                }
+                if *level == HeadingLevel::H2 && section == "connections" {
                     layout.headers.push(start + line_end(rest));
                 }
             }
