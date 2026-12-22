@@ -59,6 +59,7 @@ pub struct Graph {
     pub mentions: Vec<Mention>,
     pub suggestions: Vec<Suggestion>,
     pub issues: Vec<Issue>,
+    evidence_ids: BTreeMap<String, Vec<String>>,
     root: Option<PathBuf>,
     files: std::collections::BTreeMap<String, String>,
 }
@@ -115,30 +116,64 @@ pub const RELATIONS: &[&str] = &[
     "Therapist is",
     "Appointment with",
 ];
-impl Graph {
-    pub fn open(root: &Path) -> Result<Self> {
-        todo!()
-    }
-    pub fn example() -> Self {
-        todo!()
-    }
-    pub fn lookup(&self, query: &str) -> Result<&Note> {
-        todo!()
-    }
-    /// All returned connections face out from id. Use lookup(&c.to) for the other end.
-    pub fn related(&self, id: &str) -> Vec<Connection> {
-        todo!()
-    }
-    pub fn timeline(&self, id: &str) -> Vec<&Note> {
-        todo!()
-    }
-    pub fn read_only(&self) -> bool {
-        self.root.is_none()
-    }
+use markdown::{Role, insertion};
+use std::collections::{BTreeMap, BTreeSet};
+use unicode_normalization::UnicodeNormalization;
+mod markdown;
+mod reader;
+#[cfg(test)]
+mod tests;
+
+fn fold(s: &str) -> String {
+    s.trim().nfc().collect::<String>().to_lowercase()
+}
+fn stem(path: &str) -> &str {
+    path.rsplit('/')
+        .next()
+        .unwrap_or("")
+        .rsplit_once('.')
+        .map_or(path, |(s, _)| s)
+}
+fn area(path: &str) -> String {
+    path.split_once('/')
+        .map_or_else(String::new, |(a, _)| fold(a))
 }
 fn relation(text: &str) -> Option<&'static str> {
-    todo!()
+    let phrase = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    RELATIONS
+        .iter()
+        .copied()
+        .find(|p| p.eq_ignore_ascii_case(&phrase))
+}
+fn inverse(p: &str) -> &str {
+    match p {
+        "Parent of" => "Child of",
+        "Child of" => "Parent of",
+        "Guardian of" => "Under the care of",
+        "Under the care of" => "Guardian of",
+        "Reports to" => "Manager of",
+        "Manager of" => "Reports to",
+        "Teaches" => "Taught by",
+        "Taught by" => "Teaches",
+        "Works at" => "Employer of",
+        "Goes to" => "School of",
+        "Member of" => "Members",
+        "Lives in" => "Residents",
+        "Works on" => "Contributors",
+        "Doctor is" => "Doctor of",
+        "Therapist is" => "Therapist of",
+        "Appointment with" => "Appointment",
+        _ => p,
+    }
 }
 fn key(from: &str, relation: &str, to: &str) -> (String, String, String) {
-    todo!()
+    if matches!(
+        relation,
+        "Child of" | "Under the care of" | "Manager of" | "Taught by"
+    ) || (inverse(relation) == relation && from > to)
+    {
+        (to.into(), inverse(relation).into(), from.into())
+    } else {
+        (from.into(), relation.into(), to.into())
+    }
 }
