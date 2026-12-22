@@ -309,7 +309,8 @@ fn pick(t: Theme, kind: Source, key: &'static str, label: &'static str) -> El {
         tx.pick_file(
             FileDialogOptions::default(),
             move |s: &mut State, result, _| {
-                if s.page != Page::Sources
+                if !(s.page == Page::Sources || (s.page == Page::Welcome && kind == Source::Trello))
+                    || !s.enabled(Page::Sources)
                     || s.demo
                     || !matches!(s.source_draft, Some(Draft::Picker(id)) if id==ticket)
                 {
@@ -352,7 +353,12 @@ fn pick(t: Theme, kind: Source, key: &'static str, label: &'static str) -> El {
 fn coverage(s: &mut State, confirm: bool) -> Outcome {
     s.tick();
     let day = s.day();
+    #[cfg(any(test, target_os = "android"))]
+    let phone_required = confirm && s.android_calendar.connected();
+    #[cfg(not(any(test, target_os = "android")))]
+    let phone_required = false;
     s.update(move |d, _| {
+        d.android_calendar_required = phone_required;
         d.covered_day = confirm.then_some(day);
         Ok(())
     })
@@ -482,7 +488,7 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
 }
 
 fn calendar(s: &State, t: Theme) -> El {
-    let confirmed = s.data.covered_day.as_deref() == Some(s.day().as_str());
+    let confirmed = s.calendar_confirmed();
     let mut c = t.card().child(t.heading("Calendar")).child(t.small(format!(
         "{} imported events · {}",
         s.data.events.len(),
@@ -520,10 +526,20 @@ fn study(
     Option<sakina_planner::Step>,
 ) {
     let today = s.day();
-    let covered = s.data.covered_day.as_deref() == Some(today.as_str());
+    let covered = s.calendar_confirmed();
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let (mut events, _, covered) = s.apple.planning(&s.data.events, &[], covered, &today);
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let (mut events, _, covered) =
+        s.apple
+            .planning(&s.data.events, &[], covered, &today, s.data.apple_calendar);
+    #[cfg(target_os = "android")]
+    let (mut events, covered) = s.android_calendar.planning(
+        &s.data.events,
+        covered,
+        &today,
+        s.zone.name(),
+        s.data.rhythm.calendar,
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
     let mut events = s.data.events.clone();
     if !s.data.rhythm.calendar || !covered || rows.is_empty() {
         return (false, None, None);
@@ -697,6 +713,13 @@ fn canvas(s: &State, t: Theme) -> El {
     c
 }
 
+pub(super) fn onboard_trello(s: &State, t: Theme) -> El {
+    if let Some(draft) = &s.source_draft {
+        return review(s, t, draft);
+    }
+    trello(s, t)
+}
+
 fn trello(s: &State, t: Theme) -> El {
     let mut c = t.card().child(t.heading("Trello")).child(pick(
         t,
@@ -704,7 +727,9 @@ fn trello(s: &State, t: Theme) -> El {
         "trello-import",
         "Choose board calendar (.ics)",
     ));
-    if let Some(url) = &s.data.sources.board_link {
+    if s.page == Page::Sources
+        && let Some(url) = &s.data.sources.board_link
+    {
         let url = url.clone();
         c = c.child(t.action("refresh-board", "Refresh board", move |s, tx| {
             fetch_link(s, tx, url.clone())
@@ -1087,6 +1112,24 @@ mod tests {
         let saved = State::open(folder.path()).unwrap();
         assert!(saved.data.covered_day.is_none());
         assert_eq!(saved.data.events[0].title, "Meeting");
+    }
+
+    #[test]
+    fn confirmation_using_phone_rows_does_not_survive_session_loss() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut s = State::open(folder.path()).unwrap();
+        let day = s.day();
+        s.update(move |d, _| {
+            d.covered_day = Some(day);
+            d.android_calendar_required = true;
+            Ok(())
+        })
+        .unwrap();
+        let mut reopened = State::open(folder.path()).unwrap();
+        assert!(!reopened.calendar_confirmed());
+        assert!(!reopened.imported_calendar_covered());
+        coverage(&mut reopened, true).unwrap();
+        assert!(reopened.imported_calendar_covered());
     }
 
     #[test]

@@ -11,6 +11,7 @@ xcuserdata/
 .env
 .env.*
 client.json
+client_secret*.json
 client_secret_*.json
 SakinaGoogleClient.json
 *.p12

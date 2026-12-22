@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sakina · Your personal concierge</title>
+<style>
+:root{
+  color-scheme:light; font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+  --ink:#173932;--muted:#566e67;--fine:#d9e2dc;--soft:#e8f0ea;--accent:#145b50;--paper:#fffcf6;
+  background:#f6f6ef;color:var(--ink)
+}
+*{box-sizing:border-box;min-width:0}
+body,h1,h2,h3,p{margin:0}
+body{background:radial-gradient(ellipse at 82% 0,#e1ede5,transparent 45%);min-height:100dvh}
+header,main{width:min(1140px,92%);margin:auto}
+header,.row,nav,.brand,.send,.between,.prompt,.pill{display:flex;align-items:center;gap:12px}
+header,.between{justify-content:space-between}
+header{padding:21px 0;border-bottom:1px solid var(--fine);margin-bottom:clamp(22px,4vw,58px)}
+.brand{font:600 1.56rem Georgia,serif;letter-spacing:-.04em;gap:9px}
+.brand svg{width:32px}
+button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:12px}
+button,a,input,select{touch-action:manipulation}
+button,a{cursor:pointer;font-weight:580}
+button{border:1px solid transparent;padding:10px 16px;background:var(--soft);font-size:.93rem}
+button:hover{filter:brightness(.95)}
+a,.link{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.link{background:none;padding:6px 2px}
+.primary{background:var(--accent);color:white}
+input,select{padding:12px 14px;background:white;border:1px solid #9db4ac;width:100%}
+:focus-visible{outline:3px solid #ba7228;outline-offset:3px}
+h1:focus,h2:focus{outline:0}
+h1,h2{font-family:Georgia,serif;line-height:1.11;font-weight:normal;letter-spacing:-.04em;text-wrap:balance}
+h1{font-size:clamp(2.15rem,4.8vw,3.75rem)}
+h2{font-size:clamp(1.7rem,3.5vw,2.3rem)}
+h3{font-size:1rem}
+p{max-width:61ch;text-wrap:pretty}
+small,.quiet{color:var(--muted)}
+small{font-size:.82rem;display:block}
+label{font-size:.9rem;font-weight:600;display:grid;gap:6px}
+label input,label select{font-weight:400;font-size:1rem}
+.tag{color:var(--accent);text-transform:uppercase;letter-spacing:.13em;font-size:.73rem;font-weight:700}
+.stack{display:grid;gap:16px;align-content:start}
+.row,.between,nav{flex-wrap:wrap}
+.welcome{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7%;padding:2% 3% 5%}
+.welcome form{gap:24px}
+.welcome .lead{font-size:1.09rem}
+.morning{position:relative;isolation:isolate;background:#123f46;color:#fff9ef;border-radius:28px;min-height:490px;display:grid;align-content:end;overflow:hidden;padding:clamp(22px,3vw,40px);box-shadow:0 24px 55px #26483c1a}
+.morning svg{position:absolute;top:0;width:100%;height:100%;z-index:-1}
+.morning:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(transparent 38%,#0c2f3480 53%,#0c2f34 72%)}
+.morning small{color:#e0efec}
+.morning h2{font-size:2rem}
+.morning .tag{color:#f2d6aa}
+.wrap{display:grid;grid-template-columns:230px minmax(0,740px);gap:clamp(25px,6vw,82px);justify-content:center;padding-bottom:34px}
+nav{flex-direction:column;align-items:stretch;gap:4px}
+nav button{display:flex;align-items:center;gap:12px;text-align:left;background:transparent;padding-inline:12px}
+nav button[aria-current]{background:#dcebe2}
+nav svg,.prompt svg,.pill svg{flex:none;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round;width:21px;height:21px}
+aside .tag{margin:0 12px}
+aside a{font-size:.87rem;padding:0 12px}
+#view{gap:22px}
+.pill{font-size:.81rem;background:var(--paper);border-color:var(--fine);border-radius:24px;gap:6px;max-width:100%}
+button,h1,h2,h3,p,small,strong,summary{overflow-wrap:anywhere}
+.pill svg{width:16px}
+.pane,.answer,dialog{padding:clamp(16px,2.5vw,26px);border:1px solid var(--fine);background:var(--paper);border-radius:20px}
+.answer{gap:12px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.prompt{align-items:start;flex-direction:column;text-align:left;padding:18px;gap:6px;background:var(--paper);border-color:var(--fine)}
+.prompt:hover{filter:none;border-color:#80a597}
+.prompt svg{color:var(--accent);margin-bottom:5px}
+.prompt small{font-weight:430}
+.send{padding:7px;background:white;border:1px solid #9eb6ad;box-shadow:0 6px 15px #102f2409;border-radius:18px;gap:4px}
+.send input{border:none;flex:1}
+.send button{padding:8px 14px}
+.send:focus-within{outline:2px solid var(--accent)}
+.send input:focus{outline:none}
+.submit-note{margin-top:8px}
+.bubble{padding:12px 18px;background:#dcebe2;border-radius:18px 18px 4px 18px;justify-self:end;max-width:94%;font-size:.97rem}
+details{border-top:1px solid var(--fine);padding-top:10px}
+summary{cursor:pointer;font-weight:560;color:var(--accent);font-size:.9rem}
+details p{margin-top:8px;color:var(--muted);white-space:pre-line;font-size:.94rem}
+.split{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.split button{background:var(--paper);border-color:#b9cec3}
+.split section,.inset{background:#eaf0ea;border-radius:14px;padding:16px}
+dialog{width:min(92%,550px);color:var(--ink);max-height:90dvh;box-shadow:0 20px 80px #1232}
+dialog::backdrop{background:#0d282979}
+#thread:empty{display:none}
+#thread .turn:focus{outline:none}
+#thread .turn{scroll-margin:22px}
+#thread{gap:24px}
+[data-media]{display:grid;gap:12px}
+@media(max-width:840px){
+  .welcome,.wrap{grid-template-columns:1fr;gap:24px;padding:0 0 24px}
+  main,header{width:min(92%,660px)}
+  .morning{min-height:440px}
+  .welcome form{gap:18px}
+  aside .tag,aside a{display:none}
+  nav{display:grid;grid-template-columns:.85fr .85fr 1.3fr;gap:4px}
+  nav button{justify-content:center;text-align:center;font-size:.86rem;gap:6px;padding:6px 3px}
+  nav svg{width:18px}
+  nav .long{display:none}
+  .wrap{gap:16px}
+  #view{gap:16px}
+}
+@media(max-width:520px){
+  header{padding:12px 0;gap:6px;margin-bottom:16px}
+  header small{font-size:.74rem;max-width:100px;text-align:center}
+  .brand{font-size:1.18rem;gap:5px}
+  .brand svg{width:25px}
+  button.link{font-size:.85rem}
+  .prompt{padding:13px;gap:5px}
+  .cards{gap:9px}
+  .split{grid-template-columns:1fr}
+  .send input{padding-inline:8px}
+  @media(max-width:360px){.send input::placeholder{font-size:.8rem}}
+  nav svg{display:none}
+  .pill{font-size:.75rem;padding:6px 10px}
+  .row{gap:9px}
+  .morning h2{font-size:1.75rem}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" rx="12" fill="#134e48"/><circle fill="#ffe4b1" cx="18" cy="13" r="6"/><path d="M7 21h22m-18 4h14m-10 4h6" stroke="#e1f5e5" stroke-linecap="round" stroke-width="1.6"/></svg>Sakina</div>
+  <small>Offline preview · Fictional data</small>
+  <button class="link" data-do="reset">Start over</button>
+</header>
+<main></main>
+<dialog aria-labelledby="title"></dialog>
+<template id="welcome">
+  <div class="welcome">
+    <form id="naming" class="stack">
+      <div class="tag">Your personal concierge</div>
+      <h1 tabindex="-1">What would you like to call your assistant?</h1>
+      <p class="quiet lead">Give it a name that feels right. You can change the name or the model anytime. Your memories stay with you.</p>
+      <label>Name <input name="alias" maxlength="32" autocomplete="off" placeholder="Choose a name"></label>
+      <div class="row"><button class="primary">Meet your assistant</button><button type="button" class="link" data-do="skip">Skip for now</button></div>
+      <small>Try a sample conversation. No sign-in, downloads or model calls. Reload to clear this preview.</small>
+    </form>
+    <section class="morning stack">
+      <svg viewBox="0 0 500 510" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#123d53"/><stop offset=".29" stop-color="#608794"/><stop offset=".49" stop-color="#f7cdab"/><stop offset=".7" stop-color="#163e42"/></linearGradient>
+          <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#96b4ad"/><stop offset=".32" stop-color="#153f41"/><stop offset="1" stop-color="#0c2f34"/></linearGradient>
+        </defs>
+        <path fill="url(#sky)" d="M0 0h500v510H0z"/>
+        <g fill="#fff1d5"><circle cx="314" cy="132" r="70" opacity=".08"/><circle cx="314" cy="132" r="47" opacity=".15"/><circle cx="314" cy="132" r="32"/><circle cx="58" cy="105" r="1.6"/><circle cx="129" cy="58" r="1.2"/><circle cx="214" cy="107" r="1"/><circle cx="409" cy="63" r="1.4"/><circle cx="436" cy="131" r="1"/></g>
+        <path d="M0 168l59 14 38-3 39 20 40-1 35-20 44 8 52 24 62-16 45 9 86-36v120H0" fill="#607c81"/>
+        <path d="M0 151l62 16 68 36 64 21 120 20 75-26 52-23 59-32v141H0" fill="#315960"/>
+        <path d="M0 205l73 18 114 16 76 21 92-16 92-27 53-12v102H0" fill="#164650"/>
+        <path d="M0 249h500v261H0z" fill="url(#lake)"/>
+        <path stroke="#ffdfb6" opacity=".7" d="M285 251h61m-48 4h35m-71 4h64m-20 4h55m-82 6h47m-18 6h36m-49 7h17"/>
+      </svg>
+      <div id="by" class="tag">Your assistant · A sample morning</div>
+      <h2>Science night is coming up.</h2>
+      <p>Your note says to bring a telescope and a map for every table. Do you know how many maps to print?</p>
+      <small>From your calendar and one note</small>
+    </section>
+  </div>
+</template>
+<script>
+'use strict'
+const main = document.querySelector('main')
+const dialog = document.querySelector('dialog')
+const get = selector => document.querySelector(selector)
+const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const button = (label,action,style='') => '<button type="button" class="'+style+'" data-do="'+action+'">'+label+'</button>'
+const icons = {
+  chat:'M3 4h18v13H9l-6 4z M8 9h8 M8 12h5',
+  today:'M3 6h18v15H3z M3 10h18 M7 3v5 M17 3v5 M7 15h3 M14 15h3',
+  graph:'M11 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M21 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M10 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M7 10v6 M11 8l4 3 M10 18l5-3',
+  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6',
+  data:'M3 4v17h18 M7 16l5-6 3 3 6-9',
+  create:'M10 3l2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5z M19 2v5 M16.5 4.5h5',
+  compare:'M2 4h8v16H2z M14 4h8v16h-8z'
+}
+const icon = id => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[id]+'"/></svg>'
+const note = 'Science night plan · School notes\nBring the telescope and a printed map for each table. Ask Robin how many tables we have.'
+const sleep = 'Sleep log · Hours per night\nOct 5–11  ·  7, 8, 7, 7, 8, 7, 7\nSep 28–Oct 4  ·  7, 7, 6, 6, 7, 7, 7'
+const cards = {
+  search:['Find a note','What should I bring to science night?'],
+  data:['Ask about my data','How did I sleep last week?'],
+  create:['Create something','Make an invitation, a clip or a sound.'],
+  compare:['Compare models','How should I prepare for science night?']
+}
+const sources = text => '<details><summary>View source</summary><p>'+escapeText(text)+'</p></details>'
+let alias, models, model, reminder, friday, pending, playing
+const agent = () => escapeText(alias || 'Your assistant')
+function stopMedia(){
+  if(playing) playing.cleanup()
+  playing=null
+}
+function reset(){
+  stopMedia()
+  alias=''
+  models=[{name:'Gemma',local:true},{name:'Qwen',local:true}]
+  model=0
+  friday=false
+  reminder=false
+  pending=null
+  main.replaceChildren(get('#welcome').content.cloneNode(true))
+  get('#naming input').oninput=e=>{
+    const name=e.target.value.trim()
+    get('#by').textContent=(name||'Your assistant')+' · A sample morning'
+    get('#naming .primary').textContent='Meet '+(name||'your assistant')
+  }
+  get('#naming').onsubmit=e=>{e.preventDefault();alias=e.target.elements.alias.value.trim();openApp()}
+  get('h1').focus({preventScroll:true})
+  window.scrollTo(0,0)
+}
+function openApp(){
+  main.innerHTML='<div class="wrap"><aside class="stack"><div class="tag">Your space</div><nav>'+
+    button(icon('chat')+'Chat','chat')+button(icon('today')+'Today','today')+
+    button(icon('graph')+'<span><span class="long">Your Personal </span>Knowledge Graph</span>','graph')+
+    '</nav><a href="index.html" target="_blank" rel="noopener">Explore connections ↗</a></aside>'+
+    '<section class="stack" id="view"><div class="between"><button class="link" data-do="rename"></button>'+
+    '<button class="pill" data-do="models"></button></div>'+
+    '<div class="stack" id="chat"><section class="stack" id="prompts"><h1 tabindex="-1">What can I help with?</h1><div class="cards">'+
+    Object.entries(cards).map(([id,[label,prompt]])=>button(icon(id)+'<strong>'+label+'</strong><small>'+prompt+'</small>',id,'prompt')).join('')+
+    '</div></section><div id="thread" class="stack" aria-live="polite"></div>'+
+    '<div><form id="ask" class="send"><input autocomplete="off" maxlength="240" required aria-label="Ask your assistant" placeholder="Ask about your week"><button class="primary">Ask</button></form>'+
+    '<small class="submit-note">Try “science night” or “sleep” · Scripted replies · Nothing leaves this page</small></div>'+
+    '<div class="row">'+button('Examples','examples','link')+button('New conversation','clear','link')+'</div></div>'+
+    '<section id="other" hidden></section></section></div>'
+  get('#ask').onsubmit=e=>{
+    e.preventDefault()
+    const input=e.target.querySelector('input')
+    const q=input.value.trim()
+    if(!q) return
+    input.value=''
+    const last=get('#thread .turn:last-child')
+    const data=/sleep|slept/i.test(q)
+    const school=/science|robin|telescope|maps?|tables?/i.test(q)
+    if(/compare/i.test(q) && (!data&&!school || /models?|answers?|results?/i.test(q))){
+      if(data || school) compare(q,data)
+      else if(last?.dataset.topic) compare(last.querySelector('.bubble').textContent,last.dataset.topic==='sleep')
+      else turn(q,'<p>Choose a question first, then compare answers with the same source.</p>'+button('Science night','compare')+button('Sleep','compare-sleep'))
+    }
+    else if(/image|invitation|clip|video|audio|sound|create/i.test(q)) create()
+    else if(data || (last?.dataset.topic==='sleep' && /week before|previous week/i.test(q))) ask(q,true)
+    else if(school) findNote(q)
+    else turn(q,'<p>This preview has examples for science night, sleep, creative work and model comparisons.</p>'+button('Show examples','examples'))
+  }
+  update()
+  show('chat')
+}
+function update(){
+  get('[data-do=rename]').textContent=alias?alias+' · Rename':'Name your assistant'
+  const m=models[model]
+  get('[data-do=models]').textContent=m.name+' · '+(m.local?'On device':'Cloud')+' ⌄'
+  document.querySelectorAll('[data-do=remember]').forEach(b=>{b.textContent=reminder?'Review follow-up':'Follow up on Friday'})
+}
+function show(id){
+  stopMedia()
+  const chat=id==='chat'
+  document.querySelectorAll('nav button').forEach(b=>{
+    if(b.dataset.do===id)b.setAttribute('aria-current','page')
+    else b.removeAttribute('aria-current')
+  })
+  get('#chat').style.display=chat?'':'none'
+  get('#other').hidden=chat
+  const time=friday?'Friday, October 16':'Tuesday, October 13'
+  const follow=reminder?'<section class="pane stack"><div class="tag">'+(friday?'From Tuesday · You asked me to follow up':'Friday · Follow-up')+'</div><h2>Did Robin confirm how many tables?</h2><p>That tells you how many maps to print.</p>'+sources(note)+'<div class="row">'+
+    (friday?button('Mark done','finish','primary'):button('Preview Friday','friday','primary'))+button('Forget','finish','link')+'</div></section>':''
+  if(!chat){
+    const today=id==='today'
+    get('#other').innerHTML='<div class="stack"><h1 tabindex="-1">'+(today?'Today':'Your Personal Knowledge Graph')+'</h1>'+
+      '<small>'+(today?time+' · Sample week':'Your example note and any follow-up you choose to keep.')+'</small>'+follow+
+      (today?(friday?'<p>No other events in this example.</p>':'<div class="pane stack"><div class="tag">Calendar · 10 AM</div><h2>Science night planning</h2><p>Robin is invited. You flagged a question in your note about the number of tables.</p>'+button('Find my note','search')+'</div>'):
+        '<div class="pane stack"><div class="tag">School notes · Markdown</div><h2>Science night plan</h2><p>'+note.split('\n')[1]+'</p>'+button('Ask about this note','search')+'</div>')+
+      '<a href="index.html" target="_blank" rel="noopener">Try the separate connections preview ↗</a></div>'
+  }
+  const target=chat?get('#thread .turn:last-child')||get('#prompts h1'):get('#other h1')
+  target.focus({preventScroll:true})
+  if(chat&&get('#thread').children.length) target.scrollIntoView()
+  else window.scrollTo(0,0)
+}
+function modal(title,body){
+  dialog.innerHTML='<div class="stack"><h2 id="title">'+title+'</h2>'+body+button('Cancel','cancel','link')+'</div>'
+  if(!dialog.open) dialog.showModal()
+  else dialog.querySelector('input,select,button').focus()
+  dialog.scrollTop=0
+}
+function turn(question,html,topic){
+  if(dialog.open)dialog.close()
+  stopMedia()
+  get('#prompts').style.display='none'
+  const block=document.createElement('section')
+  block.className='stack turn'
+  block.tabIndex=-1
+  if(topic)block.dataset.topic=topic
+  block.innerHTML='<div class="bubble">'+escapeText(question)+'</div><div class="answer stack"><div class="tag">'+agent()+'</div>'+html+'</div>'
+  get('#thread').append(block)
+  update()
+  show('chat')
+  return block
+}
+function findNote(q){
+  turn(q,'<small>Local search · No AI needed</small><h2>Science night plan</h2><p>“'+note.split('\n')[1]+'”</p>'+
+    sources(note)+'<div class="row">'+button('Help me prepare','prepare','primary')+button('Follow up on Friday','remember')+'</div>','note')
+}
+const label = m => escapeText(m.name)+' · '+(m.local?'On this device':'Cloud')
+const modelPicker = (id,title,selected) => '<label>'+title+'<select id="'+id+'">'+models.map((m,i)=>
+  '<option value="'+i+'" '+(i===selected?'selected':'')+'>'+label(m)+'</option>').join('')+'</select></label>'
+function chooseModel(){
+  modal('Choose your model',modelPicker('model','For answers',model)+
+    '<p>Changing models keeps your conversation and follow-ups. Cloud requests get a separate review.</p>'+
+    '<div class="row">'+button('Use model','use','primary')+button('Bring my own model','add')+'</div>'+
+    '<small>Example models only. Availability depends on your device and provider.</small>')
+}
+function addModel(){
+  modal('Bring your own model','<p>Try a model you run yourself or one from your own provider account.</p>'+
+    '<label>Example model name<input id="custom" maxlength="36" placeholder="Give it a label" autocomplete="off"></label>'+
+    '<label>Where does it run?<select id="location"><option>This device</option><option>Cloud provider</option></select></label>'+
+    '<small>Use a fictional label only. Never enter a key or sign-in details here. Adding a model is simulated.</small>'+
+    button('Use this example','add-model','primary'))
+}
+function review(question,evidence,chosen,run){
+  if(chosen.length===1 && chosen[0].local){run();return}
+  pending=run
+  const external=chosen.some(m=>!m.local)
+  modal(external?'Review what would leave this device':'Review the comparison',
+    '<p>'+chosen.map(label).join('<br>')+'</p>'+
+    '<div class="stack inset"><strong>Question</strong><p>'+escapeText(question)+'</p><strong>Source</strong>'+
+    '<p style="white-space:pre-line">'+escapeText(evidence)+'</p></div>'+
+    '<small>'+(external?'A cloud provider would receive the text above. It may charge for a real request. ':'Both models would run on this device. ')+
+    'This preview sends nothing and costs nothing.</small>'+button('Run example','approve','primary'))
+}
+const answers = {
+  note:['Check the table count with Robin first. Then print one map per table and pack the telescope.',
+    'Pack the telescope now. The only open question is how many maps to print. Robin can confirm the number of tables.'],
+  sleep:['You averaged 7 h 17 min a night, about 34 minutes more than the week before.',
+    'You slept 51 hours across seven nights, up from 47. Every night last week was at least seven hours.']
+}
+function ask(q,data){
+  const evidence=data?sleep:note
+  const m=models[model]
+  const topic=data?'sleep':'note'
+  const answer=data && /week before|previous week/i.test(q)
+    ? 'The previous week you averaged 6 h 43 min a night. That was 34 minutes less than last week.'
+    : answers[topic][0]
+  review(q,evidence,[m],()=>turn(q,'<small>Example answer · '+label(m)+'</small><p>'+answer+'</p>'+
+    (data?'<small>51 hours ÷ 7 nights, compared with 47 hours ÷ 7 nights</small>':'')+
+    sources(evidence)+'<div class="row">'+button('Compare answers','again')+(data?'':button('Follow up on Friday','remember'))+'</div>',topic))
+}
+function compare(q,data){
+  modal('Compare two models', '<p>'+escapeText(q)+'</p>'+
+    modelPicker('first','First model',model)+modelPicker('second','Second model',model===0?1:0)+
+    '<p>Both see the same question and source. Pick the answer you prefer before revealing the names, or skip the vote.</p>'+
+    '<small>These sample replies illustrate the choice. They tell you nothing about actual model quality.</small>'+
+    button('Review inputs','pair','primary'))
+  const selectPair=()=>{
+    const pair=[get('#first'),get('#second')].map(selector=>models[Number(selector.value)])
+    get('[data-do=pair]').disabled=pair[0]===pair[1]
+    pending=()=>review(q,data?sleep:note,pair,()=>results(q,data,pair))
+  }
+  dialog.querySelectorAll('select').forEach(field=>field.onchange=selectPair)
+  selectPair()
+}
+function results(q,data,pair){
+  if(Math.random()<0.5)pair.reverse()
+  const example=answers[data?'sleep':'note']
+  const block=turn(q,'<small>Blind comparison · Scripted examples</small><div class="split">'+
+    ['A','B'].map((name,i)=>'<section class="stack"><strong>Answer '+name+'</strong><p>'+example[i]+'</p>'+
+    button('I prefer '+name,'vote-'+i)+'</section>').join('')+'</div>'+
+    sources(data?sleep:note)+button('Reveal without voting','reveal','link'),data?'sleep':'note')
+  block.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    const vote=b.dataset.do
+    block.querySelectorAll('section').forEach((cell,i)=>{
+      cell.querySelector('strong').innerHTML=label(pair[i])+(vote==='vote-'+i?' · Your pick':'')
+    })
+    block.querySelectorAll('button').forEach(control=>control.remove())
+    block.focus({preventScroll:true})
+    block.querySelector('.answer').insertAdjacentHTML('beforeend','<small>Your default model is unchanged.</small>')
+  })
+}
+const mediaPrompts={
+  image:'Make a science night invitation with a moonlit lake.',
+  video:'Animate a shooting star over the lake for five seconds.',
+  audio:'Make five seconds of gentle chimes for the invitation.'
+}
+function create(){
+  modal('What shall we make?', '<p>Try a science night invitation. Each example uses only the prompt shown.</p>'+
+    Object.entries(mediaPrompts).map(([kind,text])=>button('<strong>'+({image:'Image',video:'Short video',audio:'Audio'})[kind]+'</strong><small>'+text+'</small>',kind,'prompt')).join('')+
+    '<small>Illustrations and sounds are built into this page. No model runs, no notes are shared, and there’s no charge.</small>')
+}
+function media(kind){
+  const block=turn(mediaPrompts[kind],'<small>Creative preview · Built-in example</small><div data-media></div>'+button('Try another format','create'))
+  const node=sampleMedia(kind)
+  node.addEventListener('click',()=>{
+    if(playing!==node)stopMedia()
+    playing=node
+  },true)
+  block.querySelector('[data-media]').append(node)
+}
+function remember(){
+  if(reminder){show('today');return}
+  modal('Follow up on Friday?', '<p>Keep this reminder on this device and show it in Today on Friday, October 16.</p>'+
+    '<div class="inset"><strong>Did Robin confirm how many tables?</strong><p>That tells you how many maps to print.</p></div>'+
+    '<small>Only in this sample. No message, task or calendar event will be sent.</small>'+button('Keep in preview','keep','primary'))
+}
+dialog.addEventListener('cancel',()=>{pending=null})
+document.addEventListener('click',e=>{
+  const action=e.target.closest('[data-do]')?.dataset.do
+  if(!action)return
+  if(['chat','today','graph'].includes(action))return show(action)
+  if(Object.hasOwn(mediaPrompts,action))return media(action)
+  switch(action){
+    case 'reset':return reset()
+    case 'skip':return openApp()
+    case 'cancel':pending=null;return dialog.close()
+    case 'rename':
+      modal('Name your assistant', '<label>Name<input id="name" maxlength="32" autocomplete="off" value="'+escapeText(alias)+'"></label>'+button('Save name','save','primary'))
+      return
+    case 'save':
+      alias=get('#name').value.trim()
+      dialog.close()
+      document.querySelectorAll('.answer>.tag').forEach(tag=>tag.innerHTML=agent())
+      return update()
+    case 'models':return chooseModel()
+    case 'use':model=Number(get('#model').value);dialog.close();return update()
+    case 'add':return addModel()
+    case 'add-model':{
+      const field=get('#custom')
+      const name=field.value.trim()
+      if(!name||models.some(m=>m.name.toLowerCase()===name.toLowerCase())){
+        field.setCustomValidity('Choose a distinct example name.')
+        field.oninput=()=>field.setCustomValidity('')
+        return field.reportValidity()
+      }
+      models.push({name,local:get('#location').selectedIndex===0})
+      model=models.length-1
+      dialog.close()
+      return update()
+    }
+    case 'search':return findNote(cards.search[1])
+    case 'data':return ask(cards.data[1],true)
+    case 'prepare':return ask(cards.compare[1],false)
+    case 'compare':return compare(cards.compare[1],false)
+    case 'compare-sleep':return compare(cards.data[1],true)
+    case 'again':{
+      const block=e.target.closest('.turn')
+      return compare(block.querySelector('.bubble').textContent,block.dataset.topic==='sleep')
+    }
+    case 'create':return create()
+    case 'approve':case 'pair':{
+      const proceed=pending
+      pending=null
+      dialog.close()
+      return proceed()
+    }
+    case 'remember':return remember()
+    case 'keep':dialog.close();reminder=true;friday=false;update();return show('today')
+    case 'friday':friday=true;return show('today')
+    case 'finish':reminder=false;update();return show('today')
+    case 'clear':
+      stopMedia()
+      get('#thread').replaceChildren()
+      get('#ask').reset()
+      // Return to the prompts after clearing this thread.
+    case 'examples':get('#prompts').style.display='';get('#prompts h1').focus();window.scrollTo(0,0);return
+  }
+})
+// Original illustrations and chimes for the offline preview.
+function sampleMedia(kind) {
+  const box = document.createElement('div')
+  box.style.cssText = 'display:grid;gap:10px;justify-items:start;width:100%;margin:8px 0'
+  const id = 'scene'+(sampleMedia.count = (sampleMedia.count || 0)+1)
+  const audio = kind === 'audio'
+  const label = audio ? 'A five-second chime melody' : 'Science night invitation with a moonlit lake and stars'
+  const repeat = (n, draw) => Array.from({length:n}, (_,i)=>draw(i)).join('')
+  const poster = `
+    <defs>
+      <linearGradient id="${id}" x2="0" y2="1"><stop stop-color="#102643"/><stop offset=".57" stop-color="#26536c"/><stop offset=".8" stop-color="#e4a475"/><stop offset="1" stop-color="#123b47"/></linearGradient>
+    </defs>
+    <rect width="640" height="240" fill="url(#${id})"/>
+    <g fill="#fff6de">
+      ${repeat(58,i=>`<circle cx="${i*137%640}" cy="${i*97%(i*137%640<345?42:125)}" r="${i%3*.38+.45}" opacity=".65"/>`)}
+      <circle cx="490" cy="88" r="85" opacity=".045"/><circle cx="490" cy="88" r="60" opacity=".09"/>
+      <circle cx="490" cy="88" r="41"/>
+      <g data-flash>${[[36,38],[286,57],[383,100],[566,40],[590,116]].map(([x,y])=>
+        `<path transform="translate(${x} ${y})" d="M0-7 Q0 0 5 0 Q0 0 0 7 Q0 0-5 0 Q0 0 0-7"/>`).join('')}</g>
+      <path data-comet d="M0 0l83-29L1 3Z" opacity="0"/>
+      <text x="42" y="66" font-family="system-ui" font-weight="600" font-size="15" letter-spacing="4">UNDER THE STARS</text>
+      <text x="38" y="124" font-family="Georgia,serif" font-size="58" letter-spacing="-1">Science night</text>
+    </g>
+    <path fill="#3c6170" d="M0 134l98 29 41-7 74 18 99-23 26 8 65-35 75 36 39-13 40 13 83-53v113H0Z"/>
+    <path fill="#20505a" d="M0 145l95 33 88-8 73 15 120-31 96 22 115-35 53 21v56H0Z"/>
+    <path fill="#1b4651" d="M0 182h640v58H0z"/>
+    <g data-glow fill="#fce4b8">${repeat(14,i=>`<rect x="${485-i*2+(i%2?8:-8)}" y="${183+i*4}" width="${12+i*4}" height="1.7" opacity="${.85-i*.045}"/>`)}</g>
+    <g fill="#082f34">
+      <path d="M0 158l182 37 111 12-137 7 66 9 101 17H0ZM640 151l-102 42 55 7-57 27-127 13h231Z"/>
+      ${repeat(44,i=>`<path transform="translate(${i<30?i*6:646-(i-30)*8} ${i<30?165+i:159+(i-30)*3}) scale(${.15+(i*7%9)*.07})" d="M0-70l-12 31h5l-12 22h7L-23 0h46L12-17h7L7-39h5Z"/>`)}
+    </g>`
+  const waveform = `<rect fill="#143f48" width="640" height="120"/>
+    ${repeat(91,i=>{
+      const h = 6+Math.abs(Math.sin(i*.16)*Math.cos(i*.36))*85
+      return `<rect x="${25+i*6.5}" y="${60-h/2}" width="3" rx="1.5" height="${h}" fill="#a9ddcf"/>`
+    })}<rect data-playhead x="19" y="9" width="4" height="102" rx="2" fill="#ffdea5"/>`
+  box.innerHTML = `<svg role="img" aria-label="${label}" viewBox="0 0 640 ${audio?120:240}" style="width:100%;max-height:240px;border-radius:14px;background:#143f48;overflow:hidden">${audio?waveform:poster}</svg>`
+  const play = document.createElement('button')
+  const caption = audio ? 'Play chimes · 5s' : 'Play invitation · 5s'
+  play.type = 'button'
+  play.style.cssText = 'background:#164944;color:#fff8e7;border:0;border-radius:24px;min-height:44px;padding:8px 18px;cursor:pointer;font-size:.93rem'
+  let context, timer
+  const animations = []
+  function animate(target, frames) {
+    animations.push(box.querySelector(target).animate(frames,5000))
+  }
+  box.cleanup = () => {
+    clearTimeout(timer)
+    timer = null
+    if(context) context.close()
+    context = null
+    animations.splice(0).forEach(a=>a.cancel())
+    play.textContent = caption
+  }
+  box.cleanup()
+  if(kind === 'image') return box
+  play.onclick = () => {
+    if(timer) return box.cleanup()
+    if(audio) {
+      if(!window.AudioContext) { play.textContent = 'Audio unavailable here'; return }
+      context = new AudioContext()
+      const start = context.currentTime
+      ;[392,587.33,783.99,659.25,587.33,880,783.99].forEach((hz,i)=>{
+        const tone = context.createOscillator(), gain = context.createGain(), t = start+i*.58
+        tone.frequency.value = hz
+        tone.connect(gain).connect(context.destination)
+        gain.gain.setValueAtTime(0,t)
+        gain.gain.linearRampToValueAtTime(.105,t+.018)
+        gain.gain.exponentialRampToValueAtTime(.0001,t+1.48)
+        tone.start(t)
+        tone.stop(t+1.5)
+      })
+      animate('[data-playhead]', {transform:['translateX(0)','translateX(600px)']})
+    } else {
+      animate('[data-flash]', {opacity:[.9,.25,.95,.4,1,.35,.9]})
+      animate('[data-glow]', {opacity:[1,.55,.96,.65,1],transform:['translateX(0)','translateX(5px)','translateX(0)']})
+      animate('[data-comet]', {transform:['translate(610px,-35px)','translate(255px,88px)'],opacity:[0,0,.8,.5,0,0]})
+    }
+    play.textContent = audio ? 'Stop chimes' : 'Stop invitation'
+    timer = setTimeout(box.cleanup,5000)
+  }
+  box.append(play)
+  return box
+}
+reset()
+</script>
+</body>
+</html>

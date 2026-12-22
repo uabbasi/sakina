@@ -54,6 +54,13 @@ fn plan_obeys_coverage_current_day_preferences_and_proposal_identity() {
     let id = run(&mut w, "tasks.add", &json!({"title":"Do the work"})).unwrap()[0]["id"].clone();
     assert!(run(&mut w, "today", &json!({})).unwrap()["plan"]["step"].is_null());
     w.data["covered_day"] = json!("2026-10-15");
+    for source in ["apple_calendar", "android_calendar_required"] {
+        w.data[source] = json!(true);
+        let today = run(&mut w, "today", &json!({})).unwrap();
+        assert_eq!(today["covered"], false);
+        assert!(today["plan"]["step"].is_null());
+        w.data[source] = json!(false);
+    }
     let plan = run(&mut w, "today", &json!({})).unwrap()["plan"].clone();
     assert_eq!(plan["step"]["task"]["id"], id);
     let before = w.data.clone();

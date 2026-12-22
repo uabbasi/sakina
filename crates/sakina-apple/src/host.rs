@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn sakina_apple_start(id: u64, input: *const u8, count: usize, deliver: Callback);
     fn sakina_apple_cancel(id: u64);
     fn sakina_apple_allowed(events: bool) -> bool;
+    fn sakina_contacts_revision() -> u64;
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 type Channel = mpsc::Sender<Vec<u8>>;
@@ -28,6 +29,11 @@ extern "C" fn receive(id: u64, data: *const u8, count: usize) {
         let bytes = unsafe { std::slice::from_raw_parts(data, count) };
         let _ = channel.send(bytes.to_vec());
     }
+}
+
+pub fn contacts_revision() -> u64 {
+    // SAFETY: No pointers, just a scalar observation of the native store.
+    unsafe { sakina_contacts_revision() }
 }
 
 pub fn allowed(events: bool) -> bool {

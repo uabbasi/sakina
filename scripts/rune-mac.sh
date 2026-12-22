@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires an Apple silicon Mac with Xcode" >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=14.0
+if [[ ${SAKINA_REQUIRE_GOOGLE_CLIENT:-0} = 1 && -z ${SAKINA_GOOGLE_CLIENT_FILE:-} ]]; then
+    echo "Set SAKINA_GOOGLE_CLIENT_FILE to the Sakina Desktop OAuth client for this release." >&2
+    exit 1
+fi
 cargo build --locked -p sakina-app --bin sakina-app
 out="${CARGO_TARGET_DIR:-target}/mac"
 mkdir -p "$out"
@@ -31,12 +35,18 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.70</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSContactsUsageDescription</key><string>Choose a contact to review its name, organization and email before saving anything.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan and meeting preparation.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Sakina uses the reminders you choose for your task list.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+if [[ -n ${SAKINA_GOOGLE_CLIENT_FILE:-} ]]; then
+    /usr/bin/python3 scripts/embed-google-client.py "$SAKINA_GOOGLE_CLIENT_FILE" "$app/Contents/Resources/SakinaGoogleClient.json"
+else
+    echo "Google sign-in requires a personal Desktop client in this build." >&2
+fi
 if [[ ${SAKINA_INCLUDE_MODELS:-1} = 1 ]]; then
     SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" UNLOCALIZED_RESOURCES_FOLDER_PATH="Sakina Rune.app/Contents/Resources" ARCHS=arm64 bash scripts/embed-local-model.sh
 fi

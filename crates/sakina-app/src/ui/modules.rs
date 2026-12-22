@@ -108,7 +108,7 @@ fn project_kind(s: &State, kind: Kind, index: &mut Index) -> Outcome {
             if !s.data.events.is_empty()
                 || s.data.calendar_zone.is_some()
                 || s.data.google_calendar_zone.is_some()
-                || s.data.covered_day.as_deref() == Some(&s.day()) =>
+                || s.imported_calendar_covered() =>
         {
             for event in &s.data.events {
                 let mut r = record("calendar", &event.source, &event.id);

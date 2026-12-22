@@ -1,0 +1,46 @@
+# Set up Sakina
+
+Open the **Rune preview** on a Mac for the full setup. From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
+
+1. Give your assistant a name, leave it blank, or choose **Try an example day** for fictional data. You can skip setup. Sakina saves your name and progress locally in `welcome.json`.
+2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
+3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
+4. Choose on-device answers, review requests to other providers, or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
+
+## Connect a calendar
+
+**Apple on Mac and iPhone.** Choose **Connect Apple Calendar**. This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
+
+The quick action remembers the all-calendars choice. To limit reads, open **Calendars, Contacts and Reminders → Choose one calendar** before connecting. Pick it again after restarting. This avoids saving its identifier. You can disconnect in Sakina and change permissions in device settings.
+
+**Google on Mac and Linux.** This preview has no Sakina-owned Google registration. On Mac the simplest path is to use an already synced calendar above. For direct sign-in, open **Google services and Advanced setup**, choose **Choose desktop client JSON** and select the file from your Google Cloud project. A Desktop OAuth client is required. Enable Google Calendar API, People API or Gmail API for the services you choose. Test projects may require adding your account as a test user.
+
+Choose **Continue with Google** and approve in the system browser. Calendar is the default. Sakina requests read access to events on calendars you own and previews today on your primary calendar. You can see the preview in Today before saving. Use the calendar review to save a local copy for planning. Refresh the preview and save again to update that copy.
+
+Google sign-in ends when you quit unless you opt into **Keep me signed in on this Mac**. This stores the refresh grant, selected client and allowed services in Keychain for this workspace. Disconnect locally to clear sign-in and previews, or choose to revoke access at Google. Revocation can affect other apps using that Google project. Copies you saved in Notes, your graph or your calendar remain. Turn off Sources to stop using connections in Sakina. This does not revoke permissions.
+
+**Android.** Use **Read today’s calendar** for visible calendars syncing to the phone. The connection lasts for this session. On iPhone and Android, add a Google account in device settings to make its calendars available. Direct Google OAuth is desktop only.
+
+**Availability.** Before accepting a time suggestion, check for missing meetings or duplicates from overlapping calendars. In **Sources**, confirm coverage only if all of today's commitments are included. This expires at midnight. The browser and CLI cannot use private device calendar rows to plan time.
+
+## Bring a few things with you
+
+- Apple asks separately for [Contacts](https://developer.apple.com/documentation/contacts/accessing-the-contact-store) and Reminders. Search for a person and review the card, or choose one list to see incomplete reminders.
+- Turn on Google Contacts to preview names, email addresses and organizations in pages of 20. Gmail is separate. The preview reads sender and subject for up to three inbox messages. These choices request access to contact lists and mail metadata beyond the displayed sample. Disconnect and sign in again to change services.
+- On Mac or Linux, choose a separate [Personal Knowledge Graph folder](personal-knowledge-graph/README.md). Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
+- **Bring in notes or mail** previews a text or Markdown export from Apple Notes or Google Docs (up to 256 KiB), or just the From, Subject and Date headers of one original `.eml` message (headers up to 64 KiB). Review the destination and title before saving. These are one-time imports. No mailbox or Notes library is synced.
+
+## Enable the packaged Google shortcut for a release
+
+Register a dedicated [Desktop client](https://developers.google.com/identity/protocols/oauth2/native-app), configure the consent screen and enable the relevant APIs. Keep the downloaded file outside Git. Build on an Apple silicon Mac with the following environment.
+
+```sh
+SAKINA_GOOGLE_CLIENT_FILE="/path/outside/repo/desktop.json" \
+SAKINA_REQUIRE_GOOGLE_CLIENT=1 scripts/rune-mac.sh
+```
+
+The build validates the file and stages only the installed client ID and optional Desktop client secret before signing. Anyone with the app can read those fields. Never supply server credentials, user grants or service account keys. The signed bundle reads its own resource. For unbundled Mac and Linux development, set `SAKINA_GOOGLE_CLIENT_FILE` when starting the process. The required flag makes a missing client fail the Mac release build.
+
+With a packaged registration, **Sign in with Google** starts Calendar-only authorization in the browser. The desktop flow uses a loopback redirect, state and PKCE. Additional services, saved sign-in and choosing a different client require the detailed form. Google still controls account choice and consent.
+
+Before distribution, use test accounts to verify consent, cancellation, partial grants, Keychain renewal, disconnect and revocation. Test Apple grants and denial on a signed device. The account-free suite in `scripts/rune-check.sh` exercises simulated responses and local files without accessing personal accounts.

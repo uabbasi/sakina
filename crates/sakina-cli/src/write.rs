@@ -10,6 +10,7 @@ pub fn run(root: &Path, mut change: Change, confirm: Option<&str>) -> Result<Out
     let graph = Graph::open(&root)?;
     let command = match &mut change {
         Change::Init { .. } => "init",
+        Change::AddContact { .. } => return Err("Review contacts in the app.".into()),
         Change::AddPerson { .. } => "add-person",
         Change::Link { from, to, .. } => {
             *from = graph.lookup(from)?.id.clone();

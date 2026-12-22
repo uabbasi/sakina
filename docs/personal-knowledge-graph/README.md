@@ -6,7 +6,7 @@ For a copy you can keep, copy the entire [example folder](example/Me.md) to a lo
 
 ## Start your own
 
-1. Open **Knowledge graph → Choose folder** outside the example. Choose an empty local folder or a folder of Markdown notes. Keep it separate from the Notes folder you use with Ask Sakina.
+1. Open **Knowledge graph → Choose folder** outside the example. Choose an empty local folder or a folder of Markdown notes. Keep it separate from the Notes folder you use with Chat.
 2. In an empty folder, enter your name and review the proposed note. After saving, choose **Add person**. Open your own page and choose **Add connection**.
 3. Open the file in your editor. Change a sentence or a connection and save. Return to Sakina or choose **Refresh**. You can keep working without an account.
 4. Choose **Close** to release the folder. Open it again when you need it. Your saved notes stay in place.
@@ -61,7 +61,7 @@ Sakina can add one hidden line at the very bottom so it recognizes a note after 
 
 ## What stays under your control
 
-The graph works offline and uses only the folder you choose. Sakina keeps it separate from Ask Sakina, phone sharing and existing app data. The sample includes a fictional contact source and a prepared question. This preview has no live contact import, automatic suggestions, mobile graph screen or built-in sync.
+The graph works offline in the folder you choose. On Mac or Linux, you can [review a contact](../onboarding.md) and explicitly save a name and optional connection. [Chat](../conversation.md) searches the open graph only when you choose that action. Phone sharing does not include this folder. This preview has no mobile graph screen or built-in sync.
 
 Keep private notes and health information in a device-local folder. A cloud drive may copy readable files, including your review history. Anyone with folder access can read them. Keep a backup before editing important notes.
 

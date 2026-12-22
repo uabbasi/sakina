@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 #[cfg(any(target_os = "android", test))]
 pub(crate) mod android;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", all(test, target_os = "linux")))]
 pub(crate) mod apple;
 pub(crate) mod assistant;
 pub(crate) mod backup;
@@ -23,6 +23,7 @@ pub(crate) mod google;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod knowledge;
 pub(crate) mod modules;
+pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -181,7 +182,7 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Today, "Today"),
     (Page::Tasks, "Tasks"),
     (Page::Notes, "Notes"),
-    (Page::Ask, "Ask Sakina"),
+    (Page::Ask, "Chat"),
     (Page::Daybook, "Daybook"),
     (Page::Finance, "Finance"),
     (Page::Sources, "Sources"),
@@ -220,6 +221,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     let pad = if compact { 16. } else { 32. };
+    if s.page == Page::Welcome {
+        return root.child(onboarding::view(s, t, compact));
+    }
     let pages = plugins::pages(s);
     let nav = |&(page, name): &(Page, &str)| {
         let key = page.key();
@@ -240,7 +244,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             })
             .child(labelled(
                 match page {
-                    Page::Ask if compact => "Ask",
+                    Page::Ask if compact => "Chat",
                     #[cfg(any(target_os = "macos", target_os = "linux"))]
                     Page::Knowledge if compact => "Graph",
                     _ => name,
@@ -335,11 +339,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     } else {
         let page = match s.page {
+            Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact),
             Page::Tasks => tasks(s, t),
             Page::Notes => notes(s, t),
             Page::Ask => {
-                let page = assistant::ask(s, t);
+                let page = assistant::ask(s, t, s.onboarding.name());
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 let page = if s.demo {
                     page
@@ -455,7 +460,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 "Enable tasks, calendar and suggestions in Settings to plan a block."
             } else if open == 0 {
                 "Capture a task to start planning."
-            } else if s.data.covered_day.as_deref() != Some(&s.day()) {
+            } else if !s.calendar_confirmed() {
                 "Confirm calendar coverage before scheduling a block."
             } else {
                 "No 15-minute block available."
@@ -550,6 +555,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     } else {
         agenda = agenda.child(t.small("No upcoming events in the available calendar."));
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let agenda = google::today(s, t, agenda);
     let mut list = t.card().child(t.heading(if rhythm.tasks {
         "Open tasks"
     } else {
@@ -668,6 +675,67 @@ fn notes(s: &State, t: Theme) -> El {
     }
     c
 }
+fn notes_folder(s: &State, t: Theme) -> El {
+    #[cfg(target_os = "android")]
+    let folder = android::folder_settings(s, t);
+    #[cfg(not(target_os = "android"))]
+    let folder = {
+        let mut folder = t
+            .card()
+            .child(t.heading("Notes folder"))
+            .child(t.small(match &s.data.vault {
+                Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
+                None if s.data.android_import.is_some() || s.data.apple_notes.is_some() => {
+                    "Imported app folder".into()
+                }
+                None => "App folder · Notes".into(),
+            }))
+            .child(t.small("Sakina reads Markdown here and writes new notes and Sakina Tasks.md."))
+            .child(t.action("choose-folder", "Choose folder", |s, tx| {
+                let ticket = uuid::Uuid::new_v4();
+                let page = s.page;
+                s.onboarding.selection = Some(ticket);
+                tx.open_folder(
+                    FileDialogOptions::default(),
+                    move |s: &mut State, result, _| {
+                        if s.page != page
+                            || s.onboarding.selection != Some(ticket)
+                            || s.demo
+                            || s.blocked
+                            || s.scripted
+                        {
+                            return;
+                        }
+                        s.onboarding.selection = None;
+                        match result {
+                            Ok(Some(path)) => {
+                                if let Err(e) = s.switch_folder(Some(path)) {
+                                    s.notice = e;
+                                }
+                            }
+                            Err(e) => s.notice = message(e),
+                            _ => {}
+                        }
+                    },
+                );
+                Ok(())
+            }));
+        if s.data.vault.is_some() {
+            folder = folder.child(t.button(
+                "default-folder",
+                if s.data.android_import.is_some() || s.data.apple_notes.is_some() {
+                    "Use imported folder"
+                } else {
+                    "Use app folder"
+                },
+                |s| s.switch_folder(None),
+            ));
+        }
+        folder
+    };
+    folder
+}
+
 fn settings(s: &State, t: Theme) -> El {
     let mut c = col()
         .gap(14.)
@@ -687,53 +755,13 @@ fn settings(s: &State, t: Theme) -> El {
                 })
             },
         ))
-        .child(t.small(format!("Time zone  ·  {}", s.zone)))
-        .child(plugins::settings(s, t));
+        .child(t.small(format!("Time zone  ·  {}", s.zone)));
     if !s.demo {
-        #[cfg(target_os = "android")]
-        let folder = android::folder_settings(s, t);
-        #[cfg(not(target_os = "android"))]
-        let folder = {
-            let mut folder = t
-                .card()
-                .child(t.heading("Notes folder"))
-                .child(t.small(match &s.data.vault {
-                    Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
-                    None if s.data.android_import.is_some() || s.data.apple_notes.is_some() => {
-                        "Imported app folder".into()
-                    }
-                    None => "App folder · Notes".into(),
-                }))
-                .child(
-                    t.small("Sakina reads Markdown here and writes new notes and Sakina Tasks.md."),
-                )
-                .child(t.action("choose-folder", "Choose folder", |_, tx| {
-                    tx.open_folder(FileDialogOptions::default(), |s: &mut State, result, _| {
-                        match result {
-                            Ok(Some(path)) => {
-                                if let Err(e) = s.switch_folder(Some(path)) {
-                                    s.notice = e;
-                                }
-                            }
-                            Err(e) => s.notice = message(e),
-                            _ => {}
-                        }
-                    });
-                    Ok(())
-                }));
-            if s.data.vault.is_some() {
-                folder = folder.child(t.button(
-                    "default-folder",
-                    if s.data.android_import.is_some() || s.data.apple_notes.is_some() {
-                        "Use imported folder"
-                    } else {
-                        "Use app folder"
-                    },
-                    |s| s.switch_folder(None),
-                ));
-            }
-            folder
-        };
+        c = c.child(onboarding::revisit(s, t));
+    }
+    c = c.child(plugins::settings(s, t));
+    if !s.demo {
+        let folder = notes_folder(s, t);
         c = c
             .child(upgrade::upgrade(s, t))
             .child(folder)
@@ -757,6 +785,7 @@ fn settings(s: &State, t: Theme) -> El {
         {
             c = c
                 .child(google::settings(s, t))
+                .child(knowledge::contact_entry(s, t))
                 .child(phone::settings(s, t))
                 .child(coach::settings(s, t));
         }

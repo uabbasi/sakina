@@ -21,6 +21,7 @@ pub struct Note {
     pub owner: bool,
     pub readings: Vec<Reading>,
 }
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Reading {
     pub label: String,
@@ -68,6 +69,21 @@ pub struct Graph {
     store: Option<std::sync::Arc<dyn MarkdownStore>>,
     files: Files,
 }
+impl Graph {
+    /// Current notes suitable for explicit source search. A history error can
+    /// disqualify a relationship in a different file, so pause all results
+    /// until those decisions can be checked.
+    pub fn current_notes(&self) -> impl Iterator<Item = &Note> {
+        let history_ok = !self.issues.iter().any(|i| area(&i.path) == "history");
+        self.notes.iter().filter(move |n| {
+            history_ok
+                && !n.id.is_empty()
+                && !matches!(area(&n.path).as_str(), "review" | "history" | "conflicts")
+                && !self.issues.iter().any(|issue| issue.path == n.path)
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Change {
     Init {
@@ -76,6 +92,12 @@ pub enum Change {
     },
     AddPerson {
         name: String,
+    },
+    /// A new person from an explicitly selected card. Never merge identities.
+    AddContact {
+        name: String,
+        source: ContactSource,
+        affiliation: Option<(Affiliation, String)>,
     },
     Link {
         from: String,
@@ -86,6 +108,34 @@ pub enum Change {
         id: String,
         choice: Choice,
     },
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContactSource {
+    Apple,
+    Google,
+}
+impl ContactSource {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Apple => "Apple Contacts",
+            Self::Google => "Google Contacts",
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Affiliation {
+    WorksAt,
+    MemberOf,
+    GoesTo,
+}
+impl Affiliation {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::WorksAt => "Works at",
+            Self::MemberOf => "Member of",
+            Self::GoesTo => "Goes to",
+        }
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Choice {

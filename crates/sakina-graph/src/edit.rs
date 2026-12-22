@@ -94,6 +94,11 @@ impl Graph {
                 self.new_person(name, true)
             }
             Change::AddPerson { name } => self.new_person(name, false),
+            Change::AddContact {
+                name,
+                source,
+                affiliation,
+            } => self.new_contact(name, source, affiliation.as_ref()),
             Change::Link { from, relation, to } => {
                 self.link(self.lookup(from)?, relation, self.lookup(to)?, None)
             }
@@ -119,7 +124,7 @@ impl Graph {
         }
     }
 
-    fn new_person(&self, name: &str, owner: bool) -> Result<Plan> {
+    fn plain_name(name: &str) -> Result<&str> {
         let name = name.trim();
         if name.is_empty()
             || name.len() > 230
@@ -132,6 +137,84 @@ impl Graph {
         {
             return Err("Enter a plain name suitable for a Markdown filename.".into());
         }
+        Ok(name)
+    }
+
+    fn new_contact(
+        &self,
+        name: &str,
+        source: &ContactSource,
+        affiliation: Option<&(Affiliation, String)>,
+    ) -> Result<Plan> {
+        let name = Self::plain_name(name)?;
+        let mut plan = self.new_person(name, false)?;
+        let path = format!("People/{name}.md");
+        let body = format!("# {name}\n\nFrom {} · Confirmed by you", source.label());
+        plan.files
+            .insert(path.clone(), identify(&body, &uuid(), false));
+        plan.summary =
+            format!("Create {path}\n\n{body}\n\nNo email address or contact ID will be saved.");
+        let Some((relation, org)) = affiliation else {
+            return Ok(plan);
+        };
+        let org = Self::plain_name(org)?;
+        let mut graph = Self::parse(plan.files);
+        let organization = format!("Organizations/{org}.md");
+        let target = if graph.files.contains_key(&organization) {
+            organization
+        } else {
+            format!("Groups/{org}.md")
+        };
+        // Only reuse a uniquely named, existing organization in the exact
+        // location shown to the user. Never bind to a person or an alias.
+        let existing = graph.files.contains_key(&target);
+        if !existing {
+            if graph
+                .files
+                .keys()
+                .any(|p| fold(p) == fold(&target) || fold(stem(p)) == fold(org))
+                || graph.notes.iter().any(|n| {
+                    fold(&n.name) == fold(org) || n.aliases.iter().any(|a| fold(a) == fold(org))
+                })
+            {
+                return Err("Another note uses this organization’s name. Save the person alone and link the notes manually.".into());
+            }
+            let mut files = graph.files;
+            files.insert(
+                target.clone(),
+                identify(&format!("# {org}"), &uuid(), false),
+            );
+            graph = Self::parse(files);
+            if graph
+                .connections
+                .iter()
+                .any(|edge| graph.lookup(&edge.to).is_ok_and(|note| note.path == target))
+                || graph.issues.iter().any(|issue| issue.message == DAMAGED)
+            {
+                return Err("Creating this organization could change an existing connection. Review the folder first.".into());
+            }
+        }
+        let destination = graph.lookup(org)?;
+        if destination.path != target
+            || destination.name != org
+            || destination.person
+            || destination.owner
+        {
+            return Err(
+                "Choose the right organization in your graph before connecting these notes.".into(),
+            );
+        }
+        let mut linked = graph.link(graph.lookup(&path)?, relation.label(), destination, None)?;
+        linked.summary = format!(
+            "{}\n{} {target}\n{}",
+            plan.summary,
+            if existing { "Use" } else { "Create" },
+            linked.summary
+        );
+        Ok(linked)
+    }
+    fn new_person(&self, name: &str, owner: bool) -> Result<Plan> {
+        let name = Self::plain_name(name)?;
         let path = if owner {
             "Me.md".into()
         } else {

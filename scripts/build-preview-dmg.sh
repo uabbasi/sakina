@@ -57,24 +57,7 @@ ditto "$app" "$temp_dir/volume/Sakina.app"
 # Only the installed client fields are copied into the distributable.
 if [[ -n "${SAKINA_GOOGLE_CLIENT_FILE:-}" ]]; then
     staged_app="$temp_dir/volume/Sakina.app"
-    /usr/bin/python3 - "$SAKINA_GOOGLE_CLIENT_FILE" "$staged_app/Contents/Resources/SakinaGoogleClient.json" <<'PYCONFIG'
-import json
-import sys
-from pathlib import Path
-
-with Path(sys.argv[1]).open("rb") as source:
-    raw = source.read(65_537)
-if len(raw) > 65_536:
-    raise SystemExit("Google desktop client file is too large")
-client = json.loads(raw).get("installed", {})
-identifier = client.get("client_id")
-if not isinstance(identifier, str) or not identifier.endswith(".apps.googleusercontent.com"):
-    raise SystemExit("Expected a Google Desktop app client file")
-fields = {key: client[key] for key in ("client_id", "client_secret") if key in client}
-if any(not isinstance(value, str) or not value or len(value) > 512 for value in fields.values()):
-    raise SystemExit("Invalid Google desktop client fields")
-Path(sys.argv[2]).write_text(json.dumps({"installed": fields}), encoding="utf-8")
-PYCONFIG
+    /usr/bin/python3 scripts/embed-google-client.py "$SAKINA_GOOGLE_CLIENT_FILE" "$staged_app/Contents/Resources/SakinaGoogleClient.json"
     codesign --force --sign - --preserve-metadata=identifier,entitlements,flags,runtime "$staged_app"
     codesign --verify --deep --strict "$staged_app"
 fi

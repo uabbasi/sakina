@@ -618,17 +618,18 @@ struct SessionRows {
     reminder_list: Option<String>,
     events: Vec<sakina_planner::Event>,
     tasks: Vec<sakina_planner::Task>,
-    covered: bool,
+    calendar_missing: bool,
 }
 
 #[cfg(target_os = "macos")]
 fn session_rows(s: &State) -> Outcome<SessionRows> {
     use sakina_apple::Read;
-    let (mut events, mut tasks, mut covered) = s.apple.planning(&[], &[], false, &s.day());
+    let (mut events, mut tasks, ready) =
+        s.apple
+            .planning(&[], &[], true, &s.day(), s.data.apple_calendar);
     if !s.data.rhythm.calendar {
         events.clear();
-        covered = false;
-    } else if covered && !Read::Calendar.permitted() {
+    } else if s.apple.connected() && !Read::Calendar.permitted() {
         return Err(CHANGED.into());
     }
     if !s.data.rhythm.tasks {
@@ -645,7 +646,7 @@ fn session_rows(s: &State) -> Outcome<SessionRows> {
         reminder_list,
         events,
         tasks,
-        covered,
+        calendar_missing: s.data.rhythm.calendar && !ready,
     })
 }
 
@@ -681,7 +682,7 @@ impl BriefInputs {
             } else {
                 vec![]
             },
-            covered: rhythm.calendar && s.data.covered_day.as_deref() == Some(&s.day()),
+            covered: rhythm.calendar && s.imported_calendar_covered(),
             session,
         })
     }
@@ -704,7 +705,7 @@ impl BriefInputs {
             current.zone.name(),
             &current.events,
             &current.tasks,
-            current.covered || current.session.covered,
+            current.covered && !current.session.calendar_missing,
             &fresh.data.choices,
         )
         .map_err(message)?;
@@ -1257,7 +1258,6 @@ mod tests {
         };
         let active = || SessionRows {
             events: vec![event.clone()],
-            covered: true,
             ..Default::default()
         };
         let inputs = BriefInputs::read(&s, active()).unwrap();

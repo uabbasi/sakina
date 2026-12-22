@@ -1,16 +1,32 @@
-//! Session-only EventKit views. The task file, phone and export paths keep
-//! using their own records. Native access is requested by a button press.
+//! A calendar opt-in can survive a restart. Card, event and reminder reads
+//! stay in memory and never enter the personal workspace as a side effect.
+#![cfg_attr(
+    all(test, not(any(target_os = "macos", target_os = "ios"))),
+    allow(dead_code)
+)]
+
+mod views;
 use super::*;
-use sakina_apple::{Day, Job, Read, Records, Reminder, ReminderList};
+use sakina_apple::{
+    Contact, Day, Job, Matches, Read, Records, Reminder, ReminderList, Service, contacts_revision,
+};
 use sakina_planner::{Event, Task};
 use std::time::Duration;
 
+pub(super) use views::{connections, settings};
+
 #[derive(Default)]
 pub(crate) struct Session {
+    calendars: Option<Vec<ReminderList>>,
     day: Option<Day>,
+    // Stop after a failure or a cancellation. Never loop on permission denial.
+    paused: bool,
     lists: Option<Vec<ReminderList>>,
     selected: Option<String>,
     reminders: Vec<Reminder>,
+    search: TextEdit,
+    matches: Option<Matches>,
+    contact: Option<Contact>,
     job: Option<Job>,
 }
 impl Session {
@@ -19,17 +35,30 @@ impl Session {
         (self.day.is_none() || Read::Calendar.permitted())
             && (self.lists.is_none() || Read::Lists.permitted())
     }
+
+    pub(super) fn connected(&self) -> bool {
+        self.day.is_some()
+    }
+
+    pub(super) fn contact(&self) -> Option<&Contact> {
+        self.contact
+            .as_ref()
+            .filter(|c| c.revision == contacts_revision())
+    }
+
     pub(super) fn selected_reminders(&self) -> impl Iterator<Item = &Reminder> {
         self.reminders
             .iter()
             .filter(|item| self.selected.as_ref() == Some(&item.list))
     }
+
     pub(crate) fn planning(
         &self,
         events: &[Event],
         tasks: &[Task],
         covered: bool,
         today: &str,
+        calendar_required: bool,
     ) -> (Vec<Event>, Vec<Task>, bool) {
         let mut events = events.to_vec();
         let mut tasks = tasks.to_vec();
@@ -53,87 +82,260 @@ impl Session {
             all_day: item.all_day,
             done: false,
         }));
-        (events, tasks, covered || day.is_some())
+        // A successful read cannot establish that every commitment is known.
+        // Conversely, a prior confirmation cannot fill in missing Apple rows.
+        let required = calendar_required || self.connected() || self.loading(Service::Calendar);
+        (events, tasks, covered && (!required || day.is_some()))
     }
-    fn disconnect(&mut self, calendar: bool) {
-        if self
-            .job
+
+    fn loading(&self, service: Service) -> bool {
+        self.job
             .as_ref()
-            .is_some_and(|job| matches!(job.source(), Read::Calendar) == calendar)
-        {
+            .is_some_and(|job| job.source().service() == service)
+    }
+
+    fn clear(&mut self, service: Service) {
+        if self.loading(service) {
             self.job = None
         }
-        if calendar {
-            self.day = None
-        } else {
-            self.lists = None;
-            self.selected = None;
-            self.reminders.clear();
+        match service {
+            Service::Calendar => {
+                self.calendars = None;
+                self.day = None;
+                self.paused = true;
+            }
+            Service::Reminders => {
+                self.lists = None;
+                self.selected = None;
+                self.reminders.clear();
+            }
+            Service::Contacts => {
+                self.matches = None;
+                self.contact = None;
+                self.search = Default::default();
+            }
         }
     }
+
     fn apply(&mut self, records: Records) {
         match records {
-            Records::Calendar(day) => self.day = Some(day),
+            Records::Calendar(day) => {
+                self.paused = false;
+                self.day = Some(day);
+            }
+            Records::Calendars(rows) => self.calendars = Some(rows),
             Records::Lists(lists) => self.lists = Some(lists),
             Records::Reminders(rows) => self.reminders = rows,
+            Records::Matches(rows) => self.matches = Some(rows),
+            Records::Contact(card) => {
+                self.matches = None;
+                self.contact = Some(card);
+                self.search = Default::default();
+            }
         }
     }
+
+    fn validate(&self, read: &Read) -> Outcome {
+        match read {
+            Read::CalendarOnly(id) if !listed(&self.calendars, id) => {
+                Err("Choose a current calendar.".into())
+            }
+            Read::Reminders(id) if !listed(&self.lists, id) => {
+                Err("Choose a current Reminders list.".into())
+            }
+            Read::Contact { id, revision }
+                if !self.matches.as_ref().is_some_and(|m| {
+                    m.revision == *revision
+                        && m.names.iter().any(|n| n.id == *id)
+                        && m.revision == contacts_revision()
+                }) =>
+            {
+                Err("Contacts changed. Search again to select a card.".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn wants_resume(&self, data: &Data, today: &str) -> bool {
+        self.job.is_none()
+            && !self.paused
+            && data.rhythm.calendar
+            && data.apple_calendar
+            && !data.apple_calendar_scoped
+            && self.day.as_ref().is_none_or(|day| day.day != today)
+    }
+}
+
+fn listed(rows: &Option<Vec<ReminderList>>, id: &str) -> bool {
+    rows.as_ref()
+        .is_some_and(|rows| rows.iter().any(|r| r.id == id))
+}
+
+fn enabled(s: &State) -> bool {
+    !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Sources)
+}
+
+pub(super) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
+    // Re-entering welcome must not turn "one calendar" into "all".
+    let read = if s.data.apple_calendar_scoped {
+        Read::Calendars
+    } else {
+        Read::Calendar
+    };
+    begin(s, tx, read)
 }
 
 fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
-    if s.demo || s.blocked || s.apple.job.is_some() {
+    if !enabled(s) {
+        return Err("Turn on Sources to connect Apple services in your workspace.".into());
+    }
+    if s.apple.job.is_some() {
         return Err("Wait for the current request to finish.".into());
     }
+    if matches!(read, Read::Calendar) && s.data.apple_calendar_scoped {
+        return Err("Disconnect the selected calendar before connecting all calendars.".into());
+    }
+    s.apple.validate(&read)?;
     match &read {
-        Read::Calendar => s.apple.disconnect(true),
-        Read::Lists => s.apple.disconnect(false),
+        Read::Calendar | Read::Calendars => s.apple.clear(Service::Calendar),
+        Read::CalendarOnly(_) => s.apple.day = None,
+        Read::Lists => s.apple.clear(Service::Reminders),
         Read::Reminders(id) => {
-            if !s
-                .apple
-                .lists
-                .as_ref()
-                .is_some_and(|lists| lists.iter().any(|list| &list.id == id))
-            {
-                return Err("Choose a list from Reminders.".into());
-            }
             s.apple.selected = Some(id.clone());
             s.apple.reminders.clear();
         }
+        Read::Contacts(_) => {
+            s.apple.matches = None;
+            s.apple.contact = None;
+        }
+        Read::Contact { .. } => {}
     }
-    s.refresh()?;
     s.apple.job = Some(read.start().map_err(message)?);
     tx.wake_after(Duration::from_millis(100));
+    s.refresh()
+}
+
+fn disconnect(s: &mut State, service: Service) -> Outcome {
+    s.apple.clear(service);
+    s.refresh()?;
+    if service == Service::Calendar && s.data.apple_calendar {
+        s.update(|d, _| {
+            d.apple_calendar = false;
+            d.apple_calendar_scoped = false;
+            d.covered_day = None;
+            Ok(())
+        })?;
+    }
     Ok(())
 }
 
+fn finish(s: &mut State, records: Records) -> Outcome {
+    if let Records::Calendar(day) = &records {
+        if day.day != s.day() {
+            return Err("Your day changed. Refresh Calendar.".into());
+        }
+        let scoped = day.scope.is_some();
+        // A scoped account or list identifier never gets written. On restart
+        // require the person to choose it again, without widening to all.
+        if !s.data.apple_calendar || scoped || s.data.apple_calendar_scoped {
+            s.update(|d, _| {
+                d.apple_calendar = true;
+                d.apple_calendar_scoped = scoped;
+                d.covered_day = None;
+                Ok(())
+            })?;
+        }
+    }
+    s.apple.apply(records);
+    Ok(())
+}
+
+fn invalidate(s: &mut State, service: Service, error: impl Into<String>) {
+    s.apple.clear(service);
+    s.notice = error.into();
+}
+
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if !enabled(s) {
+        let active = s.apple.job.is_some()
+            || s.apple.connected()
+            || s.apple.calendars.is_some()
+            || s.apple.lists.is_some()
+            || s.apple.contact.is_some()
+            || s.apple.matches.is_some()
+            || !s.apple.search.text.is_empty();
+        if active {
+            s.apple = Session::default();
+            s.tick();
+        }
+        return active;
+    }
     let mut changed = false;
     if let Some(job) = &s.apple.job {
         if let Some(result) = job.poll() {
-            let calendar = matches!(job.source(), Read::Calendar);
+            let service = job.source().service();
+            let permitted = job.source().permitted();
             s.apple.job = None;
-            match result {
-                Ok(rows) => s.apple.apply(rows),
-                Err(error) => {
-                    s.apple.disconnect(calendar);
-                    s.notice = error.into();
-                }
+            let result = if permitted {
+                result
+                    .map_err(message)
+                    .and_then(|records| finish(s, records))
+            } else {
+                Err("Access is off. Allow Sakina in Privacy & Security, then try again.".into())
+            };
+            if let Err(error) = result {
+                invalidate(s, service, error);
             }
             changed = true;
         } else {
             tx.wake_after(Duration::from_millis(100));
         }
     }
-    // Only check authorization after successful explicit access. Never
-    // prompt from a timer, focus change or restored workspace.
-    if s.apple.day.is_some() && !Read::Calendar.permitted() {
-        s.apple.disconnect(true);
-        s.notice = "Calendar access changed. Connect again to read events.".into();
+    if (s.apple.connected() || s.apple.calendars.is_some()) && !Read::Calendar.permitted() {
+        invalidate(
+            s,
+            Service::Calendar,
+            "Calendar access changed. Check Privacy & Security, then reconnect.",
+        );
         changed = true;
     }
     if s.apple.lists.is_some() && !Read::Lists.permitted() {
-        s.apple.disconnect(false);
-        s.notice = "Reminders access changed. Connect again to choose a list.".into();
+        invalidate(
+            s,
+            Service::Reminders,
+            "Reminders access changed. Reconnect to choose a list.",
+        );
+        changed = true;
+    }
+    let revision = s
+        .apple
+        .matches
+        .as_ref()
+        .map(|r| r.revision)
+        .or_else(|| s.apple.contact.as_ref().map(|c| c.revision));
+    if revision.is_some_and(|r| r != contacts_revision()) {
+        invalidate(
+            s,
+            Service::Contacts,
+            "Contacts changed. Search again to select a card.",
+        );
+        changed = true;
+    }
+    if s.apple.wants_resume(&s.data, &s.day()) {
+        // No automatic request can ask for OS access, even if access changes
+        // between this check and the EventKit request.
+        s.apple.clear(Service::Calendar);
+        if Read::Calendar.permitted() {
+            match Read::resume_calendar() {
+                Ok(job) => {
+                    s.apple.job = Some(job);
+                    tx.wake_after(Duration::from_millis(100));
+                }
+                Err(error) => s.notice = error.into(),
+            }
+        } else {
+            s.notice = "Calendar is paused. Check Privacy & Security, then reconnect.".into();
+        }
         changed = true;
     }
     if changed {
@@ -142,119 +344,5 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     changed
 }
 
-pub(super) fn settings(s: &State, t: Theme) -> El {
-    let mut card=t.card().child(t.heading("Apple Calendar and Reminders"))
-        .child(t.small("Apple asks for full access. Sakina reads today’s events and unfinished reminders from one list. These records stay in memory until you disconnect or quit."));
-    if let Some(job) = &s.apple.job {
-        let calendar = matches!(job.source(), Read::Calendar);
-        return card
-            .child(t.body(if calendar {
-                "Reading Calendar…"
-            } else {
-                "Reading Reminders…"
-            }))
-            .child(t.button("apple-cancel", "Cancel", move |s| {
-                s.apple.disconnect(calendar);
-                s.refresh()
-            }));
-    }
-    if let Some(day) = &s.apple.day {
-        card = card.child(t.small(format!("{} · {} events", day.day, day.events.len())));
-        for event in day.events.iter().take(12) {
-            let time = if event.all_day {
-                "All day".into()
-            } else {
-                s.time(event.start)
-            };
-            card = card.child(t.body(format!("{time}  ·  {}", event.title)));
-        }
-        card = card.child(t.button("apple-calendar-off", "Disconnect Calendar", |s| {
-            s.apple.disconnect(true);
-            s.refresh()
-        }));
-    }
-    card = card.child(t.action(
-        "apple-calendar",
-        if s.apple.day.is_some() {
-            "Refresh Calendar"
-        } else {
-            "Read today’s calendar"
-        },
-        |s, tx| begin(s, tx, Read::Calendar),
-    ));
-    if let Some(lists) = &s.apple.lists {
-        if lists.is_empty() {
-            card = card.child(t.small("No Reminders lists were found."));
-        } else {
-            card = card.child(t.small("Choose one list. Select it again to refresh."));
-        }
-        for (i, list) in lists.iter().enumerate() {
-            let mut label = list.name.clone();
-            if let Some(account) = &list.account {
-                label.push_str(&format!(" · {account}"))
-            }
-            if s.apple.selected.as_ref() == Some(&list.id) {
-                label.push_str(" ✓")
-            }
-            let id = list.id.clone();
-            card = card.child(t.action(format!("apple-list-{i}"), label, move |s, tx| {
-                begin(s, tx, Read::Reminders(id.clone()))
-            }));
-        }
-        if s.apple.selected.is_some() {
-            card = card.child(t.small(format!("{} unfinished reminders", s.apple.reminders.len())));
-            for row in s.apple.reminders.iter().take(12) {
-                card = card.child(t.body(&row.title))
-            }
-        }
-        card = card.child(
-            t.button("apple-reminders-off", "Disconnect Reminders", |s| {
-                s.apple.disconnect(false);
-                s.refresh()
-            }),
-        );
-    } else {
-        card = card.child(t.action("apple-lists", "Choose a Reminders list", |s, tx| {
-            begin(s, tx, Read::Lists)
-        }));
-    }
-    card
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn selected_apple_sources_are_scoped_to_day_and_list() {
-        let mut session = Session {
-            selected: Some("approved".into()),
-            ..Session::default()
-        };
-        session.apply(Read::Calendar.decode(br#"{"calendar":{"day":"2030-06-01","events":[{"id":"a","title":"Library","busy":false,"allDay":true,"start":100,"end":200}]}}"#).unwrap());
-        for list in ["approved", "other"] {
-            session.reminders.push(Reminder {
-                id: "r".into(),
-                list: list.into(),
-                title: "Bring card".into(),
-                all_day: true,
-                due: Some(300),
-            });
-        }
-        let local = [Task::new("a", "Local")];
-        let (events, tasks, covered) = session.planning(&[], &local, false, "2030-06-01");
-        assert!(covered);
-        assert!(!events[0].busy);
-        assert_eq!(tasks.len(), 2);
-        assert_eq!(tasks[1].source, "Apple Reminders");
-        assert_eq!(tasks[1].due, Some(300));
-        let (events, _, covered) = session.planning(&[], &local, false, "2030-06-02");
-        assert!(!covered);
-        assert!(events.is_empty());
-        session.disconnect(false);
-        session.disconnect(true);
-        let (events, tasks, covered) = session.planning(&[], &local, true, "2030-06-01");
-        assert!(events.is_empty());
-        assert_eq!(tasks, local);
-        assert!(covered);
-    }
-}
+mod tests;
