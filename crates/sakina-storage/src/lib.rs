@@ -93,6 +93,39 @@ impl Folder {
         }
         Dir::open_ambient_dir(path, cap_std::ambient_authority()).map(Self)
     }
+    /// Descend one component without following links, including during creation.
+    pub fn child(&self, name: &str, create: bool) -> io::Result<Self> {
+        check(name)?;
+        if create
+            && let Err(error) = self.0.create_dir(name)
+            && error.kind() != ErrorKind::AlreadyExists
+        {
+            return Err(error);
+        }
+        self.0.open_dir_nofollow(name).map(Self)
+    }
+
+    /// Enumerate an entire level or fail. A partial graph could turn an
+    /// ambiguous link into an apparently unique match.
+    pub fn children(&self, remaining: &mut usize) -> io::Result<Vec<(String, bool)>> {
+        let mut names = Vec::new();
+        for entry in self.0.entries()? {
+            *remaining = remaining
+                .checked_sub(1)
+                .ok_or_else(|| Error::other("Too many files. Choose a smaller folder."))?;
+            let entry = entry?;
+            let name = entry.file_name().into_string().map_err(|_| invalid())?;
+            if name.starts_with('.') {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() || (kind.is_file() && name.to_lowercase().ends_with(".md")) {
+                check(&name)?;
+                names.push((name, kind.is_dir()));
+            }
+        }
+        Ok(names)
+    }
     pub fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
         check(name)?;
         let file = match self.0.open_with(name, options().read(true)) {
