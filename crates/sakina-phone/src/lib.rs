@@ -68,6 +68,14 @@ pub enum Command {
         conversation_id: String,
         question: String,
     },
+    CloudReview {
+        conversation_id: String,
+        question: String,
+        excerpt: Option<String>,
+    },
+    CloudSend {
+        review_id: Uuid,
+    },
 }
 #[derive(Deserialize)]
 struct Pair {
@@ -90,10 +98,27 @@ struct Ask {
     question: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CloudReview {
+    #[serde(rename = "conversationID")]
+    conversation_id: String,
+    question: String,
+    excerpt: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CloudSend {
+    #[serde(rename = "reviewID")]
+    review_id: Uuid,
+}
+
 pub struct Device {
     pub id: Uuid,
     pub label: &'static str,
     token: String,
+    cloud_review: bool,
 }
 
 pub struct Gate {
@@ -146,6 +171,13 @@ impl Gate {
     pub fn revoke(&mut self, id: Uuid) {
         self.devices.retain(|d| d.id != id)
     }
+    /// Per-pairing opt-in. The app still owns conversation grants and must
+    /// consume a matching unexpired review once before contacting a provider.
+    pub fn set_cloud_review(&mut self, id: Uuid, enabled: bool) {
+        if let Some(device) = self.devices.iter_mut().find(|device| device.id == id) {
+            device.cloud_review = enabled;
+        }
+    }
     pub fn code(&self) -> Option<&str> {
         self.code
             .as_deref()
@@ -175,13 +207,23 @@ impl Gate {
         self.expires = Instant::now() + Duration::from_secs(600);
     }
 
+    /// Frame a synchronous response. Only Server::poll can retain a pending
+    /// receiver, so deferred replies here close immediately with cloud off.
     pub fn dispatch(
         &mut self,
         bytes: &[u8],
         now: Instant,
         handle: impl FnOnce(Uuid, Command) -> Reply,
     ) -> Result<Option<Vec<u8>>, Error> {
-        Ok(Request::parse(bytes)?.map(|req| self.respond(req, now, handle).encode()))
+        Ok(self.dispatch_reply(bytes, now, handle)?.map(Reply::encode))
+    }
+    fn dispatch_reply(
+        &mut self,
+        bytes: &[u8],
+        now: Instant,
+        handle: impl FnOnce(Uuid, Command) -> Reply,
+    ) -> Result<Option<Reply>, Error> {
+        Ok(Request::parse(bytes)?.map(|req| self.respond(req, now, handle)))
     }
     fn respond(
         &mut self,
@@ -241,6 +283,7 @@ impl Gate {
                     id: Uuid::new_v4(),
                     label,
                     token: token.clone(),
+                    cloud_review: false,
                 });
                 return Reply::pair(token);
             }
@@ -288,7 +331,40 @@ impl Gate {
                     question,
                 }
             }
-            ("POST", "/api/v1/cloud/review" | "/api/v1/cloud/send") => return Reply::cloud_off(),
+            ("POST", "/api/v1/cloud/review" | "/api/v1/cloud/send") if !device.cloud_review => {
+                return Reply::cloud_off();
+            }
+            ("POST", "/api/v1/cloud/review") => {
+                let Ok(CloudReview {
+                    conversation_id,
+                    question,
+                    excerpt,
+                }) = serde_json::from_slice(req.body)
+                else {
+                    return Reply::cloud_off();
+                };
+                if conversation_id.is_empty()
+                    || conversation_id.len() > 80
+                    || question.len() > 800
+                    || question.trim().is_empty()
+                    || excerpt
+                        .as_ref()
+                        .is_some_and(|value| value.trim().is_empty())
+                {
+                    return Reply::cloud_off();
+                }
+                Command::CloudReview {
+                    conversation_id,
+                    question,
+                    excerpt,
+                }
+            }
+            ("POST", "/api/v1/cloud/send") => {
+                let Ok(CloudSend { review_id }) = serde_json::from_slice(req.body) else {
+                    return Reply::cloud_off();
+                };
+                Command::CloudSend { review_id }
+            }
             _ => return Reply::unknown(),
         };
         handle(device.id, command)
