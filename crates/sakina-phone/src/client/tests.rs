@@ -219,3 +219,154 @@ fn revalidate_saved_pair_before_contacting_a_host() {
         assert!(saved::read(&memory).is_err());
     }
 }
+
+struct Cloud {
+    status: u16,
+    requests: Vec<(&'static str, serde_json::Value)>,
+    override_field: Option<(&'static str, &'static str)>,
+}
+impl Transport for Cloud {
+    fn run(&mut self, req: Request<'_>) -> Result<Response> {
+        assert_eq!(req.origin, "https://test.ts.net");
+        assert_eq!(req.cookie, Some("test-pair"));
+        let request: serde_json::Value = serde_json::from_str(&req.body.unwrap()).unwrap();
+        let mut body = match req.path {
+            "/api/v1/cloud/review" => json!({
+                "version":1, "id":Uuid::new_v4(), "recipient":"Test at OpenAI", "question":"Why?",
+                "excerpt":request["excerpt"].as_str().unwrap_or("Keep café whole"),"message":"Synthetic preview"
+            }),
+            "/api/v1/cloud/send" => {
+                json!({"version":1,"text":"Test answer","credit":"Computer","sources":[]})
+            }
+            _ => panic!("unexpected route"),
+        };
+        if let Some((key, value)) = self.override_field {
+            body[key] = json!(value)
+        }
+        self.requests.push((req.path, request));
+        Ok(Response {
+            status: self.status,
+            cookie: None,
+            body: body.to_string().into_bytes(),
+        })
+    }
+}
+fn cloud_fixture() -> (Connection, Cloud, Section) {
+    (Connection{origin:"https://test.ts.net".into(),cookie:"test-pair".into()},
+    Cloud{status:200,requests:vec![],override_field:None},
+    serde_json::from_value(json!({"title":"Test","source":"Workspace","lines":[],"conversationID":"test","example":false,"allowsCloudReview":true})).unwrap())
+}
+
+#[test]
+fn explicit_cloud_review_then_contiguous_edit_then_only_id_sent() {
+    let (pair, mut net, section) = cloud_fixture();
+    let review = pair
+        .review_with(&mut net, &section, " Why? ", None)
+        .unwrap();
+    assert_eq!(
+        net.requests,
+        vec![(
+            "/api/v1/cloud/review",
+            json!({"conversationID":"test","question":"Why?"})
+        )]
+    );
+    for bad in ["", " ", "Keep café whole", "Keep whole", "cafe\u{301}"] {
+        assert!(!review.can_shorten(bad));
+    }
+    let review = pair.shorten_with(&mut net, review, "café").unwrap();
+    assert_eq!(net.requests.len(), 2);
+    assert_eq!(
+        net.requests[1],
+        (
+            "/api/v1/cloud/review",
+            json!({"conversationID":"test","question":"Why?","excerpt":"café"})
+        )
+    );
+    let id = review.id();
+    assert_eq!(
+        pair.send_with(&mut net, review).unwrap().text,
+        "Test answer"
+    );
+    assert_eq!(
+        net.requests[2],
+        ("/api/v1/cloud/send", json!({"reviewID":id}))
+    );
+}
+
+#[test]
+fn stale_source_expiry_and_pair_changes_block_consent() {
+    let (mut pair, mut net, mut section) = cloud_fixture();
+    for allow in [None, Some(false)] {
+        section.allows_cloud_review = allow;
+        assert!(matches!(
+            pair.review_with(&mut net, &section, "Why?", None),
+            Err(Failure::Denied)
+        ));
+    }
+    section.allows_cloud_review = Some(true);
+    section.example = true;
+    assert!(pair.review_with(&mut net, &section, "Why?", None).is_err());
+    assert!(net.requests.is_empty());
+    section.example = false;
+    let mut review = pair.review_with(&mut net, &section, "Why?", None).unwrap();
+    let mut snapshot = Snapshot {
+        version: 1,
+        vault_ready: true,
+        tasks: vec![],
+        sections: vec![section.clone()],
+    };
+    assert!(review.valid_for(&snapshot, "Why?"));
+    assert!(!review.valid_for(&snapshot, "What?"));
+    snapshot.sections[0].lines.push("changed".into());
+    assert!(!review.valid_for(&snapshot, "Why?"));
+    review.started = Instant::now() - Duration::from_secs(300);
+    assert!(matches!(
+        pair.send_with(&mut net, review),
+        Err(Failure::Conflict)
+    ));
+    let review = pair.review_with(&mut net, &section, "Why?", None).unwrap();
+    pair.cookie = "different".into();
+    assert!(matches!(
+        pair.send_with(&mut net, review),
+        Err(Failure::Conflict)
+    ));
+    assert_eq!(net.requests.len(), 2);
+}
+
+#[test]
+fn cloud_protocol_errors_never_send_or_retry() {
+    let (pair, mut net, section) = cloud_fixture();
+    for field in [
+        ("question", "Changed"),
+        ("recipient", " "),
+        ("message", ""),
+        ("excerpt", " "),
+    ] {
+        net.override_field = Some(field);
+        assert!(matches!(
+            pair.review_with(&mut net, &section, "Why?", None),
+            Err(Failure::Protocol)
+        ));
+    }
+    net.override_field = None;
+    let review = pair.review_with(&mut net, &section, "Why?", None).unwrap();
+    net.override_field = Some(("excerpt", "Keep café whole"));
+    assert!(matches!(
+        pair.shorten_with(&mut net, review, "Keep"),
+        Err(Failure::Protocol)
+    ));
+    assert!(net.requests.iter().all(|r| r.0.ends_with("review")));
+    net.override_field = None;
+    for (status, error) in [
+        (401, Failure::Expired),
+        (403, Failure::Denied),
+        (409, Failure::Conflict),
+    ] {
+        net.status = 200;
+        let review = pair.review_with(&mut net, &section, "Why?", None).unwrap();
+        net.status = status;
+        let count = net.requests.len();
+        assert_eq!(pair.send_with(&mut net, review).err(), Some(error));
+        assert_eq!(net.requests.len(), count + 1);
+    }
+}

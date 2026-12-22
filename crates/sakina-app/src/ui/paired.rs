@@ -1,7 +1,9 @@
 //! The phone never imports the computer's data into its own workspace.
 //! Only explicit actions contact the private endpoint, always off the UI thread.
 use super::*;
-use sakina_phone::client::{self, Answer, Change, Connection, Failure, Snapshot};
+use sakina_phone::client::{
+    self, Answer, Change, CloudReview, Connection, Failure, Section, Snapshot,
+};
 use std::{
     sync::{Arc, mpsc},
     time::Duration,
@@ -14,6 +16,7 @@ enum Update {
     Paired(Arc<Connection>),
     Snapshot(Snapshot, bool),
     Answer(String, String, Answer),
+    Review(Box<CloudReview>),
 }
 
 pub(crate) struct Session {
@@ -22,6 +25,9 @@ pub(crate) struct Session {
     title: TextEdit,
     draft: Option<(String, Uuid)>,
     question: TextEdit,
+    review: Option<CloudReview>,
+    reviewing: bool,
+    excerpt: Option<TextEdit>,
     pair: Option<Arc<Connection>>,
     snapshot: Option<Snapshot>,
     answer: Option<(String, String, Answer)>,
@@ -36,6 +42,9 @@ impl Default for Session {
             title: TextEdit::default(),
             draft: None,
             question: TextEdit::default(),
+            review: None,
+            reviewing: false,
+            excerpt: None,
             pair: None,
             snapshot: None,
             answer: None,
@@ -62,7 +71,35 @@ impl Session {
         })
     }
 
+    pub(crate) fn dismiss_review(&mut self) {
+        self.review = None;
+        self.excerpt = None;
+        // Keep the receiver until the worker exits. A canceled review cannot
+        // overwrite a newer one on the computer or hide a revoked pairing.
+        self.reviewing = false;
+    }
+
+    fn current(&self, review: &CloudReview) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|data| review.valid_for(data, &self.question.text))
+    }
+
+    fn take_review(&mut self, id: Uuid) -> Outcome<CloudReview> {
+        if !self
+            .review
+            .as_ref()
+            .is_some_and(|r| r.id() == id && self.current(r))
+        {
+            self.dismiss_review();
+            return Err("This review changed or expired. Review again.".into());
+        }
+        self.review.take().ok_or_else(|| "Review again.".into())
+    }
+
     fn apply(&mut self, result: client::Result<Update>) {
+        let reviewing = self.reviewing;
+        self.dismiss_review();
         self.job = None;
         self.answer = None;
         self.error = None;
@@ -82,12 +119,27 @@ impl Session {
                     self.draft = None;
                 }
             }
+            Ok(Update::Review(review)) => {
+                if reviewing {
+                    if self.current(&review)
+                        && review.message()
+                            == sakina_assistant::reviewed_input(review.question(), review.excerpt())
+                    {
+                        self.review = Some(*review);
+                    } else {
+                        self.error = Some(Failure::Conflict);
+                    }
+                }
+            }
             Ok(Update::Answer(section, question, answer)) => {
                 self.answer = Some((section, question, answer))
             }
             Err(error) => {
                 if matches!(error, Failure::Expired | Failure::AlreadyPaired) {
                     *self = Session::default()
+                }
+                if error == Failure::Denied {
+                    self.question = TextEdit::default();
                 }
                 self.snapshot = None;
                 self.error = Some(error);
@@ -102,7 +154,7 @@ fn begin(
     tx: &mut Tx,
     task: impl FnOnce() -> client::Result<Update> + Send + 'static,
 ) -> Outcome {
-    if s.blocked || s.demo || s.paired.job.is_some() {
+    if s.page != Page::Settings || s.blocked || s.demo || s.paired.job.is_some() {
         return Err("A new request cannot start right now.".into());
     }
     let (send, recv) = mpsc::channel();
@@ -112,6 +164,7 @@ fn begin(
             let _ = send.send(task());
         })
         .map_err(message)?;
+    s.paired.dismiss_review();
     s.paired.job = Some(recv);
     s.paired.error = None;
     s.paired.answer = None;
@@ -186,7 +239,88 @@ fn ask(s: &mut State, tx: &mut Tx, section: &str) -> Outcome {
     })
 }
 
+fn prepare(s: &mut State, tx: &mut Tx, section: &Section) -> Outcome {
+    let p = &s.paired;
+    let pair = p.pair.clone().ok_or("Pair your computer again.")?;
+    if !section.reviewable()
+        || !p
+            .snapshot
+            .as_ref()
+            .is_some_and(|data| data.sections.contains(section))
+    {
+        return Err("Refresh the shared sources first.".into());
+    }
+    let question = p.question.text.trim().to_owned();
+    if question.is_empty() || question.len() > 800 {
+        return Err("Enter a question of up to 800 bytes.".into());
+    }
+    let section = section.clone();
+    begin(s, tx, move || {
+        pair.review(&section, &question)
+            .map(Box::new)
+            .map(Update::Review)
+    })?;
+    s.paired.reviewing = true;
+    Ok(())
+}
+
+fn revise(s: &mut State, tx: &mut Tx, id: Uuid) -> Outcome {
+    let p = &mut s.paired;
+    let pair = p.pair.clone().ok_or("Pair your computer again.")?;
+    let excerpt = p
+        .excerpt
+        .as_ref()
+        .ok_or("Choose a shorter excerpt.")?
+        .text
+        .clone();
+    if !p.review.as_ref().is_some_and(|r| r.can_shorten(&excerpt)) {
+        return Err("Keep one shorter, continuous part of the original excerpt.".into());
+    }
+    let review = p.take_review(id)?;
+    begin(s, tx, move || {
+        pair.shorten(review, &excerpt)
+            .map(Box::new)
+            .map(Update::Review)
+    })?;
+    s.paired.reviewing = true;
+    Ok(())
+}
+
+fn send(s: &mut State, tx: &mut Tx, id: Uuid) -> Outcome {
+    let p = &mut s.paired;
+    let pair = p.pair.clone().ok_or("Pair your computer again.")?;
+    if p.excerpt.is_some() {
+        return Err("Review your edited excerpt first.".into());
+    }
+    let review = p.take_review(id)?;
+    let section = review
+        .section()
+        .conversation_id
+        .clone()
+        .ok_or("Refresh this source.")?;
+    let question = review.question().to_owned();
+    begin(s, tx, move || {
+        pair.send_reviewed(review)
+            .map(|answer| Update::Answer(section, question, answer))
+    })
+}
+
+fn cancel(s: &mut State, _: &mut Tx) -> Outcome {
+    s.paired.dismiss_review();
+    Ok(())
+}
+
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if s.page != Page::Settings || s.blocked || s.demo {
+        s.paired.dismiss_review();
+    } else if let Some(review) = &s.paired.review {
+        if !s.paired.current(review) {
+            s.paired.dismiss_review();
+            s.paired.error = Some(Failure::Conflict);
+            return true;
+        }
+        tx.wake_after(review.remaining());
+    }
     let Some(job) = &s.paired.job else {
         return false;
     };
@@ -200,6 +334,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     };
     let connected = matches!(result, Ok(Update::Paired(_)));
     s.paired.apply(result);
+    if let Some(review) = &s.paired.review {
+        tx.wake_after(review.remaining());
+    }
     if connected && let Err(e) = update(s, tx, Change::Refresh) {
         s.notice = e;
     }
@@ -232,6 +369,61 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     let mut c = t.card().child(t.heading("Paired computer"));
     if let Some(error) = &p.error {
         c = c.child(t.body(message(error)))
+    }
+    if p.reviewing {
+        return c
+            .child(t.small("Preparing a review on your computer…"))
+            .child(t.action("paired-cancel", "Cancel", cancel));
+    }
+    if let Some(review) = &p.review {
+        let id = review.id();
+        c = c
+            .child(t.heading("Review before sending"))
+            .child(t.body(format!("Recipient · {}", review.recipient())))
+            .child(t.small(&review.section().title))
+            .child(t.action("paired-cancel", "Cancel", cancel));
+        if let Some(edit) = &p.excerpt {
+            return c
+                .child(t.body("Keep one shorter, continuous part of this excerpt."))
+                .child(
+                    text_input(edit, TextStyle::new(15., 450.))
+                        .key("paired-excerpt")
+                        .label("Shorter excerpt")
+                        .w_full()
+                        .h(150.)
+                        .px(10.)
+                        .py(10.)
+                        .radius(10.)
+                        .fill(t.bg)
+                        .color(t.ink)
+                        .return_inserts_newline(true)
+                        .on_edit(|s: &mut State| s.paired.excerpt.get_or_insert_default()),
+                )
+                .child(
+                    t.action("paired-revise", "Review updated message", move |s, tx| {
+                        revise(s, tx, id)
+                    }),
+                );
+        }
+        return c
+            .child(t.body(review.message()))
+            .child(
+                t.action("paired-shorten", "Share a shorter excerpt", move |s, _| {
+                    let p = &mut s.paired;
+                    let review = p
+                        .review
+                        .as_ref()
+                        .filter(|r| r.id() == id && p.current(r))
+                        .ok_or("Review again.")?;
+                    p.excerpt = Some(TextEdit::new(review.excerpt()));
+                    Ok(())
+                }),
+            )
+            .child(t.action(
+                "paired-send",
+                "Send this message to ChatGPT",
+                move |s, tx| send(s, tx, id),
+            ));
     }
     if p.job.is_some() {
         return c.child(t.small("Contacting the computer…"));
@@ -299,6 +491,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                 "Ask this source",
                 move |s, tx| ask(s, tx, &id),
             ));
+            if section.reviewable() {
+                let source = section.clone();
+                c=c.child(t.small("Your computer prepares a preview. Only Send shares the reviewed message with ChatGPT."))
+                    .child(t.action(format!("paired-review-{index}"),"Review for ChatGPT",move |s,tx|prepare(s,tx,&source)));
+            }
         }
     }
     c = c.child(t.heading("Computer tasks"));
@@ -337,6 +534,29 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_discards_excerpt_and_keeps_worker_to_observe_revocation() {
+        let (send, recv) = mpsc::channel();
+        let mut session = Session {
+            job: Some(recv),
+            reviewing: true,
+            question: TextEdit::new("Private question"),
+            excerpt: Some(TextEdit::new("Private text")),
+            ..Default::default()
+        };
+        session.dismiss_review();
+        assert!(!session.reviewing);
+        assert!(session.excerpt.is_none());
+        assert!(session.review.is_none());
+        assert!(session.take_review(Uuid::new_v4()).is_err());
+        send.send(Err(Failure::Denied)).ok().unwrap();
+        let result = session.job.as_ref().unwrap().try_recv().unwrap();
+        session.apply(result);
+        assert!(session.question.text.is_empty());
+        assert!(session.job.is_none());
+        assert_eq!(session.error, Some(Failure::Denied));
+    }
 
     #[test]
     fn code_stays_masked_and_expiry_drops_all_transient_inputs() {

@@ -2,7 +2,10 @@
 //! or placed in a request URL. All methods are blocking and run on a worker.
 use serde::Deserialize;
 use serde_json::json;
-use std::{io::Read, time::Duration};
+use std::{
+    io::Read,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 #[cfg(any(test, target_os = "ios"))]
@@ -20,7 +23,7 @@ pub enum Failure {
     Expired,
     #[error("The computer denied access. Check your account and sharing settings.")]
     Denied,
-    #[error("The request could not be completed. Refresh the computer’s tasks before retrying.")]
+    #[error("The request could not be completed. Refresh your computer’s data and review again.")]
     Conflict,
     #[error("Check the private link and Tailscale connection, then refresh.")]
     Connection,
@@ -43,7 +46,7 @@ pub struct Task {
     pub title: String,
     pub completed: bool,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq)]
 pub struct Section {
     pub title: String,
     pub source: String,
@@ -51,6 +54,76 @@ pub struct Section {
     pub example: bool,
     #[serde(rename = "conversationID")]
     pub conversation_id: Option<String>,
+    #[serde(rename = "allowsCloudReview")]
+    pub allows_cloud_review: Option<bool>,
+}
+impl Section {
+    pub fn reviewable(&self) -> bool {
+        !self.example
+            && self.allows_cloud_review == Some(true)
+            && self
+                .conversation_id
+                .as_ref()
+                .is_some_and(|id| (1..=80).contains(&id.len()))
+    }
+}
+
+#[derive(Deserialize)]
+struct Preview {
+    version: u32,
+    id: Uuid,
+    recipient: String,
+    question: String,
+    excerpt: String,
+    message: String,
+}
+
+/// One-use capability. It cannot be serialized, copied or reconstructed from a review ID.
+pub struct CloudReview {
+    preview: Preview,
+    section: Section,
+    started: Instant,
+    origin: String,
+    cookie: String,
+}
+impl CloudReview {
+    pub fn id(&self) -> Uuid {
+        self.preview.id
+    }
+    pub fn section(&self) -> &Section {
+        &self.section
+    }
+    pub fn question(&self) -> &str {
+        &self.preview.question
+    }
+    pub fn recipient(&self) -> &str {
+        &self.preview.recipient
+    }
+    pub fn excerpt(&self) -> &str {
+        &self.preview.excerpt
+    }
+    pub fn message(&self) -> &str {
+        &self.preview.message
+    }
+    pub fn remaining(&self) -> Duration {
+        Duration::from_secs(300).saturating_sub(self.started.elapsed())
+    }
+    pub fn valid_for(&self, snapshot: &Snapshot, question: &str) -> bool {
+        !self.remaining().is_zero()
+            && self.question() == question.trim()
+            && snapshot.sections.contains(&self.section)
+    }
+    pub fn can_shorten(&self, excerpt: &str) -> bool {
+        !excerpt.trim().is_empty()
+            && excerpt.len() < self.excerpt().len()
+            && self.excerpt().contains(excerpt)
+    }
+    fn check(&self, pair: &Connection) -> Result<()> {
+        if self.origin != pair.origin || self.cookie != pair.cookie || self.remaining().is_zero() {
+            return Err(Failure::Conflict);
+        }
+        Ok(())
+    }
 }
 #[derive(Deserialize)]
 pub struct Snapshot {
@@ -136,6 +209,91 @@ impl Connection {
     pub fn ask(&self, section: &str, question: &str) -> Result<Answer> {
         self.checked(self.question(&mut Https, section, question))
     }
+    pub fn review(&self, section: &Section, question: &str) -> Result<CloudReview> {
+        self.checked(self.review_with(&mut Https, section, question, None))
+    }
+    pub fn shorten(&self, review: CloudReview, excerpt: &str) -> Result<CloudReview> {
+        self.checked(self.shorten_with(&mut Https, review, excerpt))
+    }
+    pub fn send_reviewed(&self, review: CloudReview) -> Result<Answer> {
+        self.checked(self.send_with(&mut Https, review))
+    }
+    fn shorten_with(
+        &self,
+        transport: &mut impl Transport,
+        review: CloudReview,
+        excerpt: &str,
+    ) -> Result<CloudReview> {
+        review.check(self)?;
+        if !review.can_shorten(excerpt) {
+            return Err(Failure::Input);
+        }
+        self.review_with(
+            transport,
+            review.section(),
+            review.question(),
+            Some(excerpt),
+        )
+    }
+    fn review_with(
+        &self,
+        transport: &mut impl Transport,
+        section: &Section,
+        question: &str,
+        excerpt: Option<&str>,
+    ) -> Result<CloudReview> {
+        if !section.reviewable() {
+            return Err(Failure::Denied);
+        }
+        let question = question.trim();
+        if question.is_empty() || question.len() > 800 {
+            return Err(Failure::Input);
+        }
+        let mut body = json!({"conversationID":section.conversation_id,"question":question});
+        if let Some(text) = excerpt {
+            body["excerpt"] = json!(text)
+        }
+        let started = Instant::now();
+        let response = transport
+            .run(Request {
+                origin: &self.origin,
+                path: "/api/v1/cloud/review",
+                body: Some(body.to_string()),
+                cookie: Some(&self.cookie),
+            })?
+            .check(200)?;
+        let preview: Preview =
+            serde_json::from_slice(&response.body).map_err(|_| Failure::Protocol)?;
+        if preview.version != 1
+            || preview.id.is_nil()
+            || preview.question != question
+            || preview.recipient.trim().is_empty()
+            || preview.message.trim().is_empty()
+            || preview.excerpt.trim().is_empty()
+            || excerpt.is_some_and(|text| text != preview.excerpt)
+        {
+            return Err(Failure::Protocol);
+        }
+        Ok(CloudReview {
+            preview,
+            section: section.clone(),
+            started,
+            origin: self.origin.clone(),
+            cookie: self.cookie.clone(),
+        })
+    }
+    fn send_with(&self, transport: &mut impl Transport, review: CloudReview) -> Result<Answer> {
+        review.check(self)?;
+        let response = transport
+            .run(Request {
+                origin: &self.origin,
+                path: "/api/v1/cloud/send",
+                body: Some(json!({"reviewID":review.id()}).to_string()),
+                cookie: Some(&self.cookie),
+            })?
+            .check(200)?;
+        Answer::decode(&response.body)
+    }
     fn checked<T>(&self, result: Result<T>) -> Result<T> {
         #[cfg(target_os = "ios")]
         if matches!(&result, Err(Failure::Expired)) {
@@ -219,8 +377,12 @@ impl Connection {
                 cookie: Some(&self.cookie),
             })?
             .check(200)?;
-        let answer: Answer =
-            serde_json::from_slice(&response.body).map_err(|_| Failure::Protocol)?;
+        Answer::decode(&response.body)
+    }
+}
+impl Answer {
+    fn decode(body: &[u8]) -> Result<Self> {
+        let answer: Answer = serde_json::from_slice(body).map_err(|_| Failure::Protocol)?;
         if answer.version != 1 || answer.text.trim().is_empty() {
             return Err(Failure::Protocol);
         }
@@ -258,7 +420,11 @@ struct Https;
 impl Transport for Https {
     fn run(&mut self, req: Request<'_>) -> Result<Response> {
         let url = format!("{}{}", req.origin, req.path);
-        let timeout = if req.path == "/api/v1/ask" { 120 } else { 15 };
+        let timeout = if matches!(req.path, "/api/v1/ask" | "/api/v1/cloud/send") {
+            120
+        } else {
+            15
+        };
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .https_only(true)
             .proxy(None)
