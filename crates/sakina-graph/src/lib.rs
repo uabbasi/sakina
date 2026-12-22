@@ -182,3 +182,40 @@ fn key(from: &str, relation: &str, to: &str) -> (String, String, String) {
         (from.into(), relation.into(), to.into())
     }
 }
+
+/// Keep the generated history filename available in structured output.
+/// The owner sees the action and date when browsing the note list.
+impl Note {
+    pub fn location(&self) -> String {
+        if generated_history(&self.path) {
+            let action = self
+                .body
+                .lines()
+                .find(|l| l.starts_with("**"))
+                .unwrap_or_default();
+            let title = action
+                .split_once('T')
+                .map_or(action, |(left, _)| left)
+                .replace("**", "");
+            return format!("History · {title}");
+        }
+        self.path.clone()
+    }
+}
+fn generated_history(path: &str) -> bool {
+    area(path) == "history" && uuid::Uuid::parse_str(stem(path)).is_ok()
+}
+impl Connection {
+    pub fn source_label(&self) -> String {
+        self.source
+            .lines()
+            .map(|line| {
+                line.split(" · ")
+                    .filter(|s| !generated_history(s))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}

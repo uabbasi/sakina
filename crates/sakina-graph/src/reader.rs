@@ -185,7 +185,7 @@ impl Graph {
                         from: from.clone(),
                         relation: p.to_string(),
                         to: to.clone(),
-                        evidence: n.body.clone(),
+                        evidence: markdown::context(n),
                     });
                 } else {
                     graph.issues.push(Issue {

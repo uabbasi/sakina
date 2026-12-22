@@ -146,6 +146,15 @@ fn review_yes_preserves_prose_binds_identity_and_never_recreates_a_line() {
         .unwrap();
     assert!(edge.source.contains("History/"));
     assert!(edge.source.contains("Review/"));
+    assert!(edge.source_label().contains("Confirmed"));
+    assert!(!edge.source_label().contains("History/"));
+    let decision = graph
+        .notes
+        .iter()
+        .find(|n| n.name == "Connection decision")
+        .unwrap();
+    assert!(decision.location().starts_with("History · Confirmed on "));
+    assert!(!decision.location().contains(&decision.id));
     fs::write(&robin, before).unwrap();
     let rebuilt = Graph::open(root).unwrap();
     assert!(rebuilt.suggestions.is_empty());
@@ -405,4 +414,44 @@ fn preview_rejects_a_patch_that_would_exceed_the_note_size_limit() {
         to: "Nora".into(),
     };
     assert!(graph.preview(&add).is_err());
+}
+
+#[test]
+fn copy_only_markdown_to_another_folder_and_rebuild_after_manual_corrections() {
+    let original = tempdir().unwrap();
+    let restored = tempdir().unwrap();
+    let graph = example(original.path());
+    let kept = save(&graph, decide(&graph, Choice::Yes));
+    for note in &kept.notes {
+        let dest = restored.path().join(&note.path);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::copy(original.path().join(&note.path), dest).unwrap();
+    }
+    let rebuilt = Graph::open(restored.path()).unwrap();
+    assert_eq!(rebuilt.connections, kept.connections);
+    assert!(rebuilt.suggestions.is_empty() && rebuilt.issues.is_empty());
+    let day = restored.path().join("Days/2026-10-08.md");
+    fs::write(
+        &day,
+        fs::read_to_string(&day)
+            .unwrap()
+            .replace("68.4 kg", "69.0 kg"),
+    )
+    .unwrap();
+    let person = restored.path().join("People/Robin Park.md");
+    fs::write(
+        &person,
+        fs::read_to_string(&person)
+            .unwrap()
+            .replace("- Teaches [[Sam Rivera]]", ""),
+    )
+    .unwrap();
+    let corrected = Graph::open(restored.path()).unwrap();
+    assert_eq!(
+        corrected.lookup("2026-10-08").unwrap().readings[2].value,
+        "69.0 kg"
+    );
+    assert_eq!(corrected.connections.len(), 5);
+    assert!(corrected.suggestions.is_empty());
+    assert_eq!(Graph::open(original.path()).unwrap().connections.len(), 6);
 }

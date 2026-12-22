@@ -46,7 +46,7 @@ For a blank graph, use `sakina init --name "Alex"` in a separate empty folder. O
 
 | Command | Result |
 | --- | --- |
-| `sakina people` | Names, paths and IDs for people |
+| `sakina people` | Names and paths for people. Use `--json` for IDs. |
 | `sakina person "Sam Rivera"` | Authored text and relationships in both directions with source lines |
 | `sakina timeline` | Dated notes for the owner |
 | `sakina timeline "Sam Rivera"` | Dated references to Sam. A mention alone does not imply participation. |
@@ -56,7 +56,7 @@ For a blank graph, use `sakina init --name "Alex"` in a separate empty folder. O
 | `sakina suggestions` | Pending questions and supporting evidence |
 | `sakina check` | Counts and issues with file and line locations |
 
-Use a name, unique alias, relative note path or note ID. If a name is ambiguous, choose a path or ID from `sakina notes`. An ID based on a path can change after a rename. Reading a note never adds an ID.
+Use a name, unique alias, relative note path or note ID. If a name is ambiguous, choose a path or ID from `sakina --json notes`. An ID based on a path can change after a rename. Reading a note never adds an ID.
 
 ## Preview and save one change
 

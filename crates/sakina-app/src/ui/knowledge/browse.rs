@@ -157,7 +157,7 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
         let caption = if n.owner {
             format!("Me   ·   {}", n.path)
         } else {
-            n.path.clone()
+            n.location()
         };
         list = list.child(item(
             t,
@@ -205,7 +205,7 @@ pub(super) fn notebook(s: &Session, t: Theme, split: bool) -> El {
         None => t
             .card()
             .child(t.heading("Choose a note"))
-            .child(t.small("Check the folder for duplicate IDs if a note won’t open.")),
+            .child(t.small("Check for duplicate notes if a page won’t open.")),
     };
     if split {
         row()
@@ -222,7 +222,7 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
     let mut card = t
         .card()
         .child(t.heading(&note.name).wrap_anywhere())
-        .child(t.small(&note.path).wrap_anywhere());
+        .child(t.small(note.location()).wrap_anywhere());
     if !note.aliases.is_empty() {
         card = card.child(
             t.small(format!("Also known as {}", note.aliases.join(", ")))
@@ -285,7 +285,7 @@ fn connections(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
                 t,
                 format!("knowledge-connection-{i}"),
                 format!("{}   ·   {}", link.relation, other.name),
-                format!("Line {} in {}", link.line, link.source),
+                format!("Line {} in {}", link.line, link.source_label()),
                 &link.to,
             ));
         }

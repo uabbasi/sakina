@@ -36,7 +36,7 @@ pub fn summary(n: &Note) -> Value {
 }
 
 pub fn label(n: &Note) -> String {
-    format!("{}  ·  {}  ·  {}", n.name, n.path, n.id)
+    format!("{}  ·  {}", n.name, n.location())
 }
 
 pub fn proposal(g: &Graph, s: &Suggestion) -> Result<Value> {

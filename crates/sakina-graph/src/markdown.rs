@@ -338,3 +338,38 @@ pub(super) fn parse(path: &str, raw: &str, issues: &mut Vec<Issue>) -> (Note, Ve
     }));
     (note, info.links)
 }
+
+/// Show the supporting prose beside the question and the proposed change.
+/// The full, unchanged Markdown is always available in the review note.
+pub(super) fn context(note: &Note) -> String {
+    let mut text = String::new();
+    for line in note.body.lines() {
+        let line = line.trim();
+        if line.is_empty()
+            || line.strip_prefix("# ") == Some(&note.name)
+            || line.starts_with("- **Who** [[")
+            || line.starts_with("- **Possible connection** ")
+        {
+            continue;
+        }
+        let mut plain = String::new();
+        for event in Parser::new_ext(line, Options::ENABLE_WIKILINKS) {
+            match event {
+                Event::Text(s) | Event::Code(s) => plain.push_str(&s),
+                Event::SoftBreak | Event::HardBreak => plain.push(' '),
+                _ => {}
+            }
+        }
+        if !plain.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&plain);
+        }
+    }
+    if text.is_empty() {
+        "No further explanation in this note.".into()
+    } else {
+        text
+    }
+}

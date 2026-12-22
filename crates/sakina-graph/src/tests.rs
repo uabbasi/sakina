@@ -256,3 +256,24 @@ fn section_allows_subheadings_but_stops_at_a_peer() {
     assert_eq!(graph.connections.len(), 1);
     assert_eq!(graph.connections[0].relation, "Parent of");
 }
+
+#[test]
+fn review_context_keeps_reason_and_uncertainty_without_repeating_the_form() {
+    let graph = Graph::example();
+    let q = &graph.suggestions[0];
+    assert!(q.evidence.contains("Suggested by Sakina"));
+    assert!(q.evidence.contains("Robin works at Harbor School"));
+    assert!(q.evidence.contains("organizing the event"));
+    assert!(
+        !q.evidence.contains("**")
+            && !q.evidence.contains("[[")
+            && !q.evidence.contains(&q.question)
+    );
+    assert!(
+        graph
+            .lookup(&q.id)
+            .unwrap()
+            .body
+            .contains("**Possible connection**")
+    );
+}

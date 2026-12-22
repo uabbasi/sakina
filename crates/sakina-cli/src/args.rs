@@ -7,7 +7,7 @@ Usage
   sakina [--json] [--vault DIR | --example] COMMAND
 
 Read Markdown
-  people                    List people with their note IDs
+  people                    List people and their notes
   person NAME               Show a person and their connections
   timeline [NAME]           Show dated entries for a person (default Me)
   notes                     List all notes, including review and history
@@ -23,7 +23,7 @@ Preview a change
   review NOTE yes|no|later  Decide a suggestion or leave it open
   review NOTE edit PHRASE   Choose a different connection
 
-Use a note ID or relative path when names overlap. Supply --vault DIR
+Use a relative path or an ID from --json when names overlap. Supply --vault DIR
 or set SAKINA_VAULT. An explicit source takes precedence. The example
 is read-only. To save a preview, repeat the command with --confirm DIGEST.
 Use --json for machine-readable results on stdout and errors on stderr.

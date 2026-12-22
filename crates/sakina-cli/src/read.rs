@@ -40,7 +40,10 @@ pub fn run(g: &Graph, query: Query) -> Result<Output> {
                 }
                 lines.push(format!(
                     "  {} {}  ·  {}  ·  line {}",
-                    edge.relation, other.name, edge.source, edge.line
+                    edge.relation,
+                    other.name,
+                    edge.source_label(),
+                    edge.line
                 ));
                 let mut row = json!(edge);
                 row["target"] = summary(other);
@@ -135,7 +138,7 @@ pub fn run(g: &Graph, query: Query) -> Result<Output> {
                 let review = g.lookup(&item.id)?;
                 lines.push(format!(
                     "\n{}  ·  {}\n{}  →  {}  →  {}\n\n{}",
-                    review.path, item.id, from.name, item.relation, to.name, item.evidence
+                    item.question, review.path, from.name, item.relation, to.name, item.evidence
                 ));
                 suggestions.push(proposal(g, item)?)
             }
