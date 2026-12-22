@@ -23,6 +23,10 @@ internal object DaybookBridge {
 
     @Volatile var foreground = WeakReference<Activity>(null)
 
+    @JvmStatic fun nanoStart(prompt: String) = NanoRequests.start(prompt)
+    @JvmStatic fun nanoPoll(id: Long): String? = NanoRequests.poll(id)
+    @JvmStatic fun nanoFinish(id: Long) = NanoRequests.finish(id)
+
     @JvmStatic fun requestCalendar() = CalendarPermissionActivity.request(foreground.get())
     @JvmStatic fun calendarStatus() = CalendarPermissionActivity.status(foreground.get())
     @JvmStatic fun readCalendar(): String? {
