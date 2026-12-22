@@ -469,7 +469,7 @@ fn reviewed_contact_uses_only_selected_fields_and_never_merges_people() {
     let change = contact("Robin Park", Some("Harbor School"));
     let preview = g.preview(&change).unwrap();
     assert!(preview.summary.contains("Google Contacts"));
-    assert!(preview.summary.contains("Organizations/Harbor School.md"));
+    assert!(preview.summary.contains("Groups/Harbor School.md"));
     assert!(!dir.path().join("People/Robin Park.md").exists());
     assert!(
         g.apply(&contact("Robin Park", None), &preview.digest)
@@ -487,4 +487,34 @@ fn reviewed_contact_uses_only_selected_fields_and_never_merges_people() {
     assert_eq!(g.connections.len(), 2);
     let g = save(&g, contact("Another Person", None));
     assert_eq!(g.connections.len(), 2);
+}
+
+#[test]
+fn contact_can_reuse_one_unambiguous_group_in_either_folder() {
+    use sakina_graph::{Affiliation, ContactSource};
+    let dir = tempdir().unwrap();
+    let change = Change::AddContact {
+        name: "Taylor".into(),
+        source: ContactSource::Google,
+        affiliation: Some((Affiliation::WorksAt, "Harbor School".into())),
+    };
+    for folder in ["Organizations", "Groups"] {
+        fs::create_dir(dir.path().join(folder)).unwrap();
+        fs::write(
+            dir.path().join(folder).join("Harbor School.md"),
+            "# Harbor School",
+        )
+        .unwrap();
+        let g = Graph::open(dir.path()).unwrap();
+        if folder == "Organizations" {
+            assert!(
+                g.preview(&change)
+                    .unwrap()
+                    .summary
+                    .contains("Use Organizations/Harbor School.md")
+            );
+        } else {
+            assert!(g.preview(&change).is_err());
+        }
+    }
 }

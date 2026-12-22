@@ -98,14 +98,7 @@ impl Session {
         let graph = Graph::open(&folder.path).ok()?;
         folder.verify().ok()?;
         let notes = graph
-            .notes
-            .iter()
-            .filter(|n| {
-                let area = n.path.split('/').next().unwrap_or_default().to_lowercase();
-                !n.id.is_empty()
-                    && !matches!(area.as_str(), "review" | "history" | "conflicts")
-                    && !graph.issues.iter().any(|issue| issue.path == n.path)
-            })
+            .current_notes()
             .map(|n| sakina_planner::Note {
                 path: n.path.clone(),
                 body: n.body.clone(),

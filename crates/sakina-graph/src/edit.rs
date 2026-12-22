@@ -158,8 +158,13 @@ impl Graph {
             return Ok(plan);
         };
         let org = Self::plain_name(org)?;
-        let target = format!("Organizations/{org}.md");
         let mut graph = Self::parse(plan.files);
+        let organization = format!("Organizations/{org}.md");
+        let target = if graph.files.contains_key(&organization) {
+            organization
+        } else {
+            format!("Groups/{org}.md")
+        };
         // Only reuse a uniquely named, existing organization in the exact
         // location shown to the user. Never bind to a person or an alias.
         let existing = graph.files.contains_key(&target);

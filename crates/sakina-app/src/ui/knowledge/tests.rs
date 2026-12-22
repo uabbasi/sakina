@@ -286,6 +286,12 @@ fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
         "# Unverified\nprivateproposal",
     )
     .unwrap();
+    fs::create_dir(dir.path().join(" Review")).unwrap();
+    fs::write(
+        dir.path().join(" Review/Unconfirmed.md"),
+        "# Pending\nsecretproposal",
+    )
+    .unwrap();
     fs::create_dir(dir.path().join("History")).unwrap();
     fs::write(
         dir.path().join("History/Old.md"),
@@ -296,7 +302,16 @@ fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
     let hit = s.knowledge.search_for_chat("telescopes").unwrap();
     assert!(hit.contains("Workshop.md") && hit.contains("seven"));
     assert!(s.knowledge.search_for_chat("privateproposal").is_none());
+    assert!(s.knowledge.search_for_chat("secretproposal").is_none());
     assert!(s.knowledge.search_for_chat("privatehistory").is_none());
+    fs::write(
+        dir.path().join("History/Old.md"),
+        "# Connection decision\nBroken record",
+    )
+    .unwrap();
+    assert!(s.knowledge.search_for_chat("telescopes").is_none());
+    fs::write(dir.path().join("History/Old.md"), "# Outdated").unwrap();
+    assert!(s.knowledge.search_for_chat("telescopes").is_some());
     fs::write(dir.path().join("Workshop.md"), "no equipment").unwrap();
     assert!(s.knowledge.search_for_chat("telescopes").is_none());
     s.knowledge = Session::default();

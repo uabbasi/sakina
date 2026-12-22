@@ -222,7 +222,7 @@ pub(super) fn tools(s: &State, t: Theme, has_result: bool) -> El {
                     controls.child(
                         t.button("chat-graph", "Search my open knowledge graph", |s| {
                             let q = s.input.text.clone();
-                            read(s, Origin::Graph(q.clone()), &q)
+                            read(s, Origin::Graph(q.clone()), &q).map_err(|_| "No current match. Open your graph, check for issues or try another search.".into())
                         }),
                     );
             }
