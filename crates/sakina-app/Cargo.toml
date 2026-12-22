@@ -24,6 +24,7 @@ sakina-finance = { path = "../sakina-finance" }
 sakina-daybook = { path = "../sakina-daybook" }
 sakina-backup = { path = "../sakina-backup" }
 sakina-storage = { path = "../sakina-storage" }
+mailparse = "0.19"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
@@ -55,3 +56,6 @@ libc = "0.2"
 
 [target.'cfg(any(target_os="macos",target_os="linux"))'.dev-dependencies]
 sakina-service = { path = "../sakina-service" }
+
+[target.'cfg(target_os="linux")'.dev-dependencies]
+sakina-apple = {path="../sakina-apple"}
