@@ -52,6 +52,13 @@ fn change(
     Ok(())
 }
 
+fn step_view(step: &planner::Step) -> Value {
+    json!({
+        "task": step.task, "start": step.start, "end": step.end,
+        "reason": step.reason, "boundary": step.boundary.as_ref().map(reports::event)
+    })
+}
+
 pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
     let local = local_time(w)?;
     let day = local.date_naive().to_string();
@@ -118,6 +125,13 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
         .and_then(DateTime::from_timestamp_millis)
         .is_some_and(|dt| dt.with_timezone(&w.zone).date_naive() == local.date_naive())
         || local.num_seconds_from_midnight() as i32 / 60 >= rhythm.brief_minute;
+    let events: Vec<_> = events.iter().map(reports::event).collect();
+    let plan = json!({
+        "next": plan.next.as_ref().map(reports::event),
+        "due": plan.due, "ahead": plan.ahead,
+        "step": plan.step.as_ref().map(step_view),
+        "accepted": plan.accepted.iter().map(step_view).collect::<Vec<_>>()
+    });
     Ok(
         json!({"now":w.now,"zone":w.zone.name(),"day":day,"plan":plan,"events":events,"tasks":tasks,"covered":covered,
         "brief_ready":ready,"prepared_at":prepared,"prep":prep,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
