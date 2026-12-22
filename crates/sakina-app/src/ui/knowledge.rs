@@ -1,0 +1,332 @@
+//! A graph folder is an explicit, session-only choice. Never add it to Data,
+//! the notes vault, the assistant's sources, a backup or a phone grant.
+use super::*;
+use sakina_graph::{Change, Choice, Graph, Note, Preview as GraphPreview, RELATIONS};
+use std::{
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+use tempfile::TempDir;
+
+mod browse;
+mod edit;
+#[cfg(test)]
+mod tests;
+
+const SEPARATE: &str = "Choose a separate folder outside Sakina’s app data and Notes folder.";
+const GONE: &str = "The graph folder has moved or is unavailable. Choose it again.";
+
+// Check file identity too. Two paths may name the same folder on a
+// case-insensitive volume or through a symlink to a parent.
+fn identity(path: &Path) -> Outcome<(u64, u64)> {
+    let meta = fs::metadata(path).map_err(|_| GONE)?;
+    Ok((meta.dev(), meta.ino()))
+}
+fn separate(a: &Path, b: &Path) -> Outcome {
+    let a = a.canonicalize().map_err(|_| SEPARATE)?;
+    let b = b.canonicalize().map_err(|_| SEPARATE)?;
+    let a_id = identity(&a)?;
+    let b_id = identity(&b)?;
+    if a.starts_with(&b)
+        || b.starts_with(&a)
+        || a.ancestors().any(|p| identity(p).ok() == Some(b_id))
+        || b.ancestors().any(|p| identity(p).ok() == Some(a_id))
+    {
+        return Err(SEPARATE.into());
+    }
+    Ok(())
+}
+
+struct Folder {
+    path: PathBuf,
+    identity: (u64, u64),
+    example: Option<TempDir>,
+    #[cfg(target_os = "macos")]
+    _scope: Option<sakina_apple::bookmark::VaultScope>,
+}
+impl Folder {
+    fn verify(&self) -> Outcome {
+        if identity(&self.path)? != self.identity {
+            return Err(GONE.into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default, PartialEq, Eq, Copy, Clone)]
+enum Pane {
+    #[default]
+    Profile,
+    Note,
+    Mentions,
+    Timeline,
+    Review,
+    Issues,
+    Add,
+    Initialize,
+    Connect,
+    EditReview,
+}
+
+struct Draft {
+    change: Change,
+    preview: GraphPreview,
+}
+
+#[derive(Default)]
+pub(crate) struct Session {
+    folder: Option<Folder>,
+    graph: Graph,
+    all_notes: bool,
+    selected: Option<String>,
+    question: Option<String>,
+    pane: Pane,
+    search: TextEdit,
+    input: TextEdit,
+    draft: Option<Draft>,
+}
+
+impl Session {
+    pub(crate) fn check_notes(&self, notes: &Path) -> Outcome {
+        if let Some(folder) = &self.folder {
+            separate(&folder.path, notes)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn cancel_edit(&mut self) {
+        self.draft = None;
+        self.input = TextEdit::default();
+        self.pane = match self.pane {
+            Pane::EditReview => Pane::Review,
+            Pane::Add | Pane::Initialize | Pane::Connect => Pane::Profile,
+            other => other,
+        };
+    }
+    fn show(&mut self, pane: Pane) {
+        self.cancel_edit();
+        self.pane = pane;
+    }
+    fn select(&mut self, id: &str) -> Outcome {
+        let note = self.graph.lookup(id)?;
+        self.selected = Some(note.id.clone());
+        self.all_notes |= !note.person && !note.owner;
+        self.search = TextEdit::default();
+        self.show(Pane::Profile);
+        Ok(())
+    }
+    fn current(&self) -> Option<&Note> {
+        self.selected.as_deref().and_then(|id| {
+            self.graph
+                .notes
+                .iter()
+                .find(|n| !id.is_empty() && n.id == id)
+        })
+    }
+    fn replace(&mut self, graph: Graph) {
+        self.graph = graph;
+        if self.current().is_none() {
+            self.selected = self
+                .graph
+                .notes
+                .iter()
+                .find(|n| n.owner)
+                .or_else(|| self.graph.notes.iter().find(|n| n.person))
+                .or_else(|| self.graph.notes.iter().find(|n| !n.id.is_empty()))
+                .map(|n| n.id.clone());
+            self.all_notes = self.current().is_some_and(|n| !n.person && !n.owner);
+        }
+    }
+    fn attach(&mut self, folder: Folder, graph: Graph) {
+        *self = Self {
+            folder: Some(folder),
+            ..Self::default()
+        };
+        self.replace(graph);
+    }
+}
+
+fn separate_from_workspace(s: &State, path: &Path) -> Outcome {
+    separate(path, &s.root)?;
+    // Default Notes lives under root and may not have been created yet.
+    if let Some(vault) = &s.data.vault {
+        separate(path, vault)?;
+    }
+    Ok(())
+}
+
+fn open(s: &mut State, path: PathBuf) -> Outcome {
+    if s.demo
+        || s.scripted
+        || s.blocked
+        || s.page != Page::Knowledge
+        || s.knowledge.folder.is_some()
+    {
+        return Err("Open Knowledge graph outside the example to choose a folder.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let scope = sakina_apple::bookmark::prepare(&path)?;
+    #[cfg(target_os = "macos")]
+    let path = scope.path().to_owned();
+    separate_from_workspace(s, &path)?;
+    let folder = Folder {
+        identity: identity(&path)?,
+        path,
+        example: None,
+        #[cfg(target_os = "macos")]
+        _scope: Some(scope),
+    };
+    let graph = Graph::open(&folder.path)?;
+    folder.verify()?;
+    s.knowledge.attach(folder, graph);
+    Ok(())
+}
+
+fn example(s: &mut State) -> Outcome {
+    let temp = tempfile::tempdir().map_err(message)?;
+    let path = temp.path().to_path_buf();
+    let folder = Folder {
+        identity: identity(&path)?,
+        path,
+        example: Some(temp),
+        #[cfg(target_os = "macos")]
+        _scope: None,
+    };
+    let empty = Graph::open(&folder.path)?;
+    let init = Change::Init {
+        name: "Alex Rivera".into(),
+        sample: true,
+    };
+    let graph = empty.apply(&init, &empty.preview(&init)?.digest)?;
+    s.knowledge.attach(folder, graph);
+    Ok(())
+}
+
+pub(crate) fn scene(s: &mut State) {
+    s.example();
+    s.navigate(Page::Knowledge);
+    if let Err(err) = example(s) {
+        s.notice = err;
+    }
+}
+
+pub(crate) fn refresh(s: &mut State) {
+    let Some(folder) = &s.knowledge.folder else {
+        return;
+    };
+    let scan = || -> Outcome<Graph> {
+        folder.verify()?;
+        if folder.example.is_none() {
+            separate_from_workspace(s, &folder.path)?;
+        }
+        let graph = Graph::open(&folder.path)?;
+        folder.verify()?;
+        Ok(graph)
+    };
+    match scan() {
+        Ok(graph) => {
+            let session = &mut s.knowledge;
+            let changed_during_edit = matches!(session.pane, Pane::EditReview | Pane::Connect)
+                && (session.graph.notes != graph.notes
+                    || session.graph.suggestions != graph.suggestions);
+            let stale_preview = session.draft.as_ref().is_some_and(|draft| {
+                !graph
+                    .preview(&draft.change)
+                    .is_ok_and(|p| p.digest == draft.preview.digest)
+            });
+            if changed_during_edit || stale_preview {
+                session.cancel_edit();
+                s.notice = "The folder changed. Review the latest notes before saving.".into();
+            }
+            session.replace(graph);
+        }
+        Err(err) => {
+            s.knowledge = Session::default();
+            s.notice = err;
+        }
+    }
+}
+
+fn welcome(s: &State, t: Theme) -> El {
+    let mut page = col().w_full().gap(16.).child(title(t));
+    if !s.demo && !s.scripted {
+        page=page.child(t.card()
+            .child(t.heading("Open your Markdown notes"))
+            .child(t.body("Choose an empty folder to start, or open notes you already use in Obsidian. Sakina reads Markdown in this folder and its subfolders. You’ll preview each change before saving."))
+            .child(t.small("Choose a separate local folder. Anyone with folder access can read these notes and review decisions. A cloud provider may copy files in a synced folder. Keep health notes on this device."))
+            .child(t.action("knowledge-open","Choose folder", |_,tx| {
+                tx.open_folder(FileDialogOptions::default(), |s:&mut State, result,_| match result {
+                    Ok(Some(path)) => if let Err(err)=open(s,path) {s.notice=err;},
+                    Err(err) => s.notice=message(err),
+                    _=>{}
+                });
+                Ok(())
+            }))
+            .child(t.small("This session only. The graph stays separate from Notes, Ask Sakina and phone sharing.")));
+    }
+    page.child(t.card()
+        .child(t.heading("Explore a fictional family"))
+        .child(t.body("Follow Alex’s link to Sam, see who works at Harbor School and decide whether Robin teaches Sam. Closing the example discards your changes."))
+        .child(t.button("knowledge-example","Try the example",example)))
+}
+
+fn title(t: Theme) -> El {
+    labelled("Personal Knowledge Graph", 27., 620., t.ink)
+        .wrap()
+        .w_full()
+}
+
+pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
+    let session = &s.knowledge;
+    let Some(folder) = &session.folder else {
+        return welcome(s, t);
+    };
+    let label = if folder.example.is_some() {
+        "Fictional example   ·   Closing discards changes".to_string()
+    } else {
+        format!("Folder   ·   {}", folder.path.display())
+    };
+    let header = col()
+        .gap(5.)
+        .min_w(0.)
+        .grow(1.)
+        .child(title(t))
+        .child(t.small(label).wrap_anywhere());
+    let actions = row()
+        .gap(8.)
+        .child(t.button("knowledge-refresh", "Refresh", |s| {
+            refresh(s);
+            Ok(())
+        }))
+        .child(t.button("knowledge-close", "Close", |s| {
+            s.knowledge = Session::default();
+            Ok(())
+        }));
+    let header = if width >= 940. {
+        row().center_y()
+    } else {
+        col()
+    }
+    .gap(10.)
+    .w_full()
+    .child(header)
+    .child(actions);
+    let mut page = col().w_full().gap(15.).child(header);
+    if let Some(draft) = &session.draft {
+        return page.child(edit::confirm(t, draft));
+    }
+    if matches!(
+        session.pane,
+        Pane::Initialize | Pane::Add | Pane::Connect | Pane::EditReview
+    ) {
+        return page.child(edit::editor(session, t));
+    }
+    page = page.child(browse::tabs(session, t));
+    if session.pane == Pane::Issues {
+        page.child(browse::issues(session, t))
+    } else if session.pane == Pane::Review {
+        page.child(edit::review(session, t))
+    } else {
+        page.child(browse::notebook(session, t, width >= 980.))
+    }
+}
