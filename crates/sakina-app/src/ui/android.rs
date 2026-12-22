@@ -8,6 +8,12 @@ use std::{
 };
 
 mod calendar;
+#[cfg(target_os = "android")]
+mod folder;
+#[cfg(target_os = "android")]
+pub(super) use folder::folder_settings;
+#[cfg(target_os = "android")]
+pub(crate) use folder::{PhoneFolder, poll_folder};
 mod nano;
 pub(crate) use calendar::Calendar;
 #[cfg(target_os = "android")]

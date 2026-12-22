@@ -14,6 +14,10 @@ In Settings, use **Allow notifications** to enable the timer and reminders. Last
 
 The launcher offers **Daybook** and **How’s your day?**. Start on the Daybook widget saves through the Rust journal, even when Rune is closed. A mood face opens a draft for review. The widget never receives journal notes or activities. On a fresh install enable mood tracking in Daybook first. The Android bridge reads only the default local Rune workspace. Boot, clock and time zone changes schedule fresh alarms.
 
+## Phone notes folder
+
+Choose a folder in Settings to grant read access through Android’s document picker. The app remembers the grant, reads Markdown into memory and keeps new notes and tasks in its private folder. **Refresh folder** re-reads documents and **Disconnect folder** stops reading and releases the grant acquired here. The browser skips hidden and private folders, tasks, and files over 256 KB. Scans stop at 500 files or folders or a 16 MiB reading budget. The count indicates skipped files or a limited scan. On-device Ask can use the selected folder. Its existing activity history is separate from this grant.
+
 ## Phone calendar
 
 In Settings, choose **Read today’s calendar** and authorize Android’s calendar permission. Today uses the visible calendars set to sync on the phone. The reader skips declined and canceled meetings. Free events leave time available. All-day events occupy the phone’s local day, including during daylight saving changes. A visible calendar with no events still confirms availability. A failed read or no visible calendar leaves phone availability unknown.
@@ -42,7 +46,7 @@ device shell am instrument -w "$app.test/androidx.test.runner.AndroidJUnitRunner
 device shell appwidget revokebind --package "$app" --user "$user_id"
 ```
 
-The build runs the host policy tests. Instrumentation exercises JNI against synthetic state, binds both widgets to a test launcher, inflates the supported layouts, checks goal delivery and tests timer-card dismissal. It also checks calendar permission loss, missing providers and DST behavior. Five Nano checks cover the JNI signatures, unavailable models, empty replies, provider errors and cancellation during status checks or generation. Expect thirteen passing instrumentation tests.
+The build runs the host policy tests. Instrumentation exercises JNI against synthetic state, binds both widgets to a test launcher, inflates the supported layouts, checks goal delivery and tests timer-card dismissal. It also checks calendar permission loss, missing providers and DST behavior. Five Nano checks cover the JNI signatures, unavailable models, empty replies, provider errors and cancellation during status checks or generation. Four synthetic document-tree tests cover excluded paths, revoked access, malformed documents and scan limits. Expect seventeen passing instrumentation tests.
 
 The sandbox APK links a synthetic calendar provider in place of Android’s content resolver. It omits ML Kit and answers explicit Nano requests with “Fictional answer from the sandbox.” To test the permission flow, launch the sandbox and select **Read today’s calendar**. Grant permission and verify that Today shows “Fictional workshop”. Revoke permission in Android settings and verify that the workshop disappears.
 
