@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/timer_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="vertical" android:background="@drawable/widget_background"
+    android:paddingHorizontal="8dp">
+    <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/daybook_widget" android:textColor="@color/still_ink" android:textSize="14sp" />
+    <Chronometer android:id="@+id/clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="@color/still_ink" android:textSize="23sp" android:visibility="gone" />
+    <TextView android:id="@+id/start" android:layout_width="match_parent" android:layout_height="40dp"
+        android:gravity="center" android:text="@string/start_fast" android:textStyle="bold"
+        android:textColor="@color/still_accent_text" android:textSize="16sp"/>
+    <ProgressBar android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="10dp"
+        style="?android:attr/progressBarStyleHorizontal" android:progressTint="@color/still_accent" android:visibility="gone" />
+    <TextView android:id="@+id/phase" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="@color/still_ink" android:textSize="14sp" android:visibility="gone" />
+    <LinearLayout android:id="@+id/mood_container" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

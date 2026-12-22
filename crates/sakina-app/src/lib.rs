@@ -1,0 +1,80 @@
+#[cfg(test)]
+mod tests;
+mod transfer;
+mod ui;
+mod workspace;
+use rune::{App, AppSpec};
+use transfer::*;
+use ui::view;
+use workspace::*;
+
+pub fn start() {
+    App::new(AppSpec {
+        poll: Some(|s: &mut State, clock, tx| {
+            #[cfg(target_os = "ios")]
+            {
+                let locked = s.lock_if_needed();
+                if s.awaiting_unlock {
+                    if sakina_apple::protected_data_available() {
+                        s.awaiting_unlock = false;
+                        if let Err(error) = s.reload() {
+                            s.notice = error;
+                        }
+                        return true;
+                    }
+                    tx.wake_after(std::time::Duration::from_millis(500));
+                    return locked;
+                }
+            }
+            let atlas = ui::finance::poll(s, tx);
+            if s.demo || s.blocked {
+                return atlas;
+            }
+            let current = chrono::Utc::now().timestamp_millis();
+            tx.wake_at_unix((current / 60000 + 1) * 60000);
+            let changed = atlas
+                | ui::backup::poll(s, tx)
+                | ui::sources::poll(s, tx)
+                | ui::assistant::poll(s, clock, tx);
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let changed =
+                changed | ui::google::poll(s, tx) | ui::phone::poll(s, tx) | ui::coach::poll(s, tx);
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            let changed = changed | ui::apple::poll(s, tx) | ui::timer::poll(s, tx);
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            let changed = changed | ui::paired::poll(s, tx);
+            #[cfg(target_os = "android")]
+            let changed = changed | ui::android::poll(s, tx) | ui::android::poll_folder(s, tx);
+            if current / 60000 != s.now / 60000 {
+                s.tick();
+                return true;
+            }
+            changed
+        }),
+        scenes: &[("example", State::example)],
+        ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
+    })
+    .on_focus(|s, focused, _| {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if !focused {
+            s.paired.dismiss_review();
+        }
+        if focused {
+            s.tick()
+        }
+    })
+    .on_open_url(|s, url, _| {
+        #[cfg(target_os = "android")]
+        ui::android::open(s, url);
+        #[cfg(any(target_os = "ios", target_os = "macos"))]
+        if url == "sakina-rune://daybook" && !s.demo && !s.blocked {
+            s.navigate(Page::Daybook);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
+        let _ = (s, url);
+    })
+    .run();
+}
+
+#[cfg(target_os = "android")]
+rune::android_main!(start);

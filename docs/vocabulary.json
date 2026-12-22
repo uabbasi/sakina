@@ -1,0 +1,3053 @@
+{
+  "kinds": [
+    {
+      "family": "agent",
+      "kind": "person",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "agent",
+      "kind": "organization",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "agent",
+      "kind": "software",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "agent",
+      "kind": "device",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "project",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "course",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "topic",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "place",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "activity_type",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "mood_type",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "context",
+      "kind": "scale",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "intention",
+      "kind": "goal",
+      "outgoing": [
+        {
+          "relation": "classified_by",
+          "targets": [
+            "activity_type"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "intention",
+      "kind": "task",
+      "outgoing": [
+        {
+          "relation": "supports",
+          "targets": [
+            "project",
+            "goal",
+            "assignment"
+          ]
+        },
+        {
+          "relation": "part_of",
+          "targets": [
+            "project"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "intention",
+      "kind": "assignment",
+      "outgoing": [
+        {
+          "relation": "part_of",
+          "targets": [
+            "course"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "intention",
+      "kind": "plan_block",
+      "outgoing": [
+        {
+          "relation": "schedules",
+          "targets": [
+            "task"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "intention",
+      "kind": "calendar_event",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "occurrence",
+      "kind": "meeting",
+      "outgoing": [
+        {
+          "relation": "realizes",
+          "targets": [
+            "calendar_event"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "occurrence",
+      "kind": "fast",
+      "outgoing": [
+        {
+          "relation": "supports",
+          "targets": [
+            "project",
+            "goal",
+            "assignment"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "occurrence",
+      "kind": "focus_session",
+      "outgoing": [
+        {
+          "relation": "supports",
+          "targets": [
+            "project",
+            "goal",
+            "assignment"
+          ]
+        },
+        {
+          "relation": "realizes",
+          "targets": [
+            "plan_block"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "occurrence",
+      "kind": "transaction",
+      "outgoing": [
+        {
+          "relation": "of_account",
+          "targets": [
+            "account"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "occurrence",
+      "kind": "import_run",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "observation",
+      "kind": "weight",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "observation",
+      "kind": "mood",
+      "outgoing": [
+        {
+          "relation": "part_of",
+          "targets": [
+            "journal_entry"
+          ]
+        },
+        {
+          "relation": "classified_by",
+          "targets": [
+            "mood_type"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "observation",
+      "kind": "scale_reading",
+      "outgoing": [
+        {
+          "relation": "part_of",
+          "targets": [
+            "journal_entry"
+          ]
+        },
+        {
+          "relation": "classified_by",
+          "targets": [
+            "scale"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "observation",
+      "kind": "balance",
+      "outgoing": [
+        {
+          "relation": "of_account",
+          "targets": [
+            "account"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "observation",
+      "kind": "position",
+      "outgoing": [
+        {
+          "relation": "of_account",
+          "targets": [
+            "account"
+          ]
+        },
+        {
+          "relation": "of_instrument",
+          "targets": [
+            "instrument"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "observation",
+      "kind": "price",
+      "outgoing": [
+        {
+          "relation": "of_instrument",
+          "targets": [
+            "instrument"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "resource",
+      "kind": "account",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "resource",
+      "kind": "instrument",
+      "outgoing": [
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "resource",
+      "kind": "lot",
+      "outgoing": [
+        {
+          "relation": "of_account",
+          "targets": [
+            "account"
+          ]
+        },
+        {
+          "relation": "of_instrument",
+          "targets": [
+            "instrument"
+          ]
+        },
+        {
+          "relation": "part_of",
+          "targets": [
+            "position"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "note",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "passage",
+      "outgoing": [
+        {
+          "relation": "part_of",
+          "targets": [
+            "note"
+          ]
+        },
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "journal_entry",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "classified_by",
+          "targets": [
+            "activity_type"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "message",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "statement",
+      "outgoing": [
+        {
+          "relation": "of_account",
+          "targets": [
+            "account"
+          ]
+        },
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "article",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "quote",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "content",
+      "kind": "source_record",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "assertion",
+      "kind": "suggestion",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "assertion",
+      "kind": "answer",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "family": "assertion",
+      "kind": "brief",
+      "outgoing": [
+        {
+          "relation": "about",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record"
+          ]
+        },
+        {
+          "relation": "generated_by",
+          "targets": [
+            "import_run"
+          ]
+        },
+        {
+          "relation": "derived_from",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device",
+            "project",
+            "course",
+            "topic",
+            "place",
+            "activity_type",
+            "mood_type",
+            "scale",
+            "goal",
+            "task",
+            "assignment",
+            "plan_block",
+            "calendar_event",
+            "meeting",
+            "fast",
+            "focus_session",
+            "transaction",
+            "import_run",
+            "weight",
+            "mood",
+            "scale_reading",
+            "balance",
+            "position",
+            "price",
+            "account",
+            "instrument",
+            "lot",
+            "note",
+            "passage",
+            "journal_entry",
+            "message",
+            "statement",
+            "article",
+            "quote",
+            "source_record",
+            "suggestion",
+            "answer",
+            "brief"
+          ]
+        },
+        {
+          "relation": "reported_by",
+          "targets": [
+            "person",
+            "organization",
+            "software",
+            "device"
+          ]
+        }
+      ]
+    }
+  ],
+  "schema": 1
+}

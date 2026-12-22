@@ -1,0 +1,158 @@
+// EventKit and FoundationModels have asynchronous callbacks. Keep Apple
+// objects here and return value records to Rust using the request ID.
+import Foundation
+import EventKit
+#if os(iOS)
+import UIKit
+
+@_cdecl("sakina_protected_data_available")
+public func protectedDataAvailable() -> Bool {
+    // No blocking dispatch from a worker and no access in app extensions
+    // or command-line hosts that do not own a UIApplication.
+    guard Thread.isMainThread, Bundle.main.bundleURL.pathExtension == "app" else { return false }
+    return MainActor.assumeIsolated {
+        UIApplication.shared.isProtectedDataAvailable
+    }
+}
+#endif
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+private struct Input: Decodable {
+    enum Kind: String, Decodable { case calendar, lists, reminders, answer, timer }
+    var kind: Kind
+    var list: String?
+    var instructions: String?
+    var prompt: String?
+    var timer: TimerProjection?
+}
+private struct Event: Encodable {
+    let id, title: String
+    let start, end: Int64
+    let allDay, busy: Bool
+}
+private struct Day: Encodable { let day: String; let events: [Event] }
+private struct ListInfo: Encodable { let id, name: String; let account: String? }
+private struct Reminder: Encodable {
+    let id, list, title: String
+    let due: Int64?
+    let allDay: Bool
+}
+
+private func milliseconds(_ date: Date) -> Int64 {
+    Int64((date.timeIntervalSince1970 * 1000).rounded())
+}
+
+private func reminder(_ item: EKReminder, list: String) -> Reminder? {
+    guard !item.isCompleted, item.calendar?.calendarIdentifier == list else { return nil }
+    let allDay = item.dueDateComponents?.hour == nil
+    let due = item.dueDateComponents.flatMap { components -> Int64? in
+        guard components.year != nil, components.month != nil, components.day != nil else { return nil }
+        var civil = components
+        civil.timeZone = allDay ? .current : components.timeZone ?? .current
+        return (components.calendar ?? Calendar(identifier: .gregorian)).date(from: civil).map(milliseconds)
+    }
+    let title = item.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return Reminder(id: item.calendarItemIdentifier, list: list, title: title.isEmpty ? "Untitled reminder" : title,
+                    due: due, allDay: due != nil && allDay)
+}
+
+@_cdecl("sakina_apple_allowed")
+public func allowed(_ events: Bool) -> Bool {
+    EKEventStore.authorizationStatus(for: events ? .event : .reminder) == .fullAccess
+}
+
+@MainActor
+private func read(_ input: Input) async throws -> Data? {
+    let encoder = JSONEncoder()
+    if input.kind == .timer, let timer = input.timer { return try await applyTimer(timer) }
+    if input.kind == .answer {
+        #if canImport(FoundationModels)
+        if #available(macOS 26, iOS 26, *), let instructions = input.instructions, let prompt = input.prompt,
+           SystemLanguageModel.default.availability == .available {
+            try Task.checkCancellation()
+            let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
+            let reply = try await session.respond(to: prompt)
+            return try encoder.encode(["answer": reply.content])
+        }
+        #endif
+        return nil
+    }
+
+    let store = EKEventStore()
+    if input.kind == .calendar {
+        if !allowed(true) {
+            guard try await store.requestFullAccessToEvents() else { return nil }
+        }
+        try Task.checkCancellation()
+        let calendar = Calendar.current
+        guard allowed(true), let day = calendar.dateInterval(of: .day, for: Date()) else { return nil }
+        let predicate = store.predicateForEvents(withStart: day.start, end: day.end, calendars: nil)
+        let events = store.events(matching: predicate).enumerated().compactMap { index, event -> Event? in
+            let declined = event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } == true
+            guard !declined, event.status != .canceled, let start = event.startDate, let end = event.endDate else { return nil }
+            let id = (event.eventIdentifier ?? String(index)) + "-" + String(start.timeIntervalSinceReferenceDate)
+            return Event(id: id, title: event.title ?? "Untitled event", start: milliseconds(start), end: milliseconds(end),
+                         allDay: event.isAllDay, busy: event.availability != .free)
+        }.sorted { $0.start < $1.start }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard allowed(true) else { return nil }
+        return try encoder.encode(["calendar": Day(day: formatter.string(from: day.start), events: events)])
+    }
+    if input.kind == .lists {
+        if !allowed(false) {
+            guard try await store.requestFullAccessToReminders() else { return nil }
+        }
+        try Task.checkCancellation()
+        guard allowed(false) else { return nil }
+        let lists = store.calendars(for: .reminder).map {
+            ListInfo(id: $0.calendarIdentifier, name: $0.title, account: $0.source?.title)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return try encoder.encode(["lists": lists])
+    }
+    guard allowed(false), let id = input.list, !id.isEmpty,
+          let selected = store.calendars(for: .reminder).first(where: { $0.calendarIdentifier == id }) else { return nil }
+    try Task.checkCancellation()
+    let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: [selected])
+    let rows: [Reminder]? = await withCheckedContinuation { continuation in
+        store.fetchReminders(matching: predicate) { items in
+            continuation.resume(returning: items?.compactMap { reminder($0, list: id) })
+        }
+    }
+    guard allowed(false), let rows, store.calendar(withIdentifier: id) != nil else { return nil }
+    return try encoder.encode(["reminders": rows])
+}
+
+public typealias Delivery = @convention(c) (UInt64, UnsafePointer<UInt8>?, Int) -> Void
+
+private func respond(_ id: UInt64, _ data: Data?, _ delivery: Delivery) {
+    let bytes = data ?? Data("{}".utf8)
+    bytes.withUnsafeBytes { delivery(id, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+}
+@MainActor private var jobs: [UInt64: Task<Void, Never>] = [:]
+
+@_cdecl("sakina_apple_start")
+public func start(_ id: UInt64, _ bytes: UnsafePointer<UInt8>, _ count: Int, _ delivery: @escaping Delivery) {
+    guard let input = try? JSONDecoder().decode(Input.self, from: Data(bytes: bytes, count: count)) else {
+        respond(id, nil, delivery)
+        return
+    }
+    DispatchQueue.main.async {
+        jobs[id] = Task { @MainActor in
+            defer { jobs[id] = nil }
+            guard !Task.isCancelled else { return }
+            let data = try? await read(input)
+            if !Task.isCancelled { respond(id, data, delivery) }
+        }
+    }
+}
+
+@_cdecl("sakina_apple_cancel")
+public func cancel(_ id: UInt64) {
+    DispatchQueue.main.async { jobs.removeValue(forKey: id)?.cancel() }
+}

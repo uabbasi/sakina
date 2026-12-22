@@ -1,0 +1,247 @@
+use super::*;
+use rune::{Env, Key, KeyEvent, Runtime};
+use tempfile::tempdir;
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.02);
+}
+#[test]
+fn phone_accepts_then_removes_a_suggestion_without_writing_personal_data() {
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.example();
+    let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 2.));
+    rt.set_safe_area([59., 0., 34., 0.]);
+    rt.frame(0.);
+    tap(&mut rt, "accept");
+    assert_eq!(rt.state.plan.accepted.len(), 1);
+    tap(&mut rt, "unsave-0");
+    tap(&mut rt, "dismiss");
+    assert!(rt.state.plan.accepted.is_empty());
+    assert!(!rt.state.data.choices.dismissed.is_empty());
+    let live = State::open(root.path()).unwrap();
+    assert!(live.data.choices.dismissed.is_empty());
+    assert!(live.tasks.is_empty());
+}
+#[test]
+fn typed_task_survives_relaunch_and_can_be_completed() {
+    let root = tempdir().unwrap();
+    let s = State::open(root.path()).unwrap();
+    let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(false, 1.));
+    rt.frame(0.);
+    tap(&mut rt, "nav-tasks");
+    tap(&mut rt, "input");
+    rt.key(KeyEvent::from(Key::Text("Bring handouts".into())));
+    rt.frame(0.02);
+    tap(&mut rt, "capture");
+    assert_eq!(rt.state.tasks[0].title, "Bring handouts");
+    tap(&mut rt, "toggle-0");
+    let saved = State::open(root.path()).unwrap();
+    assert!(saved.tasks[0].done);
+    assert!(saved.plan.step.is_none());
+}
+#[test]
+fn damaged_or_newer_workspace_cannot_be_overwritten() {
+    let dir = tempdir().unwrap();
+    for bytes in ["{", r#"{"version":55}"#] {
+        std::fs::write(dir.path().join("workspace.json"), bytes).unwrap();
+        assert!(State::open(dir.path()).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("workspace.json")).unwrap(),
+            bytes
+        );
+    }
+}
+#[test]
+fn stale_windows_must_reload_before_overwriting_a_journal() {
+    let dir = tempdir().unwrap();
+    let mut a = State::open(dir.path()).unwrap();
+    let mut b = State::open(dir.path()).unwrap();
+    a.update(|data, now| data.journal.start_fast(now)).unwrap();
+    assert!(
+        b.update(|data, now| data.journal.save_weight(70., now, now))
+            .is_err()
+    );
+    assert!(b.data.journal.weights.is_empty());
+    let live = State::open(dir.path()).unwrap();
+    assert!(live.data.journal.active_fast().is_some());
+}
+#[test]
+fn imports_are_reviewed_and_never_implicitly_applied() {
+    let dir = tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    s.preview(
+        FileKind::Journal,
+        include_bytes!("../../../Daybook/server/testdata/backup-v4.json"),
+    )
+    .unwrap();
+    assert!(s.data.journal.sessions.is_empty());
+    s.commit_import().unwrap();
+    assert!(
+        !State::open(dir.path())
+            .unwrap()
+            .data
+            .journal
+            .sessions
+            .is_empty()
+    );
+    assert!(s.preview(FileKind::Journal, b"[]").is_err());
+    assert!(s.commit_import().is_err());
+}
+#[test]
+fn task_import_cannot_replace_a_newer_capture() {
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    let file = b"- [ ] First <!-- sakina-task:8cd2bb0a-5287-46fa-b013-9208ed771e21 -->\n";
+    s.preview(FileKind::Tasks, file).unwrap();
+    s.input = rune::TextEdit::new("Second");
+    s.edit_task(None).unwrap();
+    assert!(s.commit_import().is_err());
+    assert_eq!(State::open(root.path()).unwrap().tasks[0].title, "Second");
+}
+#[test]
+fn phone_timer_can_start_and_restore_from_disk() {
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.navigate(Page::Daybook);
+    let mut rt = Runtime::new(s, view, (390., 844.), Env::new(false, 2.));
+    rt.frame(0.);
+    tap(&mut rt, "start-fast");
+    assert!(
+        State::open(root.path())
+            .unwrap()
+            .data
+            .journal
+            .active_fast()
+            .is_some()
+    );
+}
+#[test]
+fn portfolio_import_requires_confirmation_and_a_date() {
+    use sakina_finance::Kind;
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    let csv = b"Account,Symbol,Name,Value\nMain,XYZ,Example,120.05\n";
+    assert!(s.preview(FileKind::Finance(Kind::Positions), csv).is_err());
+    s.body = rune::TextEdit::new("2026-10-11");
+    s.preview(FileKind::Finance(Kind::Positions), csv).unwrap();
+    assert!(s.data.finance.positions.is_empty());
+    s.commit_import().unwrap();
+    let mut rt = Runtime::new(s, view, (1000., 800.), Env::new(true, 1.));
+    rt.state.navigate(Page::Finance);
+    rt.frame(0.);
+    assert!(rt.find("portfolio").is_some());
+    assert_eq!(rt.state.data.finance.positions[0].value.cents(), 12005);
+}
+#[test]
+fn all_phone_sections_are_reachable_without_gestures() {
+    let root = tempdir().unwrap();
+    let s = State::open(root.path()).unwrap();
+    let mut rt = Runtime::new(s, view, (375., 812.), Env::new(false, 2.));
+    rt.frame(0.);
+    for (key, page) in [
+        ("nav-notes", Page::Notes),
+        ("nav-ask", Page::Ask),
+        ("nav-daybook", Page::Daybook),
+        ("nav-finance", Page::Finance),
+        ("nav-sources", Page::Sources),
+        ("nav-settings", Page::Settings),
+        ("nav-today", Page::Today),
+    ] {
+        let (x, y) = rt.find(key).unwrap();
+        assert!(
+            (0.0..375.).contains(&x) && y < 812.,
+            "{key} is offscreen ({x},{y})"
+        );
+        tap(&mut rt, key);
+        assert_eq!(rt.state.page, page);
+    }
+}
+#[test]
+fn module_grants_survive_restart_without_exposing_examples_or_unknown_sources() {
+    use sakina_model::Kind;
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    let manifest = sakina_modules::Manifest::read(include_bytes!(
+        "../../../examples/modules/week-in-review.json"
+    ))
+    .unwrap();
+    s.modules
+        .as_mut()
+        .unwrap()
+        .install(manifest, &[Kind::Task, Kind::CalendarEvent])
+        .unwrap();
+    s.input = rune::TextEdit::new("Personal task");
+    s.edit_task(None).unwrap();
+    let mut reopened = State::open(root.path()).unwrap();
+    let index = ui::modules::project(&reopened).unwrap();
+    let counts = reopened.modules.as_ref().unwrap().render(&index);
+    assert_eq!(counts[0].count, Some(1));
+    assert_eq!(counts[1].count, None);
+    reopened.example();
+    assert!(reopened.modules.is_none());
+}
+#[test]
+fn broken_module_catalog_does_not_block_journal() {
+    let root = tempdir().unwrap();
+    std::fs::write(root.path().join("modules.json"), b"{").unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    assert!(s.modules.is_none());
+    s.update(|d, t| d.journal.start_fast(t)).unwrap();
+    assert_eq!(
+        std::fs::read(root.path().join("modules.json")).unwrap(),
+        b"{"
+    );
+}
+
+#[test]
+fn disabled_planner_sources_keep_records_out_of_today_without_erasing_them() {
+    let mut s = State::open(tempdir().unwrap().path()).unwrap();
+    s.example();
+    assert!(s.plan.next.is_some() && s.plan.step.is_some());
+    s.data.rhythm.tasks = false;
+    s.refresh().unwrap();
+    assert!(s.plan.step.is_none() && s.plan.due.is_empty());
+    assert!(s.plan.next.is_some());
+    s.data.rhythm.tasks = true;
+    s.data.rhythm.calendar = false;
+    s.refresh().unwrap();
+    assert!(s.plan.next.is_none() && s.plan.step.is_none());
+    assert!(!s.plan.due.is_empty());
+    s.data.rhythm.calendar = true;
+    s.data.rhythm.suggest = false;
+    s.refresh().unwrap();
+    assert!(s.plan.next.is_some() && s.plan.step.is_none());
+    assert_eq!(s.tasks.len(), 2);
+}
+
+#[test]
+#[cfg(all(feature = "sqlite", not(target_os = "ios")))]
+fn sqlite_example_reload_and_restart_never_fork_into_the_file_workspace() {
+    let temp = tempdir().unwrap();
+    let mut s = State::open_sqlite(temp.path()).unwrap();
+    s.update(|d, now| d.journal.start_fast(now)).unwrap();
+    s.example();
+    s.reload().unwrap();
+    assert!(s.data.journal.active_fast().is_some());
+    drop(s);
+    assert!(
+        State::open_sqlite(temp.path())
+            .unwrap()
+            .data
+            .journal
+            .active_fast()
+            .is_some()
+    );
+    assert!(
+        State::open(temp.path())
+            .unwrap()
+            .data
+            .journal
+            .active_fast()
+            .is_none()
+    );
+    assert!(!temp.path().join("SQLite/workspace.json").exists());
+}

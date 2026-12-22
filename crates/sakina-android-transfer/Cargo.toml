@@ -1,0 +1,13 @@
+[package]
+name = "sakina-android-transfer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+sakina-daybook = { path = "../sakina-daybook" }
+sakina-finance = { path = "../sakina-finance" }
+sakina-planner = { path = "../sakina-planner" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }

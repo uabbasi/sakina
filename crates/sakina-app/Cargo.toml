@@ -1,0 +1,53 @@
+[package]
+name = "sakina-app"
+version = "0.70.0-alpha.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+sakina-modules = { path = "../sakina-modules" }
+sakina-model = { path = "../sakina-model" }
+tempfile = "3"
+sakina-assistant = { path = "../sakina-assistant", features = ["https"] }
+sakina-android-transfer = { path = "../sakina-android-transfer" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db" }
+chrono = "0.4"
+chrono-tz = "0.10"
+iana-time-zone = "0.1"
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sakina-planner = { path = "../sakina-planner" }
+sakina-sources = { path = "../sakina-sources" }
+sakina-finance = { path = "../sakina-finance" }
+sakina-daybook = { path = "../sakina-daybook" }
+sakina-backup = { path = "../sakina-backup" }
+sakina-storage = { path = "../sakina-storage" }
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+
+[target.'cfg(any(target_os="macos",target_os="linux"))'.dependencies]
+sakina-phone = {path="../sakina-phone"}
+sakina-coach = {path="../sakina-coach"}
+sakina-google = {path="../sakina-google"}
+
+[target.'cfg(any(target_os="macos",target_os="ios"))'.dependencies]
+sakina-apple = {path="../sakina-apple"}
+sha2 = "0.10"
+
+[features]
+sqlite = ["sakina-storage/sqlite"]
+
+[target.'cfg(any(target_os="ios",target_os="android"))'.dependencies]
+sakina-phone = {path="../sakina-phone", features=["client"]}
+
+[target.'cfg(target_os="android")'.dependencies]
+jni = "0.21.1"
+
+[target.'cfg(unix)'.dependencies]
+cap-std = "4"
+cap-fs-ext = "4"
+libc = "0.2"

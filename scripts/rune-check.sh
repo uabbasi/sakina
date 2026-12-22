@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Reproducible, account-free validation. Only synthetic scenes and temporary stores.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --locked --all-features
+python3 -m unittest discover -s platforms/ios
+cargo run --quiet --locked -p sakina-model --example check_records -- examples/ontology/study.json
+cargo run --quiet --locked -p sakina-modules --example validate -- examples/modules/*.json
+cargo run --quiet --locked -p sakina-model --example vocabulary | diff -u docs/vocabulary.json -
+cargo run --quiet --locked -p sakina-modules --example schema | diff -u docs/module.schema.json -
+output="${CARGO_TARGET_DIR:-target}/rune-tests"
+mkdir -p "$output"
+cargo run --quiet --locked -p sakina-app -- --scene example --snap "$output/Today.png"
+test -s "$output/Today.png"

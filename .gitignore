@@ -35,3 +35,5 @@ local.properties
 /prototype/spec.md
 __pycache__/
 *.pyc
+
+/target/

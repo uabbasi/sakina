@@ -1,0 +1,11 @@
+[package]
+name = "sakina-modules"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+sakina-model = { path = "../sakina-model" }
+sakina-storage = { path = "../sakina-storage" }
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"

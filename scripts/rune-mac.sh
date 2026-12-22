@@ -1,0 +1,52 @@
+#!/bin/bash
+# Build an ad hoc preview with a distinct identity. No installed app is touched.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires an Apple silicon Mac with Xcode" >&2; exit 1; }
+export MACOSX_DEPLOYMENT_TARGET=14.0
+cargo build --locked -p sakina-app --bin sakina-app
+out="${CARGO_TARGET_DIR:-target}/mac"
+mkdir -p "$out"
+stage=$(mktemp -d "$out/build.XXXXXXXX")
+app="$stage/Sakina Rune.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$stage/Sakina.iconset"
+cp "${CARGO_TARGET_DIR:-target}/debug/sakina-app" "$app/Contents/MacOS/Sakina"
+for side in 16 32 128 256 512; do
+    for scale in 1 2; do
+        suffix=""
+        if [ "$scale" = 2 ]; then suffix="@2x"; fi
+        cp "Native/Assets.xcassets/AppIcon.appiconset/icon-$side@${scale}x.png" "$stage/Sakina.iconset/icon_${side}x${side}${suffix}.png"
+    done
+done
+iconutil -c icns "$stage/Sakina.iconset" -o "$app/Contents/Resources/Sakina.icns"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.sakina.workspace.rune</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>sakina-rune</string></array></dict></array>
+<key>CFBundleName</key><string>Sakina Rune</string>
+<key>CFBundleExecutable</key><string>Sakina</string>
+<key>CFBundleIconFile</key><string>Sakina.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.70</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan and meeting preparation.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Sakina uses the reminders you choose for your task list.</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+if [[ ${SAKINA_INCLUDE_MODELS:-1} = 1 ]]; then
+    SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" UNLOCALIZED_RESOURCES_FOLDER_PATH="Sakina Rune.app/Contents/Resources" ARCHS=arm64 bash scripts/embed-local-model.sh
+fi
+if [[ ${SAKINA_INCLUDE_SIGNAL:-1} = 1 ]]; then
+    SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="Sakina Rune.app/Contents" ARCHS=arm64 bash scripts/embed-signal.sh
+fi
+scripts/rune-widget.sh mac "$app"
+# Render before sandbox signing, since the build output is outside the app container.
+"${CARGO_TARGET_DIR:-target}/debug/sakina-app" --scene example --snap "$stage/Today.png"
+codesign --sign - --entitlements Native/Sakina.entitlements "$app"
+codesign --verify --deep --strict "$app"
+test -s "$stage/Today.png"
+echo "$app"

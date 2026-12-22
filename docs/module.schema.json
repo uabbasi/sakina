@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api": {
+      "const": 1
+    },
+    "cards": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "task",
+              "calendar_event",
+              "fast",
+              "weight",
+              "goal",
+              "journal_entry",
+              "assignment",
+              "balance"
+            ]
+          },
+          "label": {
+            "maxLength": 96,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "type": "array"
+    },
+    "id": {
+      "maxLength": 96,
+      "not": {
+        "pattern": "^org\\.sakina(\\.|$)"
+      },
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 96,
+      "minLength": 1,
+      "pattern": "\\S",
+      "type": "string"
+    },
+    "version": {
+      "maximum": 4294967295,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "api",
+    "id",
+    "version",
+    "title",
+    "cards"
+  ],
+  "title": "Sakina local module API 1",
+  "type": "object"
+}

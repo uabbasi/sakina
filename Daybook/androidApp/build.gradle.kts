@@ -8,16 +8,27 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// scripts/rune-android-upgrade.sh builds both debug APKs in separate output
+// directories. No rehearsal variant can sign or replace io.abbasi.daybook.
+val rehearsal = providers.gradleProperty("sakinaRehearsal").orNull
+if (rehearsal != null) {
+    require(rehearsal in listOf("legacy", "rune"))
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/rehearsal/$rehearsal"))
+    androidComponents.beforeVariants { variant ->
+        if (variant.buildType != "debug") variant.enable = false
+    }
+}
+
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
+    if (rehearsal == null && keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use(::load)
     }
 }
 
 // Household deployment settings belong in the builder's ignored local.properties.
 val localSettings = Properties().apply {
-    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load)
+    rootProject.file("local.properties").takeIf { rehearsal == null && it.isFile }?.inputStream()?.use(::load)
 }
 val ownerLogin = localSettings.getProperty("daybook.ownerLogin", "").trim()
 val backupOrigin = localSettings.getProperty("daybook.backupOrigin", "").trim()
@@ -40,7 +51,7 @@ android {
         applicationId = "io.abbasi.daybook"
         minSdk = 36
         targetSdk = 36
-        versionCode = 13
+        versionCode = if (rehearsal == "rune") 14 else 13
         versionName = "1.8.0"
         buildConfigField("String", "DAYBOOK_OWNER_LOGIN", "\"$ownerLogin\"")
         buildConfigField("String", "DAYBOOK_BACKUP_ORIGIN", "\"$backupOrigin\"")
@@ -49,7 +60,7 @@ android {
 
     signingConfigs {
         create("release") {
-            if (keystorePropertiesFile.exists()) {
+            if (rehearsal == null && keystorePropertiesFile.exists()) {
                 storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
                 storePassword = keystoreProperties["storePassword"] as String
                 keyAlias = keystoreProperties["keyAlias"] as String
@@ -89,6 +100,27 @@ android {
     // Room's MigrationTestHelper reads the exported schemas (3.json, 4.json) from the test APK's assets.
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../Sources/SakinaCore/Resources/Readings").path)
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+
+    if (rehearsal == "legacy") {
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/runeRehearsal/tests")
+    } else if (rehearsal == "rune") {
+        val stage = file(providers.gradleProperty("staging").get())
+        val host = file(providers.gradleProperty("runeHost").get())
+        val platform = rootProject.file("../platforms/android/src")
+        require(host.resolve("dev/rune/RuneActivity.kt").isFile && stage.resolve("jni").isDirectory)
+        sourceSets.getByName("debug") {
+            manifest.srcFile("src/runeRehearsal/AndroidManifest.xml")
+            kotlin.directories.add("src/runeRehearsal/kotlin")
+            kotlin.directories.add(host.path)
+            // The rehearsal host imports the legacy namespace's generated R class.
+            require(stage.resolve("rehearsal/kotlin/DaybookApplication.kt").isFile)
+            kotlin.directories.add(stage.resolve("rehearsal/kotlin").path)
+            kotlin.directories.add(platform.resolve("device/kotlin").path)
+            jniLibs.directories.add(stage.resolve("jni").path)
+            res.directories.add(platform.resolve("main/res").path)
+            res.directories.add(stage.resolve("res").path)
+        }
+    }
 
     // The golden tests pin en-US text ("8:00 PM", "72.3 kg", "Nov 1"), so they must not follow the machine's locale.
     testOptions {
