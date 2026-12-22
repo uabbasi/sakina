@@ -1,6 +1,6 @@
-# Make Today yours
+# Connecting your personal concierge
 
-**Phase 6 proposal for review.** Open the [interactive walkthrough](../../prototype/connections/index.html) in a browser. It runs offline, uses fictional records, and forgets changes on reload. It illustrates the proposed experience. Real accounts, file writes, permission prompts and background refresh are outside the walkthrough.
+**Phase 6 proposal for review.** Start with [your assistant and its four jobs](concierge.md). This companion proposal covers connecting sources for a specific request or for Today. Open the [connections walkthrough](../../prototype/connections/index.html) in a browser. It runs offline, uses fictional records, and forgets changes on reload. It illustrates the proposed experience. Real accounts, file writes, permission prompts and background refresh are outside the walkthrough.
 
 ## The first useful morning
 
@@ -32,11 +32,11 @@ Next time, the invitation can show **Robin Park · Harbor School** if Alex has a
 | [Trello setup](../../Native/Trello.swift) | Reuse private feed handling and refresh feedback. Give tasks a first-class provider choice. Show the limits of a dated feed before connecting. |
 | [Original planner](../../Native/RhythmLifecycle.swift#L53-L55) | Restore the requirement that every selected scheduling calendar is covered. The [Rune Apple view](../../crates/sakina-app/src/ui/apple.rs#L27-L59) currently accepts either a saved confirmation or an Apple day. One successful read can mask another missing source. |
 
-## First launch
+## When someone wants to connect a source
 
-1. **Make Today yours.** Offer Calendar, Contacts, To-dos, Mail and Notes. Explain each in one sentence. Also offer **Try a sample day** and **Open Today**. Keep the sample isolated and restore any setup in progress on exit.
+1. **Make Today yours.** Offer the most relevant source for the current request. The full list includes Calendar, Contacts, To-dos, Mail and Notes. Explain each in one sentence. Also offer **Try a sample day** and **Open Today**. Keep the sample isolated and restore any setup in progress on exit.
 2. **Choose one source.** Explain what the provider permits and the smaller set Sakina will actually use. Let the owner choose an account and a calendar, list, label, folder or selected cards. Show the account on the confirmation screen. Offer **Maybe later** on every path. Never require a Sakina login or an AI account.
-3. **Show the result immediately.** Go to Today with one useful item, or explain an empty result. Offer **Add another source** and **Change what I share**. After a failed read, distinguish a retry from signing in again. After a denial, offer the local alternative. Keep setup reachable in Settings. On a phone the result comes first, followed by controls.
+3. **Show the result immediately.** Return to the conversation or Today with one useful item, or explain an empty result. Offer **Add another source** and **Change what I share**. After a failed read, distinguish a retry from signing in again. After a denial, offer the local alternative. Keep setup reachable in Settings. On a phone the result comes first, followed by controls.
 4. **Ask to remember something when there is evidence.** Offer graph suggestions separately and leave them off by default. At the first save, offer a private local folder or an existing graph, preview the exact files and allow cancel. An empty graph can start with a name. An existing graph opens without rewriting any notes. Offer **Show this connection in Today** separately and let the owner turn it off from the saved note.
 5. **Keep Today useful without a calendar or a task list.** A local focus, a note, a person or the latest selected message is enough. Show unscheduled tasks when availability is unknown. Offer a direct way to review calendar coverage in Today, including on the web.
 
@@ -58,7 +58,7 @@ For the Google desktop client, show the selected permissions together before red
 
 ## How connections feed Today and the graph
 
-**One connection can have several independent uses.** Start with **Show in Today**. Offer **Suggest what to remember** separately. A review controls the exact local copy. Using a saved detail in Today, Ask Sakina, a paired phone or an external model requires the corresponding grant. A source can never grant itself access through imported text.
+**One connection can have several independent uses.** Start with **Show in Today**. Offer **Suggest what to remember** separately. A review controls the exact local copy. Using a saved detail in Today, Chat, a paired phone or an external model requires the corresponding grant. A source can never grant itself access through imported text.
 
 | What Alex sees | Where it lives | What disconnect does |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ For the Google desktop client, show the selected permissions together before red
 | “Does Robin work at Harbor School?” with the contact field and evidence date | Private review queue, outside the graph by default | Withdraw the pending question. Invalidate any open preview. |
 | “Works at Harbor School” after Alex saves the change | Visible Markdown and a readable decision in History | Keep the owner's copy and explain that the original can no longer be checked. Offer a separate review to remove local copies. |
 
-The [existing graph rules](design.md#4-how-knowledge-grows-without-quietly-changing-its-meaning) still apply. A contact card, a person, a shared address and a mention are distinct. Link a source identity only after the owner confirms a match or creates a person. Multiple plausible matches get **Choose a person**, **Someone new** and **Skip**. Do not silently merge on names, domains or email addresses. Never infer attendance, a family role, medical care or ownership from correspondence. A model is unnecessary for the first release.
+The [existing graph rules](design.md#4-how-knowledge-grows-without-quietly-changing-its-meaning) still apply. A contact card, a person, a shared address and a mention are distinct. Link a source identity only after the owner confirms a match or creates a person. Multiple plausible matches get **Choose a person**, **Someone new** and **Skip**. Do not silently merge on names, domains or email addresses. Never infer attendance, a family role, medical care or ownership from correspondence. Source matching and reviewing suggestions must work without a model.
 
 Show **From Contacts**, **Suggested by Sakina** and **Confirmed by you** as distinct, compatible labels. Preserve the source even if the owner corrects the wording. **No** suppresses the same proposed fact across refreshes. **Later** leaves it unresolved. Recheck source revisions, grants, person IDs and the Markdown preview before commit. Group new people, missing organization notes, relationship lines and decision records in one recoverable edit. The [current editor](../../crates/sakina-graph/src/edit.rs) needs that new operation. Preserve manual corrections in Obsidian. Never recreate a deleted line from a cache or a source refresh.
 
@@ -80,7 +80,9 @@ Build on the [trusted adapter rules](../modules.md#contribute-a-trusted-source-a
 - **Today** takes independent inputs. Remove the [hard requirements on Tasks and Sources](../../crates/sakina-modules/src/features.rs#L19-L24). A session granted Today alone can never fetch these inputs. Check access before computing matches, snippets, counts, highlights or notifications. If a calendar appears both through Apple and Google, prefer one path for that calendar. Ask about uncertain overlaps. Never deduplicate solely by title and time. Show known events when only part of the day is available. Require fresh coverage of every selected scheduling calendar plus the owner's confirmation for the current local day before proposing a time.
 - **Tasks** exposes read, create, complete and reopen independently. Reuse the planner's source and ID pair. For Trello bind the card to the account and durable card ID. Track board, list and assignee as current scope so moving a card does not create a second task. Default to cards assigned to the owner, include undated cards and let the owner choose lists. The [legacy feed route](../../crates/sakina-app/src/ui/sources.rs#L700-L729) remains a clearly labeled **Dated cards only** option. Offer **Open in Trello** and **Save a local copy** explicitly. A copy cites its source, has a distinct identity and can be completed independently. Never treat list moves, archiving, or due-date completion as interchangeable. Add remote writes only after defining and reviewing each operation.
 
-## Suggested build order and release checks
+## Connection milestones and release checks
+
+Build these alongside the [conversation capabilities](concierge.md#four-jobs-in-the-first-experience). Keep local search, questions, creation and comparison available independently of the connector rollout.
 
 1. Restore welcome, sample isolation, revisit, source status and optional tasks. Test fresh setup, denial, restart, an empty list, no providers and switching to no tasks without losing existing records. Today works on a phone with no desktop.
 2. Ship one complete Mac path from Apple Calendar and a selected Apple contact to Today and a proposed connection. Repeat with Google Calendar and Google Contacts, then test mixed providers. Test a mirrored calendar, a moved recurring event, a partial read, two people named Robin, a shared address and a revoked grant during review. Prove that disconnect removes live context and a rebuild from Markdown retains the approved line.
