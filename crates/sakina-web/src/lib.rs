@@ -9,7 +9,7 @@ use std::{
     net::{Ipv4Addr, TcpListener},
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
@@ -60,6 +60,10 @@ fn start(service: Service, port: u16, json_mode: bool) -> Result<()> {
         service,
         streams: AtomicUsize::new(0),
     });
+    let stopping = Arc::new(AtomicBool::new(false));
+    let shutdown = stopping.clone();
+    ctrlc::set_handler(move || shutdown.store(true, Ordering::Release))
+        .map_err(|e| format!("Cannot listen for shutdown. {e}"))?;
     let url = format!("http://{}/#token={}", host.address, host.token);
     if json_mode {
         println!("{}", json!({"url":url,"version":1}));
@@ -72,8 +76,12 @@ fn start(service: Service, port: u16, json_mode: bool) -> Result<()> {
     thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
-                for req in server.incoming_requests() {
-                    host.handle(req)
+                while !stopping.load(Ordering::Acquire) {
+                    match server.recv_timeout(Duration::from_millis(200)) {
+                        Ok(Some(req)) => host.handle(req),
+                        Ok(None) => continue,
+                        Err(_) => break,
+                    }
                 }
             });
         }
@@ -145,10 +153,12 @@ impl Host {
                 self.streams.fetch_sub(1, Ordering::AcqRel);
                 return error(r, 429, "Too many tabs. Close an unused tab.");
             }
-            let host = self.clone();
+            let host = Arc::downgrade(self);
             thread::spawn(move || {
-                let _ = host.events(r);
-                host.streams.fetch_sub(1, Ordering::AcqRel);
+                let _ = Self::events(&host, r);
+                if let Some(host) = host.upgrade() {
+                    host.streams.fetch_sub(1, Ordering::AcqRel);
+                }
             });
             return;
         }
@@ -187,7 +197,7 @@ impl Host {
         }
     }
 
-    fn events(&self, r: Request) -> std::io::Result<()> {
+    fn events(host: &std::sync::Weak<Self>, r: Request) -> std::io::Result<()> {
         let mut w = r.into_writer();
         write!(
             w,
@@ -195,10 +205,10 @@ impl Host {
         )?;
         let mut previous = String::new();
         loop {
-            let rev = self
-                .service
-                .revision()
-                .unwrap_or_else(|_| "unavailable".into());
+            let Some(rev) = host.upgrade().map(|h| h.service.revision()) else {
+                return Ok(());
+            };
+            let rev = rev.unwrap_or_else(|_| "unavailable".into());
             let data = if previous == rev {
                 ": keepalive\n\n".into()
             } else {

@@ -142,3 +142,48 @@ fn native_documents_keep_unrelated_settings_and_grants() {
     assert_eq!(data["private_field"], "do-not-share");
     assert_eq!(data["vault"], "/outside");
 }
+
+#[test]
+fn a_database_is_never_shadowed_by_an_empty_file_workspace() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let rev = s.revision().unwrap();
+    fs::write(root.path().join("sakina.sqlite3"), b"reserved").unwrap();
+    assert!(Service::open(root.path(), None, true).is_err());
+    assert!(
+        s.call("daybook.weight", json!({"kg":63}), Some(&rev))
+            .is_err()
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn unavailable_notes_do_not_prevent_disabling_the_plugin_or_using_daybook() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    fs::write(root.path().join("Notes"), "unrelated").unwrap();
+    assert!(s.call("notes", json!({}), None).is_err());
+    change(&s, "plugin.set", json!({"id":"notes","enabled":false}));
+    assert!(s.call("ask", json!({"query":"anything"}), None).is_err());
+    change(&s, "daybook.weight", json!({"kg":65.5}));
+    assert_eq!(
+        fs::read_to_string(root.path().join("Notes")).unwrap(),
+        "unrelated"
+    );
+}
+
+#[test]
+fn restricted_notifications_track_visible_changes_only() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let t = Service::open(root.path(), None, false)
+        .unwrap()
+        .restrict(&["tasks"])
+        .unwrap();
+    let initial = t.revision().unwrap();
+    change(&s, "daybook.weight", json!({"kg":65.5}));
+    change(&s, "notes.create", json!({"title":"Trip","body":"map"}));
+    assert_eq!(t.revision().unwrap(), initial);
+    change(&s, "tasks.add", json!({"title":"Visit museum"}));
+    assert_ne!(t.revision().unwrap(), initial);
+}

@@ -16,7 +16,14 @@ pub(super) fn now() -> i64 {
 impl Service {
     /// A disposable workspace with the same planning exercise as the native app.
     pub fn example(read_only: bool) -> Result<Self> {
-        let temp = tempfile::tempdir().map_err(io)?;
+        let mut tmp = tempfile::Builder::new();
+        tmp.prefix("sakina-example-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            tmp.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let temp = tmp.tempdir().map_err(io)?;
         let root = temp.path().join("Workspace");
         let graph = temp.path().join("Graph");
         std::fs::create_dir(&root).map_err(io)?;

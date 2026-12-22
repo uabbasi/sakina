@@ -11,7 +11,7 @@ fn edge(c: &Connection) -> Value {
     item["source_label"] = json!(c.source_label());
     item
 }
-fn overview(g: &Graph) -> Value {
+pub(super) fn overview(g: &Graph) -> Value {
     let suggestions: Vec<_> = g
         .suggestions
         .iter()
@@ -42,7 +42,8 @@ pub(super) fn run(g: &Graph, method: &str, p: Value) -> Result<Value> {
                 return Ok(json!(g.preview(&change)?));
             }
             let digest = p["digest"].as_str().ok_or("Preview the change first.")?;
-            Ok(overview(&g.apply(&change, digest)?))
+            g.apply(&change, digest)?;
+            Ok(Value::Null)
         }
         _ => Err(DENIED.into()),
     }

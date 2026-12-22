@@ -44,6 +44,8 @@ struct Snapshot {
     features: Features,
     graph: Option<Result<Graph>>,
     external: bool,
+    tasks_error: Option<String>,
+    notes_error: Option<String>,
     revision: String,
 }
 
@@ -91,6 +93,16 @@ impl Location {
         Ok(())
     }
 }
+fn check_backend(root: &Path) -> Result<()> {
+    match root.join("sakina.sqlite3").symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io(e)),
+        Ok(_) => {
+            Err("Open SQLite workspaces in the native app. Choose a file workspace here.".into())
+        }
+    }
+}
+
 fn io(e: std::io::Error) -> String {
     e.to_string()
 }
@@ -102,6 +114,7 @@ fn hash_field(h: &mut Sha256, bytes: &[u8]) {
 impl Service {
     pub fn open(root: &Path, graph: Option<&Path>, read_only: bool) -> Result<Self> {
         let root = Location::new(root)?;
+        check_backend(&root.path)?;
         let graph = graph.map(Location::new).transpose()?;
         if let Some(g) = &graph
             && (g.path.starts_with(&root.path) || root.path.starts_with(&g.path))
@@ -143,6 +156,7 @@ impl Service {
 
     fn snapshot(&self) -> Result<Snapshot> {
         self.root.check()?;
+        check_backend(&self.root.path)?;
         let features = Features::load(&self.folder)?;
         let enabled = |id: &str| self.enabled(&features, id);
         let original = self.folder.read(FILE).map_err(io)?;
@@ -167,27 +181,43 @@ impl Service {
             .any(|k| !data[*k].is_null());
         let mut tasks = None;
         let mut notes = vec![];
+        let mut tasks_error = None;
+        let mut notes_error = None;
         if !external && (enabled("tasks") || enabled("notes")) {
             match self.folder.child("Notes", false) {
                 Ok(vault) => {
                     if enabled("tasks") {
-                        tasks = vault.read(TASKS).map_err(io)?;
+                        match vault.read(TASKS) {
+                            Ok(bytes) => tasks = bytes,
+                            Err(e) => tasks_error = Some(io(e)),
+                        }
                     }
                     if enabled("notes") {
-                        notes = vault
-                            .notes()
-                            .map_err(io)?
-                            .into_iter()
-                            .map(|n| sakina_planner::Note {
-                                path: n.path,
-                                body: n.body,
-                                modified: n.modified,
-                            })
-                            .collect();
+                        match vault.notes() {
+                            Err(e) => notes_error = Some(io(e)),
+                            Ok(rows) => {
+                                notes = rows
+                                    .into_iter()
+                                    .map(|n| sakina_planner::Note {
+                                        path: n.path,
+                                        body: n.body,
+                                        modified: n.modified,
+                                    })
+                                    .collect()
+                            }
+                        }
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => return Err(io(e)),
+                Err(e) => {
+                    let msg = io(e);
+                    if enabled("tasks") {
+                        tasks_error = Some(msg.clone());
+                    }
+                    if enabled("notes") {
+                        notes_error = Some(msg);
+                    }
+                }
             }
         }
         let graph = self
@@ -216,6 +246,14 @@ impl Service {
                 .to_string()
                 .as_bytes(),
         );
+        hash_field(&mut digest, zone.name().as_bytes());
+        if enabled("tasks") || enabled("notes") {
+            digest.update([
+                external as u8,
+                tasks_error.is_some() as u8,
+                notes_error.is_some() as u8,
+            ]);
+        }
         if self.allow.is_none() {
             hash_field(&mut digest, features.revision());
             hash_field(&mut digest, original.as_deref().unwrap_or_default());
@@ -223,7 +261,13 @@ impl Service {
             for p in PLUGINS.iter().filter(|p| enabled(p.id)) {
                 hash_field(&mut digest, p.id.as_bytes());
                 let keys: &[&str] = match p.id {
-                    "today" => &["rhythm", "covered_day", "choices", "prepared_at"],
+                    "today" => &[
+                        "rhythm",
+                        "covered_day",
+                        "choices",
+                        "prepared_at",
+                        "hidden_prep",
+                    ],
                     "sources" => &["events", "sources"],
                     "daybook" => &["journal"],
                     "finance" => &["finance"],
@@ -264,6 +308,8 @@ impl Service {
             features,
             graph,
             external,
+            tasks_error,
+            notes_error,
             revision: format!("{:x}", digest.finalize()),
         })
     }
@@ -283,7 +329,46 @@ impl Service {
                 v
             })
             .collect();
-        json!({"version":1,"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
+        json!({"version":1,"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
+    }
+
+    fn check_access(&self, s: &Snapshot, plugin: &str) -> Result<()> {
+        if !plugin.is_empty() && !self.enabled(&s.features, plugin) {
+            return Err(DENIED.into());
+        }
+        if s.external && matches!(plugin, "notes" | "tasks" | "today" | "ask") {
+            return Err(EXTERNAL.into());
+        }
+        if matches!(plugin, "tasks" | "today")
+            && let Some(e) = &s.tasks_error
+        {
+            return Err(format!("Cannot open the task list. {e}"));
+        }
+        if matches!(plugin, "notes" | "ask")
+            && let Some(e) = &s.notes_error
+        {
+            return Err(format!("Cannot open notes. {e}"));
+        }
+        Ok(())
+    }
+
+    // A second client may write or revoke access between the commit and
+    // reload. Always return data and its revision from the same snapshot.
+    fn refreshed_view(&self, plugin: &str) -> Result<Value> {
+        let mut s = self.snapshot()?;
+        self.check_access(&s, plugin)?;
+        let data = match plugin {
+            "" => self.settings(&s),
+            "knowledge" => knowledge::overview(
+                s.graph
+                    .as_ref()
+                    .ok_or(DENIED)?
+                    .as_ref()
+                    .map_err(Clone::clone)?,
+            ),
+            _ => domain::run(&mut s.work, plugin, &json!({}))?,
+        };
+        Ok(json!({"data":data, "revision":s.revision}))
     }
 
     pub fn call(&self, method: &str, params: Value, revision: Option<&str>) -> Result<Value> {
@@ -298,18 +383,16 @@ impl Service {
                 .map(|(p, write)| (p.id, write))
                 .ok_or(DENIED)?,
         };
+        if !plugin.is_empty() && !self.authorized(plugin) {
+            return Err(DENIED.into());
+        }
         if write && self.read_only {
             return Err("This session is read-only.".into());
         }
         let mut s = self.snapshot()?;
-        if !plugin.is_empty() && !self.enabled(&s.features, plugin) {
-            return Err(DENIED.into());
-        }
+        self.check_access(&s, plugin)?;
         if write && revision != Some(&s.revision) {
             return Err(STALE.into());
-        }
-        if s.external && matches!(plugin, "notes" | "tasks" | "today" | "ask") {
-            return Err(EXTERNAL.into());
         }
         let data = if method == "settings" {
             self.settings(&s)
@@ -323,8 +406,7 @@ impl Service {
             let edit: Toggle = serde_json::from_value(params)
                 .map_err(|_| "Choose a plugin and whether to enable it.")?;
             s.features.set(&self.folder, &edit.id, edit.enabled)?;
-            s = self.snapshot()?;
-            self.settings(&s)
+            Value::Null
         } else if plugin == "knowledge" {
             let graph = s
                 .graph
@@ -332,14 +414,10 @@ impl Service {
                 .ok_or("Choose a separate graph folder with --vault.")?
                 .as_ref()
                 .map_err(Clone::clone)?;
-            let out = knowledge::run(graph, method, params)?;
-            if write {
-                s = self.snapshot()?;
-            }
-            out
+            knowledge::run(graph, method, params)?
         } else {
             let old = s.work.tasks.clone();
-            let mut out = domain::run(&mut s.work, method, &params)?;
+            let out = domain::run(&mut s.work, method, &params)?;
             if write {
                 self.root.check()?;
                 if self.folder.read(FILE).map_err(io)? != s.original
@@ -377,13 +455,14 @@ impl Service {
                     }
                     _ => return Err(DENIED.into()),
                 }
-                s = self.snapshot()?;
-                if plugin == "notes" {
-                    out = json!(s.work.notes);
-                }
             }
             out
         };
+        if write {
+            return self.refreshed_view(plugin).map_err(|e| {
+                format!("Changes saved. Refresh failed. Reload before retrying. {e}")
+            });
+        }
         Ok(json!({"data":data,"revision":s.revision}))
     }
 }
