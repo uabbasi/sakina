@@ -226,7 +226,11 @@ impl State {
             },
         );
     }
-    fn export_data(&self, kind: FileKind) -> Outcome<(String, Vec<u8>)> {
+    fn export_data(&mut self, kind: FileKind) -> Outcome<(String, Vec<u8>)> {
+        if matches!(kind, FileKind::Tasks) {
+            // The vault may have changed or become unavailable since the last tick.
+            self.fresh_tasks()?;
+        }
         Ok(match kind {
             FileKind::Daylio => return Err("Use Daybook JSON for export.".into()),
             FileKind::Journal => (
@@ -243,7 +247,7 @@ impl State {
             ),
         })
     }
-    pub fn export(&self, tx: &mut Tx, kind: FileKind) -> Outcome {
+    pub fn export(&mut self, tx: &mut Tx, kind: FileKind) -> Outcome {
         let (name, bytes) = self.export_data(kind)?;
         tx.pick_save_file(
             FileDialogOptions {
@@ -341,6 +345,26 @@ mod tests {
                 .iter()
                 .any(|m| m.uid == j.mood.entries[0].mood_uid && m.name == "Calm")
         );
+    }
+
+    #[test]
+    fn task_export_checks_the_vault_even_before_a_tick() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.input.text = "First draft".into();
+        s.edit_task(None).unwrap();
+        let file = s.vault().join(sakina_storage::TASKS);
+        let original = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, original.replace("First draft", "Final draft")).unwrap();
+        let (_, bytes) = s.export_data(FileKind::Tasks).unwrap();
+        assert!(String::from_utf8(bytes).unwrap().contains("Final draft"));
+        std::fs::write(&file, [0xff]).unwrap();
+        assert!(s.export_data(FileKind::Tasks).is_err());
+        assert!(s.tasks_unavailable);
+        assert!(s.export_data(FileKind::Tasks).is_err());
+        std::fs::write(&file, original).unwrap();
+        assert!(s.export_data(FileKind::Tasks).is_ok());
+        assert!(!s.tasks_unavailable);
     }
 
     #[test]
