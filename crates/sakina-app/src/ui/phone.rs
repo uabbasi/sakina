@@ -17,6 +17,7 @@ pub(crate) struct Session {
     grants: HashMap<Uuid, Grant>,
     summaries: HashMap<Uuid, Vec<Summary>>,
     review: Option<(Uuid, Summary)>,
+    reflection_picker: Option<Uuid>,
     #[cfg(target_os = "macos")]
     setup: Option<String>,
 }
@@ -32,6 +33,7 @@ impl Session {
     }
     pub(crate) fn cancel_review(&mut self) {
         self.review = None;
+        self.reflection_picker = None;
     }
 }
 // A grant covers the displayed lines only. A source refresh cannot
@@ -41,6 +43,7 @@ struct Summary {
     vault: PathBuf,
     topic: Topic,
     lines: Vec<String>,
+    reflection: Option<(Uuid, coach::memory::Revision)>,
 }
 impl Summary {
     fn read(s: &State, topic: Topic) -> Option<Self> {
@@ -60,10 +63,39 @@ impl Summary {
             vault: s.vault(),
             topic,
             lines,
+            reflection: None,
         })
     }
+    fn reflections(s: &State, topic: Topic) -> Outcome<Self> {
+        let (revision, lines) = coach::memory::recent(s, topic)?;
+        Ok(Self {
+            vault: s.vault(),
+            topic,
+            lines,
+            reflection: Some((Uuid::new_v4(), revision)),
+        })
+    }
+    fn label(&self) -> String {
+        if self.reflection.is_some() {
+            format!("{} reflections", self.topic.name())
+        } else {
+            self.topic.name().to_owned()
+        }
+    }
     fn valid(&self, s: &State) -> bool {
+        if let Some((_, revision)) = &self.reflection {
+            return self.vault == s.vault()
+                && coach::memory::recent(s, self.topic)
+                    .is_ok_and(|(current, lines)| &current == revision && lines == self.lines);
+        }
         Self::read(s, self.topic).as_ref() == Some(self)
+    }
+    fn section(&self) -> serde_json::Value {
+        if let Some((id, _)) = &self.reflection {
+            json!({"title":self.label(),"source":"Reviewed coach reflections","example":false,"lines":self.lines,"conversationID":id,"allowsCloudReview":false})
+        } else {
+            json!({"title":self.label(),"source":"Reviewed summary","example":false,"lines":self.lines})
+        }
     }
 }
 fn sections(s: &State, device: Uuid) -> Vec<serde_json::Value> {
@@ -73,9 +105,10 @@ fn sections(s: &State, device: Uuid) -> Vec<serde_json::Value> {
     if rows.is_empty() || s.storage.read("workspace.json").ok().as_ref() != Some(&s.raw) {
         return vec![];
     }
-    rows.iter().filter(|copy| copy.valid(s)).map(|copy|
-        json!({"title":copy.topic.name(),"source":"Reviewed summary","example":false,"lines":copy.lines})
-    ).collect()
+    rows.iter()
+        .filter(|copy| copy.valid(s))
+        .map(Summary::section)
+        .collect()
 }
 struct Grant {
     cloud: Option<cloud::Permit>,
@@ -116,6 +149,32 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         question,
     } = command
     {
+        // A reflection scope never falls through to note search or to a provider.
+        if let Some(copy) = s
+            .phone
+            .summaries
+            .get(&device)
+            .into_iter()
+            .flatten()
+            .find(|copy| {
+                copy.reflection
+                    .as_ref()
+                    .is_some_and(|(id, _)| id.to_string() == conversation_id)
+            })
+        {
+            if !copy.valid(s) {
+                return Reply::denied();
+            }
+            let text = if sakina_coach::memory::requested(&question) {
+                copy.lines.join("\n")
+            } else {
+                "Ask “What do you remember?” to read the reflections shared with this phone."
+                    .to_owned()
+            };
+            return Reply::json(
+                &json!({"version":1,"text":text,"credit":"Reviewed coach reflections","sources":[copy.label()]}),
+            );
+        }
         if grant.as_deref() != Some(conversation_id.as_str()) {
             return Reply::denied();
         }
@@ -264,37 +323,62 @@ fn setup(s: &State, t: Theme, mut card: El) -> El {
     card
 }
 
+const TOPICS: [Topic; 5] = [
+    Topic::Day,
+    Topic::News,
+    Topic::Finance,
+    Topic::Inbox,
+    Topic::Health,
+];
+
+fn stop_summary(s: &mut State, id: Uuid, topic: Topic, reflections: bool) -> Outcome {
+    if let Some(host) = &mut s.phone.server {
+        host.disconnect_clients();
+    }
+    if let Some(items) = s.phone.summaries.get_mut(&id) {
+        items.retain(|c| c.topic != topic || c.reflection.is_some() != reflections);
+    }
+    Ok(())
+}
+
+fn confirm(s: &mut State, id: Uuid, displayed: &Summary, connected: bool) -> Outcome {
+    let (selected, copy) = s.phone.review.take().ok_or("Review the summary again.")?;
+    if !connected
+        || selected != id
+        || s.page != Page::Settings
+        || &copy != displayed
+        || !copy.valid(s)
+    {
+        return Err("The source or phone changed. Review again.".into());
+    }
+    let items = s.phone.summaries.entry(id).or_default();
+    items.retain(|c| c.topic != copy.topic || c.reflection.is_some() != copy.reflection.is_some());
+    items.push(copy);
+    Ok(())
+}
+
 fn summary_controls(s: &State, t: Theme, mut card: El, id: Uuid) -> El {
     if let Some((device, copy)) = &s.phone.review
         && *device == id
     {
-        card = card.child(t.heading(format!("Review · {}", copy.topic.name())));
+        card = card.child(t.heading(format!("Review · {}", copy.label())));
+        let displayed = copy.clone();
         for line in &copy.lines {
             card = card.child(t.body(line));
         }
         return card.child(t.small("Only these lines will be shared with this device until they change or sharing stops."))
             .child(t.button(format!("summary-confirm-{id}"),"Share these lines", move |s| {
-                let (selected,copy)=s.phone.review.take().ok_or("Review the summary again.")?;
-                if selected!=id || !copy.valid(s) || !s.phone.server.as_ref().is_some_and(|host|host.gate().devices().iter().any(|d|d.id==id)) {
-                    return Err("The source or phone changed. Review again.".into());
-                }
-                s.phone.summaries.entry(id).or_default().push(copy);
-                Ok(())
+                let connected=s.phone.server.as_ref().is_some_and(|host|host.gate().devices().iter().any(|d|d.id==id));
+                confirm(s,id,&displayed,connected)
             }))
             .child(t.button(format!("summary-cancel-{id}"),"Cancel",|s|{s.phone.review=None;Ok(())}));
     }
-    for topic in [
-        Topic::Day,
-        Topic::News,
-        Topic::Finance,
-        Topic::Inbox,
-        Topic::Health,
-    ] {
-        let active = s
-            .phone
-            .summaries
-            .get(&id)
-            .is_some_and(|items| items.iter().any(|c| c.topic == topic));
+    for topic in TOPICS {
+        let active = s.phone.summaries.get(&id).is_some_and(|items| {
+            items
+                .iter()
+                .any(|c| c.topic == topic && c.reflection.is_none())
+        });
         if !active && Summary::read(s, topic).is_none() {
             continue;
         }
@@ -304,16 +388,54 @@ fn summary_controls(s: &State, t: Theme, mut card: El, id: Uuid) -> El {
             format!("{action} · {}", topic.name()),
             move |s| {
                 if active {
-                    if let Some(host) = &mut s.phone.server {
-                        host.disconnect_clients();
-                    }
-                    if let Some(items) = s.phone.summaries.get_mut(&id) {
-                        items.retain(|c| c.topic != topic);
-                    }
+                    return stop_summary(s, id, topic, false);
                 } else {
                     let copy = Summary::read(s, topic).ok_or("Source unavailable.")?;
                     s.phone.review = Some((id, copy));
                 }
+                Ok(())
+            },
+        ));
+    }
+    let picking = s.phone.reflection_picker == Some(id);
+    card = card.child(t.button(
+        format!("reflections-{id}"),
+        if picking {
+            "Close reflections"
+        } else {
+            "Review saved reflections…"
+        },
+        move |s| {
+            s.phone.reflection_picker = (!picking).then_some(id);
+            Ok(())
+        },
+    ));
+    if picking {
+        card=card.child(t.small("Choose one conversation to review its six most recent lines. A separate grant shares those exact lines with this phone."));
+    }
+    for topic in TOPICS {
+        let active = s.phone.summaries.get(&id).is_some_and(|items| {
+            items
+                .iter()
+                .any(|c| c.topic == topic && c.reflection.is_some())
+        });
+        if !active && !picking {
+            continue;
+        }
+        let action = if active { "Stop sharing" } else { "Review" };
+        card = card.child(t.button(
+            format!("reflection-{id}-{topic:?}"),
+            format!("{action} · {} reflections", topic.name()),
+            move |s| {
+                if active {
+                    return stop_summary(s, id, topic, true);
+                }
+                if s.phone.reflection_picker != Some(id) || s.page != Page::Settings {
+                    return Err("Choose the phone again.".into());
+                }
+                let copy = Summary::reflections(s, topic)?;
+                s.phone.reflection_picker = None;
+                s.phone.review = Some((id, copy));
                 Ok(())
             },
         ));
@@ -374,7 +496,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                     }
                     s.phone.grants.remove(&id);
                     s.phone.summaries.remove(&id);
-                    s.phone.review = None;
+                    s.phone.cancel_review();
                     Ok(())
                 }));
             if allowed {
@@ -519,5 +641,85 @@ mod tests {
         denied(&mut state, &mut Browser::new());
         state.data.vault = Some(dir.path().join("different"));
         denied(&mut state, &mut browser);
+    }
+    #[test]
+    fn reflection_access_requires_its_own_grant_and_never_extends_to_new_lines() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Settings);
+        let mut phone = Browser::new();
+        let id = phone.gate.devices()[0].id;
+        let path = s.vault().join("Sakina Coach - finance.md");
+        std::fs::write(
+            &path,
+            "# Sakina Coach - finance\n\nOlder hidden\nA\nB\nC\nD\nE\nRecent secret",
+        )
+        .unwrap();
+        s.data.finance = crate::ui::finance::example();
+        let ordinary = Summary::read(&s, Topic::Finance).unwrap();
+        s.phone.summaries.insert(id, vec![ordinary]);
+        let grant = Grant::new(&s);
+        let query =
+            json!({"conversationID":grant.conversation,"question":"Recent secret"}).to_string();
+        s.phone.grants.insert(id, grant);
+        assert!(
+            !phone
+                .call(&mut s, "/api/v1/ask", &query)
+                .contains("Recent secret")
+        );
+        let copy = Summary::reflections(&s, Topic::Finance).unwrap();
+        let scope = copy.reflection.as_ref().unwrap().0;
+        let ask = json!({"conversationID":scope,"question":"What do you remember?"}).to_string();
+        let today = |s: &mut State, b: &mut Browser| b.call(s, "/api/v1/today", "");
+        s.phone.review = Some((id, copy.clone()));
+        assert!(!today(&mut s, &mut phone).contains("Recent secret"));
+        assert!(
+            phone
+                .call(&mut s, "/api/v1/ask", &ask)
+                .starts_with("HTTP/1.1 403")
+        );
+        assert!(confirm(&mut s, Uuid::new_v4(), &copy, true).is_err());
+        s.phone.review = Some((id, copy.clone()));
+        confirm(&mut s, id, &copy, true).unwrap();
+        let reply = today(&mut s, &mut phone);
+        assert!(reply.contains("Recent secret") && !reply.contains("Older hidden"));
+        assert!(reply.contains("Reviewed summary") && reply.contains("Reviewed coach reflections"));
+        assert!(!today(&mut s, &mut Browser::new()).contains("Recent secret"));
+        assert!(
+            phone
+                .call(&mut s, "/api/v1/ask", &ask)
+                .contains("Recent secret")
+        );
+        assert!(
+            Browser::new()
+                .call(&mut s, "/api/v1/ask", &ask)
+                .starts_with("HTTP/1.1 403")
+        );
+        stop_summary(&mut s, id, Topic::Finance, false).unwrap();
+        s.phone.grants.remove(&id);
+        let remaining = today(&mut s, &mut phone);
+        assert!(remaining.contains("Recent secret") && !remaining.contains("Reviewed summary"));
+        assert!(remaining.contains("\"allowsCloudReview\":false"));
+        stop_summary(&mut s, id, Topic::Finance, true).unwrap();
+        assert!(!today(&mut s, &mut phone).contains("Recent secret"));
+        assert!(
+            phone
+                .call(&mut s, "/api/v1/ask", &ask)
+                .starts_with("HTTP/1.1 403")
+        );
+        s.phone.review = Some((id, copy.clone()));
+        confirm(&mut s, id, &copy, true).unwrap();
+        std::fs::write(&path, "Unreviewed").unwrap();
+        let changed = today(&mut s, &mut phone);
+        assert!(!changed.contains("Unreviewed") && !changed.contains("Recent secret"));
+        assert!(
+            phone
+                .call(&mut s, "/api/v1/ask", &ask)
+                .starts_with("HTTP/1.1 403")
+        );
+        s.phone.review = Some((id, copy.clone()));
+        assert!(confirm(&mut s, id, &copy, true).is_err());
+        std::fs::rename(&path, root.path().join("moved.md")).unwrap();
+        assert!(!today(&mut s, &mut phone).contains("Reviewed coach reflections"));
     }
 }

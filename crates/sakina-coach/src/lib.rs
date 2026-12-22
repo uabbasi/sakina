@@ -5,3 +5,5 @@ mod messenger;
 pub use messenger::*;
 mod signal;
 pub use signal::available as signal_available;
+
+pub mod memory;
