@@ -55,6 +55,10 @@ pub fn start() {
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })
     .on_focus(|s, focused, _| {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if !focused {
+            s.paired.dismiss_review();
+        }
         if focused {
             s.tick()
         }

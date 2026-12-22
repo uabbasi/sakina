@@ -835,6 +835,8 @@ impl State {
         Ok(())
     }
     pub fn navigate(&mut self, page: Page) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.paired.dismiss_review();
         self.assistant = Default::default();
         self.backup.leave_settings();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
