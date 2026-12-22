@@ -175,6 +175,11 @@ fn start(s: &State, t: Theme, compact: bool) -> El {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(super) fn google_options(s: &mut State) {
+    if s.onboarding.damaged {
+        s.navigate(Page::Settings);
+        return;
+    }
+    s.navigate(Page::Welcome);
     s.onboarding.profile.step = Step::Google;
 }
 
@@ -410,7 +415,14 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
     }
     let mut body = col().w_full().max_w(680.).gap(16.);
     if !s.notice.is_empty() {
-        body = body.child(t.body(&s.notice));
+        body = body.child(t.body(&s.notice)).child(t.button(
+            "welcome-exit",
+            "Leave setup without saving this step",
+            |s| {
+                s.navigate(Page::Settings);
+                Ok(())
+            },
+        ));
     }
     body = body.child(match step {
         Step::Name => start(s, t, compact),

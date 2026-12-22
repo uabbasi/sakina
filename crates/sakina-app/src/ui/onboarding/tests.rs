@@ -95,13 +95,26 @@ fn bad_names_and_stale_writes_never_replace_the_profile() {
     a.state.input = TextEdit::new("Sun");
     finish(&mut a.state, Page::Today).unwrap();
     b.state.input = TextEdit::new("Old");
-    assert!(finish(&mut b.state, Page::Today).is_err());
+    tap(&mut b, "welcome-skip");
+    assert_eq!(b.state.page, Page::Welcome);
+    tap(&mut b, "welcome-exit");
+    assert_eq!(b.state.page, Page::Settings);
     assert_eq!(State::open(dir.path()).unwrap().onboarding.name(), "Sun");
     std::fs::write(dir.path().join(KEY), "{").unwrap();
     let c = start(dir.path(), 393.);
     assert_eq!(c.state.page, Page::Today);
     assert!(c.state.onboarding.damaged);
     assert_eq!(std::fs::read(dir.path().join(KEY)).unwrap(), b"{");
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn google_review_can_bypass_a_damaged_welcome_profile() {
+    let dir = tempdir().unwrap();
+    std::fs::write(dir.path().join(KEY), "{").unwrap();
+    let mut rt = start(dir.path(), 393.);
+    google_options(&mut rt.state);
+    assert_eq!(rt.state.page, Page::Settings);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]

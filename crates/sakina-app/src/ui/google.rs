@@ -681,7 +681,6 @@ pub(super) fn today(s: &State, t: Theme, agenda: El) -> El {
     }
     agenda.child(
         t.button("google-review-today", "Review Google Calendar", |s| {
-            s.navigate(Page::Welcome);
             onboarding::google_options(s);
             Ok(())
         }),
