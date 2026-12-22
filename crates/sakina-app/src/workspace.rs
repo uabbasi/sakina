@@ -115,6 +115,8 @@ pub struct State {
     pub daybook: crate::ui::daybook::Session,
     #[cfg(any(target_os = "android", test))]
     pub android_calendar: crate::ui::android::Calendar,
+    #[cfg(target_os = "android")]
+    pub android_folder: crate::ui::android::PhoneFolder,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub timer: crate::ui::timer::Session,
     #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -215,6 +217,8 @@ impl State {
             root,
             #[cfg(any(target_os = "android", test))]
             android_calendar: Default::default(),
+            #[cfg(target_os = "android")]
+            android_folder: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             timer: Default::default(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -433,6 +437,12 @@ impl State {
             })
             .unwrap_or_else(|| self.vault_provider.location(&self.root))
     }
+    pub fn visible_notes(&self) -> impl Iterator<Item = &Note> {
+        let notes = self.notes.iter();
+        #[cfg(target_os = "android")]
+        let notes = notes.chain(self.android_folder.notes());
+        notes
+    }
     pub fn fresh_notes(&self) -> Outcome<Vec<Note>> {
         let vault = self
             .vault_io
@@ -543,6 +553,9 @@ impl State {
         unlocked()?;
         if self.demo {
             return Err("Leave the example day to select a folder.".into());
+        }
+        if self.vault_ready() && path == self.data.vault {
+            return Ok(());
         }
         let mut next = Self::empty(self.root.clone());
         next.vault_provider = self.vault_provider.clone();

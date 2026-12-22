@@ -241,6 +241,15 @@ fn device_answer(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
         return Err(message(Error::Denied));
     }
+    #[cfg(target_os = "android")]
+    let passage = source(s)
+        .or_else(|| {
+            search(&s.input.text, s.android_folder.notes())
+                .first()
+                .map(|p| ai::evidence(&p.title, &p.text))
+        })
+        .ok_or_else(|| message(Error::Denied))?;
+    #[cfg(not(target_os = "android"))]
     let passage = source(s).ok_or_else(|| message(Error::Denied))?;
     let engine = if cfg!(target_os = "android") {
         ai::Engine::Nano
@@ -419,6 +428,11 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
         );
     }
     let results = search(&s.input.text, &s.notes);
+    #[cfg(target_os = "android")]
+    let results = results
+        .into_iter()
+        .chain(search(&s.input.text, s.android_folder.notes()))
+        .collect::<Vec<_>>();
     if !s.input.text.trim().is_empty() && results.is_empty() {
         c = c.child(t.small("No matching passages."));
     }

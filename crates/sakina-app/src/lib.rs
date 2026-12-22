@@ -44,7 +44,7 @@ pub fn start() {
             #[cfg(any(target_os = "ios", target_os = "android"))]
             let changed = changed | ui::paired::poll(s, tx);
             #[cfg(target_os = "android")]
-            let changed = changed | ui::android::poll(s, tx);
+            let changed = changed | ui::android::poll(s, tx) | ui::android::poll_folder(s, tx);
             if current / 60000 != s.now / 60000 {
                 s.tick();
                 return true;

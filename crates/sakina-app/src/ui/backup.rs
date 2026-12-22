@@ -228,11 +228,14 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     } else {
         server(s, t)
     };
-    col()
-        .w_full()
-        .gap(12.)
-        .child(remote)
-        .child(automatic::folder(s, t))
+    let panel = col().w_full().gap(12.).child(remote);
+    if cfg!(target_os = "android") {
+        panel.child(t.small(
+            "Use Daybook export to save a local copy or choose the private backup receiver above.",
+        ))
+    } else {
+        panel.child(automatic::folder(s, t))
+    }
 }
 
 fn server(s: &State, t: Theme) -> El {

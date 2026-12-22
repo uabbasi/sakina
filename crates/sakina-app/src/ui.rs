@@ -253,7 +253,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h(52.)
         .child(labelled("Sakina", 25., 650., t.ink));
     if s.scripted {
-        header = header.child(t.small("Example"));
+        header = header.gap(12.).child(t.small("Example"));
     } else if s.demo {
         header = header.child(t.button("personal", "Exit example", reload));
     } else if s.page == Page::Today {
@@ -618,7 +618,7 @@ fn tasks(s: &State, t: Theme) -> El {
 }
 fn notes(s: &State, t: Theme) -> El {
     let mut c = col().gap(14.).w_full().child(t.heading("Notes"));
-    if let Some(note) = s.selected.and_then(|i| s.notes.get(i)) {
+    if let Some(note) = s.selected.and_then(|i| s.visible_notes().nth(i)) {
         return c
             .child(t.button("back", "All notes", |s| {
                 s.selected = None;
@@ -645,7 +645,7 @@ fn notes(s: &State, t: Theme) -> El {
             )
             .child(t.button("create", "Save note", State::create_note)),
     );
-    for (i, n) in s.notes.iter().enumerate() {
+    for (i, n) in s.visible_notes().enumerate() {
         c = c.child(t.button(format!("note-{i}"), &n.path, move |s| {
             s.selected = Some(i);
             Ok(())
@@ -674,45 +674,53 @@ fn settings(s: &State, t: Theme) -> El {
         ))
         .child(t.small(format!("Time zone  ·  {}", s.zone)));
     if !s.demo {
+        #[cfg(target_os = "android")]
+        let folder = android::folder_settings(s, t);
+        #[cfg(not(target_os = "android"))]
+        let folder = {
+            let mut folder = t
+                .card()
+                .child(t.heading("Notes folder"))
+                .child(t.small(match &s.data.vault {
+                    Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
+                    None if s.data.android_import.is_some() || s.data.apple_notes.is_some() => {
+                        "Imported app folder".into()
+                    }
+                    None => "App folder · Notes".into(),
+                }))
+                .child(
+                    t.small("Sakina reads Markdown here and writes new notes and Sakina Tasks.md."),
+                )
+                .child(t.action("choose-folder", "Choose folder", |_, tx| {
+                    tx.open_folder(FileDialogOptions::default(), |s: &mut State, result, _| {
+                        match result {
+                            Ok(Some(path)) => {
+                                if let Err(e) = s.switch_folder(Some(path)) {
+                                    s.notice = e;
+                                }
+                            }
+                            Err(e) => s.notice = message(e),
+                            _ => {}
+                        }
+                    });
+                    Ok(())
+                }));
+            if s.data.vault.is_some() {
+                folder = folder.child(t.button(
+                    "default-folder",
+                    if s.data.android_import.is_some() || s.data.apple_notes.is_some() {
+                        "Use imported folder"
+                    } else {
+                        "Use app folder"
+                    },
+                    |s| s.switch_folder(None),
+                ));
+            }
+            folder
+        };
         c = c
             .child(upgrade::upgrade(s, t))
-            .child(
-                t.card()
-                    .child(t.heading("Notes folder"))
-                    .child(t.small(match &s.data.vault {
-                        Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
-                        None if s.data.android_import.is_some() || s.data.apple_notes.is_some() => {
-                            "Imported app folder".into()
-                        }
-                        None => "App folder · Notes".into(),
-                    }))
-                    .child(t.small(
-                        "Sakina reads Markdown here and writes new notes and Sakina Tasks.md.",
-                    ))
-                    .child(t.action("choose-folder", "Choose folder", |_, tx| {
-                        tx.open_folder(FileDialogOptions::default(), |s: &mut State, result, _| {
-                            match result {
-                                Ok(Some(path)) => {
-                                    if let Err(e) = s.switch_folder(Some(path)) {
-                                        s.notice = e;
-                                    }
-                                }
-                                Err(e) => s.notice = message(e),
-                                _ => {}
-                            }
-                        });
-                        Ok(())
-                    }))
-                    .child(t.button(
-                        "default-folder",
-                        if s.data.android_import.is_some() || s.data.apple_notes.is_some() {
-                            "Use imported folder"
-                        } else {
-                            "Use app folder"
-                        },
-                        |s| s.switch_folder(None),
-                    )),
-            )
+            .child(folder)
             .child(t.button("refresh", "Reload local data", reload))
             .child(today_settings(s, t))
             .child(modules::settings(s, t))
