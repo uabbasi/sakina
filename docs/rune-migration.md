@@ -17,14 +17,20 @@ The Mac build uses Xcode, CMake and checksum-pinned upstream archives. The first
 
 ## Try a copy
 
-1. Export a Daybook JSON backup from 0.65 and keep it outside the preview. Retain copies of the original vault, task Markdown and finance exports. Keep sensitive exports local. The preview does not encrypt local documents.
+1. Export a Daybook JSON backup from 0.65 and keep it outside the preview. Retain copies of the original vault, task Markdown and finance exports. Keep sensitive exports local. Sakina writes readable documents. On iPhone it requires protected data to be available and requests complete protection for new workspace saves. Existing files gain protection on their next save. Exports use the destination’s safeguards.
 2. Open the new app. Exit the fictional day. In **Daybook**, select the JSON backup and review additions, changes, removals and repaired links before saving. For Daylio, choose the CSV and optional companion ZIP together. Review changes again after relaunch.
 3. For a fuller Android migration, use **Save Rune transfer** in the updated reference Daybook app built from this branch. The published 0.65 APK predates this button. On a fresh Rune workspace choose **Settings → Move from Sakina 0.65 → Choose Android transfer**. The app stages copies of notes and tasks, checks their content and saves a relative pointer and journal, finance, reading and planning state together. Android package identity, login credentials, backup destinations and permissions stay separate. Never uninstall Daybook to change signing keys.
-4. On Apple platforms you can also choose copies of the original journal and finance files from **Settings → Move from Sakina 0.65**. Each destination section must be empty. For normal updates use the journal and finance import controls and read the preview first.
+4. On Apple platforms you can also choose copies of the original journal and finance files from **Settings → Move from Sakina 0.65**. Each destination section must be empty. For normal updates use the journal and finance import controls and read the preview first. **Review saved Apple files** works only when the host has access to a reference installation’s files in its own container. It checks the journal, statement, portfolio and local iPhone Markdown before and after review. The separate preview cannot read the other app’s sandbox.
 5. To work with Markdown, choose a **copy** of the folder in Settings. A connected vault is writable. A task edit can change `Sakina Tasks.md` in that folder. An ordinary task transfer carries the task rows only. Selecting a different folder resets planning choices and disconnects sharing. Compare the original files to your saved copies before switching tools.
 6. Confirm counts, active timer start and target, goal history, entry dates, task completion, balances by date, currency, holdings and lots. Reconnect services explicitly. A local example, a simulator launch or a successful deserialization cannot verify a live account.
 
 For rollback, quit the preview and reopen 0.65 with the original data. Export any new preview records separately and review them before importing. No automatic reverse sync exists. Never point two writers at the same live vault during evaluation.
+
+## Session permissions
+
+- Each paired phone can read and edit tasks. Review additional summary lines for each device or grant note questions separately. Refresh the phone after changing permissions. The Mac withholds changed summary text until it has been reviewed again. Previously received text may remain visible on a phone.
+- Enable each automatic backup destination separately in Settings. A daily folder accepts up to 4 MiB per copy. The private receiver accepts up to 10 MiB. The app checks for changes while it runs. Reloading the workspace, changing vaults or quitting ends the session. Check the backup status after network errors or conflicts. Scheduled uploads from a suspended or terminated app are outside this preview.
+- On Apple platforms the preview keeps a security-scoped bookmark for a selected notes folder in the local workspace. After a failed identity check, grant access again in Settings. Copied external files, account tokens and bookmark grants have different lifetimes. Keep workspace files private.
 
 ## Implementation map
 
@@ -34,16 +40,26 @@ For rollback, quit the preview and reopen 0.65 with the original data. Export an
 | Storage and extensions | Conditional writes, independent vault access, optional SQLite and local modules with explicit count grants. See the [ontology](ontology.md) and [module author guide](modules.md). | Confirm platform file-provider persistence, protected-data behavior and recovery with large real exports. |
 | Today and notes | Planning, dismiss and restore, brief timing, meeting excerpts, source selection, task edits and passage review. | Verify calendar permission changes on real devices, recurring imports and background refresh behavior. |
 | Finance and sources | Reviewed files, ledger and category drill-down, holdings, lots, Atlas playback, quotes, news, classes, boards and desktop Google/Tiller. | Session-only connections need reconnection. Verify each live service, scope, refresh and revocation. |
-| Ask and coaching | Source search, Apple adapter, desktop Qwen and Gemma helper, reviewed subscription requests, activity history, Hermes exchange and messaging controls. | The subscription adapter currently expects host session configuration. Verify login continuity, Android on-device inference, long-lived coach history, scheduled work and Hermes runtime behavior. |
-| Phone sharing | Explicit pairing, task reads and edits, separate grant per device for note questions, native phone and browser access. | Validate live Tailscale routing, all optional shared summaries and paired cloud review. |
-| Daybook | Local journal, timer, reminders, imports, trends and goals. Android includes native timer and mood widgets. Mac includes the menu timer and WidgetKit bundle. | Verify physical alarms, reboot, notifications, provisioned widget groups and existing backup schedules. The development iPhone device package omits the widget. |
-| Installation | Isolated Mac, iPhone and Android builds plus the desktop Cargo entry point. | Confirm signed in-place upgrades, original identities and rollback before retiring legacy entry points. |
+| Ask and coaching | Source search, Apple and Gemini Nano adapters, desktop Qwen and Gemma helper, reviewed subscription requests, activity history, Hermes exchange and messaging controls. | The subscription adapter currently expects host session configuration. Verify login continuity, Android on-device inference, long-lived coach history, scheduled work and Hermes runtime behavior. |
+| Phone sharing | Explicit pairing, task reads and edits, separate grant per device for note questions, native phone and browser access. | Validate live Tailscale routing, source questions, coach reflections and paired cloud review. |
+| Daybook | Local journal, timer, reminders, imports, trends and goals. Android includes native timer and mood widgets. Mac includes the menu timer and WidgetKit bundle. | Verify physical alarms, reboot, notifications, provisioned widget groups and existing backup schedules. Use the optional `device --widget` build for the iPhone extension. Ad hoc Mac signing cannot establish the shared widget group. |
+| Installation | Isolated Mac, iPhone and Android builds plus the desktop Cargo entry point. | Confirm production-signed in-place upgrades, original identities and rollback before retiring legacy entry points. |
 
 ## Release checks
 
 Run `scripts/rune-check.sh` on Linux and macOS. It checks formatting, strict Clippy, Rust tests, packaging tests, the example graph, published vocabulary and module schema drift, and a headless Rune render. Use `cargo test --locked -p sakina-app --features sqlite` on Windows. Account-dependent checks require separate evidence.
 
 On an Apple silicon Mac, build the simulator app, boot a disposable iPhone simulator and run `scripts/rune-ios-test.sh SIMULATOR_UDID` with XcodeGen installed. The test runner launches the preview by bundle ID with synthetic records. On an Android 16 emulator, follow the isolated instrumentation commands in the [Android guide](../platforms/android/README.md). Also run the original Swift, Xcode, Daybook Gradle and backup receiver tests to keep the reference behavior measurable.
+
+### Upgrade rehearsals
+
+These scripts exercise installation and rollback with fictional records. They do not change a production signer or access an existing personal installation.
+
+- On an Apple silicon Mac run `scripts/rune-ios.sh sim`, then `scripts/rune-ios-upgrade.sh SIMULATOR_UDID` on a disposable, booted iPhone simulator. The script builds the reference app, or accepts a second argument pointing to a reference simulator bundle. It re-signs two simulator copies with a unique identifier and omits their extensions. It seeds five files, tests the import through the interface, relaunches, installs the reference copy again and checks the originals and imported records. The test app remains in the disposable simulator.
+- Run `scripts/rune-android-upgrade.sh arm64-v8a` with an Android 16 system image and the [Android prerequisites](../platforms/android/README.md). The rehearsal uses a new emulator, the same debug package and signer, a seeded Room database and DataStore settings. It exercises decline, retry, import and rollback. The test configuration excludes the legacy workers and widgets.
+- To test desktop local answers separately, run `scripts/rune-model-test.sh gemma` and `scripts/rune-model-test.sh qwen` on an Apple silicon Mac. Each uses an isolated sandbox host and downloads and verifies public weights. Allow approximately 1.93 GB of network traffic for both models in addition to the helper build.
+
+### Distribution
 
 Before switching the distributed apps, require all of the following.
 
