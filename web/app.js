@@ -375,10 +375,10 @@ function today(ctx) {
         ctx.write("today.plan", {choice: hidden ? "show-prep" : "hide-prep", start: next.start},
           hidden ? "Meeting prep restored." : "Meeting prep dismissed.")));
     } else if (!ctx.editable && prep.length && !ctx.data.prep_hidden) {
-      const hidden = ctx.state.hiddenPrep === next.id;
+      const hidden = ctx.state.hiddenPrep === next.start;
       if (!hidden) agenda.append(box("list", prep.map(passage)));
       agenda.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () => {
-        ctx.state.hiddenPrep = hidden ? null : next.id;
+        ctx.state.hiddenPrep = hidden ? null : next.start;
         ctx.redraw();
       }));
     }
