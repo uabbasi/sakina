@@ -1,5 +1,10 @@
+//! Local-first Markdown Personal Knowledge Graph shared by the Sakina app and CLI.
+#![forbid(unsafe_code)]
+
+mod store;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+pub use store::{Files, MarkdownStore};
 mod edit;
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -60,8 +65,8 @@ pub struct Graph {
     pub suggestions: Vec<Suggestion>,
     pub issues: Vec<Issue>,
     evidence_ids: BTreeMap<String, Vec<String>>,
-    root: Option<PathBuf>,
-    files: std::collections::BTreeMap<String, String>,
+    store: Option<std::sync::Arc<dyn MarkdownStore>>,
+    files: Files,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Change {

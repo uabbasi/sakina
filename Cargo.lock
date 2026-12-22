@@ -1954,6 +1954,7 @@ dependencies = [
  "sakina-daybook",
  "sakina-finance",
  "sakina-google",
+ "sakina-graph",
  "sakina-model",
  "sakina-modules",
  "sakina-phone",

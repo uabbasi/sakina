@@ -2,23 +2,14 @@
 //! change against one exact folder snapshot. Reads never create identities.
 use super::*;
 use chrono::Utc;
-use sakina_storage::Folder;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, HashSet},
-    fs::File,
-    io,
-};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 const STALE: &str = "The folder or the choice changed. Preview it again before saving.";
-const RECOVERY: &str = "Sakina Recovery";
-const MANIFEST: &str = "Plan.json";
-const INTERRUPTED: &str = "Save interrupted. Compare the files listed in Sakina Recovery/Plan.json with your notes. Move Plan.json out of that folder after reconciling them.";
 const OWNER: &str = "<!-- sakina-owner -->";
 const MARK: &str = "<!-- sakina-decision-v1: ";
 
-type Files = BTreeMap<String, String>;
 type Edge = (String, String, String);
 fn hash(bytes: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(bytes.as_ref()))
@@ -33,19 +24,14 @@ struct Plan {
 }
 impl Graph {
     fn digest(&self, change: &Change) -> Result<String> {
-        let root = self
-            .root
+        let store = self
+            .store
             .as_ref()
             .ok_or("Choose a writable folder first.")?;
         let mut digest = Sha256::new();
         serde_json::to_writer(
             &mut digest,
-            &(
-                "sakina-preview-v1",
-                root.as_os_str().as_encoded_bytes(),
-                &self.files,
-                change,
-            ),
+            &("sakina-preview-v1", store.identity(), &self.files, change),
         )
         .map_err(|_| "Cannot prepare this preview.")?;
         if matches!(change, Change::Init { sample: true, .. }) {
@@ -64,12 +50,11 @@ impl Graph {
         if self.digest(change)? != digest {
             return Err(STALE.into());
         }
-        let root = self
-            .root
+        let store = self
+            .store
             .as_ref()
             .ok_or("Choose a writable folder first.")?;
-        let _lock = lock(root)?;
-        let current = Self::open(root)?;
+        let current = Self::from_store(store.clone())?;
         if current.files != self.files {
             return Err(STALE.into());
         }
@@ -77,7 +62,13 @@ impl Graph {
         if plan.files == current.files {
             return Ok(current);
         }
-        publish(root, &current.files, &plan.files)
+        store::validate(&plan.files)?;
+        store.commit(&current.files, &plan.files)?;
+        let result = Self::from_store(store.clone())?;
+        if result.files != plan.files {
+            return Err("The saved notes changed. Review the folder before retrying.".into());
+        }
+        Ok(result)
     }
 
     fn plan(&self, change: &Change) -> Result<Plan> {
@@ -645,104 +636,4 @@ pub(super) fn reconcile(graph: &mut Graph) {
             Some(e)
         })
         .collect();
-}
-
-fn lock(root: &Path) -> Result<File> {
-    let lock = File::open(root).map_err(|_| "Cannot lock this folder for safe editing.")?;
-    lock.try_lock()
-        .map_err(|_| "This folder is busy or cannot lock safely. Try again later.")?;
-    Ok(lock)
-}
-pub(super) fn pending(root: &Path) -> bool {
-    match Folder::open(root)
-        .and_then(|folder| folder.child(RECOVERY, false))
-        .and_then(|dir| dir.read(MANIFEST))
-    {
-        Ok(file) => file.is_some(),
-        Err(e) => e.kind() != io::ErrorKind::NotFound,
-    }
-}
-fn destination<'a>(root: &Folder, path: &'a str) -> io::Result<(Option<Folder>, &'a str)> {
-    let mut dir: Option<Folder> = None;
-    let mut pieces = path.split('/');
-    let name = pieces
-        .next_back()
-        .ok_or_else(|| io::Error::other("Missing filename."))?;
-    for part in pieces {
-        dir = Some(dir.as_ref().unwrap_or(root).child(part, true)?);
-    }
-    Ok((dir, name))
-}
-
-#[derive(Serialize)]
-struct RecoveryEntry<'a> {
-    path: &'a str,
-    original: Option<String>,
-    proposed: String,
-}
-
-/// Stage exact before and after copies *before* publishing any Markdown.
-/// Recovery is a comparison aid only. No path or action is ever loaded from
-/// an untrusted manifest. If interrupted, leave the copies for manual review.
-fn publish(root: &Path, before: &Files, after: &Files) -> Result<Graph> {
-    let folder = Folder::open(root).map_err(|e| e.to_string())?;
-    let mut changes = Vec::new();
-    let mut copies = Vec::new();
-    let tx = uuid();
-    for (path, text) in after.iter().filter(|(p, t)| before.get(*p) != Some(t)) {
-        let old = before.get(path).map(|s| s.as_bytes());
-        let (dir, name) = destination(&folder, path).map_err(|e| e.to_string())?;
-        let dst = dir.as_ref().unwrap_or(&folder);
-        if dst.read(name).map_err(|e| e.to_string())?.as_deref() != old {
-            return Err(STALE.into());
-        }
-        let base = format!("{}-{}", tx, changes.len());
-        let entry = RecoveryEntry {
-            path,
-            original: old.map(|_| format!("{base}-before.txt")),
-            proposed: format!("{base}-after.txt"),
-        };
-        if let (Some(original), Some(raw)) = (&entry.original, old) {
-            copies.push((original.clone(), raw));
-        }
-        copies.push((entry.proposed.clone(), text.as_bytes()));
-        changes.push(entry);
-    }
-    let stage = folder.child(RECOVERY, true).map_err(|e| e.to_string())?;
-    let plan =
-        serde_json::to_vec_pretty(&changes).map_err(|_| "Cannot prepare recovery copies.")?;
-    stage
-        .replace(MANIFEST, None, &plan)
-        .map_err(|e| e.to_string())?;
-    for (name, text) in &copies {
-        stage.replace(name, None, text).map_err(|_| INTERRUPTED)?;
-    }
-    if Graph::open_during_recovery(root)
-        .map_err(|_| INTERRUPTED)?
-        .files
-        != *before
-    {
-        return Err(INTERRUPTED.into());
-    }
-    for change in changes {
-        let (dir, name) = destination(&folder, change.path).map_err(|_| INTERRUPTED)?;
-        let dst = dir.as_ref().unwrap_or(&folder);
-        dst.replace(
-            name,
-            before.get(change.path).map(|s| s.as_bytes()),
-            after[change.path].as_bytes(),
-        )
-        .map_err(|_| INTERRUPTED)?;
-    }
-    let result = Graph::open_during_recovery(root).map_err(|_| INTERRUPTED)?;
-    if result.files != *after {
-        return Err(INTERRUPTED.into());
-    }
-    for (name, text) in &copies {
-        stage.remove_checked(name, text).map_err(|_| INTERRUPTED)?;
-    }
-    stage
-        .remove_checked(MANIFEST, &plan)
-        .map_err(|_| INTERRUPTED)?;
-    Ok(result)
 }

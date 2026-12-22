@@ -1,45 +1,5 @@
 use super::*;
 use percent_encoding::percent_decode_str;
-use sakina_storage::Folder;
-
-fn scan(
-    folder: Folder,
-    prefix: &str,
-    files: &mut BTreeMap<String, String>,
-    entries: &mut usize,
-    bytes: &mut usize,
-) -> Result<()> {
-    if prefix.matches('/').count() > 16 {
-        return Err("Choose a folder with fewer nested folders.".into());
-    }
-    for (name, dir) in folder
-        .children(entries)
-        .map_err(|e| format!("Cannot read the whole folder {prefix}. {e}"))?
-    {
-        let path = format!("{prefix}{name}");
-        if dir {
-            let child = folder
-                .child(&name, false)
-                .map_err(|e| format!("Cannot open {path}. {e}"))?;
-            scan(child, &format!("{path}/"), files, entries, bytes)?;
-        } else {
-            let data = folder
-                .read(&name)
-                .map_err(|e| format!("Cannot read {path}. {e}"))?
-                .ok_or_else(|| format!("{path} moved. Refresh and try again."))?;
-            *bytes = bytes
-                .checked_sub(data.len())
-                .ok_or("Choose a folder with less than 32 MiB of notes.")?;
-            files.insert(
-                path.clone(),
-                String::from_utf8(data)
-                    .map_err(|_| format!("{path} needs to be saved as UTF-8."))?,
-            );
-        }
-    }
-    Ok(())
-}
-
 #[derive(Default)]
 struct Index {
     names: BTreeMap<String, Vec<usize>>,
@@ -101,29 +61,6 @@ impl Index {
 }
 
 impl Graph {
-    pub fn open(root: &Path) -> Result<Self> {
-        if edit::pending(root) {
-            return Err(
-                "A save was interrupted. Check Sakina Recovery before reopening this folder."
-                    .into(),
-            );
-        }
-        Self::open_during_recovery(root)
-    }
-    pub(super) fn open_during_recovery(root: &Path) -> Result<Self> {
-        let mut files = BTreeMap::new();
-        scan(
-            Folder::open(root).map_err(|e| format!("Cannot open this folder. {e}"))?,
-            "",
-            &mut files,
-            &mut 8192,
-            &mut (32 * 1024 * 1024),
-        )?;
-        let mut graph = Self::parse(files);
-        graph.root =
-            Some(std::path::absolute(root).map_err(|_| "Cannot locate the selected folder.")?);
-        Ok(graph)
-    }
     pub fn example() -> Self {
         macro_rules! notes {
             ($($path:literal),*)=>{Self::parse(BTreeMap::from([$(
@@ -391,6 +328,6 @@ impl Graph {
             .collect()
     }
     pub fn read_only(&self) -> bool {
-        self.root.is_none()
+        self.store.is_none()
     }
 }
