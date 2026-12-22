@@ -1,4 +1,4 @@
-# Sakina Rune on iPhone
+# Sakina Rune on iPhone and iPad
 
 On an Apple silicon Mac with Xcode and the workspace Rust toolchain, run from the repository root.
 
@@ -12,7 +12,23 @@ With one iOS 17 or newer simulator booted, use `scripts/rune-ios.sh sim --instal
 
 The simulator uses ad hoc signing. The device command builds an unsigned bundle unless you supply all three arguments `--sign "Apple Development: ..."`, `--profile /path/to/file.mobileprovision` and `--entitlements /path/to/entitlements.plist` for the preview. Keep these files outside the repository. Device builds require provisioning and a separate on-device test before distribution.
 
-The preview identifier `org.sakina.workspace.iphone.rune` gives this app its own container alongside Sakina 0.65. The standalone Rune binary owns the UIKit lifecycle. The simulator includes a separate timer widget, app group and sakina-rune URL scheme. The bundler supplies a default privacy manifest that requires review against the final native integrations before distribution.
+The preview identifier `org.sakina.workspace.iphone.rune` gives this app its own container alongside Sakina 0.65. The standalone Rune binary owns the UIKit lifecycle. The simulator includes a separate timer widget, app group and sakina-rune URL scheme. The [privacy manifest](PrivacyInfo.xcprivacy) declares access to file metadata in the sandbox and folders the user selects, using [Apple’s required reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype). Review all integrations and disclosures again before distribution.
+
+## Run the app and test the interface
+
+With more than one simulator booted, choose one by UDID. Use the simulator bundle from the build above.
+
+```sh
+xcrun simctl list devices booted
+app=target/ios/sim/debug/SakinaRune.app
+xcrun simctl install "$UDID" "$app"
+xcrun simctl launch "$UDID" org.sakina.workspace.iphone.rune --example
+scripts/rune-ios-test.sh "$UDID"
+```
+
+The test script requires XcodeGen. It runs navigation, rotation, task typing, background and resume, note inspection, planning and Daybook undo against fictional records. Repeat on an iPad simulator. For a separate synthetic upgrade and rollback use [the rehearsal instructions](../../docs/rune-migration.md#upgrade-rehearsals). Simulator results do not establish physical device protection, notification delivery or provisioning.
+
+On a device, try a **copy** of a notes folder, revoke access, and check the next launch. Test a manual export with Files. The app writes a new, uniquely named document to the selected folder. To test the daily journal backup, enable **Remember and back up on launch** and restart. Compare the exported journal, then choose **Stop and forget folder** and confirm that a relaunch leaves it unchanged.
 
 Run `python3 platforms/ios/test_bundle.py` to check the bundle verifier on any development host. These tests do not require Xcode.
 

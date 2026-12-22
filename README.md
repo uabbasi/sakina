@@ -15,7 +15,7 @@ cargo run --locked -- --example
 scripts/rune-check.sh
 ```
 
-[Build and migration guide](docs/rune-migration.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
+[Build and migration guide](docs/rune-migration.md) · [iPhone and iPad](platforms/ios/README.md) · [Android](platforms/android/README.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
 
 The 0.70 alpha uses separate app identities. Keep 0.65 installed and use copies of your files until the replacement passes the [release checks](docs/rune-migration.md#release-checks). The instructions below describe the 0.65 reference apps.
 
