@@ -1148,7 +1148,9 @@ mod tests {
             session.keychain.remember = true;
             assert!(!session.quick_choice());
             session.keychain.remember = false;
-            session.keychain.invalidated(true);
+            let mut saved = keychain::Storage::default();
+            saved.completed(Job::Save, &Ok(Reply::Saved));
+            session.keychain.invalidated(saved);
             assert!(!session.quick_choice());
             session.keychain.session_only();
         }
