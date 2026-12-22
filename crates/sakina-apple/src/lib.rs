@@ -1,14 +1,53 @@
 //! Read-only Apple host services. System permission is only requested from
-//! explicit Calendar and Lists jobs. Selecting a list never prompts again.
+//! explicit user requests. Refreshes and detail reads never prompt.
 
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum Read {
     Calendar,
+    Calendars,
+    CalendarOnly(String),
     Lists,
     Reminders(String),
+    Contacts(String),
+    Contact { id: String, revision: u64 },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Calendar,
+    Reminders,
+    Contacts,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContactName {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct Matches {
+    pub revision: u64,
+    pub names: Vec<ContactName>,
+}
+
+#[derive(Deserialize)]
+pub struct Contact {
+    pub revision: u64,
+    pub id: String,
+    pub name: String,
+    pub email: Option<String>,
+    pub organization: Option<String>,
+}
+
+/// Returns zero when the host has no access. A changed revision invalidates
+/// even a previously selected card, including edits to iOS limited access.
+pub fn contacts_revision() -> u64 {
+    host::contacts_revision()
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,12 +79,16 @@ pub struct Event {
 #[derive(Debug, Deserialize)]
 pub struct Day {
     pub day: String,
+    pub scope: Option<String>,
     pub events: Vec<Event>,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Records {
     Calendar(Day),
+    Calendars(Vec<ReminderList>),
+    Matches(Matches),
+    Contact(Contact),
     Lists(Vec<ReminderList>),
     Reminders(Vec<Reminder>),
 }
@@ -60,42 +103,112 @@ pub struct Job {
     request: host::Request,
 }
 impl Read {
-    pub fn decode(&self, bytes: &[u8]) -> Result<Records> {
-        let records: Records = serde_json::from_slice(bytes).map_err(|_| READ_FAILED)?;
-        match (self, &records) {
-            (Self::Calendar, Records::Calendar(_)) | (Self::Lists, Records::Lists(_)) => {
-                Ok(records)
-            }
-            (Self::Reminders(id), Records::Reminders(rows))
-                if !id.is_empty() && rows.iter().all(|r| &r.list == id) =>
-            {
-                Ok(records)
-            }
-            _ => Err(READ_FAILED),
+    pub fn service(&self) -> Service {
+        match self {
+            Self::Calendar | Self::Calendars | Self::CalendarOnly(_) => Service::Calendar,
+            Self::Lists | Self::Reminders(_) => Service::Reminders,
+            Self::Contacts(_) | Self::Contact { .. } => Service::Contacts,
         }
     }
+    pub fn decode(&self, bytes: &[u8]) -> Result<Records> {
+        let records: Records = serde_json::from_slice(bytes).map_err(|_| READ_FAILED)?;
+        let valid = match (self, &records) {
+            (Self::Calendar, Records::Calendar(day)) => day.scope.is_none(),
+            (Self::CalendarOnly(id), Records::Calendar(day)) => {
+                !id.is_empty() && day.scope.as_ref() == Some(id)
+            }
+            (Self::Calendars, Records::Calendars(rows)) | (Self::Lists, Records::Lists(rows)) => {
+                rows.iter().all(|row| !row.id.is_empty())
+            }
+            (Self::Reminders(id), Records::Reminders(rows)) => {
+                !id.is_empty() && rows.iter().all(|r| &r.list == id)
+            }
+            (Self::Contacts(_), Records::Matches(matches)) => {
+                matches.revision > 0
+                    && matches.names.len() <= 20
+                    && matches
+                        .names
+                        .iter()
+                        .all(|n| !n.id.is_empty() && !n.name.trim().is_empty())
+            }
+            (Self::Contact { id, revision }, Records::Contact(card)) => {
+                !id.is_empty()
+                    && *id == card.id
+                    && *revision > 0
+                    && *revision == card.revision
+                    && !card.name.trim().is_empty()
+            }
+            _ => false,
+        };
+        valid.then_some(records).ok_or(READ_FAILED)
+    }
+    fn input(&self, prompt: bool) -> Result<serde_json::Value> {
+        use serde_json::json;
+        Ok(match self {
+            Self::Calendar => json!({"kind":"calendar","promptAllowed":prompt}),
+            Self::Calendars => json!({"kind":"calendars","promptAllowed":prompt}),
+            Self::Lists => json!({"kind":"lists","promptAllowed":prompt}),
+            Self::CalendarOnly(id) if !id.is_empty() => json!({"kind":"calendar","list":id}),
+            Self::Reminders(id) if !id.is_empty() => json!({"kind":"reminders","list":id}),
+            Self::Contacts(query) => {
+                let name = query.trim();
+                if name.is_empty() || name.chars().count() > 120 {
+                    return Err("Enter a contact name of up to 120 characters.");
+                }
+                json!({"kind":"contacts","name":name,"promptAllowed":prompt})
+            }
+            Self::Contact { id, revision } if !id.is_empty() && *revision > 0 => {
+                json!({"kind":"contact","list":id,"revision":revision})
+            }
+            _ => return Err("Choose an item from the current list."),
+        })
+    }
     pub fn start(self) -> Result<Job> {
-        let kind = match &self {
-            Self::Calendar => "calendar",
-            Self::Lists => "lists",
-            Self::Reminders(id) if !id.is_empty() => "reminders",
-            _ => return Err("Choose a Reminders list first."),
-        };
-        let list = if let Self::Reminders(id) = &self {
-            id.as_str()
-        } else {
-            ""
-        };
-        let request = host::Request::new(serde_json::json!({"kind":kind,"list":list}))?;
+        self.launch(true)
+    }
+    pub fn resume_calendar() -> Result<Job> {
+        Self::Calendar.launch(false)
+    }
+    fn launch(self, prompt: bool) -> Result<Job> {
+        let request = host::Request::new(self.input(prompt)?)?;
         Ok(Job {
             read: self,
             request,
         })
     }
     pub fn permitted(&self) -> bool {
-        host::allowed(matches!(self, Self::Calendar))
+        match self.service() {
+            Service::Calendar => host::allowed(true),
+            Service::Reminders => host::allowed(false),
+            Service::Contacts => contacts_revision() != 0,
+        }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn only_an_explicit_first_read_can_prompt() {
+    for request in [
+        Read::Calendar,
+        Read::Calendars,
+        Read::Lists,
+        Read::Contacts("A".into()),
+    ] {
+        assert_eq!(request.input(true).unwrap()["promptAllowed"], true);
+        assert_eq!(request.input(false).unwrap()["promptAllowed"], false);
+    }
+    for request in [
+        Read::Contact {
+            id: "a".into(),
+            revision: 1,
+        },
+        Read::CalendarOnly("a".into()),
+        Read::Reminders("a".into()),
+    ] {
+        assert!(request.input(true).unwrap().get("promptAllowed").is_none());
+    }
+}
+
 impl Job {
     pub fn source(&self) -> &Read {
         &self.read
@@ -139,6 +252,9 @@ mod host;
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod host {
     use super::*;
+    pub fn contacts_revision() -> u64 {
+        0
+    }
     pub fn allowed(_: bool) -> bool {
         false
     }

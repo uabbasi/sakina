@@ -32,3 +32,68 @@ fn rejects_unselected_list_and_pre_cancelled_generation_without_permission() {
     assert!(Read::Reminders("".into()).start().is_err());
     assert!(answer("instructions", "prompt", || false).is_err());
 }
+
+#[test]
+fn a_selected_calendar_cannot_be_replaced_with_all_calendars() {
+    let private = br#"{"calendar":{"day":"2030-01-01","scope":"family","events":[]}}"#;
+    let all = br#"{"calendar":{"day":"2030-01-01","events":[]}}"#;
+    let scoped = Read::CalendarOnly("family".into());
+    assert!(scoped.decode(private).is_ok());
+    assert!(Read::Calendar.decode(private).is_err());
+    assert!(scoped.decode(all).is_err());
+    assert!(Read::CalendarOnly("work".into()).decode(private).is_err());
+    assert!(Read::CalendarOnly("".into()).start().is_err());
+}
+
+#[test]
+fn picking_a_name_fetches_only_the_selected_current_card() {
+    let payload = br#"{"contact":{"id":"robin","name":"Robin Park","organization":"Harbor School","revision":7}}"#;
+    let selected = |id: &str, revision| Read::Contact {
+        id: id.into(),
+        revision,
+    };
+    assert!(Read::Contacts("Robin".into()).decode(payload).is_err());
+    assert!(selected("robin", 6).decode(payload).is_err());
+    assert!(selected("other", 7).decode(payload).is_err());
+    let Records::Contact(c) = selected("robin", 7).decode(payload).unwrap() else {
+        panic!()
+    };
+    assert_eq!(c.name, "Robin Park");
+    assert_eq!(c.organization.as_deref(), Some("Harbor School"));
+    assert!(c.email.is_none());
+}
+
+#[test]
+fn contact_match_results_are_bounded_and_cannot_include_emails() {
+    let search = Read::Contacts("Robin".into());
+    let results = br#"{"matches":{"revision":2,"names":[{"id":"one","name":"Robin"},{"id":"two","name":"Robin"}]}}"#;
+    let Records::Matches(matches) = search.decode(results).unwrap() else {
+        panic!()
+    };
+    assert_eq!(matches.names.len(), 2);
+    assert!(search.decode(br#"{"matches":{"revision":2,"names":[{"id":"a","name":"Robin","email":"private"}]}}"#).is_err());
+    assert!(
+        search
+            .decode(br#"{"matches":{"revision":0,"names":[]}}"#)
+            .is_err()
+    );
+    let too_many = serde_json::json!({"matches":{
+        "revision":2,
+        "names":vec![serde_json::json!({"name":"Robin","id":"a"});21]
+    }});
+    assert!(
+        search
+            .decode(&serde_json::to_vec(&too_many).unwrap())
+            .is_err()
+    );
+    assert!(Read::Contacts("  ".into()).start().is_err());
+    assert!(Read::Contacts("X".repeat(250)).start().is_err());
+    assert!(
+        Read::Contact {
+            id: String::new(),
+            revision: 1
+        }
+        .start()
+        .is_err()
+    );
+}

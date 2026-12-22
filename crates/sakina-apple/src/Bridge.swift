@@ -20,9 +20,12 @@ import FoundationModels
 #endif
 
 private struct Input: Decodable {
-    enum Kind: String, Decodable { case calendar, lists, reminders, answer, timer }
+    enum Kind: String, Decodable { case calendar, calendars, lists, reminders, contacts, contact, answer, timer }
     var kind: Kind
     var list: String?
+    var promptAllowed: Bool?
+    var name: String?
+    var revision: UInt64?
     var instructions: String?
     var prompt: String?
     var timer: TimerProjection?
@@ -32,7 +35,7 @@ private struct Event: Encodable {
     let start, end: Int64
     let allDay, busy: Bool
 }
-private struct Day: Encodable { let day: String; let events: [Event] }
+private struct Day: Encodable { let day: String; let scope: String?; let events: [Event] }
 private struct ListInfo: Encodable { let id, name: String; let account: String? }
 private struct Reminder: Encodable {
     let id, list, title: String
@@ -80,16 +83,32 @@ private func read(_ input: Input) async throws -> Data? {
         return nil
     }
 
+    if input.kind == .contacts || input.kind == .contact {
+        return try await contactResults(name: input.name, id: input.list, expected: input.revision,
+                                        prompt: input.kind == .contacts && input.promptAllowed == true)
+    }
     let store = EKEventStore()
-    if input.kind == .calendar {
+    if input.kind == .calendar || input.kind == .calendars {
         if !allowed(true) {
-            guard try await store.requestFullAccessToEvents() else { return nil }
+            guard input.promptAllowed == true, try await store.requestFullAccessToEvents() else { return nil }
         }
         try Task.checkCancellation()
         let calendar = Calendar.current
         guard allowed(true), let day = calendar.dateInterval(of: .day, for: Date()) else { return nil }
-        let predicate = store.predicateForEvents(withStart: day.start, end: day.end, calendars: nil)
+        if input.kind == .calendars {
+            let calendars = store.calendars(for: .event).map {
+                ListInfo(id: $0.calendarIdentifier, name: $0.title, account: $0.source?.title)
+            }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return try encoder.encode(["calendars": calendars])
+        }
+        var scope: [EKCalendar]?
+        if let id = input.list {
+            guard let selected = store.calendars(for: .event).first(where: { $0.calendarIdentifier == id }) else { return nil }
+            scope = [selected]
+        }
+        let predicate = store.predicateForEvents(withStart: day.start, end: day.end, calendars: scope)
         let events = store.events(matching: predicate).enumerated().compactMap { index, event -> Event? in
+            if let id = input.list, event.calendar?.calendarIdentifier != id { return nil }
             let declined = event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } == true
             guard !declined, event.status != .canceled, let start = event.startDate, let end = event.endDate else { return nil }
             let id = (event.eventIdentifier ?? String(index)) + "-" + String(start.timeIntervalSinceReferenceDate)
@@ -102,11 +121,12 @@ private func read(_ input: Input) async throws -> Data? {
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         guard allowed(true) else { return nil }
-        return try encoder.encode(["calendar": Day(day: formatter.string(from: day.start), events: events)])
+        if let id = input.list, store.calendar(withIdentifier: id) == nil { return nil }
+        return try encoder.encode(["calendar": Day(day: formatter.string(from: day.start), scope: input.list, events: events)])
     }
     if input.kind == .lists {
         if !allowed(false) {
-            guard try await store.requestFullAccessToReminders() else { return nil }
+            guard input.promptAllowed == true, try await store.requestFullAccessToReminders() else { return nil }
         }
         try Task.checkCancellation()
         guard allowed(false) else { return nil }

@@ -15,6 +15,7 @@ fn output(args: &[&str]) -> String {
 
 fn main() {
     println!("cargo:rerun-if-changed=src/Bridge.swift");
+    println!("cargo:rerun-if-changed=src/Contacts.swift");
     println!("cargo:rerun-if-changed=src/Bookmarks.swift");
     println!("cargo:rerun-if-changed=src/Timer.swift");
     println!("cargo:rerun-if-changed=../../Widgets/TimerState.swift");
@@ -56,6 +57,7 @@ fn main() {
             "-module-name",
             "SakinaApple",
             "src/Bridge.swift",
+            "src/Contacts.swift",
             "src/Bookmarks.swift",
             "src/Timer.swift",
             "-D",
@@ -74,4 +76,5 @@ fn main() {
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=EventKit");
+    println!("cargo:rustc-link-lib=framework=Contacts");
 }
