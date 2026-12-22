@@ -211,3 +211,109 @@ fn routes_scope_tasks_and_block_cloud_by_default() {
         assert!(dispatch(&mut g, &request(path, "{}", &cookie)).starts_with("HTTP/1.1 409"))
     }
 }
+
+#[test]
+fn cloud_requires_device_grant_and_only_accepts_reviewed_payloads() {
+    let mut g = gate();
+    let first = pair(&mut g);
+    let device = g.devices()[0].id;
+    g.renew();
+    let second = pair(&mut g);
+    let review = "/api/v1/cloud/review";
+    let send = "/api/v1/cloud/send";
+    let id = Uuid::new_v4();
+    let question = json!({"conversationID":"notes", "question":"What is shared?"});
+    let approve = json!({"reviewID": id.to_string().to_uppercase()});
+    let offline = |g: &mut Gate, path, body: &serde_json::Value, cookie| {
+        assert!(dispatch(g, &request(path, &body.to_string(), cookie)).starts_with("HTTP/1.1 409"));
+    };
+    for (path, body) in [(review, &question), (send, &approve)] {
+        offline(&mut g, path, body, &first);
+    }
+    g.set_cloud_review(device, true);
+    for (path, body) in [(review, &question), (send, &approve)] {
+        offline(&mut g, path, body, &second);
+    }
+    for bad in [
+        json!({"conversationID":"A".repeat(81),"question":"?"}),
+        json!({"conversationID":"notes","question":" "}),
+        json!({"conversationID":"notes","question":"é".repeat(401)}),
+        json!({"conversationID":"notes","question":"?","excerpt":12}),
+        json!({"conversationID":"notes","question":"?","excerpt":" "}),
+    ] {
+        offline(&mut g, review, &bad, &first);
+    }
+    for bad in [
+        json!({"reviewID":"invalid"}),
+        json!({"reviewID":id,"question":"changed"}),
+        json!({"reviewID":id,"excerpt":"replacement"}),
+    ] {
+        offline(&mut g, send, &bad, &first);
+    }
+    for part in [None, Some("shared text")] {
+        let mut body = question.clone();
+        if let Some(part) = part {
+            body["excerpt"] = json!(part);
+        }
+        let packet = request(review, &body.to_string(), &first);
+        let answer = g
+            .dispatch(packet.as_bytes(), Instant::now(), |got, command| {
+                assert_eq!(got, device);
+                assert_eq!(
+                    command,
+                    Command::CloudReview {
+                        conversation_id: "notes".into(),
+                        question: "What is shared?".into(),
+                        excerpt: part.map(str::to_owned),
+                    }
+                );
+                Reply::json(&json!({"version":1,"id":id}))
+            })
+            .unwrap()
+            .unwrap();
+        assert!(answer.starts_with(b"HTTP/1.1 200"));
+    }
+    let packet = request(send, &approve.to_string(), &first);
+    let answer = g
+        .dispatch(packet.as_bytes(), Instant::now(), |got, command| {
+            assert_eq!(got, device);
+            assert_eq!(command, Command::CloudSend { review_id: id });
+            Reply::cloud_off()
+        })
+        .unwrap()
+        .unwrap();
+    assert!(answer.starts_with(b"HTTP/1.1 409"));
+    g.set_cloud_review(device, false);
+    offline(&mut g, send, &approve, &first);
+    g.revoke(device);
+    g.set_cloud_review(device, true);
+    assert!(dispatch(&mut g, &packet).starts_with("HTTP/1.1 401"));
+}
+
+#[test]
+fn synchronous_dispatch_never_waits_for_a_deferred_cloud_send() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+    let mut g = gate();
+    let cookie = pair(&mut g);
+    g.set_cloud_review(g.devices()[0].id, true);
+    let packet = request(
+        "/api/v1/cloud/send",
+        &json!({"reviewID":Uuid::new_v4()}).to_string(),
+        &cookie,
+    );
+    let (tx, rx) = mpsc::channel();
+    let active = Arc::new(AtomicBool::new(true));
+    let result = g
+        .dispatch(packet.as_bytes(), Instant::now(), |_, _| {
+            Reply::deferred_cancellable(rx, active.clone())
+        })
+        .unwrap()
+        .unwrap();
+    assert!(result.starts_with(b"HTTP/1.1 409"));
+    assert!(!active.load(Ordering::Acquire));
+    assert!(tx.send(Reply::json(&"too late")).is_err());
+}

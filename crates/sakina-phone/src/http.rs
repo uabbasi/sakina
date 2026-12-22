@@ -1,5 +1,10 @@
 use crate::*;
 use std::collections::HashMap;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc::Receiver,
+};
 
 const HEAD: usize = 16 * 1024;
 const BODY: usize = 8 * 1024;
@@ -72,7 +77,25 @@ impl<'a> Request<'a> {
     }
 }
 
+pub(crate) struct Pending {
+    pub receiver: Receiver<Reply>,
+    active: Arc<AtomicBool>,
+}
+
+impl Pending {
+    pub fn active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.active.store(false, Ordering::Release);
+    }
+}
+
 pub struct Reply {
+    pub(crate) pending: Option<Pending>,
     status: &'static str,
     mime: &'static str,
     body: Vec<u8>,
@@ -87,6 +110,7 @@ impl Reply {
             body: value.as_bytes().to_vec(),
             nonce: None,
             cookie: None,
+            pending: None,
         }
     }
     pub(crate) fn browser() -> Self {
@@ -99,6 +123,7 @@ impl Reply {
             body: page.into_bytes(),
             nonce: Some(nonce),
             cookie: None,
+            pending: None,
         }
     }
     pub(crate) fn pair(token: String) -> Self {
@@ -115,6 +140,7 @@ impl Reply {
                 body,
                 nonce: None,
                 cookie: None,
+                pending: None,
             },
             Err(_) => Self::unavailable(),
         }
@@ -158,7 +184,22 @@ impl Reply {
             "Remove an old phone before pairing another.",
         )
     }
-    pub(crate) fn cloud_off() -> Self {
+    /// A single reply delivered asynchronously through Server::poll.
+    pub fn deferred(receiver: Receiver<Reply>) -> Self {
+        Self::deferred_cancellable(receiver, Arc::new(AtomicBool::new(true)))
+    }
+
+    /// Start with a fresh true flag. Check it before any outbound work.
+    /// Dropping the waiting socket, timing out, revoking access or consuming
+    /// the answer clears it. Already transmitted data cannot be recalled.
+    pub fn deferred_cancellable(receiver: Receiver<Reply>, active: Arc<AtomicBool>) -> Self {
+        Self {
+            pending: Some(Pending { receiver, active }),
+            ..Self::cloud_off()
+        }
+    }
+
+    pub fn cloud_off() -> Self {
         Self::text(
             "409 Conflict",
             "Cloud review is unavailable for this device.",
