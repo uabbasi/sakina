@@ -12,6 +12,9 @@ use std::{
 };
 use uuid::Uuid;
 
+mod schedule;
+pub use schedule::Schedule;
+
 #[cfg(test)]
 mod tests;
 
@@ -257,6 +260,18 @@ impl Listing {
     }
 
     pub fn upload(&self, id: Uuid, bytes: &[u8], active: &AtomicBool) -> Result<()> {
+        self.upload_checked(id, bytes, active, || Ok(()))
+    }
+
+    /// Check the host's source and installation after the network preflight,
+    /// immediately before releasing any journal bytes.
+    pub fn upload_checked(
+        &self,
+        id: Uuid,
+        bytes: &[u8],
+        active: &AtomicBool,
+        verify: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let check_session = || {
             active
                 .load(Ordering::Acquire)
@@ -278,6 +293,7 @@ impl Listing {
             .header("Content-Type", "application/json")
             .header("X-Daybook-Install", &install)
             .header("X-Daybook-Expected-Login", self.login());
+        verify()?;
         check_session()?;
         let response = request
             .send(bytes)
