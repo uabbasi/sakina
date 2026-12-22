@@ -33,6 +33,7 @@ let writing = false;
 let stream;
 let liveRevision;
 let loading = false;
+let todayTimer;
 
 function status(target, ...content) {
   target.replaceChildren(...content);
@@ -43,6 +44,7 @@ function fail(error) {
   alert.scrollIntoView({ block: "nearest" });
 }
 function invalidate() {
+  clearTimeout(todayTimer);
   stream?.abort();
   token = "";
   try { sessionStorage.removeItem(tokenKey); } catch { /* memory only */ }
@@ -102,7 +104,50 @@ function render(ctx) {
   if (ctx !== current) return;
   status(notice);
   main.replaceChildren(pages.get(ctx.route)[1](ctx));
+  scheduleToday(ctx);
 }
+
+// Time passing doesn't change the workspace revision. A suggested block can
+// expire without a server event, so check the plan at the next minute boundary.
+function scheduleToday(ctx) {
+  clearTimeout(todayTimer);
+  if (ctx.route === "today" && !ctx.config.example && !document.hidden && !ctx.stale) {
+    todayTimer = setTimeout(refreshToday, 60_100 - Date.now() % 60_000);
+  }
+}
+
+function todayError(ctx, error) {
+  status(alert, box("bar", p(error.message), button("Refresh Today", ctx.refresh)));
+  alert.scrollIntoView({ block: "nearest" });
+}
+
+async function refreshToday() {
+  const ctx = current;
+  if (ctx?.route !== "today" || ctx.config.example || document.hidden ||
+      loading || ctx.refreshing || ctx.dirty || ctx.stale) return;
+  if (writing) return scheduleToday(ctx);
+  const previous = ctx.data;
+  ctx.refreshing = true;
+  try {
+    const result = await api("today");
+    // Don't replace a newer save, another page, or a stale-write warning.
+    if (!ctx.active || writing || ctx.stale || ctx.data !== previous || document.hidden) return;
+    if (result.revision !== ctx.revision) return ctx.refresh();
+    // Preserve focus and scroll position when only the clock changed.
+    const view = data => JSON.stringify(data, (key, value) => key === "now" ? undefined : value);
+    if (view(previous) !== view(result.data)) {
+      ctx.data = result.data;
+      render(ctx);
+    }
+  } catch (error) {
+    if (ctx.active && !writing && ctx.data === previous) todayError(ctx, error);
+  } finally {
+    ctx.refreshing = false;
+    if (ctx.active) scheduleToday(ctx);
+  }
+}
+window.addEventListener("focus", refreshToday);
+document.addEventListener("visibilitychange", refreshToday);
 function context(route, config, snapshot) {
   const ctx = {
     route, config, state: {}, data: snapshot.data, revision: snapshot.revision,
@@ -150,7 +195,8 @@ function context(route, config, snapshot) {
         if (message && current?.route === route) status(notice, message);
       } catch (error) {
         if (ctx.active) {
-          if (error.rejected) fail(error);
+          if (error.rejected && route === "today") todayError(ctx, error);
+          else if (error.rejected) fail(error);
           else {
             ctx.stale = true;
             status(alert, box("bar", p("Couldn’t verify the save. Refresh to check the result before trying again."),
@@ -170,6 +216,7 @@ function context(route, config, snapshot) {
 }
 
 async function load(requested) {
+  clearTimeout(todayTimer);
   const id = ++generation;
   const priorRevision = liveRevision;
   loading = true;
@@ -321,13 +368,19 @@ function today(ctx) {
   if (next) {
     agenda.append(p(next.all_day ? "All day" : time(next.start, zone), "metric"),
       p(next.title), small(next.source));
-    if (prep.length) {
-      const passages = box("list", prep.map(passage));
-      const toggle = button("Dismiss prep", () => {
-        passages.hidden = !passages.hidden;
-        toggle.textContent = passages.hidden ? "Open meeting prep" : "Dismiss prep";
-      });
-      agenda.append(passages, toggle);
+    if (ctx.editable && (prep.length || ctx.data.prep_hidden)) {
+      const hidden = ctx.data.prep_hidden;
+      if (!hidden) agenda.append(box("list", prep.map(passage)));
+      agenda.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () =>
+        ctx.write("today.plan", {choice: hidden ? "show-prep" : "hide-prep", start: next.start},
+          hidden ? "Meeting prep restored." : "Meeting prep dismissed.")));
+    } else if (!ctx.editable && prep.length && !ctx.data.prep_hidden) {
+      const hidden = ctx.state.hiddenPrep === next.id;
+      if (!hidden) agenda.append(box("list", prep.map(passage)));
+      agenda.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () => {
+        ctx.state.hiddenPrep = hidden ? null : next.id;
+        ctx.redraw();
+      }));
     }
   } else {
     agenda.append(small("No upcoming events in the available calendar."));
@@ -439,7 +492,7 @@ function dollars(value) {
 function table(columns, rows, formatter) {
   if (!rows.length) return small("No records here.");
   const cell = (tag, value, i) => el(tag, {
-    class: i === columns.length - 1 ? "money" : i === 0 && columns[0] === "Date" ? "date" : null,
+    class: i === columns.length - 1 ? "money" : ["Date", "Acquired"].includes(columns[i]) ? "date" : null,
     scope: tag === "th" ? "col" : null,
   }, value ?? "—");
   const body = el("tbody");
@@ -494,11 +547,12 @@ function finance(ctx) {
     view = box("stack", history, accounts, card(heading("All balances"),
       table(["Date", "Account", "Balance"], f.balances, row => [row.date, row.account, dollars(row.balance)])));
   } else if (active === "portfolio") {
-    view = box("stack", card(heading("Holdings"),
-      table(["Symbol", "Holding", "Account", "Shares", "Value"], f.positions,
-        row => [row.symbol, row.name, row.account, row.quantity, dollars(row.value)])),
-      card(heading("Lots"), table(["Symbol", "Account", "Shares", "Cost"], f.lots,
-        row => [row.symbol, row.account, row.quantity, dollars(row.basis)])));
+    const byDate = rows => [...rows].sort((a, b) => b.date.localeCompare(a.date));
+    view = box("stack", card(heading("Holdings by date"),
+      table(["Date", "Symbol", "Holding", "Account", "Shares", "Value"], byDate(f.positions),
+        row => [row.date, row.symbol, row.name, row.account, row.quantity, dollars(row.value)])),
+      card(heading("Lots by date"), table(["Date", "Acquired", "Symbol", "Account", "Shares", "Cost"], byDate(f.lots),
+        row => [row.date, row.acquired, row.symbol, row.account, row.quantity, dollars(row.basis)])));
   } else {
     view = box("split", box("stack", summary, card(heading("Categories"),
       table(["Category", "Spending"], categories, row => [row.name, dollars(row.value)]))),
