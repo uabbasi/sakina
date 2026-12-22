@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 pub const TASKS: &str = "Sakina Tasks.md";
 const LIMIT: usize = 4 * 1024 * 1024;
+const NOTE_ENTRIES: usize = 8192;
+const NOTE_BYTES: usize = 32 * 1024 * 1024;
 const DATABASE: &str = "workspace.json";
 
 pub struct Folder(Dir);
@@ -190,6 +192,17 @@ impl Folder {
         new: &[u8],
         protect: impl FnOnce(&cap_std::fs::File) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.replace_checked(name, old, new, protect, || Ok(()))
+    }
+
+    fn replace_checked(
+        &self,
+        name: &str,
+        old: Option<&[u8]>,
+        new: &[u8],
+        protect: impl FnOnce(&cap_std::fs::File) -> io::Result<()>,
+        preflight: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
         check(name)?;
         if new.len() > limit(name) {
             return Err(invalid());
@@ -215,6 +228,7 @@ impl Folder {
         if self.read(name)?.as_deref() != old {
             return Err(conflict());
         }
+        preflight()?;
         let temp = format!(".sakina-{}", Uuid::new_v4());
         let mut file = self
             .0
@@ -275,11 +289,29 @@ impl Folder {
         if name.eq_ignore_ascii_case(TASKS) || name.to_lowercase().starts_with("sakina coach - ") {
             return Err(invalid());
         }
-        self.replace(&name, None, format!("# {title}\n\n{body}\n").as_bytes())
+        let text = format!("# {title}\n\n{body}\n");
+        self.replace_checked(&name, None, text.as_bytes(), protect_new_file, || {
+            // The write lock is already present and counts as an entry.
+            // Measure the current view, including subfolders. Reserving bytes
+            // before scanning could silently displace a later sorted note.
+            let mut entries = NOTE_ENTRIES;
+            let mut bytes = NOTE_BYTES;
+            self.visit("", 0, &mut entries, &mut bytes, &mut drop)?;
+            if entries == 0 || text.len() > bytes {
+                return Err(Error::other(
+                    "This note would exceed the folder's reading limit. Choose a smaller folder.",
+                ));
+            }
+            Ok(())
+        })
     }
     pub fn notes(&self) -> io::Result<Vec<Document>> {
         let mut notes = Vec::new();
-        self.visit("", 0, &mut 8192, &mut (32 * 1024 * 1024), &mut notes)?;
+        let mut entries = NOTE_ENTRIES;
+        let mut bytes = NOTE_BYTES;
+        self.visit("", 0, &mut entries, &mut bytes, &mut |note| {
+            notes.push(note)
+        })?;
         notes.sort_by_key(|n| std::cmp::Reverse(n.modified));
         Ok(notes)
     }
@@ -289,16 +321,16 @@ impl Folder {
         depth: u8,
         entries: &mut usize,
         bytes: &mut usize,
-        notes: &mut Vec<Document>,
+        accept: &mut impl FnMut(Document),
     ) -> io::Result<()> {
         let mut names: Vec<_> = self
             .0
             .entries()?
             .take(*entries)
+            .inspect(|_| *entries -= 1)
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
             .collect();
-        *entries -= names.len();
         names.sort();
         for name in names {
             if check(&name).is_err() {
@@ -337,7 +369,7 @@ impl Folder {
                         depth + 1,
                         entries,
                         bytes,
-                        notes,
+                        accept,
                     )?;
                 }
             } else if meta.is_file()
@@ -361,7 +393,7 @@ impl Folder {
                     .ok()
                     .and_then(|m| m.into_std().duration_since(std::time::UNIX_EPOCH).ok())
                     .map_or(0, |t| t.as_millis() as i64);
-                notes.push(Document {
+                accept(Document {
                     path: format!("{prefix}{name}"),
                     body,
                     modified,
@@ -487,5 +519,51 @@ mod export_tests {
             bytes
         );
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod note_capacity_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_new_note_must_fit_without_hiding_an_existing_note() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Folder::open(root.path()).unwrap();
+        let group = root.path().join("Existing");
+        fs::create_dir(&group).unwrap();
+        // Sparse files count toward the byte limit as real UTF-8 documents.
+        for i in 0..8 {
+            let file = fs::File::create(group.join(format!("{i}.md"))).unwrap();
+            file.set_len(LIMIT as u64).unwrap();
+        }
+        for title in ["A", "Z"] {
+            assert!(dir.create_note(title, "text").is_err());
+            assert!(!root.path().join(format!("{title}.md")).exists());
+        }
+        assert_eq!(dir.notes().unwrap().len(), 8);
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(group.join("7.md"))
+            .unwrap();
+        file.set_len((LIMIT - "# Z\n\ntext\n".len()) as u64)
+            .unwrap();
+        dir.create_note("Z", "text").unwrap();
+        assert_eq!(dir.notes().unwrap().len(), 9);
+    }
+
+    #[test]
+    fn entry_limit_includes_the_lock_and_non_markdown_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Folder::open(root.path()).unwrap();
+        for i in 0..8190 {
+            fs::File::create(root.path().join(i.to_string())).unwrap();
+        }
+        dir.create_note("Last", "fits").unwrap();
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 8192);
+        assert!(dir.create_note("Extra", "does not fit").is_err());
+        assert!(!root.path().join("Extra.md").exists());
+        assert_eq!(dir.notes().unwrap()[0].path, "Last.md");
     }
 }
