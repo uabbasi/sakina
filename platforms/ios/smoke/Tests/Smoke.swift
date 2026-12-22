@@ -29,6 +29,22 @@ final class Smoke: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Harbor'")).firstMatch.waitForExistence(timeout: 3))
     }
 
+    @MainActor func testKeyboardCaptureAndResume() {
+        let app = launchExample()
+        app.buttons["nav-tasks"].tap()
+        let field = app.descendants(matching: .any)["input"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        app.typeText("Pack the telescope")
+        app.buttons["capture"].tap()
+        let task = app.staticTexts["Pack the telescope"]
+        XCTAssertTrue(task.waitForExistence(timeout: 3))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        app.activate()
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+    }
+
     @MainActor func testDaybookCancelAndUndo() {
         let app = launchExample()
         app.buttons["nav-daybook"].tap()

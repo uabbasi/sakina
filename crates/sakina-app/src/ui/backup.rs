@@ -1,4 +1,4 @@
-//! Only an installation identifier survives the session. Each automatic
+//! A reviewed Apple folder may survive the session. Each automatic
 //! destination requires review. Transfer handles the separate merge review.
 mod automatic;
 use super::*;
@@ -27,6 +27,8 @@ pub(crate) struct Session {
     remote: Option<automatic::Watch>,
     folder: Option<automatic::Watch>,
     selection: Option<automatic::Selection>,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    remembered: automatic::remembered::Status,
 }
 
 impl Session {
@@ -34,6 +36,8 @@ impl Session {
         *self = Self {
             remote: self.remote.take(),
             folder: self.folder.take(),
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            remembered: std::mem::take(&mut self.remembered),
             ..Self::default()
         };
     }

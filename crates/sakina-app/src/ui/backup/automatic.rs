@@ -1,5 +1,7 @@
-//! Explicitly enabled for one open workspace. The worker uses a checked
+//! Enabled for one open workspace or an explicitly remembered Apple folder. The worker uses a checked
 //! receiver or an open directory handle and carries no saved credentials.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub(super) mod remembered;
 use super::*;
 use sakina_backup::Schedule;
 use sakina_daybook::Journal;
@@ -39,6 +41,21 @@ impl Directory {
         let scope = sakina_apple::bookmark::prepare(&path).map_err(message)?;
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let path = scope.path().to_owned();
+        Self::prepare(
+            path,
+            id,
+            date,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            scope,
+        )
+    }
+    fn prepare(
+        path: PathBuf,
+        id: Uuid,
+        date: &str,
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        scope: sakina_apple::bookmark::VaultScope,
+    ) -> Outcome<Self> {
         #[cfg(unix)]
         let identity = identity(&path)?;
         let handle = Folder::open(&path).map_err(message)?;
@@ -108,6 +125,8 @@ impl Drop for Worker {
 pub(super) struct Watch {
     id: Uuid,
     destination: Destination,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    proof: Option<Arc<remembered::Proof>>,
     schedule: Schedule,
     seen: Arc<Journal>,
     worker: Option<Worker>,
@@ -142,15 +161,20 @@ impl Watch {
     fn start(s: &State, id: Uuid, destination: Destination, review: Snapshot) -> Outcome<Self> {
         review.confirm(s)?;
         current(s.storage.as_ref(), id, &s.data.journal)?;
-        Ok(Self {
+        Ok(Self::new(s, id, destination))
+    }
+    fn new(s: &State, id: Uuid, destination: Destination) -> Self {
+        Self {
             id,
             destination,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            proof: None,
             schedule: Schedule::start(chrono::Utc::now().timestamp_millis()),
             seen: Arc::new(s.data.journal.clone()),
             worker: None,
             issue: None,
             observed: None,
-        })
+        }
     }
 
     fn launch(&self, s: &State, now: i64) -> Outcome<Worker> {
@@ -159,6 +183,8 @@ impl Watch {
         let live = active.clone();
         let storage = s.storage.clone();
         let destination = self.destination.clone();
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let proof = self.proof.clone();
         let journal = self.seen.clone();
         let id = self.id;
         let date = s.display(now, "%F");
@@ -171,7 +197,13 @@ impl Watch {
                 let validate = || current(storage.as_ref(), id, &journal);
                 validate()?;
                 match destination {
-                    Destination::Local(dir) => dir.save(id, &date, bytes, &live),
+                    Destination::Local(dir) => {
+                        #[cfg(any(target_os = "macos", target_os = "ios"))]
+                        if let Some(proof) = proof {
+                            return proof.write(&dir, id, &date, bytes, &live);
+                        }
+                        dir.save(id, &date, bytes, &live)
+                    }
                     Destination::Server(listing) => {
                         listing.upload_checked(id, &bytes, &live, validate)
                     }
@@ -254,8 +286,14 @@ impl Watch {
             Destination::Local(dir) => ("folder", dir.path.display().to_string()),
         };
         let now = chrono::Utc::now().timestamp_millis();
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let saved = self.proof.is_some();
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let saved = false;
         let title = if self.schedule.stopped() {
             "Automatic backups stopped"
+        } else if saved {
+            "Daily folder remembered"
         } else {
             "Automatic backups this session"
         };
@@ -281,13 +319,19 @@ impl Watch {
         }
         c.child(t.button(
             format!("stop-{key}-backup"),
-            if self.schedule.stopped() {
+            if saved {
+                "Stop and forget folder"
+            } else if self.schedule.stopped() {
                 "Clear session"
             } else {
                 "Stop automatic backups"
             },
             move |s| {
                 if local {
+                    #[cfg(any(target_os = "macos", target_os = "ios"))]
+                    if saved {
+                        return remembered::forget(s);
+                    }
                     s.backup.folder = None;
                 } else {
                     s.backup.remote = None;
@@ -305,13 +349,17 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         s.backup.folder = None;
         return false;
     }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let resumed = remembered::resume(s);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let resumed = false;
     let mut remote = s.backup.remote.take();
     let mut folder = s.backup.folder.take();
     let changed = remote.as_mut().is_some_and(|w| w.poll(s, tx))
         | folder.as_mut().is_some_and(|w| w.poll(s, tx));
     s.backup.remote = remote;
     s.backup.folder = folder;
-    changed
+    changed || resumed
 }
 
 pub(super) fn enable_server(s: &mut State) -> Outcome {
@@ -360,6 +408,14 @@ pub(super) fn folder(s: &State, t: Theme) -> El {
         return watch.card(s, t);
     }
     let mut c = t.card().child(t.heading("Daily folder backup"));
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    if let Some(error) = &s.backup.remembered.issue {
+        return c.child(t.body(error)).child(t.button(
+            "folder-forget",
+            "Forget saved folder",
+            remembered::forget,
+        ));
+    }
     if let Some(selection) = &s.backup.selection {
         let disclosure = "Save your journal, settings and goals now, daily and after edits while the app runs. This replaces today’s readable JSON copy for this installation. Synced folders can share these files with a provider.";
         c = c
@@ -377,6 +433,10 @@ pub(super) fn folder(s: &State, t: Theme) -> El {
                 s.backup.selection = None;
                 Ok(())
             }));
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            c=c.child(t.small("Remembering also backs up on every launch with this journal. Stop and forget the folder here at any time.")).child(t.action("folder-remember","Remember and back up on launch",|s,tx|{remembered::enable(s)?;tx.wake_after(POLL);Ok(())}));
+        }
     } else {
         c = c
             .child(t.small("Keep dated journal copies up to 4 MiB each in a folder you choose."))
@@ -414,6 +474,79 @@ mod tests {
         })
         .unwrap();
         s
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn remembered_folder_resumes_and_revocation_stops_a_second_handle() {
+        let root = tempdir().unwrap();
+        let dest = tempdir().unwrap();
+        let mut s = setup(root.path());
+        select(&mut s, dest.path().into()).unwrap();
+        remembered::enable(&mut s).unwrap();
+        let id = installation(&s).unwrap();
+        let run = |s: &State| {
+            s.backup
+                .folder
+                .as_ref()
+                .unwrap()
+                .launch(s, s.now)
+                .unwrap()
+                .result
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+        };
+        run(&s).unwrap();
+        s.reload().unwrap();
+        remembered::resume(&mut s);
+        assert!(s.backup.folder.is_some());
+        run(&s).unwrap();
+        let file = dest.path().join(filename(id, &s.day()));
+        let saved = fs::read(&file).unwrap();
+        let mut other = State::open(root.path()).unwrap();
+        remembered::resume(&mut other);
+        remembered::forget(&mut s).unwrap();
+        assert!(run(&other).is_err());
+        s.reload().unwrap();
+        remembered::resume(&mut s);
+        assert!(s.backup.folder.is_none());
+        assert_eq!(fs::read(file).unwrap(), saved);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn changed_copy_or_missing_grant_blocks_remembered_folder() {
+        let root = tempdir().unwrap();
+        let dest = tempdir().unwrap();
+        let mut s = setup(root.path());
+        select(&mut s, dest.path().into()).unwrap();
+        remembered::enable(&mut s).unwrap();
+        let id = installation(&s).unwrap();
+        let file = dest.path().join(filename(id, &s.day()));
+        let other = s.data.journal.backup(123, "macos").unwrap();
+        fs::write(&file, &other).unwrap();
+        s.reload().unwrap();
+        remembered::resume(&mut s);
+        assert!(s.backup.folder.is_none());
+        assert!(s.backup.remembered.issue.is_some());
+        assert_eq!(fs::read(file).unwrap(), other);
+        remembered::forget(&mut s).unwrap();
+        s.navigate(Page::Settings);
+        select(&mut s, dest.path().into()).unwrap();
+        remembered::enable(&mut s).unwrap();
+        let moved = tempdir().unwrap();
+        fs::rename(dest.path(), moved.path().join("old")).unwrap();
+        fs::create_dir(dest.path()).unwrap();
+        s.reload().unwrap();
+        remembered::resume(&mut s);
+        // The OS may track the moved directory. It must never bless the replacement.
+        if let Some(watch) = &s.backup.folder {
+            let Destination::Local(dir) = &watch.destination else {
+                panic!()
+            };
+            assert_ne!(dir.identity, identity(dest.path()).unwrap());
+        }
+        assert!(dest.path().read_dir().unwrap().next().is_none());
     }
 
     #[test]
