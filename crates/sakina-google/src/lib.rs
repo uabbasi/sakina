@@ -5,7 +5,7 @@ mod reads;
 #[cfg(any(target_os = "macos", test))]
 mod saved;
 use oauth2::{CsrfToken, PkceCodeChallenge, PkceCodeVerifier};
-pub use reads::{Contact, ContactPage, Event, Row};
+pub use reads::{Contact, ContactPage, Event, Reader, Row};
 #[cfg(target_os = "macos")]
 pub use saved::Keychain;
 use serde::Deserialize;
@@ -437,6 +437,16 @@ mod tests {
         for error in [OFFLINE, BAD, CLIENT] {
             assert!(!access_lost(error));
         }
+    }
+
+    #[test]
+    fn cancelled_reader_stops_before_another_api_call() {
+        let grant=attempt().grant(br#"{"access_token":"example","token_type":"Bearer","expires_in":3600,"scope":"https://www.googleapis.com/auth/gmail.metadata"}"#).unwrap();
+        let active = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(
+            grant.while_active(&active).inbox().err().unwrap(),
+            "Google request cancelled."
+        );
     }
 
     #[test]

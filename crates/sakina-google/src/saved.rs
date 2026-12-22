@@ -81,6 +81,12 @@ mod mac {
         PasswordOptions, delete_generic_password, generic_password, set_generic_password,
     };
 
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+    static WRITES: Mutex<()> = Mutex::new(());
+    const CHANGED: &str = "The saved Google connection changed. Try again.";
     const SERVICE: &str = "org.sakina.workspace.rune.google.v1";
     const NOT_FOUND: i32 = -25300;
     const LOCKED: &str = "Could not access the saved Google connection. Unlock Keychain and retry.";
@@ -98,15 +104,29 @@ mod mac {
                 Err(_) => Err(LOCKED.into()),
             }
         }
-        pub fn save(&self, grant: &Grant) -> Result<()> {
+        fn write(&self, grant: &Grant) -> Result<()> {
             set_generic_password(SERVICE, &self.0, &encode(grant)?).map_err(|_| LOCKED.into())
         }
-        pub fn restore(&self) -> Result<Option<Grant>> {
+        pub fn save(&self, grant: &Grant, active: &AtomicBool) -> Result<()> {
+            let _write = WRITES.lock().map_err(|_| LOCKED)?;
+            if !active.load(Ordering::Acquire) || self.read()?.is_some() {
+                return Err(CHANGED.into());
+            }
+            self.write(grant)
+        }
+        pub fn restore(&self, active: &AtomicBool) -> Result<Option<Grant>> {
             let Some(bytes) = self.read()? else {
                 return Ok(None);
             };
             let (login, allowed) = decode(&bytes)?;
+            if !active.load(Ordering::Acquire) {
+                return Err(CHANGED.into());
+            }
             let grant = refresh(&login, &allowed, crate::exchange)?;
+            let _write = WRITES.lock().map_err(|_| LOCKED)?;
+            if !active.load(Ordering::Acquire) || self.read()?.as_ref() != Some(&bytes) {
+                return Err(CHANGED.into());
+            }
             // Keep rotations and reduced permissions for the next refresh.
             if grant.allowed != allowed
                 || grant
@@ -114,18 +134,25 @@ mod mac {
                     .as_ref()
                     .is_some_and(|l| l.token != login.token)
             {
-                self.save(&grant)?;
+                self.write(&grant)?;
             }
             Ok(Some(grant))
         }
-        pub fn revoke(&self) -> Result<()> {
-            if let Some(bytes) = self.read()? {
+        pub fn disconnect(&self, revoke: bool, active: &AtomicBool) -> Result<()> {
+            let Some(bytes) = self.read()? else {
+                return Ok(());
+            };
+            if !active.load(Ordering::Acquire) {
+                return Err(CHANGED.into());
+            }
+            if revoke {
                 let (login, _) = decode(&bytes)?;
                 crate::revoke(&login.token)?;
             }
-            self.forget()
-        }
-        pub fn forget(&self) -> Result<()> {
+            let _write = WRITES.lock().map_err(|_| LOCKED)?;
+            if self.read()?.as_ref() != Some(&bytes) {
+                return Err(CHANGED.into());
+            }
             match delete_generic_password(SERVICE, &self.0) {
                 Ok(()) => Ok(()),
                 Err(e) if e.code() == NOT_FOUND => Ok(()),

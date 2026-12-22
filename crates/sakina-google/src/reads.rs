@@ -5,6 +5,7 @@ use sakina_finance::tiller::{self, Sheet, Workbook};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use url::Url;
 
 pub struct Contact {
@@ -73,15 +74,55 @@ fn allowed_endpoint(source: Source, url: &Url) -> bool {
         && url.path().starts_with(path)
 }
 
+/// A worker can lose access while a paged response is in flight. Check
+/// before every request, including message details and later calendar pages.
+pub struct Reader<'a> {
+    grant: &'a Grant,
+    active: &'a AtomicBool,
+}
+static ACTIVE: AtomicBool = AtomicBool::new(true);
 impl Grant {
+    pub fn while_active<'a>(&'a self, active: &'a AtomicBool) -> Reader<'a> {
+        Reader {
+            grant: self,
+            active,
+        }
+    }
+    pub fn sheets(&self) -> Result<Vec<Sheet>> {
+        self.while_active(&ACTIVE).sheets()
+    }
+    pub fn workbook(&self, input: &str) -> Result<Workbook> {
+        self.while_active(&ACTIVE).workbook(input)
+    }
+    pub fn contacts(&self, cursor: Option<&str>) -> Result<ContactPage> {
+        self.while_active(&ACTIVE).contacts(cursor)
+    }
+    pub fn inbox(&self) -> Result<Vec<Row>> {
+        self.while_active(&ACTIVE).inbox()
+    }
+    pub fn files(&self) -> Result<Vec<Row>> {
+        self.while_active(&ACTIVE).files()
+    }
+    pub fn calendar(&self, day: NaiveDate, zone: Tz) -> Result<Vec<Event>> {
+        self.while_active(&ACTIVE).calendar(day, zone)
+    }
+    pub fn steps(&self, day: NaiveDate) -> Result<Option<u64>> {
+        self.while_active(&ACTIVE).steps(day)
+    }
+}
+
+impl Reader<'_> {
     fn request(&self, source: Source, url: &Url, body: Option<&str>) -> Result<Vec<u8>> {
-        if self.expired() {
+        if !self.active.load(Ordering::Acquire) {
+            return Err("Google request cancelled.".into());
+        }
+        if self.grant.expired() {
             return Err(EXPIRED.into());
         }
-        if !self.authorized(source) || !allowed_endpoint(source, url) {
+        if !self.grant.authorized(source) || !allowed_endpoint(source, url) {
             return Err(DENIED.into());
         }
-        let auth = format!("Bearer {}", self.access);
+        let auth = format!("Bearer {}", self.grant.access);
         let res = if let Some(body) = body {
             agent()
                 .post(url.as_str())

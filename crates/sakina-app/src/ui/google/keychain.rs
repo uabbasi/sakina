@@ -74,7 +74,11 @@ pub(super) fn restore(s: &mut State, tx: &mut Tx) -> Outcome {
         tx,
         "Checking saved Google sign-in…",
         Job::Restore,
-        move |_| Ok(key.restore()?.map_or(Reply::NoLogin, Reply::SignedIn)),
+        move |active| {
+            Ok(key
+                .restore(&active)?
+                .map_or(Reply::NoLogin, Reply::SignedIn))
+        },
     )
 }
 
@@ -96,8 +100,8 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             tx,
             "Saving sign-in in Keychain…",
             Job::Save,
-            move |_| {
-                key.save(&grant)?;
+            move |active| {
+                key.save(&grant, &active)?;
                 Ok(Reply::Saved)
             },
         ) {
@@ -120,12 +124,11 @@ pub(super) fn disconnect(s: &mut State, tx: &mut Tx, revoke: bool) -> Outcome {
             "Forgetting saved sign-in…"
         },
         Job::Disconnect,
-        move |_| {
+        move |active| {
+            key.disconnect(revoke, &active)?;
             if revoke {
-                key.revoke()?;
                 Ok(Reply::Revoked)
             } else {
-                key.forget()?;
                 Ok(Reply::Disconnected)
             }
         },

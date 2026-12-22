@@ -38,7 +38,7 @@ pub(crate) struct Session {
     grant: Option<Arc<Grant>>,
     pending: Option<Work>,
     pub(super) entries: BTreeMap<Source, Vec<Row>>,
-    events: Option<(String, Vec<sakina_planner::Event>)>,
+    events: Option<(String, chrono_tz::Tz, Vec<sakina_planner::Event>)>,
     choices: Vec<Sheet>,
     input: TextEdit,
     preview: Option<Workbook>,
@@ -56,7 +56,7 @@ enum Reply {
     Contacts(ContactPage),
     Revoked,
     Metadata(Source, Vec<Row>),
-    Calendar(String, Vec<sakina_planner::Event>),
+    Calendar(String, chrono_tz::Tz, Vec<sakina_planner::Event>),
     Sheets(Vec<Sheet>),
     Preview(Workbook),
 }
@@ -116,7 +116,25 @@ fn run(
 }
 
 impl Session {
+    fn quick_choice(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.keychain.remember || self.keychain.retry_needed() {
+            return false;
+        }
+        self.client.is_none()
+            && !self.client_invalid
+            && self.grant.is_none()
+            && self.pending.is_none()
+            && self.requested.0 == BTreeSet::from([Source::Calendar])
+    }
+
     pub(crate) fn contacts(&self) -> &[Contact] {
+        if self.access(Source::Contacts).is_err()
+            || self.pending.is_some()
+            || self.failures.contains_key(&Source::Contacts)
+        {
+            return &[];
+        }
         self.contacts.as_ref().map_or(&[], |page| &page.contacts)
     }
     pub(crate) fn connected(&self) -> bool {
@@ -194,8 +212,8 @@ impl Session {
                 self.entries.insert(source, rows);
                 text
             }
-            Ok(Reply::Calendar(day, rows)) => {
-                self.events = Some((day, rows));
+            Ok(Reply::Calendar(day, zone, rows)) => {
+                self.events = Some((day, zone, rows));
                 "Review your primary calendar before using it on Today.".into()
             }
             Ok(Reply::Sheets(rows)) => {
@@ -328,6 +346,19 @@ pub(crate) fn configured(s: &State) -> bool {
         && (s.google.client.is_some() || client_path().is_some_and(|p| p.is_file()))
 }
 
+/// The shortcut always requests Calendar alone with the packaged identity.
+/// Custom clients, remembered sign-in and additional services need the full form.
+pub(crate) fn quick_available(s: &State) -> bool {
+    s.google.quick_choice() && configured(s)
+}
+
+pub(crate) fn quick_connect(s: &mut State, tx: &mut Tx) -> Outcome {
+    if !quick_available(s) {
+        return Err("Review your Google services and sign-in settings first.".into());
+    }
+    connect(s, tx)
+}
+
 fn default_client() -> Outcome<Client> {
     let path = client_path();
     let missing = "Sakina’s Google sign-in is missing from this build. Use Advanced to choose your own client or install a configured build.";
@@ -390,7 +421,8 @@ fn refresh(s: &mut State, tx: &mut Tx, source: Source) -> Outcome {
         tx,
         "Reading selected source…",
         Job::Read(source),
-        move |_| {
+        move |active| {
+            let grant = grant.while_active(&active);
             let rows = match source {
                 Source::Calendar => {
                     let events = grant
@@ -406,7 +438,7 @@ fn refresh(s: &mut State, tx: &mut Tx, source: Source) -> Outcome {
                             source: "Google Calendar".into(),
                         })
                         .collect();
-                    return Ok(Reply::Calendar(local, events));
+                    return Ok(Reply::Calendar(local, zone, events));
                 }
                 Source::Contacts => return Ok(Reply::Contacts(grant.contacts(None)?)),
                 Source::Drive => grant.files()?,
@@ -429,11 +461,15 @@ fn refresh(s: &mut State, tx: &mut Tx, source: Source) -> Outcome {
 
 fn use_calendar(s: &mut State) -> Outcome {
     s.tick();
-    if !available(s) || s.google.failures.contains_key(&Source::Calendar) {
+    if !available(s)
+        || s.google.failures.contains_key(&Source::Calendar)
+        || s.google.pending.is_some()
+        || s.google.grant.as_ref().is_some_and(|g| g.expired())
+    {
         return Err("Refresh Google Calendar before saving.".into());
     }
-    let (date, events) = s.google.events.clone().ok_or("Read the calendar first.")?;
-    if s.day() != date {
+    let (date, preview_zone, events) = s.google.events.clone().ok_or("Read the calendar first.")?;
+    if s.day() != date || s.zone != preview_zone {
         return Err("Read today’s calendar again.".into());
     }
     let zone = s.zone.name().to_owned();
@@ -456,6 +492,11 @@ fn cancel(s: &mut State) -> Outcome {
         .is_some_and(|w| !w.job.cancellable())
     {
         return Err("Wait for Google to finish.".into());
+    }
+    if let Some(Job::Read(source)) = s.google.pending.as_ref().map(|w| w.job) {
+        s.google
+            .failures
+            .insert(source, "Refresh cancelled.".into());
     }
     s.google.queue.clear();
     s.google.pending = None;
@@ -573,7 +614,12 @@ fn controls(s: &State, t: Theme, mut c: El) -> El {
         if session.requested.0.is_empty() {
             c = c.child(t.small("Select a service to sign in."));
         } else {
-            c = c.child(t.action("google-sign-in", "Continue with Google", connect));
+            let action = if quick_available(s) {
+                quick_connect
+            } else {
+                connect
+            };
+            c = c.child(t.action("google-sign-in", "Continue with Google", action));
         }
     }
     c = c.child(t.button(
@@ -669,7 +715,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             move |s, tx| refresh(s, tx, source),
         ));
         if source == Source::Contacts {
-            if let Some(page) = &session.contacts {
+            if let Some(page) = &session.contacts
+                && !session.failures.contains_key(&source)
+            {
                 if page.contacts.is_empty() {
                     c = c.child(t.small("No contacts on this page."));
                 }
@@ -696,7 +744,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                             tx,
                             "Reading contacts…",
                             Job::Read(Source::Contacts),
-                            move |_| Ok(Reply::Contacts(grant.contacts(Some(&token))?)),
+                            move |active| {
+                                Ok(Reply::Contacts(
+                                    grant.while_active(&active).contacts(Some(&token))?,
+                                ))
+                            },
                         )
                     }));
                 }
@@ -717,7 +769,13 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             }
         }
     }
-    if let Some((day, events)) = &session.events {
+    if let Some((day, zone, events)) = &session.events {
+        if *zone != s.zone || day != &s.day() || session.failures.contains_key(&Source::Calendar) {
+            return disconnect_buttons(
+                c.child(t.small("Refresh Calendar for the current day and time zone.")),
+                t,
+            );
+        }
         c = c.child(t.heading(format!("{} events · {day}", events.len())));
         for e in events {
             c = c.child(t.body(format!(
@@ -747,7 +805,12 @@ fn load(s: &mut State, tx: &mut Tx, input: &str) -> Outcome {
         tx,
         "Reading selected Tiller columns…",
         Job::Read(Source::Tiller),
-        move |_| grant.workbook(&id).map(Reply::Preview),
+        move |active| {
+            grant
+                .while_active(&active)
+                .workbook(&id)
+                .map(Reply::Preview)
+        },
     )
 }
 
@@ -941,7 +1004,14 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(s.google.contacts()[0].name, "Sample contact");
+        assert_eq!(
+            s.google.contacts.as_ref().unwrap().contacts[0].name,
+            "Sample contact"
+        );
+        assert!(
+            s.google.contacts().is_empty(),
+            "A preview alone never authorizes a graph edit."
+        );
         let raw = std::fs::read_to_string(root.path().join("workspace.json")).unwrap();
         for sensitive in [
             "people/cPrivate",
@@ -1000,7 +1070,7 @@ mod tests {
             let index = crate::ui::modules::project(state).unwrap();
             state.modules.as_ref().unwrap().render(&index)[1].count
         };
-        s.google.apply(Ok(Reply::Calendar(s.day(), vec![])));
+        s.google.apply(Ok(Reply::Calendar(s.day(), s.zone, vec![])));
         assert_eq!(count(&s), None);
         use_calendar(&mut s).unwrap();
         assert_eq!(count(&s), Some(0));
@@ -1012,11 +1082,62 @@ mod tests {
     }
 
     #[test]
+    fn calendar_shortcut_never_inherits_advanced_choices() {
+        let mut session = Session::default();
+        assert!(session.quick_choice());
+        session.requested.0.clear();
+        assert!(!session.quick_choice());
+        session
+            .requested
+            .0
+            .extend([Source::Calendar, Source::Gmail]);
+        assert!(!session.quick_choice());
+        session.requested.0.remove(&Source::Gmail);
+        session.client = Some(
+            Client::read(br#"{"installed":{"client_id":"sample.apps.googleusercontent.com"}}"#)
+                .unwrap(),
+        );
+        assert!(!session.quick_choice());
+        session.client = None;
+        #[cfg(target_os = "macos")]
+        {
+            session.keychain.remember = true;
+            assert!(!session.quick_choice());
+            session.keychain.remember = false;
+            session.keychain.invalidated(true);
+            assert!(!session.quick_choice());
+            session.keychain.session_only();
+        }
+        let (_tx, receiver) = mpsc::channel();
+        session.pending = Some(Work {
+            job: Job::SignIn,
+            receiver,
+            active: Arc::new(AtomicBool::new(true)),
+        });
+        assert!(!session.quick_choice());
+    }
+
+    #[test]
+    fn same_day_preview_in_another_zone_needs_a_fresh_read() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let zone = if s.zone == chrono_tz::UTC {
+            chrono_tz::Asia::Tokyo
+        } else {
+            chrono_tz::UTC
+        };
+        s.google.apply(Ok(Reply::Calendar(s.day(), zone, vec![])));
+        assert!(use_calendar(&mut s).is_err());
+        assert!(s.data.google_calendar_zone.is_none());
+    }
+
+    #[test]
     fn google_calendar_preview_is_explicit_and_does_not_confirm_availability() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.google.apply(Ok(Reply::Calendar(
             s.day(),
+            s.zone,
             vec![sakina_planner::Event {
                 id: "event".into(),
                 title: "Test".into(),
