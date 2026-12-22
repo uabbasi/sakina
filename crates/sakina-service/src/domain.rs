@@ -1,4 +1,160 @@
-use super::*;
+//! Translate authorized requests into native domain operations. No disk I/O,
+//! network access, provider credentials or delivery decisions belong here.
+use crate::{Result, Workspace};
+use chrono::DateTime;
+use chrono_tz::Tz;
+use sakina_planner::{self as planner, Task};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+mod daybook;
+mod reports;
+#[cfg(test)]
+mod tests;
+mod today;
+
 pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
-    todo!()
+    if !w.data.is_object() {
+        return Err("Cannot read this workspace.".into());
+    }
+    match method {
+        "today" => {
+            empty(p)?;
+            today::show(w, None)
+        }
+        "today.plan" => today::show(w, Some(p)),
+        "tasks" => {
+            empty(p)?;
+            Ok(json!(tasks(w)?))
+        }
+        "tasks.add" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Add {
+                title: String,
+            }
+            let add: Add = params(p)?;
+            let text =
+                planner::capture(task_text(w)?, &Uuid::new_v4().to_string(), add.title.trim())
+                    .map_err(message)?;
+            save_tasks(w, text)
+        }
+        "tasks.set" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Set {
+                id: String,
+                done: bool,
+            }
+            let set: Set = params(p)?;
+            let text = planner::complete(task_text(w)?, &set.id, set.done).map_err(message)?;
+            save_tasks(w, text)
+        }
+        "notes" => {
+            empty(p)?;
+            Ok(json!(w.notes))
+        }
+        "notes.create" => create_note(w, p),
+        "ask" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Ask {
+                query: String,
+            }
+            let ask: Ask = params(p)?;
+            Ok(json!(planner::search(&ask.query, &w.notes)))
+        }
+        "daybook" | "daybook.entry" | "daybook.weight" | "daybook.start" | "daybook.stop"
+        | "daybook.goal" => daybook::run(w, method, p),
+        "finance" => {
+            empty(p)?;
+            reports::finance(w)
+        }
+        "sources" => {
+            empty(p)?;
+            reports::sources(w)
+        }
+        _ => Err("Unknown service method.".into()),
+    }
+}
+
+fn message(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn params<T: DeserializeOwned>(p: &Value) -> Result<T> {
+    if !p.is_object() {
+        return Err("Use named parameters.".into());
+    }
+    T::deserialize(p).map_err(|_| "Check the request fields and values.".into())
+}
+fn empty(p: &Value) -> Result<()> {
+    if p.as_object().is_some_and(|fields| fields.is_empty()) {
+        Ok(())
+    } else {
+        Err("This action takes no parameters.".into())
+    }
+}
+
+fn field<T: DeserializeOwned + Default>(w: &Workspace, name: &str) -> Result<T> {
+    w.data
+        .get(name)
+        .map(T::deserialize)
+        .transpose()
+        .map_err(|_| format!("Check the saved {name} data."))
+        .map(Option::unwrap_or_default)
+}
+
+fn local_time(w: &Workspace) -> Result<DateTime<Tz>> {
+    DateTime::from_timestamp_millis(w.now)
+        .map(|dt| dt.with_timezone(&w.zone))
+        .ok_or_else(|| "Check the current time.".into())
+}
+
+fn task_text(w: &Workspace) -> Result<&str> {
+    std::str::from_utf8(w.tasks.as_deref().unwrap_or_default())
+        .map_err(|_| "Save the task note as UTF-8.".into())
+}
+fn tasks(w: &Workspace) -> Result<Vec<Task>> {
+    planner::parse_tasks(task_text(w)?).map_err(message)
+}
+fn save_tasks(w: &mut Workspace, text: String) -> Result<Value> {
+    let result = planner::parse_tasks(&text).map_err(message)?;
+    w.tasks = Some(text.into_bytes());
+    Ok(json!(result))
+}
+
+fn create_note(w: &mut Workspace, p: &Value) -> Result<Value> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Create {
+        title: String,
+        body: String,
+    }
+    let create: Create = params(p)?;
+    let title = create.title.trim();
+    let path = format!("{title}.md");
+    if title.is_empty()
+        || title.starts_with('.')
+        || title.contains(['/', '\\', ':'])
+        || title.chars().any(char::is_control)
+        || path.len() > 255
+        || path.eq_ignore_ascii_case(sakina_storage::TASKS)
+        || path.to_lowercase().starts_with("sakina coach - ")
+    {
+        return Err("Choose a plain note title without folders or reserved names.".into());
+    }
+    if w.notes
+        .iter()
+        .any(|n| n.path.to_lowercase() == path.to_lowercase())
+    {
+        return Err("A note already has this name.".into());
+    }
+    if create.body.contains('\0') || title.len() + create.body.len() + 5 > 4 * 1024 * 1024 {
+        return Err("Check the note body and size.".into());
+    }
+    w.new_note = Some((title.to_owned(), create.body));
+    // The service refreshes the notes list after a successful exclusive create.
+    Ok(json!([]))
 }
