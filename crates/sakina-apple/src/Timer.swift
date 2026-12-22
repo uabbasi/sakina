@@ -58,14 +58,24 @@ struct TimerProjection: Decodable {
 }
 #endif
 
+@_cdecl("sakina_timer_widget_available")
+public func timerWidgetAvailable() -> Bool {
+    #if os(iOS)
+    // A host-only device build must never request the shared container.
+    guard let plugins = Bundle.main.builtInPlugInsURL,
+          FileManager.default.fileExists(atPath: plugins.appendingPathComponent("DaybookWidget-iPhone.appex").path)
+    else { return false }
+    #endif
+    return DaybookTimerState.file != nil
+}
+
 @MainActor func applyTimer(_ state: TimerProjection) async throws -> Data {
     #if os(macOS)
     Menu.shared.update(state)
     #endif
     var widgetFailed = false
-    #if os(macOS) || targetEnvironment(simulator)
     do {
-        if let file = DaybookTimerState.file {
+        if timerWidgetAvailable(), let file = DaybookTimerState.file {
             if state.widget {
                 let start = state.started.map { Date(timeIntervalSince1970: Double($0) / 1000) }
                 let duration = (Double(state.target ?? 0) - Double(state.started ?? 0)) / 1000
@@ -80,7 +90,6 @@ struct TimerProjection: Decodable {
     } catch {
         widgetFailed = true
     }
-    #endif
     guard Bundle.main.bundleIdentifier?.hasSuffix(".rune") == true else { return Data("{}".utf8) }
     // Never ask the OS for notification permission during startup or import.
     let center = UNUserNotificationCenter.current()
