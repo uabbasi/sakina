@@ -52,3 +52,6 @@ jni = "0.21.1"
 cap-std = "4"
 cap-fs-ext = "4"
 libc = "0.2"
+
+[target.'cfg(any(target_os="macos",target_os="linux"))'.dev-dependencies]
+sakina-service = { path = "../sakina-service" }

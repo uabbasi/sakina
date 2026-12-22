@@ -5,7 +5,7 @@ mod editor;
 mod entry;
 mod goals;
 mod history;
-mod note;
+use sakina_daybook::note;
 mod records;
 pub(crate) use editor::Session;
 use editor::*;

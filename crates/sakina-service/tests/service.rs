@@ -1,0 +1,189 @@
+use sakina_service::Service;
+use serde_json::{Value, json};
+use std::fs;
+use tempfile::tempdir;
+
+fn read(s: &Service, method: &str) -> Value {
+    s.call(method, json!({}), None).unwrap()
+}
+fn change(s: &Service, method: &str, p: Value) -> Value {
+    let revision = read(s, "settings");
+    s.call(method, p, revision["revision"].as_str()).unwrap()
+}
+
+#[test]
+fn read_only_and_scope_are_enforced_before_dispatch() {
+    let root = tempdir().unwrap();
+    let service = Service::open(root.path(), None, true).unwrap();
+    assert!(
+        read(&service, "tasks")["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    for method in [
+        "tasks.add",
+        "plugin.set",
+        "daybook.start",
+        "knowledge.apply",
+    ] {
+        assert!(
+            service
+                .call(
+                    method,
+                    json!({"title":"no"}),
+                    read(&service, "settings")["revision"].as_str()
+                )
+                .is_err()
+        );
+    }
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    let limited = Service::example(false)
+        .unwrap()
+        .restrict(&["today", "tasks", "ask"])
+        .unwrap();
+    for method in [
+        "ask",
+        "today",
+        "finance",
+        "sources",
+        "knowledge",
+        "notes",
+        "knowledge.preview",
+        "plugin.set",
+        "tasks.exec",
+    ] {
+        assert!(
+            limited
+                .call(method, json!({"query":"workshop"}), None)
+                .is_err(),
+            "{method}"
+        );
+    }
+    assert!(
+        !read(&limited, "tasks")["data"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(read(&limited, "settings")["data"]["manage_plugins"], false);
+}
+
+#[test]
+fn independent_clients_cannot_overwrite_each_other_or_bypass_revocation() {
+    let root = tempdir().unwrap();
+    let open = || Service::open(root.path(), None, false).unwrap();
+    let a = open();
+    let b = open();
+    let first = read(&a, "tasks");
+    let rev = first["revision"].as_str();
+    assert!(a.call("tasks.add", json!({"title":"shop"}), None).is_err());
+    let next = a.call("tasks.add", json!({"title":"shop"}), rev).unwrap();
+    assert_ne!(first["revision"], next["revision"]);
+    assert!(
+        b.call("tasks.add", json!({"title":"outdated"}), rev)
+            .is_err()
+    );
+    assert_eq!(read(&b, "tasks")["data"][0]["title"], "shop");
+    change(&a, "plugin.set", json!({"id":"tasks","enabled":false}));
+    for method in ["today", "tasks", "tasks.add"] {
+        assert!(b.call(method, json!({}), None).is_err());
+    }
+    change(&b, "plugin.set", json!({"id":"tasks","enabled":true}));
+    assert_eq!(read(&open(), "tasks")["data"].as_array().unwrap().len(), 1);
+}
+#[test]
+fn graph_is_separate_from_notes_and_search_even_when_both_are_enabled() {
+    let root = tempdir().unwrap();
+    let graph = tempdir().unwrap();
+    fs::write(
+        graph.path().join("Me.md"),
+        "# Hidden\n\nConfidential pistachio",
+    )
+    .unwrap();
+    let s = Service::open(root.path(), Some(graph.path()), false).unwrap();
+    assert!(
+        read(&s, "knowledge")["data"]
+            .to_string()
+            .contains("pistachio")
+    );
+    assert!(!read(&s, "notes")["data"].to_string().contains("pistachio"));
+    assert!(
+        !s.call("ask", json!({"query":"pistachio"}), None)
+            .unwrap()
+            .to_string()
+            .contains("Confidential")
+    );
+    assert!(Service::open(root.path(), Some(root.path()), false).is_err());
+    let old = read(&s, "settings")["revision"].clone();
+    fs::write(graph.path().join("Me.md"), "# Revised").unwrap();
+    assert_ne!(old, read(&s, "settings")["revision"]);
+    assert!(
+        Service::open(root.path(), None, false)
+            .unwrap()
+            .call("knowledge", json!({}), None)
+            .is_err()
+    );
+}
+#[test]
+fn native_documents_keep_unrelated_settings_and_grants() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    change(&s, "daybook.weight", json!({"kg":65.5}));
+    let path = root.path().join("workspace.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["private_field"] = json!("do-not-share");
+    data["vault"] = json!("/outside");
+    fs::write(&path, data.to_string()).unwrap();
+    assert!(s.call("notes", json!({}), None).is_err());
+    assert!(!read(&s, "daybook").to_string().contains("do-not-share"));
+    change(&s, "daybook.weight", json!({"kg":66.1}));
+    let data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(data["private_field"], "do-not-share");
+    assert_eq!(data["vault"], "/outside");
+}
+
+#[test]
+fn a_database_is_never_shadowed_by_an_empty_file_workspace() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let rev = s.revision().unwrap();
+    fs::write(root.path().join("sakina.sqlite3"), b"reserved").unwrap();
+    assert!(Service::open(root.path(), None, true).is_err());
+    assert!(
+        s.call("daybook.weight", json!({"kg":63}), Some(&rev))
+            .is_err()
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn unavailable_notes_do_not_prevent_disabling_the_plugin_or_using_daybook() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    fs::write(root.path().join("Notes"), "unrelated").unwrap();
+    assert!(s.call("notes", json!({}), None).is_err());
+    change(&s, "plugin.set", json!({"id":"notes","enabled":false}));
+    assert!(s.call("ask", json!({"query":"anything"}), None).is_err());
+    change(&s, "daybook.weight", json!({"kg":65.5}));
+    assert_eq!(
+        fs::read_to_string(root.path().join("Notes")).unwrap(),
+        "unrelated"
+    );
+}
+
+#[test]
+fn restricted_notifications_track_visible_changes_only() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let t = Service::open(root.path(), None, false)
+        .unwrap()
+        .restrict(&["tasks"])
+        .unwrap();
+    let initial = t.revision().unwrap();
+    change(&s, "daybook.weight", json!({"kg":65.5}));
+    change(&s, "notes.create", json!({"title":"Trip","body":"map"}));
+    assert_eq!(t.revision().unwrap(), initial);
+    change(&s, "tasks.add", json!({"title":"Visit museum"}));
+    assert_ne!(t.revision().unwrap(), initial);
+}

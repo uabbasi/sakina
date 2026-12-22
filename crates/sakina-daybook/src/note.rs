@@ -19,7 +19,7 @@ fn entity(name: &str) -> Option<char> {
     }
 }
 
-pub(super) fn plain(html: &str) -> String {
+pub fn plain(html: &str) -> String {
     let text = html.replace("\r\n", "\n").replace('\r', "\n");
     let mut rest = text.as_str();
     let mut result = String::new();
@@ -91,7 +91,7 @@ pub(super) fn plain(html: &str) -> String {
     result
 }
 
-pub(super) fn store(text: &str) -> String {
+pub fn store(text: &str) -> String {
     text.replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace("\r\n", "\n")

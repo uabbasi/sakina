@@ -64,11 +64,11 @@ pub fn start() {
             s.paired.dismiss_review();
         }
         if focused {
+            s.tick();
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if s.page == Page::Knowledge {
                 ui::knowledge::refresh(s);
             }
-            s.tick()
         }
     })
     .on_open_url(|s, url, _| {

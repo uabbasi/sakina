@@ -245,3 +245,96 @@ fn sqlite_example_reload_and_restart_never_fork_into_the_file_workspace() {
     );
     assert!(!temp.path().join("SQLite/workspace.json").exists());
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn native_and_service_can_take_turns_with_one_file_workspace() {
+    use sakina_service::Service;
+    use serde_json::json;
+    let dir = tempdir().unwrap();
+    let service = Service::open(dir.path(), None, false).unwrap();
+    let edit = |method, params| {
+        service
+            .call(method, params, Some(&service.revision().unwrap()))
+            .unwrap()
+    };
+    edit("daybook.weight", json!({"kg":74.2}));
+    edit("daybook.goal", json!({"activity":"reading"}));
+    edit(
+        "notes.create",
+        json!({"title":"Field trip","body":"Meet at the trailhead."}),
+    );
+    edit("tasks.add", json!({"title":"Bring map"}));
+    let mut app = State::open(dir.path()).unwrap();
+    assert_eq!(app.tasks[0].title, "Bring map");
+    assert!(app.data.journal.settings.mood_enabled);
+    assert_eq!(app.data.journal.mood.goals.len(), 1);
+    assert!(
+        app.fresh_notes()
+            .unwrap()
+            .iter()
+            .any(|n| n.body.contains("trailhead"))
+    );
+    assert_eq!(app.data.journal.weights.len(), 1);
+    let old = service.revision().unwrap();
+    app.update(|data, now| {
+        data.light = true;
+        data.journal.start_fast(now)
+    })
+    .unwrap();
+    assert!(
+        service
+            .call("daybook.weight", json!({"kg":75}), Some(&old))
+            .is_err()
+    );
+    let daybook = service.call("daybook", json!({}), None).unwrap();
+    assert_eq!(daybook["data"]["fasts"].as_array().unwrap().len(), 1);
+    let mood = &daybook["data"]["moods"][0];
+    edit(
+        "daybook.entry",
+        json!({"mood":mood,"note":"Went for a walk"}),
+    );
+    let reopened = State::open(dir.path()).unwrap();
+    assert!(reopened.data.light);
+    assert_eq!(
+        reopened.data.journal.mood.entries[0].note_title,
+        "Went for a walk"
+    );
+    assert_eq!(reopened.data.journal.weights.len(), 1);
+    assert!(reopened.data.journal.active_fast().is_some());
+    edit("plugin.set", json!({"id":"notes","enabled":false}));
+    app.refresh().unwrap();
+    assert!(!app.enabled(Page::Ask));
+    app.set_plugin("notes", true).unwrap();
+    assert!(
+        service
+            .call("ask", json!({"query":"trailhead"}), None)
+            .is_ok()
+    );
+}
+
+#[test]
+fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
+    for viewport in [(1120., 780.), (390., 844.)] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Settings);
+        let mut rt = Runtime::new(s, view, viewport, Env::new(false, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "plugin-notes");
+        assert!(rt.find("nav-notes").is_none());
+        assert!(rt.find("nav-ask").is_none());
+        assert!(rt.find("nav-today").is_some());
+        assert!(rt.find("nav-settings").is_some());
+        let mut other = State::open(dir.path()).unwrap();
+        other.set_plugin("sources", false).unwrap();
+        tap(&mut rt, "plugin-notes");
+        assert!(!rt.state.notice.is_empty());
+        assert!(rt.find("nav-today").is_none());
+        assert!(rt.find("example").is_some());
+        assert!(rt.find("nav-notes").is_none());
+        tap(&mut rt, "plugin-notes");
+        assert!(rt.find("nav-ask").is_some());
+        assert!(rt.find("nav-today").is_none());
+    }
+}

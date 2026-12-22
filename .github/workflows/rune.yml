@@ -27,6 +27,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 mesa-vulkan-drivers
       - if: runner.os != 'Windows'
         run: scripts/rune-check.sh
+      - name: Exercise the web app and CLI together
+        if: runner.os == 'Linux'
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/web-test" playwright-core@1.66.1
+          NODE_PATH="$RUNNER_TEMP/web-test/node_modules" node scripts/test-web.mjs
       - if: runner.os == 'Windows'
         run: cargo test --locked -p sakina-app --features sqlite
       - if: runner.os == 'macOS'

@@ -1,6 +1,7 @@
 //! Declarative modules never receive the storage provider, graph or credentials.
 //! The trusted host validates the manifest, obtains grants and renders values.
 #![forbid(unsafe_code)]
+pub mod features;
 use sakina_model::{Graph, Kind, Record};
 use sakina_storage::Storage;
 use serde::{

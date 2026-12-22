@@ -27,6 +27,7 @@ pub(crate) mod modules;
 pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod phone;
+mod plugins;
 pub(crate) mod sources;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub(crate) mod timer;
@@ -176,17 +177,17 @@ fn labelled(label: impl Into<String>, size: f32, weight: f32, ink: Color) -> El 
 fn reload(s: &mut State) -> Outcome {
     s.reload()
 }
-const PAGES: &[(Page, &str, &str)] = &[
-    (Page::Today, "Today", "today"),
-    (Page::Tasks, "Tasks", "tasks"),
-    (Page::Notes, "Notes", "notes"),
-    (Page::Ask, "Ask Sakina", "ask"),
-    (Page::Daybook, "Daybook", "daybook"),
-    (Page::Finance, "Finance", "finance"),
-    (Page::Sources, "Sources", "sources"),
+const PAGES: &[(Page, &str)] = &[
+    (Page::Today, "Today"),
+    (Page::Tasks, "Tasks"),
+    (Page::Notes, "Notes"),
+    (Page::Ask, "Ask Sakina"),
+    (Page::Daybook, "Daybook"),
+    (Page::Finance, "Finance"),
+    (Page::Sources, "Sources"),
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    (Page::Knowledge, "Knowledge graph", "knowledge"),
-    (Page::Settings, "Settings", "settings"),
+    (Page::Knowledge, "Knowledge graph"),
+    (Page::Settings, "Settings"),
 ];
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::new(s.data.light);
@@ -219,7 +220,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     let pad = if compact { 16. } else { 32. };
-    let nav = |&(page, name, key): &(Page, &str, &str)| {
+    let pages = plugins::pages(s);
+    let nav = |&(page, name): &(Page, &str)| {
+        let key = page.key();
         let selected = page == s.page;
         let button = row()
             .key(format!("nav-{key}"))
@@ -263,7 +266,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         header = header.gap(12.).child(t.small("Example"));
     } else if s.demo {
         header = header.child(t.button("personal", "Exit example", reload));
-    } else if s.page == Page::Today {
+    } else if s.page == Page::Today || (s.page == Page::Settings && !s.enabled(Page::Today)) {
         header = header.child(t.button("example", "Try example day", |s| {
             s.example();
             Ok(())
@@ -274,8 +277,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         (
             col().w_full().grow(1.).min_h(0.).child(
                 col().key("tabs").w_full().px(10.).children(
-                    PAGES
-                        .chunks(PAGES.len().div_ceil(2))
+                    pages
+                        .chunks(pages.len().div_ceil(2))
                         .map(|pages| row().w_full().h(44.).children(pages.iter().map(nav))),
                 ),
             ),
@@ -289,7 +292,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .pl(18.)
                     .pt(24.)
                     .gap(4.)
-                    .children(PAGES.iter().map(nav)),
+                    .children(pages.iter().map(nav)),
             ),
             col().min_w(0.).grow(1.).h_full(),
         )
@@ -512,7 +515,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             .child(t.body(&event.title))
             .child(t.small(&event.source));
         let id = event.id.clone();
-        let show = rhythm.prep
+        let show = plugins::prep_enabled(s)
             && !s.data.hidden_prep.contains(&id)
             && (s.demo
                 || s.opened_prep.as_ref() == Some(&id)
@@ -534,7 +537,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 s.opened_prep = None;
                 Ok(())
             }));
-        } else if rhythm.prep {
+        } else if plugins::prep_enabled(s) {
             agenda = agenda.child(t.button("show-prep", "Open meeting prep", move |s| {
                 s.update(|d, _| {
                     d.hidden_prep.remove(&id);
@@ -684,7 +687,8 @@ fn settings(s: &State, t: Theme) -> El {
                 })
             },
         ))
-        .child(t.small(format!("Time zone  ·  {}", s.zone)));
+        .child(t.small(format!("Time zone  ·  {}", s.zone)))
+        .child(plugins::settings(s, t));
     if !s.demo {
         #[cfg(target_os = "android")]
         let folder = android::folder_settings(s, t);
