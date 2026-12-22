@@ -102,6 +102,8 @@ pub enum Page {
     Today,
     Tasks,
     Notes,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    Knowledge,
     Ask,
     Daybook,
     Finance,
@@ -129,6 +131,8 @@ pub struct State {
     pub google: crate::ui::google::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub coach: crate::ui::coach::Session,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub knowledge: crate::ui::knowledge::Session,
     #[cfg(any(target_os = "android", test))]
     pub pending_android: Option<Vec<u8>>,
     pub upgrade_draft: Option<Box<crate::ui::upgrade::Draft>>,
@@ -233,6 +237,8 @@ impl State {
             google: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             coach: Default::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            knowledge: Default::default(),
             #[cfg(any(target_os = "android", test))]
             pending_android: None,
             upgrade_draft: None,
@@ -571,6 +577,10 @@ impl State {
         }
         next.data.android_import = self.data.android_import.clone();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(path) = &next.data.vault {
+            self.knowledge.check_notes(path)?;
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             self.phone = Default::default();
             self.coach = Default::default();
@@ -842,6 +852,8 @@ impl State {
         self.backup.leave_settings();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.phone.cancel_review();
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        self.knowledge.cancel_edit();
         self.upgrade_draft = None;
         self.module_draft = None;
         self.source_draft = None;
@@ -853,6 +865,10 @@ impl State {
         self.body = TextEdit::default();
         self.preview = None;
         self.selected = None;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if page == Page::Knowledge {
+            crate::ui::knowledge::refresh(self);
+        }
     }
 }
 

@@ -1,0 +1,273 @@
+use super::*;
+use rune::{Env, Key, KeyEvent, Runtime};
+use tempfile::tempdir;
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("Missing {key}"));
+    assert!(
+        (0.0..1120.).contains(&x) && (0.0..780.).contains(&y),
+        "{key} is outside the window ({x},{y})"
+    );
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.02);
+}
+
+fn runtime(s: State) -> Runtime<State> {
+    let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+    rt.frame(0.);
+    rt
+}
+
+fn setup() -> (TempDir, TempDir, State) {
+    let app = tempdir().unwrap();
+    let graph = tempdir().unwrap();
+    let mut s = State::open(app.path()).unwrap();
+    s.navigate(Page::Knowledge);
+    open(&mut s, graph.path().to_owned()).unwrap();
+    (app, graph, s)
+}
+
+#[test]
+fn open_is_explicit_and_folder_never_enters_notes_or_saved_data() {
+    let (app, graph, mut s) = setup();
+    let bytes = b"# Morgan\n\nOnly for the graph.";
+    fs::write(graph.path().join("Me.md"), bytes).unwrap();
+    refresh(&mut s);
+    assert_eq!(s.knowledge.current().unwrap().name, "Morgan");
+    assert!(s.visible_notes().next().is_none());
+    assert!(s.fresh_notes().unwrap().is_empty());
+    assert!(s.switch_folder(Some(graph.path().to_owned())).is_err());
+    let nested = graph.path().join("People");
+    fs::create_dir(&nested).unwrap();
+    assert!(s.switch_folder(Some(nested)).is_err());
+    assert_eq!(fs::read(graph.path().join("Me.md")).unwrap(), bytes);
+    assert!(State::open(app.path()).unwrap().knowledge.folder.is_none());
+
+    s.knowledge = Session::default();
+    let path = s.vault();
+    assert!(open(&mut s, path).is_err());
+    assert!(open(&mut s, app.path().to_owned()).is_err());
+    s.navigate(Page::Today);
+    assert!(open(&mut s, graph.path().to_owned()).is_err());
+    s.scripted = true;
+    s.navigate(Page::Knowledge);
+    assert!(open(&mut s, graph.path().to_owned()).is_err());
+}
+
+#[test]
+fn refresh_reads_external_edits_and_drops_the_snapshot_on_folder_replacement() {
+    let (_app, graph, mut s) = setup();
+    fs::write(graph.path().join("Me.md"), "# Jordan").unwrap();
+    refresh(&mut s);
+    assert_eq!(s.knowledge.current().unwrap().name, "Jordan");
+    let other = tempdir().unwrap();
+    fs::rename(graph.path(), other.path().join("original")).unwrap();
+    fs::create_dir(graph.path()).unwrap();
+    fs::write(graph.path().join("Me.md"), "# Replacement").unwrap();
+    refresh(&mut s);
+    assert!(s.knowledge.folder.is_none());
+    assert!(s.knowledge.graph.notes.is_empty());
+    assert!(!s.notice.is_empty());
+}
+
+#[test]
+fn scene_browses_real_links_mentions_and_evidence_in_a_disposable_example() {
+    let app = tempdir().unwrap();
+    let mut s = State::open(app.path()).unwrap();
+    s.scripted = true;
+    scene(&mut s);
+    assert!(s.demo);
+    let copy = s.knowledge.folder.as_ref().unwrap().path.clone();
+    let mut rt = runtime(s);
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Alex Rivera");
+    tap(&mut rt, "knowledge-connection-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Sam Rivera");
+    tap(&mut rt, "knowledge-mentions");
+    assert!(rt.state.knowledge.pane == Pane::Mentions);
+    tap(&mut rt, "knowledge-timeline");
+    assert!(rt.find("knowledge-day-0").is_some());
+    tap(&mut rt, "knowledge-review");
+    assert!(rt.find("knowledge-evidence-0").is_some());
+    tap(&mut rt, "knowledge-yes");
+    assert!(rt.state.knowledge.draft.is_some());
+    tap(&mut rt, "knowledge-cancel");
+    assert_eq!(rt.state.knowledge.graph.suggestions.len(), 1);
+    tap(&mut rt, "knowledge-close");
+    assert!(!copy.exists());
+    assert!(rt.find("knowledge-open").is_none());
+    assert!(!app.path().join("Me.md").exists());
+}
+
+#[test]
+fn add_person_and_connection_require_separate_explicit_saves() {
+    let (app, dir, s) = setup();
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-init");
+    tap(&mut rt, "knowledge-input");
+    rt.key(KeyEvent::from(Key::Text("Alex".into())));
+    rt.frame(0.02);
+    tap(&mut rt, "knowledge-preview");
+    assert!(!dir.path().join("Me.md").exists());
+    tap(&mut rt, "knowledge-save");
+    tap(&mut rt, "knowledge-add");
+    tap(&mut rt, "knowledge-input");
+    rt.key(KeyEvent::from(Key::Text("Nora Lee".into())));
+    rt.frame(0.02);
+    tap(&mut rt, "knowledge-preview");
+    let nora = dir.path().join("People/Nora Lee.md");
+    assert!(!nora.exists());
+    tap(&mut rt, "knowledge-save");
+    assert!(nora.exists());
+    tap(&mut rt, "knowledge-note-0");
+    tap(&mut rt, "knowledge-link");
+    tap(&mut rt, "knowledge-input");
+    rt.key(KeyEvent::from(Key::Text("Friend of".into())));
+    rt.frame(0.02);
+    tap(&mut rt, "knowledge-note-0");
+    assert!(Graph::open(dir.path()).unwrap().connections.is_empty());
+    tap(&mut rt, "knowledge-save");
+    let graph = Graph::open(dir.path()).unwrap();
+    assert_eq!(graph.connections.len(), 1);
+    assert_eq!(graph.connections[0].relation, "Friend of");
+    assert_eq!(graph.connections[0].from, graph.lookup("Me").unwrap().id);
+    assert_eq!(
+        graph.connections[0].to,
+        graph.lookup("Nora Lee").unwrap().id
+    );
+    assert!(State::open(app.path()).unwrap().notes.is_empty());
+}
+
+#[test]
+fn reviewing_a_suggestion_only_changes_the_example_after_confirmation() {
+    for (choice, relation) in [
+        ("no", None),
+        ("later", None),
+        ("edit", Some("Friend of")),
+        ("yes", Some("Teaches")),
+    ] {
+        let app = tempdir().unwrap();
+        let mut rt = runtime(State::open(app.path()).unwrap());
+        tap(&mut rt, "nav-knowledge");
+        tap(&mut rt, "knowledge-example");
+        tap(&mut rt, "knowledge-review");
+        let prior = rt.state.knowledge.graph.connections.len();
+        tap(&mut rt, &format!("knowledge-{choice}"));
+        if choice == "edit" {
+            tap(&mut rt, "knowledge-input");
+            rt.key(KeyEvent::from(Key::Text("Friend of".into())));
+            rt.frame(0.02);
+            tap(&mut rt, "knowledge-preview");
+        }
+        assert_eq!(rt.state.knowledge.graph.connections.len(), prior);
+        tap(&mut rt, "knowledge-save");
+        for _ in 0..2 {
+            tap(&mut rt, "knowledge-refresh");
+        }
+        let graph = &rt.state.knowledge.graph;
+        assert_eq!(
+            graph.suggestions.len(),
+            usize::from(choice == "later"),
+            "{choice}"
+        );
+        assert_eq!(
+            graph.connections.len(),
+            prior + usize::from(relation.is_some()),
+            "{choice}"
+        );
+        if let Some(relation) = relation {
+            assert!(graph.connections.iter().any(|c| c.relation == relation
+                && graph.lookup(&c.from).unwrap().name == "Robin Park"
+                && graph.lookup(&c.to).unwrap().name == "Sam Rivera"));
+        }
+    }
+}
+
+#[test]
+fn changed_evidence_blocks_save_and_dismisses_an_outdated_preview() {
+    let app = tempdir().unwrap();
+    for manual_refresh in [false, true] {
+        let mut s = State::open(app.path()).unwrap();
+        scene(&mut s);
+        s.knowledge.show(Pane::Review);
+        s.knowledge.decide(Choice::Yes).unwrap();
+        let path = s
+            .knowledge
+            .folder
+            .as_ref()
+            .unwrap()
+            .path
+            .join("People/Robin Park.md");
+        let changed = fs::read_to_string(&path)
+            .unwrap()
+            .replace("We met", "They met");
+        fs::write(&path, &changed).unwrap();
+        if manual_refresh {
+            refresh(&mut s);
+        }
+        assert!(edit::save(&mut s).is_err());
+        assert!(s.knowledge.draft.is_none());
+        assert_eq!(fs::read_to_string(path).unwrap(), changed);
+    }
+}
+
+#[test]
+fn following_markdown_links_and_mentions_never_edits_the_notes() {
+    let (_app, folder, mut s) = setup();
+    fs::create_dir(folder.path().join("People")).unwrap();
+    fs::create_dir(folder.path().join("Days")).unwrap();
+    let rows = [
+        ("Me.md", "# Jo\n\n## Connections\n\n- Friend of [[Lee]]"),
+        ("People/Lee.md", "# Lee\n\nLikes pianos."),
+        ("Days/2026-05-12.md", "# Tuesday\n\nI heard from [[Lee]]."),
+    ];
+    for (path, body) in rows {
+        fs::write(folder.path().join(path), body).unwrap();
+    }
+    refresh(&mut s);
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-connection-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Lee");
+    tap(&mut rt, "knowledge-mentions");
+    tap(&mut rt, "knowledge-mention-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Tuesday");
+    tap(&mut rt, "knowledge-mentions");
+    tap(&mut rt, "knowledge-mention-0");
+    tap(&mut rt, "knowledge-timeline");
+    tap(&mut rt, "knowledge-day-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Tuesday");
+    for (path, body) in rows {
+        assert_eq!(fs::read_to_string(folder.path().join(path)).unwrap(), body);
+    }
+}
+
+#[test]
+fn missing_default_notes_does_not_block_an_independent_graph_or_offer_bad_links() {
+    let app = tempdir().unwrap();
+    let graph = tempdir().unwrap();
+    let mut s = State::open(app.path()).unwrap();
+    fs::rename(s.vault(), app.path().join("unavailable-notes")).unwrap();
+    s.navigate(Page::Knowledge);
+    fs::write(graph.path().join("Me.md"), "# Jo").unwrap();
+    for folder in ["History", "Review", "Conflicts"] {
+        fs::create_dir(graph.path().join(folder)).unwrap();
+        fs::write(graph.path().join(folder).join("Old.md"), "# Old").unwrap();
+    }
+    for file in ["Copy.md", "Another.md"] {
+        fs::write(
+            graph.path().join(file),
+            "# Duplicate\n\n<!-- sakina-id: c6448384-6adc-40b5-b76d-60ccb5592789 -->",
+        )
+        .unwrap();
+    }
+    open(&mut s, graph.path().to_owned()).unwrap();
+    refresh(&mut s);
+    assert_eq!(s.knowledge.graph.notes.len(), 6);
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-link");
+    tap(&mut rt, "knowledge-input");
+    rt.key(KeyEvent::from(Key::Text("Friend of".into())));
+    rt.frame(0.02);
+    assert!(rt.find("knowledge-search").is_some());
+    assert!(rt.find("knowledge-note-0").is_none());
+}

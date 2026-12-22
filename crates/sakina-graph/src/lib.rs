@@ -1,0 +1,221 @@
+//! Local-first Markdown Personal Knowledge Graph shared by the Sakina app and CLI.
+#![forbid(unsafe_code)]
+
+mod store;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+pub use store::{Files, MarkdownStore};
+mod edit;
+pub type Result<T> = std::result::Result<T, String>;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Note {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub tags: Vec<String>,
+    pub date: Option<String>,
+    pub body: String,
+    pub person: bool,
+    pub owner: bool,
+    pub readings: Vec<Reading>,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Reading {
+    pub label: String,
+    pub value: String,
+    pub date: String,
+    pub line: usize,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Connection {
+    pub from: String,
+    pub relation: String,
+    pub to: String,
+    pub source: String,
+    pub line: usize,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Mention {
+    pub from: String,
+    pub to: String,
+    pub line: usize,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Suggestion {
+    pub id: String,
+    pub question: String,
+    pub from: String,
+    pub relation: String,
+    pub to: String,
+    pub evidence: String,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Issue {
+    pub path: String,
+    pub line: usize,
+    pub message: String,
+}
+#[derive(Debug, Clone, Default)]
+pub struct Graph {
+    pub notes: Vec<Note>,
+    pub connections: Vec<Connection>,
+    pub mentions: Vec<Mention>,
+    pub suggestions: Vec<Suggestion>,
+    pub issues: Vec<Issue>,
+    evidence_ids: BTreeMap<String, Vec<String>>,
+    store: Option<std::sync::Arc<dyn MarkdownStore>>,
+    files: Files,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Change {
+    Init {
+        name: String,
+        sample: bool,
+    },
+    AddPerson {
+        name: String,
+    },
+    Link {
+        from: String,
+        relation: String,
+        to: String,
+    },
+    Review {
+        id: String,
+        choice: Choice,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Choice {
+    Yes,
+    No,
+    Later,
+    Edit(String),
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct Preview {
+    pub summary: String,
+    pub digest: String,
+}
+pub const RELATIONS: &[&str] = &[
+    "Parent of",
+    "Child of",
+    "Guardian of",
+    "Under the care of",
+    "Sibling of",
+    "Partner of",
+    "Friend of",
+    "Colleague of",
+    "Works at",
+    "Goes to",
+    "Member of",
+    "Reports to",
+    "Manager of",
+    "Teaches",
+    "Taught by",
+    "Lives in",
+    "Works on",
+    "Doctor is",
+    "Therapist is",
+    "Appointment with",
+];
+use markdown::{Role, insertion};
+use std::collections::{BTreeMap, BTreeSet};
+use unicode_normalization::UnicodeNormalization;
+mod markdown;
+mod reader;
+#[cfg(test)]
+mod tests;
+
+fn fold(s: &str) -> String {
+    s.trim().nfc().collect::<String>().to_lowercase()
+}
+fn stem(path: &str) -> &str {
+    path.rsplit('/')
+        .next()
+        .unwrap_or("")
+        .rsplit_once('.')
+        .map_or(path, |(s, _)| s)
+}
+fn area(path: &str) -> String {
+    path.split_once('/')
+        .map_or_else(String::new, |(a, _)| fold(a))
+}
+fn relation(text: &str) -> Option<&'static str> {
+    let phrase = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    RELATIONS
+        .iter()
+        .copied()
+        .find(|p| p.eq_ignore_ascii_case(&phrase))
+}
+fn inverse(p: &str) -> &str {
+    match p {
+        "Parent of" => "Child of",
+        "Child of" => "Parent of",
+        "Guardian of" => "Under the care of",
+        "Under the care of" => "Guardian of",
+        "Reports to" => "Manager of",
+        "Manager of" => "Reports to",
+        "Teaches" => "Taught by",
+        "Taught by" => "Teaches",
+        "Works at" => "Employer of",
+        "Goes to" => "School of",
+        "Member of" => "Members",
+        "Lives in" => "Residents",
+        "Works on" => "Contributors",
+        "Doctor is" => "Doctor of",
+        "Therapist is" => "Therapist of",
+        "Appointment with" => "Appointment",
+        _ => p,
+    }
+}
+fn key(from: &str, relation: &str, to: &str) -> (String, String, String) {
+    if matches!(
+        relation,
+        "Child of" | "Under the care of" | "Manager of" | "Taught by"
+    ) || (inverse(relation) == relation && from > to)
+    {
+        (to.into(), inverse(relation).into(), from.into())
+    } else {
+        (from.into(), relation.into(), to.into())
+    }
+}
+
+/// Keep the generated history filename available in structured output.
+/// The owner sees the action and date when browsing the note list.
+impl Note {
+    pub fn location(&self) -> String {
+        if generated_history(&self.path) {
+            let action = self
+                .body
+                .lines()
+                .find(|l| l.starts_with("**"))
+                .unwrap_or_default();
+            let title = action
+                .split_once('T')
+                .map_or(action, |(left, _)| left)
+                .replace("**", "");
+            return format!("History · {title}");
+        }
+        self.path.clone()
+    }
+}
+fn generated_history(path: &str) -> bool {
+    area(path) == "history" && uuid::Uuid::parse_str(stem(path)).is_ok()
+}
+impl Connection {
+    pub fn source_label(&self) -> String {
+        self.source
+            .lines()
+            .map(|line| {
+                line.split(" · ")
+                    .filter(|s| !generated_history(s))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}

@@ -51,7 +51,11 @@ pub fn start() {
             }
             changed
         }),
-        scenes: &[("example", State::example)],
+        scenes: &[
+            ("example", State::example),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            ("knowledge", ui::knowledge::scene),
+        ],
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })
     .on_focus(|s, focused, _| {
@@ -60,6 +64,10 @@ pub fn start() {
             s.paired.dismiss_review();
         }
         if focused {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            if s.page == Page::Knowledge {
+                ui::knowledge::refresh(s);
+            }
             s.tick()
         }
     })
