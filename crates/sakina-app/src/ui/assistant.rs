@@ -236,17 +236,21 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
     })
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-fn apple_answer(s: &mut State, tx: &mut Tx) -> Outcome {
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+fn device_answer(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
         return Err(message(Error::Denied));
     }
     let passage = source(s).ok_or_else(|| message(Error::Denied))?;
-    let input =
-        ai::LocalInput::question(ai::Engine::Apple, &s.input.text, &passage).map_err(message)?;
-    if s.data.ai.engine != ai::Engine::Apple {
+    let engine = if cfg!(target_os = "android") {
+        ai::Engine::Nano
+    } else {
+        ai::Engine::Apple
+    };
+    let input = ai::LocalInput::question(engine, &s.input.text, &passage).map_err(message)?;
+    if s.data.ai.engine != engine {
         s.update(|d, _| {
-            d.ai.engine = ai::Engine::Apple;
+            d.ai.engine = engine;
             Ok(())
         })?
     }
@@ -255,6 +259,15 @@ fn apple_answer(s: &mut State, tx: &mut Tx) -> Outcome {
         input.run(
             |item| record(storage.as_ref(), item),
             |request| {
+                #[cfg(target_os = "android")]
+                return super::android::nano(&request.prompt, active).map_err(|_| {
+                    if active.load(Ordering::Acquire) {
+                        Error::NanoUnavailable
+                    } else {
+                        Error::Interrupted
+                    }
+                });
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
                 sakina_apple::answer(
                     request.instructions.as_deref().unwrap_or_default(),
                     &request.prompt,
@@ -425,12 +438,20 @@ pub(super) fn ask(s: &State, t: Theme) -> El {
                         })),
                 );
             }
+            #[cfg(target_os = "android")]
+            if !results.is_empty() && selected != Route::Subscription {
+                controls = controls.child(t.action(
+                    "nano-answer",
+                    "Ask Gemini Nano on this phone",
+                    device_answer,
+                ));
+            }
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if !results.is_empty() && selected != Route::Subscription {
                 controls = controls.child(t.action(
                     "apple-answer",
                     "Ask Apple Intelligence",
-                    apple_answer,
+                    device_answer,
                 ));
             }
             #[cfg(any(target_os = "macos", target_os = "linux"))]

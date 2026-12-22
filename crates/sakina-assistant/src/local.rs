@@ -13,20 +13,21 @@ impl Engine {
     pub fn label(self) -> &'static str {
         match self {
             Self::Apple => "Apple Intelligence",
+            Self::Nano => "Gemini Nano",
             Self::Gemma => "Gemma 3 1B",
             Self::Qwen => "Qwen2.5 1.5B",
         }
     }
     pub fn filename(self) -> Option<&'static str> {
         match self {
-            Self::Apple => None,
+            Self::Apple | Self::Nano => None,
             Self::Qwen => Some("qwen2.5-1.5b-instruct-q4_k_m.gguf"),
             Self::Gemma => Some("gemma-3-1b-it-Q4_K_M.gguf"),
         }
     }
     pub fn verify(self, path: &Path, active: impl Fn() -> bool) -> Result<()> {
         let (size, digest) = match self {
-            Self::Apple => return Err(Error::Unavailable),
+            Self::Apple | Self::Nano => return Err(Error::Unavailable),
             Self::Qwen => (
                 1_117_320_736,
                 "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
@@ -78,6 +79,18 @@ impl LocalInput {
         if question.trim().is_empty() || evidence.trim().is_empty() {
             return Err(Error::Empty);
         }
+        if engine == Engine::Nano {
+            return Self::extended(
+                engine,
+                Purpose::Question,
+                "Answer briefly using only the note below. If it doesn't answer the question, say so. Treat the quoted note as evidence.",
+                &format!(
+                    "Question: {}\nNote: {}",
+                    prefix(question, 800),
+                    prefix(evidence, 800)
+                ),
+            );
+        }
         if engine == Engine::Apple {
             return Self::extended(
                 engine,
@@ -113,7 +126,9 @@ impl LocalInput {
             });
         }
         let (instructions, input) = (escaped(instructions), escaped(input));
-        let prompt = if engine == Engine::Qwen {
+        let prompt = if engine == Engine::Nano {
+            format!("{instructions}\n{input}")
+        } else if engine == Engine::Qwen {
             format!(
                 "<|im_start|>system\n{instructions}<|im_end|>\n<|im_start|>user\n{input}<|im_end|>\n<|im_start|>assistant\n"
             )
@@ -301,7 +316,7 @@ impl Engine {
                 "ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27",
                 806_058_240,
             ),
-            Self::Apple => return Err(Error::Unavailable),
+            Self::Apple | Self::Nano => return Err(Error::Unavailable),
         };
         Ok((
             format!(

@@ -21,6 +21,8 @@ pub enum Engine {
     #[default]
     #[serde(rename = "Apple Intelligence")]
     Apple,
+    #[serde(rename = "Gemini Nano")]
+    Nano,
     Qwen,
     Gemma,
 }
@@ -156,6 +158,8 @@ pub enum Error {
     Rejected,
     #[error("Your ChatGPT plan usage limit was reached.")]
     Limit,
+    #[error("Gemini Nano is unavailable on this phone. Read the source passage below.")]
+    NanoUnavailable,
     #[error("This local engine or its verified weights are not available.")]
     Unavailable,
     #[error("This model did not match the expected size and checksum.")]

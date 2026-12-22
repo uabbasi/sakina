@@ -64,3 +64,29 @@ fn local_host_receives_only_intended_text_and_receipt_records_success() {
     assert_eq!(history[1].outcome, Outcome::Completed);
     assert_eq!(history[1].response.as_deref(), Some("Noon."));
 }
+
+#[test]
+fn nano_receives_bounded_evidence_and_records_device_model() {
+    let input =
+        LocalInput::question(Engine::Nano, "Where?", &("é".repeat(800) + "beyond")).unwrap();
+    assert_eq!(Engine::Nano.filename(), None);
+    assert!(!input.prompt.contains("beyond"));
+    assert!(input.prompt.ends_with(&"é".repeat(800)));
+    let mut activity = Vec::new();
+    let reply = input
+        .run(
+            |entry| {
+                activity.push(entry.clone());
+                Ok(())
+            },
+            |request| {
+                assert!(request.instructions.is_none());
+                assert!(request.prompt.contains("Where?"));
+                Ok("Here".to_owned())
+            },
+        )
+        .unwrap();
+    assert_eq!(activity.len(), 2);
+    assert_eq!(activity[1].outcome, Outcome::Completed);
+    assert_eq!(reply.model, "Gemini Nano");
+}
