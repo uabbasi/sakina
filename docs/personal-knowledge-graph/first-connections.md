@@ -1,5 +1,7 @@
 # Connecting your personal concierge
 
+For the features available in the Rune preview, see [Set up Sakina](../onboarding.md) and [Chat](../conversation.md). This design also describes future features.
+
 **Phase 6 proposal for review.** Start with [your assistant and its four jobs](concierge.md). This companion proposal covers connecting sources for a specific request or for Today. Open the [connections walkthrough](../../prototype/connections/index.html) in a browser. It runs offline, uses fictional records, and forgets changes on reload. It illustrates the proposed experience. Real accounts, file writes, permission prompts and background refresh are outside the walkthrough.
 
 ## The first useful morning

@@ -1,5 +1,7 @@
 # Sakina, your personal concierge
 
+For the features available in the Rune preview, see [Set up Sakina](../onboarding.md) and [Chat](../conversation.md). This design also describes future features.
+
 **Phase 6 design for review.** [Try the conversation](../../prototype/connections/concierge.html) or [explore connections](../../prototype/connections/index.html). Download the HTML files into the same folder and open them in a browser. Both run offline with separate fictional workspaces. Reloading clears each example. The sample replies, media and model labels illustrate the experience. No provider runs, no request leaves the page and no reminder is scheduled.
 
 ## The promise
