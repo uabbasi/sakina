@@ -1,0 +1,178 @@
+use super::*;
+use sakina_modules::features::PLUGINS;
+
+pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
+    PAGES
+        .iter()
+        .copied()
+        .filter(|(page, _)| s.enabled(*page))
+        .collect()
+}
+
+pub(super) fn prep_enabled(s: &State) -> bool {
+    s.enabled(Page::Notes) && s.data.rhythm.prep
+}
+
+pub(super) fn settings(s: &State, t: Theme) -> El {
+    let mut list = t
+        .card()
+        .child(t.heading("Plugins"))
+        .child(t.small("Choose which pages and related cards appear."))
+        .child(t.small("Turning a plugin off keeps your data and sharing permissions unchanged."));
+    let features = match &s.features {
+        Ok(f) => f,
+        Err(error) => {
+            return list
+                .child(t.body(error))
+                .child(t.small("Pages stay hidden until Sakina can read the plugin settings."))
+                .child(t.small("Repair features.json and reload local data."));
+        }
+    };
+    for plugin in PLUGINS
+        .iter()
+        .filter(|p| PAGES.iter().any(|(page, _)| page.key() == p.id))
+    {
+        let id = plugin.id;
+        let installed = features.installed(id);
+        let action = if installed { "Turn off" } else { "Turn on" };
+        list = list.child(t.button(
+            format!("plugin-{id}"),
+            format!("{action} {}", plugin.title),
+            move |s| s.set_plugin(id, !installed),
+        ));
+        if installed && !features.enabled(id) {
+            let needs = plugin
+                .requires
+                .iter()
+                .filter(|dep| !features.enabled(dep))
+                .filter_map(|dep| PLUGINS.iter().find(|p| p.id == *dep))
+                .map(|p| p.title)
+                .collect::<Vec<_>>()
+                .join(" and ");
+            list = list.child(t.small(format!(
+                "{} is paused. Turn on {needs} to use it.",
+                plugin.title
+            )));
+        }
+    }
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn pages_match_installed_plugins_and_settings_always_remains_available() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        assert_eq!(pages(&s), PAGES);
+        for plugin in PLUGINS {
+            let supported =
+                plugin.id != "knowledge" || cfg!(any(target_os = "macos", target_os = "linux"));
+            assert_eq!(
+                PAGES
+                    .iter()
+                    .filter(|(page, _)| page.key() == plugin.id)
+                    .count(),
+                usize::from(supported)
+            );
+            if supported {
+                s.set_plugin(plugin.id, false).unwrap();
+            }
+        }
+        assert_eq!(s.page, Page::Settings);
+        assert_eq!(pages(&s), [(Page::Settings, "Settings")]);
+        s.navigate(Page::Daybook);
+        assert_eq!(s.page, Page::Settings);
+        assert!(!s.notice.is_empty());
+        s.reload().unwrap();
+        assert_eq!(pages(&s), [(Page::Settings, "Settings")]);
+        assert_eq!(s.page, Page::Settings);
+        s.set_plugin("today", true).unwrap();
+        assert!(!s.enabled(Page::Today));
+        s.set_plugin("sources", true).unwrap();
+        s.set_plugin("tasks", true).unwrap();
+        assert!(s.enabled(Page::Today));
+    }
+
+    #[test]
+    fn changes_from_another_client_cancel_disabled_navigation_and_guard_prep() {
+        let dir = tempdir().unwrap();
+        let mut other = State::open(dir.path()).unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Ask);
+        s.input = TextEdit::new("draft");
+        s.opened_prep = Some("meeting".into());
+        other.set_plugin("notes", false).unwrap();
+        s.tick();
+        assert!(s.input.text.is_empty());
+        assert!(s.opened_prep.is_none());
+        assert_eq!(s.page, Page::Settings);
+        assert!(!s.enabled(Page::Ask));
+        assert!(s.enabled(Page::Today));
+        assert!(!prep_enabled(&s));
+        s.navigate(Page::Ask);
+        assert_eq!(s.page, Page::Settings);
+        other.set_plugin("notes", true).unwrap();
+        s.refresh().unwrap();
+        assert!(s.enabled(Page::Ask));
+        assert!(prep_enabled(&s));
+        s.data.rhythm.prep = false;
+        assert!(!prep_enabled(&s));
+    }
+
+    #[test]
+    fn stale_or_invalid_settings_never_overwrite_a_newer_selection() {
+        let dir = tempdir().unwrap();
+        let mut a = State::open(dir.path()).unwrap();
+        let mut b = State::open(dir.path()).unwrap();
+        a.set_plugin("tasks", false).unwrap();
+        assert!(b.set_plugin("finance", false).is_err());
+        assert!(!b.enabled(Page::Tasks));
+        assert!(b.enabled(Page::Finance));
+        let path = dir.path().join("features.json");
+        let before = std::fs::read(&path).unwrap();
+        std::fs::write(&path, "{").unwrap();
+        b.tick();
+        assert!(b.features.is_err());
+        assert_eq!(b.page, Page::Settings);
+        assert_eq!(pages(&b), [(Page::Settings, "Settings")]);
+        assert!(b.set_plugin("tasks", true).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+        let mut c = State::open(dir.path()).unwrap();
+        assert!(c.features.is_err());
+        assert_eq!(c.page, Page::Settings);
+        std::fs::write(path, before).unwrap();
+        c.tick();
+        assert!(!c.enabled(Page::Today));
+        assert!(c.enabled(Page::Finance));
+    }
+
+    #[test]
+    fn example_plugins_are_separate_from_the_selected_storage() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.set_plugin("daybook", false).unwrap();
+        s.example();
+        assert!(s.enabled(Page::Daybook));
+        s.set_plugin("notes", false).unwrap();
+        assert!(!s.enabled(Page::Ask));
+        s.reload().unwrap();
+        assert!(s.enabled(Page::Ask));
+        assert!(!s.enabled(Page::Daybook));
+    }
+
+    #[cfg(all(feature = "sqlite", not(target_os = "ios")))]
+    #[test]
+    fn sqlite_preferences_stay_in_the_active_provider() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open_sqlite(dir.path()).unwrap();
+        s.set_plugin("finance", false).unwrap();
+        s.reload().unwrap();
+        assert!(!s.enabled(Page::Finance));
+        assert!(State::open(dir.path()).unwrap().enabled(Page::Finance));
+        assert!(!dir.path().join("SQLite/features.json").exists());
+    }
+}

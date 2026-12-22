@@ -245,3 +245,29 @@ fn sqlite_example_reload_and_restart_never_fork_into_the_file_workspace() {
     );
     assert!(!temp.path().join("SQLite/workspace.json").exists());
 }
+
+#[test]
+fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
+    for viewport in [(1120., 780.), (390., 844.)] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Settings);
+        let mut rt = Runtime::new(s, view, viewport, Env::new(false, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "plugin-notes");
+        assert!(rt.find("nav-notes").is_none());
+        assert!(rt.find("nav-ask").is_none());
+        assert!(rt.find("nav-today").is_some());
+        assert!(rt.find("nav-settings").is_some());
+        let mut other = State::open(dir.path()).unwrap();
+        other.set_plugin("sources", false).unwrap();
+        tap(&mut rt, "plugin-notes");
+        assert!(!rt.state.notice.is_empty());
+        assert!(rt.find("nav-today").is_none());
+        assert!(rt.find("example").is_some());
+        assert!(rt.find("nav-notes").is_none());
+        tap(&mut rt, "plugin-notes");
+        assert!(rt.find("nav-ask").is_some());
+        assert!(rt.find("nav-today").is_none());
+    }
+}

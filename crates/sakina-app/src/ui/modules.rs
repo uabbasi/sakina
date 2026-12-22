@@ -61,9 +61,12 @@ fn event_time(s: &State, event: &sakina_planner::Event) -> Outcome<Time> {
 
 fn visible(s: &State, kind: Kind) -> bool {
     match kind {
-        Kind::Task => s.data.rhythm.tasks,
-        Kind::CalendarEvent => s.data.rhythm.calendar,
-        _ => true,
+        Kind::Task => s.enabled(Page::Tasks) && s.data.rhythm.tasks,
+        Kind::CalendarEvent => s.enabled(Page::Sources) && s.data.rhythm.calendar,
+        Kind::Assignment => s.enabled(Page::Sources),
+        Kind::Balance => s.enabled(Page::Finance),
+        Kind::Weight | Kind::Fast | Kind::Goal | Kind::JournalEntry => s.enabled(Page::Daybook),
+        _ => false,
     }
 }
 
@@ -371,6 +374,31 @@ mod tests {
             .into_iter()
             .map(|card| card.count)
             .collect()
+    }
+
+    #[test]
+    fn plugins_hide_module_data_without_changing_the_saved_grants() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        install(&mut s, Kind::Weight);
+        s.data.journal.save_weight(70., s.now, s.now).unwrap();
+        let grants = std::fs::read(dir.path().join("modules.json")).unwrap();
+        assert_eq!(counts(&s), [Some(0), Some(1)]);
+        s.set_plugin("daybook", false).unwrap();
+        assert_eq!(counts(&s), [Some(0), None]);
+        s.set_plugin("tasks", false).unwrap();
+        assert_eq!(counts(&s), [None, None]);
+        s.set_plugin("finance", false).unwrap();
+        s.set_plugin("sources", false).unwrap();
+        for &kind in sakina_modules::SUPPORTED {
+            assert!(!visible(&s, kind));
+        }
+        s.set_plugin("daybook", true).unwrap();
+        assert_eq!(counts(&s), [None, Some(1)]);
+        assert_eq!(
+            std::fs::read(dir.path().join("modules.json")).unwrap(),
+            grants
+        );
     }
 
     #[test]
