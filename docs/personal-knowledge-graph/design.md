@@ -1,6 +1,6 @@
 # Personal Knowledge Graph · Engineering specification
 
-**Proposed first edition** · Mac first, local by default. This document specifies future behavior. [Read the notes first.](README.md) The linked [fictional folder](example/Me.md) illustrates the authoring format. No existing workspace changes as a result of this proposal.
+**Design and roadmap** · Mac first, local by default. The [implementation guide](providers.md) lists the supported subset and the decision format. The remaining sections describe design goals. [Read the notes first.](README.md) The linked [fictional folder](example/Me.md) illustrates the authoring format. The preview opens a separate folder.
 
 ## 1. Contract
 
@@ -127,7 +127,7 @@ The written line controls the current assertion. A decision note records the rea
 
 In production, a decision must also bind the subject, normalized meaning, destination or exact value, source instance plus stable item key, evidence version, prior decision when applicable and recorded time. Persist that binding in the decision’s own Markdown. Keep the visible part readable. Any machine details belong after the prose in a trailing comment on the decision note, never in the person's opening properties. Use opaque references and a digest of the reviewed content. Do not copy emails, health values or contact dumps into filenames, IDs or log messages. A digest alone cannot recover a person or a deleted value. The visible decision and its referenced notes must explain it.
 
-The sample demonstrates the **visible copy** of a decision. Its ID alone cannot authenticate a previous approval. Before implementing, specify the exact binding format and canonical comparison fixtures. Where the binding is missing, changed or ambiguous, keep the history readable, withhold automatic confirmation and block replay until reviewed. If a recorded line vanishes, keep the old binding as a suppression for reimport. Removing a whole note outside the app never authorizes an upstream deletion.
+The sample demonstrates the **visible copy** of a decision. Its ID alone cannot authenticate a previous approval. Generated decisions use the [versioned binding](providers.md#decision-history). Where the binding is missing, changed or ambiguous, keep the history readable, withhold automatic confirmation and block replay until reviewed. If a recorded line vanishes, keep the old binding as a suppression for reimport. Removing a whole note outside the app never authorizes an upstream deletion.
 
 ### Apple sources and other connectors
 
