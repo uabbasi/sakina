@@ -168,3 +168,45 @@ fn model_choice_survives_relaunch_and_never_replaces_the_name() {
     assert_eq!(reopened.onboarding.name(), "Ember");
     assert_eq!(reopened.data.ai.route, sakina_assistant::Route::Paused);
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn configured_shortcut_requests_calendar_once_in_the_browser() {
+    // Give only this test process a synthetic packaged client. Never change
+    // the environment of another parallel test or load a developer's client.
+    let dir = tempdir().unwrap();
+    if std::env::var_os("SAKINA_TEST_CALENDAR_SHORTCUT").is_none() {
+        let file = dir.path().join("desktop.json");
+        std::fs::write(&file, br#"{"installed":{"client_id":"offline-fixture.apps.googleusercontent.com","client_secret":"fixture-hidden"}}"#).unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ui::onboarding::tests::configured_shortcut_requests_calendar_once_in_the_browser",
+            ])
+            .env("SAKINA_GOOGLE_CLIENT_FILE", file)
+            .env("SAKINA_TEST_CALENDAR_SHORTCUT", "1")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    }
+
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-next");
+    assert!(rt.take_url_requests().is_empty());
+    tap(&mut rt, "welcome-google");
+    let links = rt.take_url_requests();
+    assert_eq!(links.len(), 1);
+    let url = &links[0];
+    assert!(url.starts_with("https://accounts.google.com/"));
+    assert!(url.contains("offline-fixture.apps.googleusercontent.com"));
+    assert!(url.contains("calendar.events.owned.readonly"));
+    assert!(url.contains("code_challenge_method=S256") && url.contains("access_type=online"));
+    assert!(!url.contains("fixture-hidden") && !url.contains("gmail") && !url.contains("contacts"));
+    assert_eq!(rt.state.onboarding.profile.step, Step::Google);
+    if rt.find("cancel-google").is_some() {
+        tap(&mut rt, "cancel-google");
+    }
+    assert!(!rt.state.google.connected());
+}

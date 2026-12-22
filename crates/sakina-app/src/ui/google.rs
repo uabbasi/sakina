@@ -396,8 +396,7 @@ pub(crate) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
     };
     #[cfg(not(target_os = "macos"))]
     let attempt = client.begin(&sources)?;
-    tx.open_url(attempt.browser())
-        .map_err(|_| "Could not open the system browser.")?;
+    let url = attempt.browser().to_owned();
     run(
         s,
         tx,
@@ -408,7 +407,24 @@ pub(crate) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
                 .finish(|| active.load(Ordering::Acquire))
                 .map(Reply::SignedIn)
         },
-    )
+    )?;
+    // Host dispatch happens after this frame. A failure for a cancelled
+    // attempt must never close a later sign-in or leak its URL to logs.
+    let work = s.google.pending.as_ref().ok_or("Sign-in stopped.")?;
+    let active = Arc::clone(&work.active);
+    const BROWSER: &str =
+        "Could not open the system browser. Check your default browser and try again.";
+    tx.open_url_redacted_then(&url, move |s: &mut State, result, _| {
+        if result.is_err() && active.load(Ordering::Acquire) {
+            s.google.pending = None;
+            s.google.status = BROWSER.into();
+        }
+    })
+    .map_err(|_| {
+        s.google.pending = None;
+        s.google.status = BROWSER.into();
+        BROWSER.to_owned()
+    })
 }
 
 fn refresh(s: &mut State, tx: &mut Tx, source: Source) -> Outcome {
