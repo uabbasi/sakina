@@ -95,9 +95,28 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
         }
         Ok(plan)
     };
+    let can_prep = rhythm.prep && w.can_prep;
     let mut plan = build(&choices)?;
     if let Some(p) = edit {
-        change(params(p)?, &plan, &mut choices, &mut prepared, w.now)?;
+        let edit: Edit = params(p)?;
+        if matches!(edit.choice.as_str(), "hide-prep" | "show-prep") {
+            let event = plan
+                .next
+                .as_ref()
+                .filter(|event| {
+                    can_prep
+                        && edit.id.is_none()
+                        && edit.start.is_none_or(|start| start == event.start)
+                })
+                .ok_or("Meeting prep is unavailable. Refresh Today.")?;
+            if edit.choice == "hide-prep" {
+                hidden.insert(event.id.clone());
+            } else {
+                hidden.remove(&event.id);
+            }
+        } else {
+            change(edit, &plan, &mut choices, &mut prepared, w.now)?;
+        }
         plan = build(&choices)?;
         // Keep provider-specific workspace fields intact.
         for (name, value) in json!(choices).as_object().unwrap() {
@@ -106,13 +125,16 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
         w.data["prepared_at"] = json!(prepared);
         w.data["hidden_prep"] = json!(hidden);
     }
+    let prep_hidden = can_prep
+        && plan
+            .next
+            .as_ref()
+            .is_some_and(|event| hidden.contains(&event.id));
     let prep = plan
         .next
         .as_ref()
         .filter(|event| {
-            rhythm.prep
-                && !hidden.contains(&event.id)
-                && event.start.saturating_sub(w.now) <= 30 * 60_000
+            can_prep && !prep_hidden && event.start.saturating_sub(w.now) <= 30 * 60_000
         })
         .map(|event| {
             planner::meeting_passages(Policy::Mac, &event.title, &w.notes)
@@ -134,6 +156,6 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
     });
     Ok(
         json!({"now":w.now,"zone":w.zone.name(),"day":day,"plan":plan,"events":events,"tasks":tasks,"covered":covered,
-        "brief_ready":ready,"prepared_at":prepared,"prep":prep,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
+        "brief_ready":ready,"prepared_at":prepared,"prep":prep,"prep_hidden":prep_hidden,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
     )
 }

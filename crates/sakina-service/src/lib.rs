@@ -33,6 +33,7 @@ pub(crate) struct Workspace {
     pub data: Value,
     pub tasks: Option<Vec<u8>>,
     pub notes: Vec<sakina_planner::Note>,
+    pub can_prep: bool,
     pub new_note: Option<(String, String)>,
     pub now: i64,
     pub zone: Tz,
@@ -298,6 +299,7 @@ impl Service {
             data,
             tasks,
             notes,
+            can_prep: enabled("notes") && notes_error.is_none(),
             new_note: None,
             now,
             zone,
@@ -352,11 +354,27 @@ impl Service {
         Ok(())
     }
 
+    fn check_before_write(&self, s: &Snapshot) -> Result<()> {
+        self.root.check()?;
+        check_backend(&self.root.path)?;
+        if self.folder.read(FILE).map_err(io)? != s.original
+            || Features::load(&self.folder)?.revision() != s.features.revision()
+        {
+            return Err(STALE.into());
+        }
+        Ok(())
+    }
+
     // A second client may write or revoke access between the commit and
     // reload. Always return data and its revision from the same snapshot.
-    fn refreshed_view(&self, plugin: &str) -> Result<Value> {
+    fn refreshed_view(&self, plugin: &str, created: Option<String>) -> Result<Value> {
         let mut s = self.snapshot()?;
         self.check_access(&s, plugin)?;
+        if let Some(name) = created
+            && !s.work.notes.iter().any(|n| n.path == name)
+        {
+            return Err("The new note is missing from the list. Check the Notes folder.".into());
+        }
         let data = match plugin {
             "" => self.settings(&s),
             "knowledge" => knowledge::overview(
@@ -394,7 +412,11 @@ impl Service {
         if write && revision != Some(&s.revision) {
             return Err(STALE.into());
         }
+        let mut created = None;
         let data = if method == "settings" {
+            if !params.as_object().unwrap().is_empty() {
+                return Err("Settings takes no parameters.".into());
+            }
             self.settings(&s)
         } else if method == "plugin.set" {
             #[derive(Deserialize)]
@@ -414,17 +436,16 @@ impl Service {
                 .ok_or("Choose a separate graph folder with --vault.")?
                 .as_ref()
                 .map_err(Clone::clone)?;
+            if write {
+                self.graph.as_ref().ok_or(DENIED)?.check()?;
+                self.check_before_write(&s)?;
+            }
             knowledge::run(graph, method, params)?
         } else {
             let old = s.work.tasks.clone();
             let out = domain::run(&mut s.work, method, &params)?;
             if write {
-                self.root.check()?;
-                if self.folder.read(FILE).map_err(io)? != s.original
-                    || Features::load(&self.folder)?.revision() != s.features.revision()
-                {
-                    return Err(STALE.into());
-                }
+                self.check_before_write(&s)?;
                 match plugin {
                     "tasks" => self
                         .folder
@@ -443,6 +464,7 @@ impl Service {
                             .map_err(io)?
                             .create_note(&title, &body)
                             .map_err(io)?;
+                        created = Some(format!("{title}.md"));
                     }
                     "today" | "daybook" => {
                         if plugin == "today" && self.snapshot()?.revision != s.revision {
@@ -459,7 +481,7 @@ impl Service {
             out
         };
         if write {
-            return self.refreshed_view(plugin).map_err(|e| {
+            return self.refreshed_view(plugin, created).map_err(|e| {
                 format!("Changes saved. Refresh failed. Reload before retrying. {e}")
             });
         }

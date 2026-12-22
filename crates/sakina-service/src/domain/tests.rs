@@ -11,6 +11,7 @@ fn workspace() -> Workspace {
         data: json!({"version":1,"journal":Journal::fresh(),"extension":{"untouched":true}}),
         tasks: None,
         notes: vec![],
+        can_prep: true,
         new_note: None,
         now: time("2026-10-15T16:00:00Z"),
         zone: chrono_tz::America::Los_Angeles,
@@ -248,6 +249,12 @@ fn service_example_round_trip_and_prep_use_only_permitted_notes() {
     };
     let today = read("today");
     assert!(today["prep"][0]["text"].is_string());
+    let start = &today["plan"]["next"]["start"];
+    let hidden = write("today.plan", json!({"choice":"hide-prep","start":start}));
+    assert_eq!(hidden["prep_hidden"], true);
+    assert_eq!(read("today")["prep"], json!([]));
+    let shown = write("today.plan", json!({"choice":"show-prep","start":start}));
+    assert_eq!(shown["prep"], today["prep"]);
     let proposed = &today["plan"]["step"];
     let saved = write(
         "today.plan",
@@ -274,6 +281,15 @@ fn service_example_round_trip_and_prep_use_only_permitted_notes() {
     let limited = service.restrict(&["today", "sources", "tasks"]).unwrap();
     let result = limited.call("today", json!({}), None).unwrap();
     assert_eq!(result["data"]["prep"], json!([]));
+    assert!(
+        limited
+            .call(
+                "today.plan",
+                json!({"choice":"hide-prep"}),
+                result["revision"].as_str()
+            )
+            .is_err()
+    );
     assert!(
         limited
             .call("ask", json!({"query":"handouts"}), None)

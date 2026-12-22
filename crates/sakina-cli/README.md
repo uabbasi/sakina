@@ -53,6 +53,7 @@ Each command below follows `sakina --workspace ./Workspace`. Use `--example` ins
 | `today` | See the proposed plan, coverage, calendar and relevant notes |
 | `today accept ID START_MS` or `today dismiss ID START_MS` | Act on the displayed task and time. Omitting both arguments uses the current suggestion. |
 | `today remove ID`, `today restore`, `today prepare` | Remove a scheduled block, restore dismissed choices or prepare the daily brief |
+| `today hide-prep`, `today show-prep` | Hide or restore meeting passages for the next event |
 | `tasks`, `tasks add TITLE`, `tasks done ID`, `tasks reopen ID` | Manage local tasks using IDs from the task list |
 | `notes` or `notes create TITLE BODY` | Read or create local notes. Use `--example app-notes` for the example workspace since `--example notes` lists Markdown graph notes. |
 | `ask QUERY` | Search local passages |

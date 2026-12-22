@@ -107,6 +107,7 @@ fn goal(j: &mut Journal, raw: &mut Value, p: &Value, now: i64, day: &str) -> Res
         return Err("Check the goal name and number of days.".into());
     }
     j.save_goal(g, now)?;
+    raw["settings"]["moodEnabled"] = json!(true);
     append(&mut raw["mood"]["goals"], j.mood.goals.last())
 }
 

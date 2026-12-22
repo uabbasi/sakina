@@ -123,6 +123,9 @@ pub(crate) fn open(s: &mut State, url: &str) {
     }
     s.tick();
     s.navigate(Page::Daybook);
+    if s.page != Page::Daybook {
+        return;
+    }
     if let Some(level) = level
         && let Some(mood) = s
             .data
@@ -359,6 +362,17 @@ mod tests {
                 .len(),
             1
         );
+    }
+    #[test]
+    fn a_widget_cannot_prepare_a_mood_on_a_disabled_page() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.data.journal.settings.mood_enabled = true;
+        s.set_plugin("daybook", false).unwrap();
+        open(&mut s, "sakina://daybook/mood/5");
+        assert_eq!(s.page, Page::Settings);
+        assert_ne!(s.mood, "mood-5");
+        assert!(s.notice.contains("unavailable"));
     }
     #[test]
     fn links_only_choose_drafts_and_schedule_requires_a_valid_clock_time() {

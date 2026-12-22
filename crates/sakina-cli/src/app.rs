@@ -84,7 +84,7 @@ impl Options {
             ["today"] => Read("today", json!({})),
             [
                 "today",
-                choice @ ("accept" | "dismiss" | "restore" | "prepare"),
+                choice @ ("accept" | "dismiss" | "restore" | "prepare" | "hide-prep" | "show-prep"),
             ] => Write("today.plan", json!({"choice":choice})),
             ["today", choice @ ("accept" | "dismiss"), id, start] => {
                 let start = start

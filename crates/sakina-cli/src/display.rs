@@ -264,7 +264,8 @@ pub fn render(method: &str, data: &Value) -> String {
             }
             for row in rows(&data["positions"]) {
                 lines.push(format!(
-                    "{}  ·  {}  ·  {}",
+                    "{}  ·  {}  ·  {}  ·  {}",
+                    text(&row["date"]),
                     text(&row["account"]),
                     text(&row["symbol"]),
                     text(&row["value"])

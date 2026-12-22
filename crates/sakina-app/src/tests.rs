@@ -259,6 +259,7 @@ fn native_and_service_can_take_turns_with_one_file_workspace() {
             .unwrap()
     };
     edit("daybook.weight", json!({"kg":74.2}));
+    edit("daybook.goal", json!({"activity":"reading"}));
     edit(
         "notes.create",
         json!({"title":"Field trip","body":"Meet at the trailhead."}),
@@ -266,6 +267,8 @@ fn native_and_service_can_take_turns_with_one_file_workspace() {
     edit("tasks.add", json!({"title":"Bring map"}));
     let mut app = State::open(dir.path()).unwrap();
     assert_eq!(app.tasks[0].title, "Bring map");
+    assert!(app.data.journal.settings.mood_enabled);
+    assert_eq!(app.data.journal.mood.goals.len(), 1);
     assert!(
         app.fresh_notes()
             .unwrap()
