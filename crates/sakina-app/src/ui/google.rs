@@ -155,7 +155,7 @@ impl Session {
                     if sakina_google::access_lost(error) {
                         // Revocation must also withdraw data from Coach and the graph review.
                         #[cfg(target_os = "macos")]
-                        let saved = self.keychain.saved();
+                        let saved = std::mem::take(&mut self.keychain);
                         *self = Self::default();
                         #[cfg(target_os = "macos")]
                         self.keychain.invalidated(saved);

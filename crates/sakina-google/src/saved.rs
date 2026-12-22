@@ -3,6 +3,29 @@
 //! Never put an access token, user data, or caller-selected endpoints here.
 use super::{Client, Grant, Login, Result, SOURCES, Source, parse_grant, valid_token};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
+
+const CHANGED: &str = "The saved Google connection changed. Reopen Sakina to check the account.";
+
+// Each window has its own binding, shared only with its Keychain workers.
+// Never revoke or forget a newer login that happens to use the same workspace.
+#[derive(Clone, Default)]
+struct Binding(Arc<Mutex<Option<[u8; 32]>>>);
+impl Binding {
+    fn observe(&self, bytes: &[u8]) -> Result<()> {
+        *self.0.lock().map_err(|_| CHANGED)? = Some(Sha256::digest(bytes).into());
+        Ok(())
+    }
+
+    fn check(&self, bytes: &[u8]) -> Result<()> {
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
+        if *self.0.lock().map_err(|_| CHANGED)? != Some(digest) {
+            return Err(CHANGED.into());
+        }
+        Ok(())
+    }
+}
 use std::collections::BTreeSet;
 
 const INVALID: &str = "The saved Google connection is invalid. Disconnect and sign in again.";
@@ -81,20 +104,17 @@ mod mac {
         PasswordOptions, delete_generic_password, generic_password, set_generic_password,
     };
 
-    use std::sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    };
+    use std::sync::atomic::{AtomicBool, Ordering};
     static WRITES: Mutex<()> = Mutex::new(());
-    const CHANGED: &str = "The saved Google connection changed. Try again.";
     const SERVICE: &str = "org.sakina.workspace.rune.google.v1";
     const NOT_FOUND: i32 = -25300;
     const LOCKED: &str = "Could not access the saved Google connection. Unlock Keychain and retry.";
 
-    pub struct Keychain(String);
+    #[derive(Clone)]
+    pub struct Keychain(String, Binding);
     impl Keychain {
         pub fn workspace(id: String) -> Self {
-            Self(id)
+            Self(id, Binding::default())
         }
 
         fn read(&self) -> Result<Option<Vec<u8>>> {
@@ -105,7 +125,9 @@ mod mac {
             }
         }
         fn write(&self, grant: &Grant) -> Result<()> {
-            set_generic_password(SERVICE, &self.0, &encode(grant)?).map_err(|_| LOCKED.into())
+            let bytes = encode(grant)?;
+            set_generic_password(SERVICE, &self.0, &bytes).map_err(|_| LOCKED)?;
+            self.1.observe(&bytes)
         }
         pub fn save(&self, grant: &Grant, active: &AtomicBool) -> Result<()> {
             let _write = WRITES.lock().map_err(|_| LOCKED)?;
@@ -118,6 +140,8 @@ mod mac {
             let Some(bytes) = self.read()? else {
                 return Ok(None);
             };
+            // Even if refresh fails, a retry can forget this specific item.
+            self.1.observe(&bytes)?;
             let (login, allowed) = decode(&bytes)?;
             if !active.load(Ordering::Acquire) {
                 return Err(CHANGED.into());
@@ -145,6 +169,7 @@ mod mac {
             if !active.load(Ordering::Acquire) {
                 return Err(CHANGED.into());
             }
+            self.1.check(&bytes)?;
             if revoke {
                 let (login, _) = decode(&bytes)?;
                 crate::revoke(&login.token)?;
@@ -170,6 +195,21 @@ mod tests {
         Client::read(br#"{"installed":{"client_id":"demo.apps.googleusercontent.com","client_secret":"fixture"}}"#).unwrap()
     }
     const TOKEN: &[u8] = br#"{"access_token":"SESSION_ONLY","refresh_token":"RENEW","expires_in":3600,"token_type":"Bearer","scope":"https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/drive.metadata.readonly"}"#;
+
+    #[test]
+    fn disconnect_is_bound_to_the_login_seen_in_this_window() {
+        let a = Binding::default();
+        let b = Binding::default();
+        assert!(a.check(b"first").is_err());
+        a.clone().observe(b"first").unwrap();
+        b.observe(b"replacement").unwrap();
+        assert!(a.check(b"first").is_ok());
+        assert!(a.check(b"replacement").is_err());
+        assert!(b.check(b"replacement").is_ok());
+        b.clone().observe(b"rotated").unwrap();
+        assert!(b.check(b"replacement").is_err());
+        assert!(b.check(b"rotated").is_ok());
+    }
 
     #[test]
     fn persistence_requires_explicit_opt_in_and_only_saves_granted_sources() {

@@ -16,15 +16,22 @@ enum StateOfLogin {
 #[derive(Default)]
 pub(super) struct Storage {
     state: StateOfLogin,
+    vault: Option<Keychain>,
     pub(super) remember: bool,
     warning: Option<String>,
 }
 
-fn vault(s: &State) -> Keychain {
-    Keychain::workspace(format!(
-        "{:x}",
-        Sha256::digest(s.root.as_os_str().as_encoded_bytes())
-    ))
+fn vault(s: &mut State) -> Keychain {
+    s.google
+        .keychain
+        .vault
+        .get_or_insert_with(|| {
+            Keychain::workspace(format!(
+                "{:x}",
+                Sha256::digest(s.root.as_os_str().as_encoded_bytes())
+            ))
+        })
+        .clone()
 }
 
 impl Storage {
@@ -34,8 +41,9 @@ impl Storage {
     pub(super) fn retry_needed(&self) -> bool {
         matches!(self.state, StateOfLogin::Retry)
     }
-    pub(super) fn invalidated(&mut self, saved: bool) {
-        self.state = if saved {
+    pub(super) fn invalidated(&mut self, previous: Self) {
+        self.state = if previous.saved() {
+            self.vault = previous.vault;
             StateOfLogin::Retry
         } else {
             StateOfLogin::Session

@@ -767,7 +767,7 @@ impl State {
             }
             self.source_draft = None;
         }
-        if !self.enabled(Page::Notes) {
+        if self.page == Page::Welcome && !self.enabled(Page::Notes) {
             self.onboarding.leave();
         }
         if !self.enabled(Page::Ask) {
