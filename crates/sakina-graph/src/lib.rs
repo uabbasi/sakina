@@ -77,6 +77,12 @@ pub enum Change {
     AddPerson {
         name: String,
     },
+    /// A new person from an explicitly selected card. Never merge identities.
+    AddContact {
+        name: String,
+        source: ContactSource,
+        affiliation: Option<(Affiliation, String)>,
+    },
     Link {
         from: String,
         relation: String,
@@ -86,6 +92,34 @@ pub enum Change {
         id: String,
         choice: Choice,
     },
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContactSource {
+    Apple,
+    Google,
+}
+impl ContactSource {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Apple => "Apple Contacts",
+            Self::Google => "Google Contacts",
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Affiliation {
+    WorksAt,
+    MemberOf,
+    GoesTo,
+}
+impl Affiliation {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::WorksAt => "Works at",
+            Self::MemberOf => "Member of",
+            Self::GoesTo => "Goes to",
+        }
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Choice {

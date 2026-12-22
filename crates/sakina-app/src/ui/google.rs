@@ -580,7 +580,7 @@ fn controls(s: &State, t: Theme, mut c: El) -> El {
     #[cfg(target_os = "macos")]
     {
         c=c.child(t.button("google-remember",if session.keychain.remember{"✓ Keep me signed in on this Mac"}else{"Keep me signed in on this Mac"}, |s|{
-            s.google.keychain.remember=!s.google.keychain.remember;
+            s.google.keychain.remember = !s.google.keychain.remember;
             Ok(())
         })).child(t.small("Optional. Save credentials in Keychain and refresh these previews when you return."));
     }
@@ -641,6 +641,51 @@ fn controls(s: &State, t: Theme, mut c: El) -> El {
            .child(t.action("google-console","Open Google Cloud credentials",|_,tx|tx.open_url("https://console.cloud.google.com/apis/credentials").map_err(|_|"Could not open Google Cloud.".into())));
     }
     c
+}
+
+/// A sign-in can show a live agenda without writing the calendar into
+/// workspace.json or treating it as proof of complete availability.
+pub(super) fn today(s: &State, t: Theme, agenda: El) -> El {
+    if !available(s)
+        || !s.data.rhythm.calendar
+        || s.google.access(Source::Calendar).is_err()
+        || s.google.pending.is_some()
+        || s.google.failures.contains_key(&Source::Calendar)
+    {
+        return agenda;
+    }
+    let Some((day, zone, events)) = &s.google.events else {
+        return agenda;
+    };
+    if day != &s.day() || *zone != s.zone {
+        return agenda;
+    }
+    let mut agenda=agenda.child(t.heading("Google Calendar preview"))
+        .child(t.small("Primary calendar · To include these events in planning, review and save them in Google settings."));
+    let mut count = 0;
+    for event in events
+        .iter()
+        .filter(|event| event.all_day || event.end.unwrap_or(event.start) >= s.now)
+        .take(3)
+    {
+        let time = if event.all_day {
+            "All day".into()
+        } else {
+            s.time(event.start)
+        };
+        agenda = agenda.child(t.body(format!("{time} · {}", event.title)));
+        count += 1;
+    }
+    if count == 0 {
+        agenda = agenda.child(t.small("No more events today."));
+    }
+    agenda.child(
+        t.button("google-review-today", "Review Google Calendar", |s| {
+            s.navigate(Page::Welcome);
+            onboarding::google_options(s);
+            Ok(())
+        }),
+    )
 }
 
 pub(super) fn settings(s: &State, t: Theme) -> El {

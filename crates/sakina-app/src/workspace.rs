@@ -42,6 +42,10 @@ pub struct Data {
     pub prepared_at: Option<i64>,
     #[serde(default)]
     pub hidden_prep: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub apple_calendar: bool,
+    #[serde(default)]
+    pub apple_calendar_scoped: bool,
     pub covered_day: Option<String>,
     #[serde(default)]
     pub timer_widget: bool,
@@ -85,6 +89,8 @@ impl Default for Data {
             rhythm: Default::default(),
             prepared_at: None,
             hidden_prep: Default::default(),
+            apple_calendar: false,
+            apple_calendar_scoped: false,
             covered_day: None,
             timer_menu: false,
             timer_widget: false,
@@ -100,6 +106,7 @@ impl Default for Data {
 
 #[derive(PartialEq, Eq, Copy, Clone, Debug)]
 pub enum Page {
+    Welcome,
     Today,
     Tasks,
     Notes,
@@ -115,6 +122,7 @@ pub enum Page {
 impl Page {
     pub fn key(self) -> &'static str {
         match self {
+            Self::Welcome => "welcome",
             Self::Today => "today",
             Self::Tasks => "tasks",
             Self::Notes => "notes",
@@ -130,6 +138,7 @@ impl Page {
 }
 
 pub struct State {
+    pub onboarding: crate::ui::onboarding::Session,
     pub features: Outcome<Features>,
     pub data: Data,
     pub backup: crate::ui::backup::Session,
@@ -142,7 +151,7 @@ pub struct State {
     pub timer: crate::ui::timer::Session,
     #[cfg(any(target_os = "ios", target_os = "android"))]
     pub paired: crate::ui::paired::Session,
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", all(test, target_os = "linux")))]
     pub apple: crate::ui::apple::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub phone: crate::ui::phone::Session,
@@ -238,6 +247,7 @@ impl State {
     fn empty(root: PathBuf) -> Self {
         Self {
             root,
+            onboarding: Default::default(),
             #[cfg(any(target_os = "android", test))]
             android_calendar: Default::default(),
             #[cfg(target_os = "android")]
@@ -246,7 +256,7 @@ impl State {
             timer: Default::default(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
             paired: Default::default(),
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            #[cfg(any(target_os = "macos", target_os = "ios", all(test, target_os = "linux")))]
             apple: Default::default(),
             features: Ok(Features::default()),
             modules: None,
@@ -371,6 +381,7 @@ impl State {
         if self.scripted {
             return Err("Scripted scenes are isolated.".into());
         }
+        let exiting_sample = self.demo;
         *self = if self.blocked || (self.demo && self.resume.is_none()) {
             Self::launch_personal(&self.root)?
         } else {
@@ -380,9 +391,17 @@ impl State {
                 self.vault_provider.clone(),
             )?
         };
+        if exiting_sample {
+            crate::ui::onboarding::first_run(self);
+        }
         Ok(())
     }
     fn launch_personal(root: &Path) -> Outcome<Self> {
+        let mut state = Self::open_personal(root)?;
+        crate::ui::onboarding::first_run(&mut state);
+        Ok(state)
+    }
+    fn open_personal(root: &Path) -> Outcome<Self> {
         if std::env::args().any(|arg| arg == "--sqlite") {
             #[cfg(all(feature = "sqlite", not(target_os = "ios")))]
             return Self::open_sqlite(root);
@@ -423,6 +442,7 @@ impl State {
             Ok(catalog) => s.modules = Some(catalog),
             Err(e) => s.notice = e,
         }
+        s.onboarding = crate::ui::onboarding::Session::load(s.storage.as_ref());
         s.raw = s.storage.read(FILE).map_err(message)?;
         if let Some(raw) = &s.raw {
             s.data = serde_json::from_slice(raw).map_err(message)?;
@@ -723,11 +743,33 @@ impl State {
         }
     }
     pub fn enabled(&self, page: Page) -> bool {
-        page == Page::Settings || self.features.as_ref().is_ok_and(|f| f.enabled(page.key()))
+        matches!(page, Page::Settings | Page::Welcome)
+            || self.features.as_ref().is_ok_and(|f| f.enabled(page.key()))
     }
 
     fn refresh_plugins(&mut self) {
         self.features = Features::load(self.storage.as_ref());
+        if !self.enabled(Page::Sources) {
+            #[cfg(any(target_os = "android", test))]
+            {
+                self.android_calendar = Default::default();
+            }
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                self.apple = Default::default();
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                self.google = Default::default();
+            }
+            self.source_draft = None;
+        }
+        if !self.enabled(Page::Notes) {
+            self.onboarding.leave();
+        }
+        if !self.enabled(Page::Ask) {
+            self.assistant = Default::default();
+        }
         if !self.enabled(Page::Notes) {
             self.opened_prep = None;
         }
@@ -772,8 +814,13 @@ impl State {
         #[cfg(target_os = "android")]
         let events = &phone_events;
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let (apple_events, apple_tasks, covered) =
-            self.apple.planning(events, tasks, covered, &self.day());
+        let (apple_events, apple_tasks, covered) = self.apple.planning(
+            events,
+            tasks,
+            covered,
+            &self.day(),
+            self.data.apple_calendar,
+        );
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         let (events, tasks) = (&apple_events, &apple_tasks);
         self.plan = planner::plan(
@@ -900,7 +947,8 @@ impl State {
     pub fn navigate(&mut self, page: Page) {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         self.paired.dismiss_review();
-        self.assistant = Default::default();
+        self.assistant.leave();
+        self.onboarding.leave();
         self.backup.leave_settings();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.phone.cancel_review();

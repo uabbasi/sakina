@@ -455,3 +455,36 @@ fn copy_only_markdown_to_another_folder_and_rebuild_after_manual_corrections() {
     assert!(corrected.suggestions.is_empty());
     assert_eq!(Graph::open(original.path()).unwrap().connections.len(), 6);
 }
+
+#[test]
+fn reviewed_contact_uses_only_selected_fields_and_never_merges_people() {
+    use sakina_graph::{Affiliation, ContactSource};
+    let dir = tempdir().unwrap();
+    let g = Graph::open(dir.path()).unwrap();
+    let contact = |name: &str, org: Option<&str>| Change::AddContact {
+        name: name.into(),
+        source: ContactSource::Google,
+        affiliation: org.map(|n| (Affiliation::MemberOf, n.into())),
+    };
+    let change = contact("Robin Park", Some("Harbor School"));
+    let preview = g.preview(&change).unwrap();
+    assert!(preview.summary.contains("Google Contacts"));
+    assert!(preview.summary.contains("Organizations/Harbor School.md"));
+    assert!(!dir.path().join("People/Robin Park.md").exists());
+    assert!(
+        g.apply(&contact("Robin Park", None), &preview.digest)
+            .is_err()
+    );
+    let g = save(&g, change);
+    assert_eq!(g.connections.len(), 1);
+    let note = fs::read_to_string(dir.path().join("People/Robin Park.md")).unwrap();
+    assert!(note.contains("Member of [[Harbor School]]") && note.contains("From Google Contacts"));
+    assert!(!note.contains("Works at"));
+    assert!(g.preview(&contact("robin park", None)).is_err());
+    assert!(g.preview(&contact("Sam", Some("Robin Park"))).is_err());
+    assert!(g.preview(&contact("Sam", Some("../unsafe"))).is_err());
+    let g = save(&g, contact("Sam", Some("Harbor School")));
+    assert_eq!(g.connections.len(), 2);
+    let g = save(&g, contact("Another Person", None));
+    assert_eq!(g.connections.len(), 2);
+}

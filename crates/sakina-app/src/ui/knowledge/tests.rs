@@ -271,3 +271,43 @@ fn missing_default_notes_does_not_block_an_independent_graph_or_offer_bad_links(
     assert!(rt.find("knowledge-search").is_some());
     assert!(rt.find("knowledge-note-0").is_none());
 }
+
+#[test]
+fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
+    let (_app, dir, mut s) = setup();
+    fs::write(
+        dir.path().join("Workshop.md"),
+        "# Workshop\nBring seven telescopes",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("Review")).unwrap();
+    fs::write(
+        dir.path().join("Review/Maybe.md"),
+        "# Unverified\nprivateproposal",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("History")).unwrap();
+    fs::write(
+        dir.path().join("History/Old.md"),
+        "# Outdated\nprivatehistory",
+    )
+    .unwrap();
+    refresh(&mut s);
+    let hit = s.knowledge.search_for_chat("telescopes").unwrap();
+    assert!(hit.contains("Workshop.md") && hit.contains("seven"));
+    assert!(s.knowledge.search_for_chat("privateproposal").is_none());
+    assert!(s.knowledge.search_for_chat("privatehistory").is_none());
+    fs::write(dir.path().join("Workshop.md"), "no equipment").unwrap();
+    assert!(s.knowledge.search_for_chat("telescopes").is_none());
+    s.knowledge = Session::default();
+    assert!(s.knowledge.search_for_chat("equipment").is_none());
+}
+
+#[test]
+fn fictional_graph_does_not_enter_a_personal_conversation() {
+    let dir = tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    example(&mut s).unwrap();
+    assert!(!s.demo);
+    assert!(s.knowledge.search_for_chat("Harbor").is_none());
+}

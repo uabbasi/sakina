@@ -9,6 +9,10 @@ use std::{
 
 mod calendar;
 #[cfg(target_os = "android")]
+pub(super) fn calendar_settings(s: &State, t: Theme) -> El {
+    calendar::settings(s, t)
+}
+#[cfg(target_os = "android")]
 mod folder;
 #[cfg(target_os = "android")]
 pub(super) use folder::folder_settings;

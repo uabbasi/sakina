@@ -5,7 +5,11 @@ impl Session {
     pub(super) fn preview(&mut self, change: Change) -> Outcome {
         self.folder.as_ref().ok_or(GONE)?.verify()?;
         let preview = self.graph.preview(&change)?;
-        self.draft = Some(Draft { change, preview });
+        self.draft = Some(Draft {
+            change,
+            preview,
+            contact: None,
+        });
         Ok(())
     }
     fn suggestion(&self) -> Option<&Suggestion> {
@@ -36,7 +40,7 @@ impl Session {
         self.show(Pane::Profile);
         match draft.change {
             Change::Review { .. } => self.show(Pane::Review),
-            Change::AddPerson { name } => {
+            Change::AddPerson { name } | Change::AddContact { name, .. } => {
                 let path = format!("People/{name}.md");
                 if let Some(note) = self.graph.notes.iter().find(|n| n.path == path) {
                     self.selected = Some(note.id.clone());
@@ -66,6 +70,15 @@ impl Session {
 }
 
 pub(super) fn save(s: &mut State) -> Outcome {
+    if s.knowledge
+        .draft
+        .as_ref()
+        .and_then(|d| d.contact.as_ref())
+        .is_some_and(|card| !contacts::current(s, card))
+    {
+        s.knowledge.cancel_edit();
+        return Err("The selected contact changed. Check it again before saving.".into());
+    }
     let later = matches!(
         &s.knowledge.draft,
         Some(Draft {

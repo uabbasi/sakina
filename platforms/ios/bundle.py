@@ -24,6 +24,7 @@ TARGETS = {"sim": "aarch64-apple-ios-sim", "device": "aarch64-apple-ios"}
 
 
 USAGE = {
+    "NSContactsUsageDescription": "Choose a contact to review its name, organization and email before saving anything.",
     "NSCalendarsFullAccessUsageDescription": "Read today’s events to prepare your brief and find time for your plan.",
     "NSRemindersFullAccessUsageDescription": "Show incomplete reminders from the list you select in your daily plan.",
 }
@@ -218,10 +219,20 @@ def arguments(argv=None):
     return args
 
 
+def build_environment(mode):
+    # Inherited macOS SDK settings can otherwise override the iOS linker.
+    env = dict(os.environ)
+    env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+    sdk = "iphonesimulator" if mode == "sim" else "iphoneos"
+    env["SDKROOT"] = subprocess.check_output(["xcrun", "--sdk", sdk, "--show-sdk-path"], text=True).strip()
+    env["IPHONEOS_DEPLOYMENT_TARGET"] = MINIMUM
+    return env
+
+
 def main():
     args = arguments()
     if platform.system() != "Darwin" or platform.machine() != "arm64":
-        parser.error("Use an Apple silicon Mac with Xcode")
+        raise SystemExit("Use an Apple silicon Mac with Xcode")
 
     target = TARGETS[args.mode]
     script, root = paths(target)
@@ -229,7 +240,7 @@ def main():
     command = ["cargo", "build", "--locked", "-p", BINARY, "--bin", BINARY, "--target", target]
     if args.release:
         command.append("--release")
-    subprocess.run(command, check=True, env={**os.environ, "IPHONEOS_DEPLOYMENT_TARGET": MINIMUM})
+    subprocess.run(command, check=True, env=build_environment(args.mode))
     out = root / "ios" / args.mode / profile
     app = out / "SakinaRune.app"
     out.mkdir(parents=True, exist_ok=True)

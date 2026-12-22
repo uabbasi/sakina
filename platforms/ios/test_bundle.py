@@ -20,6 +20,7 @@ class BundleTests(unittest.TestCase):
             "CFBundleExecutable": "sakina-app",
             "CFBundleIdentifier": "org.sakina.workspace.iphone.rune",
             "MinimumOSVersion": "17.0",
+            "NSContactsUsageDescription": "Review selected contact details.",
             "NSCalendarsFullAccessUsageDescription": "Read today's events.",
             "NSRemindersFullAccessUsageDescription": "Read one selected list.",
             "UIApplicationSceneManifest": {
@@ -45,13 +46,22 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    @patch.dict("os.environ", SDKROOT="/mac", MACOSX_DEPLOYMENT_TARGET="14.0")
+    @patch("bundle.subprocess.check_output", return_value="/mobile\n")
+    def test_build_uses_sdk_for_selected_destination(self, output):
+        for mode, sdk in (("sim", "iphonesimulator"), ("device", "iphoneos")):
+            env = bundle.build_environment(mode)
+            output.assert_called_with(["xcrun", "--sdk", sdk, "--show-sdk-path"], text=True)
+            self.assertEqual(env["SDKROOT"], "/mobile")
+            self.assertNotIn("MACOSX_DEPLOYMENT_TARGET", env)
+
     def test_startup_requires_rune_scene_delegate(self):
         self.info["UIApplicationSceneManifest"] = {}
         with self.assertRaises(ValueError):
             self.verify()
 
     def test_usage_descriptions_are_required_before_signing(self):
-        for key in ("NSCalendarsFullAccessUsageDescription", "NSRemindersFullAccessUsageDescription"):
+        for key in bundle.USAGE:
             previous = self.info.pop(key)
             with self.assertRaises(ValueError):
                 self.verify()

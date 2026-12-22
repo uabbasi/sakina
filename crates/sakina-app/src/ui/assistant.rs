@@ -465,7 +465,7 @@ fn history(s: &State, t: Theme, history: &History) -> El {
     c
 }
 
-fn route(s: &mut State, route: Route) -> Outcome {
+pub(super) fn route(s: &mut State, route: Route) -> Outcome {
     s.update(|d, _| {
         d.ai.route = route;
         Ok(())

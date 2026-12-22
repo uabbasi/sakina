@@ -1,5 +1,5 @@
 //! A graph folder is an explicit, session-only choice. Never add it to Data,
-//! the notes vault, the assistant's sources, a backup or a phone grant.
+//! the notes vault, a backup or a phone grant. Chat requires explicit selection.
 use super::*;
 use sakina_graph::{Change, Choice, Graph, Note, Preview as GraphPreview, RELATIONS};
 use std::{
@@ -10,6 +10,8 @@ use std::{
 use tempfile::TempDir;
 
 mod browse;
+mod contacts;
+pub(super) use contacts::contact_entry;
 mod edit;
 #[cfg(test)]
 mod tests;
@@ -67,11 +69,13 @@ enum Pane {
     Initialize,
     Connect,
     EditReview,
+    Contacts,
 }
 
 struct Draft {
     change: Change,
     preview: GraphPreview,
+    contact: Option<contacts::Card>,
 }
 
 #[derive(Default)]
@@ -88,6 +92,34 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(super) fn search_for_chat(&self, query: &str) -> Option<String> {
+        let folder = self.folder.as_ref().filter(|f| f.example.is_none())?;
+        folder.verify().ok()?;
+        let graph = Graph::open(&folder.path).ok()?;
+        folder.verify().ok()?;
+        let notes = graph
+            .notes
+            .iter()
+            .filter(|n| {
+                let area = n.path.split('/').next().unwrap_or_default().to_lowercase();
+                !n.id.is_empty()
+                    && !matches!(area.as_str(), "review" | "history" | "conflicts")
+                    && !graph.issues.iter().any(|issue| issue.path == n.path)
+            })
+            .map(|n| sakina_planner::Note {
+                path: n.path.clone(),
+                body: n.body.clone(),
+                modified: 0,
+            })
+            .collect::<Vec<_>>();
+        let hit = sakina_planner::search(query, &notes).into_iter().next()?;
+        Some(format!(
+            "{} · line {}\n{}",
+            hit.path,
+            hit.line,
+            hit.text.chars().take(1200).collect::<String>()
+        ))
+    }
     pub(crate) fn check_notes(&self, notes: &Path) -> Outcome {
         if let Some(folder) = &self.folder {
             separate(&folder.path, notes)?;
@@ -178,7 +210,11 @@ fn open(s: &mut State, path: PathBuf) -> Outcome {
     };
     let graph = Graph::open(&folder.path)?;
     folder.verify()?;
+    let reviewing = s.knowledge.pane == Pane::Contacts;
     s.knowledge.attach(folder, graph);
+    if reviewing {
+        s.knowledge.show(Pane::Contacts);
+    }
     Ok(())
 }
 
@@ -241,6 +277,7 @@ pub(crate) fn refresh(s: &mut State) {
             session.replace(graph);
         }
         Err(err) => {
+            s.assistant = Default::default();
             s.knowledge = Session::default();
             s.notice = err;
         }
@@ -262,7 +299,7 @@ fn welcome(s: &State, t: Theme) -> El {
                 });
                 Ok(())
             }))
-            .child(t.small("This session only. The graph stays separate from Notes, Ask Sakina and phone sharing.")));
+            .child(t.small("This session only. Chat searches this folder only when you choose it. It stays separate from Notes and phone sharing.")));
     }
     page.child(t.card()
         .child(t.heading("Explore a fictional family"))
@@ -299,6 +336,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             Ok(())
         }))
         .child(t.button("knowledge-close", "Close", |s| {
+            s.assistant = Default::default();
             s.knowledge = Session::default();
             Ok(())
         }));
@@ -313,6 +351,18 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     .child(actions);
     let mut page = col().w_full().gap(15.).child(header);
     if let Some(draft) = &session.draft {
+        if draft
+            .contact
+            .as_ref()
+            .is_some_and(|card| !contacts::current(s, card))
+        {
+            return page
+                .child(t.body("The contact or its permission changed. Review the source again."))
+                .child(t.button("contact-cancel", "Cancel", |s| {
+                    s.knowledge.cancel_edit();
+                    Ok(())
+                }));
+        }
         return page.child(edit::confirm(t, draft));
     }
     if matches!(
@@ -322,6 +372,10 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         return page.child(edit::editor(session, t));
     }
     page = page.child(browse::tabs(session, t));
+    if session.pane == Pane::Contacts {
+        return page.child(contacts::review(s, t));
+    }
+    page = page.child(contacts::button_for_cards(s, t));
     if session.pane == Pane::Issues {
         page.child(browse::issues(session, t))
     } else if session.pane == Pane::Review {

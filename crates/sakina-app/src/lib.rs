@@ -53,6 +53,7 @@ pub fn start() {
         }),
         scenes: &[
             ("example", State::example),
+            ("welcome", ui::onboarding::scene),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             ("knowledge", ui::knowledge::scene),
         ],

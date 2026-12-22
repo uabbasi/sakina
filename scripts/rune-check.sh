@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --locked --all-features
+python3 scripts/test-google-client.py
 python3 -m unittest discover -s platforms/ios
 cargo run --quiet --locked -p sakina-model --example check_records -- examples/ontology/study.json
 cargo run --quiet --locked -p sakina-modules --example validate -- examples/modules/*.json
@@ -14,6 +15,8 @@ output="${CARGO_TARGET_DIR:-target}/rune-tests"
 mkdir -p "$output"
 cargo run --quiet --locked -p sakina-app -- --scene example --snap "$output/Today.png"
 test -s "$output/Today.png"
+cargo run --quiet --locked -p sakina-app -- --scene welcome --snap "$output/Welcome.png"
+test -s "$output/Welcome.png"
 cargo run --quiet --locked -p sakina-cli -- --example check
 cargo run --quiet --locked -p sakina-app -- --scene knowledge --snap "$output/Knowledge.png"
 test -s "$output/Knowledge.png"

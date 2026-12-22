@@ -309,7 +309,8 @@ fn pick(t: Theme, kind: Source, key: &'static str, label: &'static str) -> El {
         tx.pick_file(
             FileDialogOptions::default(),
             move |s: &mut State, result, _| {
-                if s.page != Page::Sources
+                if !(s.page == Page::Sources || (s.page == Page::Welcome && kind == Source::Trello))
+                    || !s.enabled(Page::Sources)
                     || s.demo
                     || !matches!(s.source_draft, Some(Draft::Picker(id)) if id==ticket)
                 {
@@ -522,7 +523,9 @@ fn study(
     let today = s.day();
     let covered = s.data.covered_day.as_deref() == Some(today.as_str());
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let (mut events, _, covered) = s.apple.planning(&s.data.events, &[], covered, &today);
+    let (mut events, _, covered) =
+        s.apple
+            .planning(&s.data.events, &[], covered, &today, s.data.apple_calendar);
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let mut events = s.data.events.clone();
     if !s.data.rhythm.calendar || !covered || rows.is_empty() {
@@ -697,6 +700,13 @@ fn canvas(s: &State, t: Theme) -> El {
     c
 }
 
+pub(super) fn onboard_trello(s: &State, t: Theme) -> El {
+    if let Some(draft) = &s.source_draft {
+        return review(s, t, draft);
+    }
+    trello(s, t)
+}
+
 fn trello(s: &State, t: Theme) -> El {
     let mut c = t.card().child(t.heading("Trello")).child(pick(
         t,
@@ -704,7 +714,9 @@ fn trello(s: &State, t: Theme) -> El {
         "trello-import",
         "Choose board calendar (.ics)",
     ));
-    if let Some(url) = &s.data.sources.board_link {
+    if s.page == Page::Sources
+        && let Some(url) = &s.data.sources.board_link
+    {
         let url = url.clone();
         c = c.child(t.action("refresh-board", "Refresh board", move |s, tx| {
             fetch_link(s, tx, url.clone())

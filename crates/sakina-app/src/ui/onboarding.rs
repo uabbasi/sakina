@@ -1,0 +1,453 @@
+//! First run and Settings use the same provider sessions and import review.
+//! Only the user's display name for the assistant and progress go in this file.
+use super::*;
+use sakina_storage::Storage;
+use serde::{Deserialize, Serialize};
+
+mod files;
+#[cfg(test)]
+mod tests;
+
+const KEY: &str = "welcome.json";
+
+#[derive(Default, Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+enum Step {
+    #[default]
+    Name,
+    Connect,
+    Apple,
+    Google,
+    Notes,
+    Tasks,
+    Trello,
+    Ready,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Profile {
+    name: String,
+    step: Step,
+    complete: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Session {
+    profile: Profile,
+    original: Option<Vec<u8>>,
+    damaged: bool,
+    pub(super) selection: Option<uuid::Uuid>,
+    import: Option<files::Import>,
+}
+
+fn name(input: &str) -> Outcome<String> {
+    let value = input.trim();
+    if value.chars().count() > 32 || value.chars().any(char::is_control) {
+        return Err("Choose a name up to 32 characters on one line.".into());
+    }
+    Ok(value.to_owned())
+}
+
+impl Session {
+    pub(crate) fn load(storage: &dyn Storage) -> Self {
+        match storage.read(KEY) {
+            Ok(None) => return Self::default(),
+            Ok(Some(bytes)) => {
+                if let Ok(profile) = serde_json::from_slice::<Profile>(&bytes)
+                    && name(&profile.name).is_ok()
+                {
+                    return Self {
+                        profile,
+                        original: Some(bytes),
+                        ..Self::default()
+                    };
+                }
+            }
+            Err(_) => {}
+        }
+        Self {
+            damaged: true,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn name(&self) -> &str {
+        if self.profile.name.is_empty() {
+            "Your assistant"
+        } else {
+            &self.profile.name
+        }
+    }
+    pub(crate) fn leave(&mut self) {
+        self.selection = None;
+        self.import = None;
+    }
+}
+
+pub(crate) fn first_run(s: &mut State) {
+    if !s.onboarding.profile.complete
+        && !s.onboarding.damaged
+        && !s.demo
+        && !s.blocked
+        && s.features.is_ok()
+    {
+        s.page = Page::Welcome;
+        s.input = TextEdit::new(s.onboarding.profile.name.clone());
+    }
+}
+
+pub(crate) fn scene(s: &mut State) {
+    s.example();
+    s.page = Page::Welcome;
+}
+
+fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
+    if s.demo || s.scripted || s.blocked || s.page != Page::Welcome || s.onboarding.damaged {
+        return Err("Return to setup in your own workspace.".into());
+    }
+    let mut next = s.onboarding.profile.clone();
+    if next.step == Step::Name {
+        next.name = name(&s.input.text)?;
+    }
+    next.step = step;
+    next.complete |= complete;
+    let bytes = serde_json::to_vec(&next).map_err(message)?;
+    s.storage
+        .replace(KEY, s.onboarding.original.as_deref(), &bytes)
+        .map_err(|_| "Setup couldn’t be saved. Reopen Sakina to check for changes.")?;
+    s.onboarding.original = Some(bytes);
+    s.onboarding.profile = next;
+    s.onboarding.leave();
+    s.source_draft = None;
+    s.input = if step == Step::Name {
+        TextEdit::new(s.onboarding.profile.name.clone())
+    } else {
+        TextEdit::default()
+    };
+    Ok(())
+}
+
+fn go(s: &mut State, step: Step) -> Outcome {
+    save(s, step, false)
+}
+
+pub(super) fn finish(s: &mut State, page: Page) -> Outcome {
+    save(s, Step::Connect, true)?;
+    s.navigate(page);
+    Ok(())
+}
+
+fn next(t: Theme, key: &str, label: &str, step: Step) -> El {
+    t.button(key, label, move |s| go(s, step))
+}
+pub(super) fn revisit(s: &State, t: Theme) -> El {
+    let card = t.card().child(t.heading(s.onboarding.name()));
+    if s.onboarding.damaged {
+        return card.child(t.small("Couldn’t read welcome.json. Check the file before changing setup. Your connections are still available below."));
+    }
+    card.child(t.small("Rename your assistant or choose what it can see."))
+        .child(t.button("welcome-revisit", "Revisit welcome", |s| {
+            s.navigate(Page::Welcome);
+            s.onboarding.profile.step = Step::Name;
+            s.input = TextEdit::new(s.onboarding.profile.name.clone());
+            Ok(())
+        }))
+        .child(t.button("welcome-manage", "Manage connections", |s| {
+            s.navigate(Page::Welcome);
+            s.onboarding.profile.step = Step::Connect;
+            Ok(())
+        }))
+}
+
+fn start(s: &State, t: Theme, compact: bool) -> El {
+    col().w_full().gap(16.)
+        .child(el().w_full().h(if compact {100.} else {154.}).radius(18.)
+               .pixels_fit(if s.data.light {&LIGHT} else {&DARK},SurfaceFit::Fill))
+        .child(labelled("Your personal concierge",if compact{25.}else{32.},620.,t.ink).w_full().wrap())
+        .child(t.body("Find a note, prepare for your day or ask a question about your life. You choose what to share and which model to use."))
+        .child(t.card()
+            .child(t.heading("What would you like to call your assistant?"))
+            .child(t.input(s,"Name · optional"))
+            .child(t.small("You can rename your assistant in Settings."))
+            .child(next(t,"welcome-next","Continue",Step::Connect).w_full()))
+        .child(t.button("welcome-example","Try an example day",|s|{s.example();Ok(())}))
+        .child(t.small("No sign-in required. The example uses fictional notes and events."))
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn google_options(s: &mut State) {
+    s.onboarding.profile.step = Step::Google;
+}
+
+fn connect(s: &State, t: Theme) -> El {
+    let mut body=col().w_full().gap(12.)
+        .child(t.heading(format!("What can {} help with?",if s.onboarding.profile.name.is_empty(){"your assistant"}else{s.onboarding.name()})))
+        .child(t.small("Start with a calendar or choose just the things you use. You can always come back from Settings."));
+    if s.enabled(Page::Sources) {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            let card=t.card().child(t.heading("Apple"))
+                .child(t.small("Read today’s events across this device’s calendars and remember the connection. Apple asks for full access. Sakina only reads events."));
+            let card = if s.apple.connected() {
+                card.child(t.small("Calendar connected"))
+            } else {
+                card.child(
+                    t.action("welcome-apple", "Connect Apple Calendar", |s, tx| {
+                        go(s, Step::Apple)?;
+                        apple::connect(s, tx)
+                    }),
+                )
+            };
+            body = body.child(card.child(next(
+                t,
+                "apple-options",
+                "Calendars, Contacts and Reminders",
+                Step::Apple,
+            )));
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            let card=t.card().child(t.heading("Google"))
+                .child(t.small("See today’s primary calendar in Today. Choose Gmail or Contacts separately. Google will ask you to sign in and approve access."));
+            let card = if s.google.connected() {
+                card.child(t.small("Google connected"))
+            } else if !google::configured(s) {
+                let card=card.child(t.small("Direct sign-in needs a Google Desktop client in this build. Choose your own in Advanced."));
+                #[cfg(target_os="macos")]
+                let card=card.child(t.small("Already syncing Google events to your Mac? Use Apple Calendar above without a separate Google sign-in."));
+                card
+            } else if !google::quick_available(s) {
+                card.child(
+                    t.small("Review your selected services and sign-in options before continuing."),
+                )
+            } else {
+                card.child(t.action("welcome-google", "Sign in with Google", |s, tx| {
+                    go(s, Step::Google)?;
+                    google::quick_connect(s, tx)
+                }))
+            };
+            body = body.child(card.child(next(
+                t,
+                "google-options",
+                "Google services and Advanced setup",
+                Step::Google,
+            )));
+        }
+        #[cfg(target_os = "ios")]
+        {
+            body=body.child(t.small("For Google Calendar, add your Google account in iPhone Settings and choose its calendar under Apple."));
+        }
+        #[cfg(target_os = "android")]
+        {
+            body = body.child(android::calendar_settings(s, t));
+        }
+    } else {
+        body = body.child(t.small("Sources is off. Enable it in Settings to connect accounts."));
+    }
+    if s.enabled(Page::Notes) {
+        body = body.child(next(
+            t,
+            "welcome-notes",
+            "Bring in notes or mail",
+            Step::Notes,
+        ));
+    }
+    if s.enabled(Page::Tasks) || s.enabled(Page::Today) {
+        body = body.child(next(
+            t,
+            "welcome-tasks",
+            "Choose how to handle to-dos",
+            Step::Tasks,
+        ));
+    }
+    body.child(next(t, "welcome-ready", "Continue", Step::Ready).w_full())
+}
+
+fn service(s: &State, t: Theme, step: Step) -> El {
+    if !s.enabled(Page::Sources) {
+        return t.body("Turn on Sources in Settings to connect accounts.");
+    }
+    match step {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        Step::Apple => apple::connections(s, t),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Step::Google => google::settings(s, t),
+        Step::Trello => sources::onboard_trello(s, t),
+        _ => t.body("Use the connections available on this device."),
+    }
+}
+
+fn tasks(s: &State, t: Theme) -> El {
+    let mut body = t
+        .card()
+        .child(t.heading("To-dos"))
+        .child(t.body(if s.data.rhythm.tasks {
+            "Tasks are included in Today."
+        } else {
+            "Tasks are hidden from Today. Your saved tasks stay in place."
+        }))
+        .child(t.button(
+            "welcome-tasks-toggle",
+            if s.data.rhythm.tasks {
+                "Use Today without tasks"
+            } else {
+                "Include my tasks in Today"
+            },
+            |s| {
+                s.update(|d, _| {
+                    d.rhythm.tasks = !d.rhythm.tasks;
+                    Ok(())
+                })
+            },
+        ))
+        .child(t.small("Use Tasks for a local Markdown list. You don’t need another account."));
+    if s.enabled(Page::Sources) {
+        body=body.child(t.small("You can also review dated cards from an exported Trello board calendar. Select individual cards to copy into Tasks."))
+            .child(next(t,"welcome-trello","Import Trello calendar",Step::Trello));
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            body = body.child(next(
+                t,
+                "welcome-reminders",
+                "Choose an Apple Reminders list",
+                Step::Apple,
+            ));
+        }
+    }
+    body
+}
+
+fn model_choice(s: &State, t: Theme) -> El {
+    use sakina_assistant::Route;
+    let mut card=t.card().child(t.heading("Where should answers come from?"))
+        .child(t.small("Search works without AI. Chat shows which models are available and lets you change this choice. AI activity keeps requests and replies on this device."));
+    for (key, mode, label) in [
+        ("device", Route::Local, "On this device"),
+        ("review", Route::LocalFirst, "Let me review other providers"),
+        ("pause", Route::Paused, "Use search without AI"),
+    ] {
+        let active = s.data.ai.route == mode
+            || (mode == Route::LocalFirst && s.data.ai.route == Route::Subscription);
+        let mark = if active { "✓ " } else { "" };
+        card = card.child(t.button(
+            format!("welcome-ai-{key}"),
+            format!("{mark}{label}"),
+            move |s| assistant::route(s, mode),
+        ));
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        card=card.child(t.small("Bring your own models with Ollama or a creative workflow with ComfyUI. Choose reviewed providers, then open Chat to configure them."));
+    }
+    card
+}
+
+fn ready(s: &State, t: Theme) -> El {
+    let mut card=t.card().child(t.heading(if s.onboarding.profile.name.is_empty(){"Meet your assistant".to_string()}else{format!("Meet {}",s.onboarding.name())}))
+        .child(t.body("Ask a question in Chat, try a local model or see what’s coming up in Today."))
+        .child(t.small("A connection doesn’t give a cloud model permission to read your data. Choose and review what you share in Chat."));
+    if s.enabled(Page::Notes) {
+        card = card.child(t.body(format!(
+            "{} local notes available",
+            s.visible_notes().count()
+        )));
+    }
+    if s.enabled(Page::Today)
+        && let Some(event) = &s.plan.next
+    {
+        card = card.child(t.body(format!(
+            "Up next · {} · {}",
+            s.time(event.start),
+            event.title
+        )));
+    }
+    if s.enabled(Page::Ask) {
+        card = card
+            .child(model_choice(s, t))
+            .child(t.button("welcome-chat", "Open Chat", |s| finish(s, Page::Ask)));
+    }
+    if s.enabled(Page::Today) {
+        card = card.child(t.button("welcome-today", "Open Today", |s| finish(s, Page::Today)));
+    }
+    card.child(t.button("welcome-settings", "Open Settings", |s| {
+        finish(s, Page::Settings)
+    }))
+}
+
+pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
+    let step = s.onboarding.profile.step;
+    let mut header = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(labelled("Sakina", 25., 650., t.ink));
+    if step != Step::Name {
+        let prev = match step {
+            Step::Connect => Step::Name,
+            Step::Trello => Step::Tasks,
+            _ => Step::Connect,
+        };
+        header = header.child(next(t, "welcome-back", "Back", prev));
+    }
+    if step != Step::Ready {
+        header = header.child(t.button(
+            "welcome-skip",
+            if step == Step::Name {
+                "Skip setup"
+            } else {
+                "Finish"
+            },
+            |s| {
+                let dest = if s.enabled(Page::Ask) {
+                    Page::Ask
+                } else if s.enabled(Page::Today) {
+                    Page::Today
+                } else {
+                    Page::Settings
+                };
+                finish(s, dest)
+            },
+        ));
+    }
+    let mut body = col().w_full().max_w(680.).gap(16.);
+    if !s.notice.is_empty() {
+        body = body.child(t.body(&s.notice));
+    }
+    body = body.child(match step {
+        Step::Name => start(s, t, compact),
+        Step::Connect => connect(s, t),
+        Step::Notes if s.enabled(Page::Notes) => files::page(s, t),
+        Step::Tasks => tasks(s, t),
+        Step::Ready => ready(s, t),
+        _ => service(s, t, step),
+    });
+    if !matches!(step, Step::Name | Step::Connect | Step::Ready) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if matches!(step, Step::Apple | Step::Google)
+            && s.enabled(Page::Knowledge)
+            && s.enabled(Page::Sources)
+        {
+            body = body.child(knowledge::contact_entry(s, t));
+        }
+        body = body
+            .child(next(t, "welcome-more", "More connections", Step::Connect))
+            .child(next(t, "welcome-ready", "Continue", Step::Ready));
+    }
+    col()
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .px(if compact { 16. } else { 30. })
+        .child(header)
+        .child(
+            col()
+                .key(format!("setup-{step:?}"))
+                .scroll(ScrollSpec::default())
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .items_center()
+                .pt(12.)
+                .pb(36.)
+                .child(body),
+        )
+}
