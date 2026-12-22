@@ -505,6 +505,35 @@ mod tests {
         assert!(saved.google.client.is_none() && saved.google.preview.is_none());
     }
     #[test]
+    fn empty_calendar_inventory_survives_restart_without_planning_permission() {
+        use sakina_model::Kind;
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let manifest = sakina_modules::Manifest::read(include_bytes!(
+            "../../../../examples/modules/week-in-review.json"
+        ))
+        .unwrap();
+        s.modules
+            .as_mut()
+            .unwrap()
+            .install(manifest, &[Kind::Task, Kind::CalendarEvent])
+            .unwrap();
+        let count = |state: &State| {
+            let index = crate::ui::modules::project(state).unwrap();
+            state.modules.as_ref().unwrap().render(&index)[1].count
+        };
+        s.google.apply(Ok(Reply::Calendar(s.day(), vec![])));
+        assert_eq!(count(&s), None);
+        use_calendar(&mut s).unwrap();
+        assert_eq!(count(&s), Some(0));
+        let mut reopened = State::open(root.path()).unwrap();
+        assert!(reopened.data.covered_day.is_none());
+        assert_eq!(count(&reopened), Some(0));
+        reopened.data.rhythm.calendar = false;
+        assert_eq!(count(&reopened), None);
+    }
+
+    #[test]
     fn google_calendar_preview_is_explicit_and_does_not_confirm_availability() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
