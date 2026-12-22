@@ -212,7 +212,20 @@ impl Host {
     }
 }
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
+    const JS: &str = "text/javascript; charset=utf-8";
     match path {
+        "/" | "/index.html" => Some((
+            "text/html; charset=utf-8",
+            include_bytes!("../../../web/index.html"),
+        )),
+        "/style.css" => Some((
+            "text/css; charset=utf-8",
+            include_bytes!("../../../web/style.css"),
+        )),
+        "/app.js" => Some((JS, include_bytes!("../../../web/app.js"))),
+        "/ui.js" => Some((JS, include_bytes!("../../../web/ui.js"))),
+        "/daybook.js" => Some((JS, include_bytes!("../../../web/daybook.js"))),
+        "/knowledge.js" => Some((JS, include_bytes!("../../../web/knowledge.js"))),
         "/moonlake.jpg" => Some((
             "image/jpeg",
             include_bytes!("../../../Native/Assets.xcassets/Moonlake.imageset/landscape.jpg"),

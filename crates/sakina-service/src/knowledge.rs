@@ -12,8 +12,18 @@ fn edge(c: &Connection) -> Value {
     item
 }
 fn overview(g: &Graph) -> Value {
+    let suggestions: Vec<_> = g
+        .suggestions
+        .iter()
+        .map(|q| {
+            let mut suggestion = json!(q);
+            suggestion["evidence_ids"] =
+                json!(g.evidence(&q.id).iter().map(|n| &n.id).collect::<Vec<_>>());
+            suggestion
+        })
+        .collect();
     json!({"notes":g.notes.iter().map(note).collect::<Vec<_>>(),"connections":g.connections.iter().map(edge).collect::<Vec<_>>(),
-           "mentions":g.mentions,"suggestions":g.suggestions,"issues":g.issues,"relations":RELATIONS})
+           "mentions":g.mentions,"suggestions":suggestions,"issues":g.issues,"relations":RELATIONS})
 }
 pub(super) fn run(g: &Graph, method: &str, p: Value) -> Result<Value> {
     match method {

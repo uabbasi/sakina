@@ -34,7 +34,15 @@ impl Service {
             "Print the Harbor workshop handouts",
             "Send the Harbor workshop recap",
         ]
-        .map(|title| Task::new(Uuid::new_v4().to_string(), title));
+        .into_iter()
+        .enumerate()
+        .map(|(i, title)| {
+            Task::new(
+                Uuid::from_u128(0x9ac27267_4c8d_439d_a982_cf3927350780 + i as u128).to_string(),
+                title,
+            )
+        })
+        .collect::<Vec<_>>();
         vault
             .replace(
                 TASKS,

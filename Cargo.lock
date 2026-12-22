@@ -2026,7 +2026,11 @@ dependencies = [
 name = "sakina-cli"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "chrono-tz",
  "sakina-graph",
+ "sakina-service",
+ "sakina-web",
  "serde_json",
  "tempfile",
 ]
