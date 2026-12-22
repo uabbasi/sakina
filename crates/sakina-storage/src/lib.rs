@@ -111,6 +111,30 @@ impl Folder {
         }
         Ok(Some(bytes))
     }
+    /// Stage a complete transfer before exposing it to the destination.
+    /// Files providers may reject protection or exclusive rename. Fail closed.
+    pub fn create_export(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        check(name)?;
+        if name.eq_ignore_ascii_case(TASKS) || bytes.len() > 64 * 1024 * 1024 {
+            return Err(invalid());
+        }
+        let temp = format!(".sakina-{}", Uuid::new_v4());
+        let mut file = self
+            .0
+            .open_with(&temp, options().write(true).create_new(true))?;
+        let result = (|| {
+            protect_new_file(&file)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            self.publish_new(&temp, name)
+        })();
+        if result.is_err() {
+            let _ = self.0.remove_file(&temp);
+        }
+        result
+    }
+
     pub fn replace(&self, name: &str, old: Option<&[u8]>, new: &[u8]) -> io::Result<()> {
         self.replace_with_protection(name, old, new, protect_new_file)
     }
@@ -396,3 +420,28 @@ impl Vault for Folder {
 mod sqlite;
 #[cfg(feature = "sqlite")]
 pub use sqlite::Sqlite;
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+
+    #[test]
+    fn export_is_create_only_and_can_exceed_the_note_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Folder::open(dir.path()).unwrap();
+        let bytes = vec![17; LIMIT + 1];
+        folder.create_export("Daybook.json", &bytes).unwrap();
+        assert!(
+            folder
+                .create_export("Daybook.json", b"replacement")
+                .is_err()
+        );
+        assert!(folder.create_export(TASKS, b"bad").is_err());
+        assert!(folder.create_export("../outside.csv", b"bad").is_err());
+        assert_eq!(
+            std::fs::read(dir.path().join("Daybook.json")).unwrap(),
+            bytes
+        );
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    }
+}

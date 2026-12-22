@@ -350,7 +350,7 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         return false;
     }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let resumed = remembered::resume(s);
+    let resumed = remembered::resume(s, tx);
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let resumed = false;
     let mut remote = s.backup.remote.take();
@@ -409,6 +409,14 @@ pub(super) fn folder(s: &State, t: Theme) -> El {
     }
     let mut c = t.card().child(t.heading("Daily folder backup"));
     #[cfg(any(target_os = "macos", target_os = "ios"))]
+    if remembered::opening(s) {
+        return c.child(t.small("Checking saved folder…")).child(t.button(
+            "folder-forget",
+            "Stop and forget folder",
+            remembered::forget,
+        ));
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(error) = &s.backup.remembered.issue {
         return c.child(t.body(error)).child(t.button(
             "folder-forget",
@@ -464,6 +472,35 @@ mod tests {
     use std::fs;
     use tempfile::tempdir;
 
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    fn resume_folder(s: &mut State) {
+        let start = std::time::Instant::now();
+        let mut tx = Tx::default();
+        remembered::resume(s, &mut tx);
+        while remembered::opening(s) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+            remembered::resume(s, &mut tx);
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn forgetting_while_opening_cannot_reactivate_a_folder() {
+        let root = tempdir().unwrap();
+        let dest = tempdir().unwrap();
+        let mut s = setup(root.path());
+        select(&mut s, dest.path().into()).unwrap();
+        remembered::enable(&mut s).unwrap();
+        s.reload().unwrap();
+        remembered::resume(&mut s, &mut Tx::default());
+        assert!(remembered::opening(&s));
+        remembered::forget(&mut s).unwrap();
+        resume_folder(&mut s);
+        assert!(s.backup.folder.is_none());
+        assert!(dest.path().read_dir().unwrap().next().is_none());
+    }
+
     fn setup(path: &std::path::Path) -> State {
         let mut s = State::open(path).unwrap();
         s.navigate(Page::Settings);
@@ -498,19 +535,38 @@ mod tests {
         };
         run(&s).unwrap();
         s.reload().unwrap();
-        remembered::resume(&mut s);
+        resume_folder(&mut s);
         assert!(s.backup.folder.is_some());
         run(&s).unwrap();
         let file = dest.path().join(filename(id, &s.day()));
         let saved = fs::read(&file).unwrap();
         let mut other = State::open(root.path()).unwrap();
-        remembered::resume(&mut other);
+        resume_folder(&mut other);
         remembered::forget(&mut s).unwrap();
         assert!(run(&other).is_err());
         s.reload().unwrap();
-        remembered::resume(&mut s);
+        resume_folder(&mut s);
         assert!(s.backup.folder.is_none());
         assert_eq!(fs::read(file).unwrap(), saved);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn stale_window_cannot_clear_a_new_permission() {
+        let root = tempdir().unwrap();
+        let dest = tempdir().unwrap();
+        let mut first = setup(root.path());
+        select(&mut first, dest.path().into()).unwrap();
+        remembered::enable(&mut first).unwrap();
+        let mut second = State::open(root.path()).unwrap();
+        resume_folder(&mut second);
+        remembered::forget(&mut first).unwrap();
+        select(&mut first, dest.path().into()).unwrap();
+        remembered::enable(&mut first).unwrap();
+        assert!(remembered::forget(&mut second).is_err());
+        second.reload().unwrap();
+        resume_folder(&mut second);
+        assert!(second.backup.folder.is_some());
     }
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -526,7 +582,7 @@ mod tests {
         let other = s.data.journal.backup(123, "macos").unwrap();
         fs::write(&file, &other).unwrap();
         s.reload().unwrap();
-        remembered::resume(&mut s);
+        resume_folder(&mut s);
         assert!(s.backup.folder.is_none());
         assert!(s.backup.remembered.issue.is_some());
         assert_eq!(fs::read(file).unwrap(), other);
@@ -538,7 +594,7 @@ mod tests {
         fs::rename(dest.path(), moved.path().join("old")).unwrap();
         fs::create_dir(dest.path()).unwrap();
         s.reload().unwrap();
-        remembered::resume(&mut s);
+        resume_folder(&mut s);
         // The OS may track the moved directory. It must never bless the replacement.
         if let Some(watch) = &s.backup.folder {
             let Destination::Local(dir) = &watch.destination else {

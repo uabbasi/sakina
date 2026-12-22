@@ -11,8 +11,9 @@ const CONFLICT: &str = "The saved folder or its daily copy changed. Review the d
 #[derive(Default)]
 pub(in crate::ui::backup) struct Status {
     checked: bool,
+    opening: Option<mpsc::Receiver<Outcome<Opened>>>,
     pub(super) issue: Option<String>,
-    active: bool,
+    grant: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -96,14 +97,36 @@ pub(super) fn enable(s: &mut State) -> Outcome {
     watch.proof = Some(Proof::new(s, data));
     s.backup.remembered = Status {
         checked: true,
-        active: true,
+        opening: None,
+        grant: Some(grant.nonce),
         issue: None,
     };
     s.backup.folder = Some(watch);
     Ok(())
 }
 
-fn restore(s: &mut State) -> Outcome {
+struct Opened {
+    id: Uuid,
+    data: Vec<u8>,
+    dir: Directory,
+}
+
+fn open_saved(data: Vec<u8>, day: &str) -> Outcome<Opened> {
+    let grant: Grant = serde_json::from_slice(&data).map_err(|_| CONFLICT)?;
+    let id = Uuid::parse_str(&grant.installation).map_err(|_| CONFLICT)?;
+    let scope = bookmark::resolve(&grant.bookmark).map_err(message)?;
+    let dir = Directory::prepare(scope.path().to_owned(), id, day, scope)?;
+    {
+        let last = dir.last.lock().map_err(|_| STALE)?;
+        let expected = grant.receipt.filter(|r| r.0 == last.0);
+        if expected != last.1.as_deref().map(|b| receipt(&last.0, b)) {
+            return Err(CONFLICT.into());
+        }
+    }
+    Ok(Opened { id, data, dir })
+}
+
+fn begin(s: &mut State) -> Outcome {
     let Some(data) = s
         .history
         .read(KEY)
@@ -112,46 +135,96 @@ fn restore(s: &mut State) -> Outcome {
     else {
         return Ok(());
     };
-    let grant: Grant = serde_json::from_slice(&data).map_err(|_| CONFLICT)?;
-    let id = Uuid::parse_str(&grant.installation).map_err(|_| CONFLICT)?;
-    current(s.storage.as_ref(), id, &s.data.journal)?;
+    s.backup.remembered.grant = Some(identity_of(&data));
     if !nonempty(&s.data.journal) {
         return Err("The journal is empty. Check your saved records.".into());
     }
-    let scope = bookmark::resolve(&grant.bookmark).map_err(message)?;
-    let dir = Directory::prepare(scope.path().to_owned(), id, &s.day(), scope)?;
-    {
-        let last = dir.last.lock().map_err(|_| STALE)?;
-        let expected = grant.receipt.filter(|r| r.0 == last.0);
-        if expected != last.1.as_deref().map(|b| receipt(&last.0, b)) {
-            return Err(CONFLICT.into());
-        }
-    }
-    let mut watch = Watch::new(s, id, Destination::Local(Arc::new(dir)));
-    watch.proof = Some(Proof::new(s, data));
-    s.backup.folder = Some(watch);
-    s.backup.remembered.active = true;
+    // File providers may need network access. Dropping the receiver revokes
+    // the pending open without waiting for the provider to return.
+    let (sender, receiver) = mpsc::channel();
+    let day = s.day();
+    let store = s.storage.clone();
+    let journal = s.data.journal.clone();
+    rune::task::spawn("Reopen Daybook folder", move || {
+        let result = open_saved(data, &day).and_then(|opened| {
+            current(store.as_ref(), opened.id, &journal)?;
+            Ok(opened)
+        });
+        let _ = sender.send(result);
+    })
+    .map_err(message)?;
+    s.backup.remembered.opening = Some(receiver);
     Ok(())
 }
 
-pub(super) fn resume(s: &mut State) -> bool {
-    if s.backup.remembered.checked || s.backup.folder.is_some() || s.demo || s.scripted || s.blocked
-    {
+fn accept(s: &mut State, opened: Opened) -> Outcome {
+    if s.history.read(KEY).map_err(message)?.as_ref() != Some(&opened.data) {
+        return Err(CONFLICT.into());
+    }
+    let mut watch = Watch::new(s, opened.id, Destination::Local(Arc::new(opened.dir)));
+    watch.proof = Some(Proof::new(s, opened.data));
+    s.backup.folder = Some(watch);
+    Ok(())
+}
+
+pub(super) fn opening(s: &State) -> bool {
+    s.backup.remembered.opening.is_some()
+}
+
+pub(super) fn resume(s: &mut State, tx: &mut Tx) -> bool {
+    if s.backup.folder.is_some() || s.demo || s.scripted || s.blocked {
         return false;
     }
-    s.backup.remembered.checked = true;
-    if let Err(e) = restore(s) {
+    let result = if let Some(receiver) = &s.backup.remembered.opening {
+        let result = match receiver.try_recv() {
+            Ok(value) => value,
+            Err(mpsc::TryRecvError::Empty) => {
+                tx.wake_after(POLL);
+                return false;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => Err("Folder access interrupted.".into()),
+        };
+        s.backup.remembered.opening = None;
+        result.and_then(|opened| accept(s, opened))
+    } else if !s.backup.remembered.checked {
+        s.backup.remembered.checked = true;
+        let result = begin(s);
+        if opening(s) {
+            tx.wake_after(POLL)
+        }
+        result
+    } else {
+        return false;
+    };
+    if let Err(e) = result {
         s.notice = "Daily folder backup stopped. Check Settings.".into();
         s.backup.remembered.issue = Some(e);
     }
-    s.backup.remembered.active || s.backup.remembered.issue.is_some()
+    s.backup.remembered.grant.is_some() || s.backup.remembered.issue.is_some()
+}
+
+fn identity_of(bytes: &[u8]) -> String {
+    serde_json::from_slice::<Grant>(bytes)
+        .map(|g| g.nonce)
+        .unwrap_or_else(|_| format!("invalid-{:x}", Sha256::digest(bytes)))
 }
 
 pub(super) fn forget(s: &mut State) -> Outcome {
     s.backup.folder = None;
+    s.backup.remembered.opening = None;
     s.backup.remembered.issue =
         Some("Could not clear the stored permission. Try again before restarting.".into());
-    if let Some(bytes) = s.history.read(KEY).map_err(message)? {
+    if let Some(bytes) = s
+        .history
+        .read(KEY)
+        .map_err(message)?
+        .filter(|b| !b.is_empty())
+    {
+        if s.backup.remembered.grant.as_ref() != Some(&identity_of(&bytes)) {
+            s.backup.remembered.issue =
+                Some("Permission changed. Reload local data before making changes.".into());
+            return Err(CONFLICT.into());
+        }
         s.history.replace(KEY, Some(&bytes), b"").map_err(message)?;
     }
     s.backup.remembered = Status {

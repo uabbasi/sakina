@@ -90,6 +90,7 @@ fn read_import(file: &FileHandle) -> Outcome<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(any(not(target_os = "ios"), test))]
 fn write_export(file: &FileHandle, bytes: &[u8]) -> Outcome {
     if file.name().eq_ignore_ascii_case(sakina_storage::TASKS) {
         return Err(
@@ -249,23 +250,50 @@ impl State {
     }
     pub fn export(&mut self, tx: &mut Tx, kind: FileKind) -> Outcome {
         let (name, bytes) = self.export_data(kind)?;
-        tx.pick_save_file(
-            FileDialogOptions {
-                file_name: Some(name),
-                ..Default::default()
-            },
-            move |s: &mut State, result, _| {
-                s.notice = match result {
-                    Ok(Some(file)) => {
-                        write_export(&file, &bytes).map_or_else(|e| e, |_| "Export saved.".into())
-                    }
-                    Ok(None) => String::new(),
-                    Err(e) => message(e),
-                }
-            },
-        );
+        save_export(tx, name, bytes);
         Ok(())
     }
+}
+
+/// The pinned iOS save picker moves an empty placeholder first. Use the
+/// folder's temporary security scope and publish only a finished copy.
+pub(crate) fn save_export(tx: &mut Tx, name: String, bytes: Vec<u8>) {
+    #[cfg(target_os = "ios")]
+    tx.open_folder(
+        FileDialogOptions::default(),
+        move |s: &mut State, result, _| {
+            s.notice = match result {
+                Ok(Some(path)) => {
+                    let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, "txt"));
+                    let file = format!("{stem}-{}.{ext}", uuid::Uuid::new_v4());
+                    sakina_storage::Folder::open(&path)
+                        .and_then(|dir| dir.create_export(&file, &bytes))
+                        .map_or_else(
+                            |e| format!("Export failed. Choose a writable folder. {e}"),
+                            |_| format!("Saved {file}"),
+                        )
+                }
+                Ok(None) => String::new(),
+                Err(e) => message(e),
+            };
+        },
+    );
+    #[cfg(not(target_os = "ios"))]
+    tx.pick_save_file(
+        FileDialogOptions {
+            file_name: Some(name),
+            ..Default::default()
+        },
+        move |s: &mut State, result, _| {
+            s.notice = match result {
+                Ok(Some(file)) => {
+                    write_export(&file, &bytes).map_or_else(|e| e, |_| "Export saved.".into())
+                }
+                Ok(None) => String::new(),
+                Err(e) => message(e),
+            }
+        },
+    );
 }
 
 #[cfg(test)]

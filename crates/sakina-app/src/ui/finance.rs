@@ -619,21 +619,7 @@ fn balances(s: &State, t: Theme, f: &Finance) -> El {
 }
 
 fn save_csv(tx: &mut Tx, name: &str, contents: String) {
-    tx.pick_save_file(
-        FileDialogOptions {
-            file_name: Some(name.into()),
-            ..Default::default()
-        },
-        move |s: &mut State, result, _| {
-            s.notice = match result {
-                Ok(Some(file)) => file
-                    .write_bytes(contents.as_bytes())
-                    .map_or_else(message, |_| "Saved CSV.".into()),
-                Ok(None) => String::new(),
-                Err(e) => message(e),
-            }
-        },
-    );
+    crate::transfer::save_export(tx, name.into(), contents.into_bytes());
 }
 
 fn selected_month<'a>(s: &'a State, f: &'a Finance) -> Option<&'a str> {
