@@ -1,5 +1,6 @@
-//! Only an installation identifier survives the session. No background backup,
-//! URL persistence or automatic imports. Transfer handles the merge review.
+//! Only an installation identifier survives the session. Each automatic
+//! destination requires review. Transfer handles the separate merge review.
+mod automatic;
 use super::*;
 use sakina_backup::{Listing, Receiver};
 use std::{
@@ -23,6 +24,19 @@ pub(crate) struct Session {
     pending: Option<Pending>,
     status: String,
     additional_copies: usize,
+    remote: Option<automatic::Watch>,
+    folder: Option<automatic::Watch>,
+    selection: Option<automatic::Selection>,
+}
+
+impl Session {
+    pub(crate) fn leave_settings(&mut self) {
+        *self = Self {
+            remote: self.remote.take(),
+            folder: self.folder.take(),
+            ..Self::default()
+        };
+    }
 }
 
 struct Pending {
@@ -148,6 +162,10 @@ fn accept(s: &mut State, reply: Reply) -> Outcome {
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    automatic::poll(s, tx) | manual_poll(s, tx)
+}
+
+fn manual_poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some(job) = &s.backup.pending else {
         return false;
     };
@@ -182,12 +200,16 @@ fn send(s: &mut State, tx: &mut Tx) -> Outcome {
         .ok_or("Review your backup first.")?
         .confirm(s)?;
     let id = installation(s)?;
+    let storage = s.storage.clone();
+    let journal = s.data.journal.clone();
     run(
         s,
         tx,
         "Sending journal and verifying receipt…",
         move |active| {
-            listing.upload(id, &bytes, &active)?;
+            listing.upload_checked(id, &bytes, &active, || {
+                automatic::current(storage.as_ref(), id, &journal)
+            })?;
             Ok(Reply::Sent(listing.refresh().ok()))
         },
     )
@@ -201,6 +223,19 @@ fn download(s: &mut State, tx: &mut Tx, id: Uuid, name: String) -> Outcome {
 }
 
 pub(super) fn settings(s: &State, t: Theme) -> El {
+    let remote = if let Some(watch) = &s.backup.remote {
+        watch.card(s, t)
+    } else {
+        server(s, t)
+    };
+    col()
+        .w_full()
+        .gap(12.)
+        .child(remote)
+        .child(automatic::folder(s, t))
+}
+
+fn server(s: &State, t: Theme) -> El {
     let session = &s.backup;
     let mut c = t.card().child(t.heading("Private Daybook backup"));
     if !session.status.is_empty() {
@@ -239,7 +274,13 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             .child(t.heading("Back up this journal?"))
             .child(t.body(&review.counts))
             .child(t.small(disclosure))
-            .child(t.action("backup-send", "Send backup", send))
+            .child(t.action("backup-send", "Send once", send))
+            .child(t.small("Automatic backups send this journal now, five seconds after changes and daily while the app runs. Closing or reloading ends permission."))
+            .child(t.action("backup-enable", "Enable for this session", |s,tx| {
+                automatic::enable_server(s)?;
+                tx.wake_after(POLL);
+                Ok(())
+            }))
             .child(t.button("backup-cancel", "Cancel", |s| {
                 s.backup.review = None;
                 Ok(())
@@ -264,7 +305,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             })
         }))
         .child(t.button("backup-forget", "Forget server", |s| {
-            s.backup = Session::default();
+            s.backup.leave_settings();
             Ok(())
         }));
     if listing.installs().is_empty() {

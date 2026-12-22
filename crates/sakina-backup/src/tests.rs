@@ -319,3 +319,96 @@ fn read_only_receivers_allow_preview_unless_the_login_switches() {
         );
     }
 }
+
+#[test]
+fn automatic_change_bursts_do_not_move_daily_work_or_lose_concurrent_edits() {
+    let mut plan = Schedule::start(0);
+    assert!(plan.take_due(0));
+    assert!(!plan.take_due(1));
+    plan.changed(1000, false);
+    plan.changed(2000, false);
+    plan.finish(3000, Ok(()));
+    assert!(!plan.take_due(6999));
+    assert!(plan.take_due(7000));
+    plan.finish(7100, Ok(()));
+    assert!(!plan.take_due(86_399_999));
+    assert!(plan.take_due(86_400_000));
+    plan.finish(86_400_010, Ok(()));
+    assert_eq!(plan.last_saved(), Some(86_400_000));
+    plan.changed(86_400_100, true);
+    assert!(!plan.take_due(3 * 86_400_000));
+    plan.changed(3 * 86_400_000, false);
+    assert!(!plan.take_due(3 * 86_400_000 + 1));
+    assert!(plan.take_due(3 * 86_400_000 + 5000));
+}
+
+#[test]
+fn unreachable_retries_are_bounded_and_warn_after_a_day() {
+    let mut plan = Schedule::start(0);
+    for at in [0, 30_000, 90_000] {
+        assert!(plan.take_due(at));
+        plan.finish(at, Err(OFFLINE));
+    }
+    assert!(!plan.take_due(180_000));
+    assert!(!plan.overdue(86_400_000));
+    assert!(plan.overdue(86_400_001));
+    assert!(plan.take_due(86_400_001));
+    plan.finish(86_400_100, Ok(()));
+    assert!(!plan.overdue(2 * 86_400_000));
+}
+
+#[test]
+fn changed_or_disallowed_account_and_unverified_receipts_stop_automation() {
+    for code in [409, 412, 403, 200] {
+        let (receiver, log) = scripted(vec![
+            (200, BOUND.into()),
+            (200, BOUND.into()),
+            (code, "{}".into()),
+        ]);
+        let mut plan = Schedule::start(0);
+        assert!(plan.take_due(0));
+        let failure = receiver
+            .check()
+            .unwrap()
+            .upload(ID, SAMPLE, &ACTIVE)
+            .unwrap_err();
+        plan.finish(1, Err(&failure));
+        assert!(plan.stopped());
+        plan.changed(2, false);
+        assert!(!plan.take_due(100_000_000));
+        assert_eq!(log.join().unwrap().len(), 3);
+    }
+}
+
+#[test]
+fn recheck_before_put_discards_stale_snapshots() {
+    let (receiver, log) = scripted(vec![(200, BOUND.into()), (200, BOUND.into())]);
+    let checked = receiver.check().unwrap();
+    assert_eq!(
+        checked
+            .upload_checked(ID, SAMPLE, &ACTIVE, || Err("changed locally".into()))
+            .unwrap_err(),
+        "changed locally"
+    );
+    assert!(
+        log.join()
+            .unwrap()
+            .iter()
+            .all(|(headers, _)| headers.starts_with("get "))
+    );
+}
+
+#[test]
+fn edits_during_preflight_replace_the_upload_without_claiming_a_receipt() {
+    let mut plan = Schedule::start(0);
+    assert!(plan.take_due(0));
+    assert!(!plan.superseded());
+    plan.changed(500, false);
+    assert!(plan.superseded());
+    assert_eq!(plan.last_saved(), None);
+    assert!(!plan.take_due(5499));
+    assert!(plan.take_due(5500));
+    plan.changed(5600, true);
+    assert!(plan.superseded());
+    assert_eq!(plan.next(), None);
+}
