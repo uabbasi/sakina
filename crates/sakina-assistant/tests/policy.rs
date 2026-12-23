@@ -26,7 +26,9 @@ fn migration_never_silently_enables_unreviewed_sending() {
 #[test]
 fn automatic_work_stays_local() {
     let mut p = Preferences::migrate("OpenAI", "Qwen", "Use my ChatGPT", true);
-    assert_eq!(p.mode(Purpose::Question), Mode::Cloud);
+    // Legacy cloud preference is review-only until the owner opts into Smart.
+    assert_eq!(p.mode(Purpose::Question), Mode::Local(Engine::Qwen));
+    assert!(!p.route.permits(Consent::Preference));
     assert_eq!(p.mode(Purpose::Welcome), Mode::Local(Engine::Qwen));
     assert_eq!(p.mode(Purpose::Summary), Mode::Local(Engine::Qwen));
     p.automatic_summaries = false;

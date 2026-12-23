@@ -2,7 +2,11 @@
 
 Sakina starts on your Mac. The Sakina app does not send your notes, prompts, answers, finances or health data to its publisher for training, analytics or crash reporting.
 
-## Where answers happen
+## Native Rune preview
+
+[Choose where your assistant answers](model-routing.md) describes the controls in the Rune preview. Device processing is the default. Older cloud settings require a fresh review for each request. Only an explicit Smart routing choice can authorize a general question without another preview. Personal source material always requires review or stays local. The app blocks recognized credentials from model requests.
+
+## Where answers happen in the original Mac app
 
 **Canvas** contacts the school only when you connect or refresh. The private calendar feed link is stored in this Mac’s Keychain. Activity shows the kind of request and its outcome. The feed link and course contents stay out of that entry. The optional bundled Hermes Canvas skill receives up to twenty assignments from your selected course on your Mac. It has no school credential or network transport. When you choose to run Hermes, Settings keeps the exact local tool request and response until you clear activity history.
 

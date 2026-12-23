@@ -5,7 +5,7 @@ Open the **Rune preview** on a Mac for the full setup. From a source checkout, r
 1. Give your assistant a name, leave it blank, or choose **Try an example day** for fictional data. You can skip setup. Sakina saves your name and progress locally in `welcome.json`.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
-4. Choose on-device answers, review requests to other providers, or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
+4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
 
 ## Connect a calendar
 

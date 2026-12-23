@@ -3,6 +3,7 @@
 mod cloud;
 use super::coach::Topic;
 use super::*;
+use sakina_assistant::camel::agent::{Registry, Tool};
 use sakina_phone::{Command, Gate, Reply, Server};
 use sakina_planner as planner;
 use serde_json::json;
@@ -22,7 +23,7 @@ pub(crate) struct Session {
     setup: Option<String>,
 }
 impl Session {
-    pub(super) fn disable_cloud(&mut self) {
+    pub(crate) fn disable_cloud(&mut self) {
         for (id, grant) in &mut self.grants {
             if grant.cloud.take().is_some()
                 && let Some(host) = &mut self.server
@@ -125,6 +126,11 @@ impl Grant {
     }
 }
 
+// Use the same live workspace and plugin checks as desktop chat.
+fn ask_enabled(s: &State) -> bool {
+    !s.demo && Registry::enabled(s, Tool::Notes)
+}
+
 fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
     if s.demo || s.blocked || !s.vault_ready() {
         return Reply::unavailable();
@@ -149,6 +155,9 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         question,
     } = command
     {
+        if !ask_enabled(s) {
+            return Reply::denied();
+        }
         // A reflection scope never falls through to note search or to a provider.
         if let Some(copy) = s
             .phone
@@ -229,7 +238,9 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         .collect();
     let mut snapshot = json!({"version":1,"student":false,"vaultReady":true,"tasks":tasks});
     let mut shared = sections(s, device);
-    if let Some(id) = grant {
+    if let Some(id) = grant
+        && ask_enabled(s)
+    {
         shared.push(json!({"title":"My notes","source":"Shared notes folder","example":false,"lines":[],"conversationID":id,"allowsCloudReview":cloud::allowed(s,device)}));
     }
     if !shared.is_empty() {
@@ -475,6 +486,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                         "Allow note questions"
                     },
                     move |s| {
+                        if !allowed && !ask_enabled(s) {
+                            return Err("Enable Ask Sakina to share notes.".into());
+                        }
                         let grant = Grant::new(s);
                         if let Some(server) = &mut s.phone.server
                             && server.gate().devices().iter().any(|d| d.id == id)
@@ -611,6 +625,27 @@ mod tests {
         s.data.finance = crate::ui::finance::example();
         s.data.vault = Some(dir.path().join("new"));
         assert!(!read(&mut s, &mut browser).contains("Reviewed summary"));
+    }
+    #[test]
+    fn host_rechecks_persisted_access_before_sharing_a_passage() {
+        let root = tempdir().unwrap();
+        let mut host = State::open(root.path()).unwrap();
+        std::fs::write(host.vault().join("Harbor.md"), "Harbor timetable").unwrap();
+        let mut browser = Browser::new();
+        let device = browser.gate.devices()[0].id;
+        let grant = Grant::new(&host);
+        let body = json!({"conversationID":grant.conversation,"question":"Harbor"}).to_string();
+        host.phone.grants.insert(device, grant);
+        let ask = |s: &mut State, b: &mut Browser| b.call(s, "/api/v1/ask", &body);
+        assert!(ask(&mut host, &mut browser).contains("Harbor timetable"));
+        let mut other = State::open(root.path()).unwrap();
+        other.set_plugin("ask", false).unwrap();
+        assert!(ask(&mut host, &mut browser).starts_with("HTTP/1.1 403"));
+        other.set_plugin("ask", true).unwrap();
+        assistant::route(&mut other, sakina_assistant::Route::Paused).unwrap();
+        assert!(ask(&mut host, &mut browser).starts_with("HTTP/1.1 403"));
+        // Once the current workspace is loaded, pause still allows local lookup.
+        assert!(ask_enabled(&other));
     }
     #[test]
     fn explicit_device_and_folder_grant_required_for_note_access() {

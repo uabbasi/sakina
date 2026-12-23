@@ -210,3 +210,54 @@ fn configured_shortcut_requests_calendar_once_in_the_browser() {
     }
     assert!(!rt.state.google.connected());
 }
+
+#[test]
+fn smart_is_opt_in_and_never_sends_while_typing() {
+    // Give only the child process a synthetic key. Exercise the actual Rune
+    // setup and routing controls without clicking any model send action.
+    if std::env::var_os("SAKINA_TEST_ROUTING").is_none() {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ui::onboarding::tests::smart_is_opt_in_and_never_sends_while_typing",
+            ])
+            .env("SAKINA_TEST_ROUTING", "1")
+            .env("SAKINA_OPENAI_API_KEY", "sk-offline-synthetic-key")
+            .env("SAKINA_OPENAI_MODEL", "test-model")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    }
+    use sakina_assistant::Route;
+    for width in [393., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        assert_eq!(rt.state.data.ai.route, Route::Local);
+        go(&mut rt.state, Step::Ready).unwrap();
+        let mut rt = start(dir.path(), width);
+        tap(&mut rt, "welcome-ai-smart");
+        assert_eq!(rt.state.data.ai.route, Route::Smart);
+        tap(&mut rt, "welcome-chat");
+        assert_eq!(rt.state.page, Page::Ask);
+        tap(&mut rt, "input");
+        rt.key(KeyEvent::from(Key::Text("Why do seasons change?".into())));
+        rt.frame(0.02);
+        assert!(rt.find("smart-cloud").is_some());
+        for text in [
+            "What do you know about me?",
+            "Review my salary",
+            "My password is hidden",
+        ] {
+            rt.key(KeyEvent::from(Key::Text(format!(" {text}"))));
+            rt.frame(0.02);
+            assert!(rt.find("smart-cloud").is_none());
+        }
+        assert!(rt.find("smart-device").is_none());
+        assert!(rt.state.history.read("ai-history.json").unwrap().is_none());
+        let reopened = State::open(dir.path()).unwrap();
+        assert!(reopened.data.smart_recipient.is_some());
+        assert_eq!(reopened.data.ai.route, Route::Smart);
+    }
+}

@@ -2124,6 +2124,7 @@ dependencies = [
 name = "sakina-assistant"
 version = "0.1.0"
 dependencies = [
+ "sakina-camel",
  "serde",
  "serde_json",
  "sha2",
@@ -2146,6 +2147,15 @@ dependencies = [
  "tempfile",
  "ureq",
  "uuid",
+]
+
+[[package]]
+name = "sakina-camel"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

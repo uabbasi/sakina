@@ -76,6 +76,11 @@ fn quote(value: &str, max: usize) -> String {
 
 impl LocalInput {
     pub fn question(engine: Engine, question: &str, evidence: &str) -> Result<Self> {
+        if camel::classify_request(question, evidence, camel::Privacy::Personal)
+            == camel::Privacy::Restricted
+        {
+            return Err(Error::Restricted);
+        }
         if question.trim().is_empty() || evidence.trim().is_empty() {
             return Err(Error::Empty);
         }
@@ -117,6 +122,12 @@ impl LocalInput {
         instructions: &str,
         input: &str,
     ) -> Result<Self> {
+        if [instructions, input]
+            .iter()
+            .any(|v| camel::classify(v) == camel::Privacy::Restricted)
+        {
+            return Err(Error::Restricted);
+        }
         if engine == Engine::Apple {
             return Ok(Self {
                 engine,
@@ -153,6 +164,16 @@ impl LocalInput {
         audit: impl FnMut(&Activity) -> Result<()>,
         host: impl FnOnce(&Self) -> Result<String>,
     ) -> Result<Answer> {
+        // Public fields can be changed after construction. Guard the final
+        // request before it reaches either the transcript or the adapter.
+        if camel::classify_request(
+            &self.prompt,
+            self.instructions.as_deref().unwrap_or(""),
+            camel::Privacy::Personal,
+        ) == camel::Privacy::Restricted
+        {
+            return Err(Error::Restricted);
+        }
         let mut activity = Activity::start(
             self.purpose,
             self.engine.label().into(),
@@ -181,20 +202,34 @@ impl LocalInput {
         active: impl Fn() -> bool,
         audit: impl FnMut(&Activity) -> Result<()>,
     ) -> Result<Answer> {
-        let exe = std::env::current_exe().map_err(|_| Error::Unavailable)?;
-        let dir = exe.parent().ok_or(Error::Unavailable)?;
-        #[cfg(target_os = "macos")]
-        let dir = dir.parent().ok_or(Error::Unavailable)?.join("Helpers");
-        let helper = dir.join("llama-completion");
-        if !helper.is_file() || helper.is_symlink() {
-            return Err(Error::Unavailable);
-        }
+        let helper = desktop_helper()?;
         let path = models.join(self.engine.filename().ok_or(Error::Unavailable)?);
         self.engine.verify(&path, &active)?;
         self.run(audit, |input| execute(&helper, &path, input, &active))
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn desktop_helper() -> Result<std::path::PathBuf> {
+    let exe = std::env::current_exe().map_err(|_| Error::Unavailable)?;
+    let dir = exe.parent().ok_or(Error::Unavailable)?;
+    #[cfg(target_os = "macos")]
+    let dir = dir.parent().ok_or(Error::Unavailable)?.join("Helpers");
+    let helper = dir.join("llama-completion");
+    if !helper.is_file() || helper.is_symlink() {
+        return Err(Error::Unavailable);
+    }
+    Ok(helper)
+}
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl Engine {
+    /// Cheap readiness hint. Always verify the weights again at execution.
+    pub fn installed(self, models: &Path) -> bool {
+        self.filename()
+            .map(|name| models.join(name))
+            .is_some_and(|file| file.is_file() && !file.is_symlink() && desktop_helper().is_ok())
+    }
+}
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn execute(
     helper: &Path,

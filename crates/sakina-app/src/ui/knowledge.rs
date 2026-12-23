@@ -1,6 +1,7 @@
 //! A graph folder is an explicit, session-only choice. Never add it to Data,
 //! the notes vault, a backup or a phone grant. Chat requires explicit selection.
 use super::*;
+use sakina_assistant::camel::{Privacy, agent::SelectedNote};
 use sakina_graph::{Change, Choice, Graph, Note, Preview as GraphPreview, RELATIONS};
 use std::{
     fs,
@@ -92,7 +93,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(super) fn search_for_chat(&self, query: &str) -> Option<String> {
+    pub(super) fn search_for_chat(&self, query: &str) -> Option<SelectedNote> {
         let folder = self.folder.as_ref().filter(|f| f.example.is_none())?;
         folder.verify().ok()?;
         let graph = Graph::open(&folder.path).ok()?;
@@ -106,11 +107,24 @@ impl Session {
             })
             .collect::<Vec<_>>();
         let hit = sakina_planner::search(query, &notes).into_iter().next()?;
-        Some(format!(
-            "{} · line {}\n{}",
-            hit.path,
-            hit.line,
-            hit.text.chars().take(1200).collect::<String>()
+        let (note, raw) = graph.current_source(&hit.path)?;
+        // Only the reviewed passage can enter a prompt. Folder and note
+        // identity are local, and a hidden property can still block inference.
+        let (device, inode) = folder.identity;
+        Some(SelectedNote::new(
+            format!(
+                "graph:{device}:{inode}:{}:{}:{}",
+                hit.line, note.path, note.id
+            ),
+            &hit.path,
+            raw,
+            format!(
+                "{} · line {}\n{}",
+                hit.path,
+                hit.line,
+                hit.text.chars().take(1200).collect::<String>()
+            ),
+            Privacy::Sensitive,
         ))
     }
     pub(crate) fn check_notes(&self, notes: &Path) -> Outcome {

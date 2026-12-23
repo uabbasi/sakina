@@ -323,13 +323,21 @@ fn tasks(s: &State, t: Theme) -> El {
 
 fn model_choice(s: &State, t: Theme) -> El {
     use sakina_assistant::Route;
-    let mut card=t.card().child(t.heading("Where should answers come from?"))
-        .child(t.small("Search works without AI. Chat shows which models are available and lets you change this choice. AI activity keeps requests and replies on this device."));
+    let mut card = t
+        .card()
+        .child(t.heading("Where should answers come from?"))
+        .child(t.small(
+            "You can change this in Chat. AI activity saves requests and replies on this device.",
+        ));
     for (key, mode, label) in [
         ("device", Route::Local, "On this device"),
-        ("review", Route::LocalFirst, "Let me review other providers"),
+        ("review", Route::LocalFirst, "Ask before each cloud request"),
+        ("smart", Route::Smart, "Smart routing"),
         ("pause", Route::Paused, "Use search without AI"),
     ] {
+        if mode == Route::Smart {
+            card = card.child(t.small(assistant::smart_description(s)));
+        }
         let active = s.data.ai.route == mode
             || (mode == Route::LocalFirst && s.data.ai.route == Route::Subscription);
         let mark = if active { "✓ " } else { "" };
@@ -341,15 +349,21 @@ fn model_choice(s: &State, t: Theme) -> El {
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        card=card.child(t.small("Bring your own models with Ollama or a creative workflow with ComfyUI. Choose reviewed providers, then open Chat to configure them."));
+        card = card.child(t.small("Set up Ollama and ComfyUI in Chat."));
     }
     card
 }
 
 fn ready(s: &State, t: Theme) -> El {
-    let mut card=t.card().child(t.heading(if s.onboarding.profile.name.is_empty(){"Meet your assistant".to_string()}else{format!("Meet {}",s.onboarding.name())}))
-        .child(t.body("Ask a question in Chat, try a local model or see what’s coming up in Today."))
-        .child(t.small("A connection doesn’t give a cloud model permission to read your data. Choose and review what you share in Chat."));
+    let mut card = t
+        .card()
+        .child(t.heading(if s.onboarding.profile.name.is_empty() {
+            "Meet your assistant".to_string()
+        } else {
+            format!("Meet {}", s.onboarding.name())
+        }))
+        .child(t.body("Try Chat or see what’s coming up in Today."))
+        .child(t.small("Connecting a calendar or notes doesn’t share them with a cloud model."));
     if s.enabled(Page::Notes) {
         card = card.child(t.body(format!(
             "{} local notes available",

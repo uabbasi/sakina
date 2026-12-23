@@ -8,7 +8,7 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 ## Try the new setup on Mac
 
-Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. Name your assistant, try a fictional day or connect Apple Calendar. You can use a synced Google calendar or choose your own Google Desktop client in Advanced. [Set up connections](docs/onboarding.md) · [Chat with your assistant](docs/conversation.md)
+Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. Name your assistant, try a fictional day or connect Apple Calendar. You can use a synced Google calendar or choose your own Google Desktop client in Advanced. [Set up connections](docs/onboarding.md) · [Chat with your assistant](docs/conversation.md) · [Choose where your assistant answers](docs/model-routing.md)
 
 ## Try the local web app and CLI
 

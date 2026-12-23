@@ -27,6 +27,11 @@ pub struct Data {
     #[serde(default)]
     pub ai: sakina_assistant::Preferences,
     #[serde(default)]
+    pub ai_revision: u64,
+    /// Opaque, account-specific grant. No credential is serialized here.
+    #[serde(default)]
+    pub smart_recipient: Option<String>,
+    #[serde(default)]
     pub sources: crate::ui::sources::Store,
     pub finance: Finance,
     pub choices: Choices,
@@ -81,6 +86,8 @@ impl Default for Data {
             version: 1,
             android_import: None,
             ai: Default::default(),
+            ai_revision: 0,
+            smart_recipient: None,
             sources: Default::default(),
             journal: Journal::fresh(),
             finance: Finance::default(),
@@ -770,6 +777,10 @@ impl State {
         if self.page == Page::Welcome && !self.enabled(Page::Notes) {
             self.onboarding.leave();
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if !self.enabled(Page::Ask) || !self.enabled(Page::Notes) {
+            self.phone.disable_cloud();
+        }
         if !self.enabled(Page::Ask) {
             self.assistant = Default::default();
         }
@@ -876,6 +887,17 @@ impl State {
         let time = if self.demo { self.now } else { now() };
         next.align_day(time, self.zone)?;
         edit(&mut next, time)?;
+        if next.ai.route != sakina_assistant::Route::Smart {
+            next.smart_recipient = None;
+        }
+        if next.ai.route != self.data.ai.route || next.smart_recipient != self.data.smart_recipient
+        {
+            next.ai_revision = self
+                .data
+                .ai_revision
+                .checked_add(1)
+                .ok_or("AI settings could not be updated.")?;
+        }
         if !self.demo {
             unlocked()?;
             let bytes = serde_json::to_vec(&next).map_err(message)?;

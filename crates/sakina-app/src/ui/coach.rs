@@ -468,7 +468,7 @@ fn generate(s: &mut State, tx: &mut Tx, kind: Local) -> Outcome {
     {
         return memory::show(s);
     }
-    if !matches!(s.data.ai.route, ai::Route::Local | ai::Route::LocalFirst) {
+    if !assistant::models_enabled(s) {
         return Err("Enable local answers in Ask first.".into());
     }
     let topic = s.coach.topic;
@@ -509,6 +509,9 @@ fn generate(s: &mut State, tx: &mut Tx, kind: Local) -> Outcome {
         }
         Local::Meeting => {
             let (title, excerpt) = passage(s).ok_or(CHANGED)?;
+            if meeting_excerpt(&title, &s.fresh_notes()?).as_ref() != Some(&excerpt) {
+                return Err(CHANGED.into());
+            }
             let prompt = serde_json::json!({"title":title,"excerpt":excerpt}).to_string();
             meeting = Some(excerpt);
             (hermes::meeting_instructions()?, prompt)
@@ -559,15 +562,22 @@ fn brief(s: &State) -> Outcome<Brief> {
     Brief::new(s.now, false, facts)
 }
 fn passage(s: &State) -> Option<(String, String)> {
-    if !s.data.rhythm.prep || !s.data.rhythm.calendar {
+    if !s.enabled(Page::Notes) || !s.data.rhythm.prep || !s.data.rhythm.calendar {
         return None;
     }
     let title = &s.plan.next.as_ref()?.title;
-    let excerpt = meeting_passages(policy(), title, &s.notes)
+    Some((title.clone(), meeting_excerpt(title, &s.notes)?))
+}
+
+fn meeting_excerpt(title: &str, notes: &[sakina_planner::Note]) -> Option<String> {
+    let hit = meeting_passages(policy(), title, notes)
         .into_iter()
-        .next()?
-        .text;
-    (title.len() <= 512 && excerpt.len() <= 2000).then(|| (title.clone(), excerpt))
+        .next()?;
+    let note = notes.iter().find(|note| note.path == hit.path)?;
+    let privacy =
+        ai::camel::agent::note_privacy(&note.path, &note.body).max(ai::camel::classify(title));
+    (privacy != ai::camel::Privacy::Restricted && title.len() <= 512 && hit.text.len() <= 2000)
+        .then_some(hit.text)
 }
 fn pick_profile(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.demo || s.blocked {
@@ -1296,4 +1306,16 @@ mod tests {
         s.data.rhythm.calendar = false;
         assert!(day(&s).is_empty() && passage(&s).is_none());
     }
+}
+
+#[test]
+fn meeting_prep_checks_credentials_outside_the_matching_passage() {
+    let mut note = sakina_planner::Note {
+        path: "Planning.md".into(),
+        body: "For the Harbor workshop we need extra paper.".into(),
+        modified: 0,
+    };
+    assert!(meeting_excerpt("Harbor workshop", std::slice::from_ref(&note)).is_some());
+    note.body.push_str("\n\nPassword: example");
+    assert!(meeting_excerpt("Harbor workshop", &[note]).is_none());
 }

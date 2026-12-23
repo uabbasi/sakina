@@ -1,5 +1,6 @@
 use super::*;
 use rune::{Env, Key, KeyEvent, Runtime};
+use sakina_assistant::camel::{Privacy, agent::Read};
 use tempfile::tempdir;
 
 fn tap(rt: &mut Runtime<State>, key: &str) {
@@ -299,7 +300,7 @@ fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
     )
     .unwrap();
     refresh(&mut s);
-    let hit = s.knowledge.search_for_chat("telescopes").unwrap();
+    let hit = Read::Graph("telescopes").execute(&s).unwrap().into_text();
     assert!(hit.contains("Workshop.md") && hit.contains("seven"));
     assert!(s.knowledge.search_for_chat("privateproposal").is_none());
     assert!(s.knowledge.search_for_chat("secretproposal").is_none());
@@ -316,6 +317,47 @@ fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
     assert!(s.knowledge.search_for_chat("telescopes").is_none());
     s.knowledge = Session::default();
     assert!(s.knowledge.search_for_chat("equipment").is_none());
+}
+
+#[test]
+fn graph_passages_inherit_restricted_body_and_hidden_properties() {
+    let (_app, dir, s) = setup();
+    let path = dir.path().join("Workshop.md");
+    let workshop = "# Workshop\nBring seven telescopes.";
+    for raw in [
+        format!(
+            "{workshop}\n\n{}\n\nPassword: example",
+            "Maps. ".repeat(320)
+        ),
+        format!("---\npassword: example\n---\n{workshop}"),
+    ] {
+        fs::write(&path, raw).unwrap();
+        let hit = Read::Graph("telescopes").execute(&s).unwrap();
+        assert_eq!(hit.privacy(), Privacy::Restricted);
+        let excerpt = hit.into_text();
+        assert!(excerpt.contains("seven"));
+        assert!(!excerpt.contains("example"));
+    }
+}
+
+#[test]
+fn identical_graph_passages_do_not_share_a_pin_between_folders() {
+    let (_app, one, mut s) = setup();
+    let two = tempdir().unwrap();
+    for dir in [&one, &two] {
+        fs::write(
+            dir.path().join("Workshop.md"),
+            "# Workshop\nBring seven telescopes.",
+        )
+        .unwrap();
+    }
+    let first = Read::Graph("telescopes").execute(&s).unwrap();
+    s.knowledge = Session::default();
+    open(&mut s, two.path().to_owned()).unwrap();
+    let second = Read::Graph("telescopes").execute(&s).unwrap();
+    assert_eq!(first.privacy(), Privacy::Sensitive);
+    assert_ne!(first.note_key(), second.note_key());
+    assert_eq!(first.into_text(), second.into_text());
 }
 
 #[test]
