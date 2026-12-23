@@ -70,6 +70,13 @@ pub struct Graph {
     files: Files,
 }
 impl Graph {
+    /// Original Markdown for a current search result, including properties
+    /// omitted from the parsed body. Both values come from the same snapshot.
+    pub fn current_source(&self, path: &str) -> Option<(&Note, &str)> {
+        let note = self.current_notes().find(|note| note.path == path)?;
+        Some((note, self.files.get(path)?.as_str()))
+    }
+
     /// Current notes suitable for explicit source search. A history error can
     /// disqualify a relationship in a different file, so pause all results
     /// until those decisions can be checked.

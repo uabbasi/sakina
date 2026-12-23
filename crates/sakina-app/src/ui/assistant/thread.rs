@@ -126,7 +126,7 @@ impl Registry for State {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn graph(&self, query: &str) -> Option<String> {
+    fn graph(&self, query: &str) -> Option<SelectedNote> {
         self.knowledge.search_for_chat(query)
     }
 }

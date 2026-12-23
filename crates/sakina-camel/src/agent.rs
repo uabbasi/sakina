@@ -54,7 +54,7 @@ pub trait Registry {
     fn enabled(&self, tool: Tool) -> bool;
     fn notes(&self, query: &str) -> Option<SelectedNote>;
     fn today(&self) -> Option<String>;
-    fn graph(&self, _query: &str) -> Option<String> {
+    fn graph(&self, _query: &str) -> Option<SelectedNote> {
         None
     }
 }
@@ -106,14 +106,14 @@ impl Read<'_> {
             }
             plan = plan.include(classify(query));
         }
+        let mut selected = |note: SelectedNote| {
+            plan = plan.include(note.privacy);
+            (note.text, Some(note.key))
+        };
         let (raw, note_key) = match self {
-            Self::Notes(query) => {
-                let note = host.notes(query)?;
-                plan = plan.include(note.privacy);
-                (note.text, Some(note.key))
-            }
+            Self::Notes(query) => selected(host.notes(query)?),
             Self::Today => (host.today()?, None),
-            Self::Graph(query) => (host.graph(query)?, None),
+            Self::Graph(query) => selected(host.graph(query)?),
         };
         if raw.len() > 64 * 1024 || raw.trim().is_empty() {
             return None;
@@ -190,8 +190,8 @@ mod tests {
         fn today(&self) -> Option<String> {
             self.read()
         }
-        fn graph(&self, _: &str) -> Option<String> {
-            self.read()
+        fn graph(&self, query: &str) -> Option<SelectedNote> {
+            self.notes(query)
         }
     }
 
