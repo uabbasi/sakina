@@ -361,3 +361,70 @@ fn gmail_only_filter_does_not_require_a_local_midnight() {
     assert_eq!(result.interactions[0].address, "guest@example.org");
     assert_eq!(result.interactions[0].day.to_string(), "2026-04-24");
 }
+
+#[test]
+fn calendar_counts_unlisted_hosts_once_and_respects_invitation_limits() {
+    let me = json!({"self":true,"email":"me@example.org","responseStatus":"accepted"});
+    let host = json!({"email":"host@example.org","displayName":"A Host"});
+    let listed = json!({"email":"HOST@example.org","displayName":"Listed Host"});
+    let mut full = vec![me.clone()];
+    full.extend((0..11).map(|i| json!({"email":format!("guest{i}@example.org")})));
+    let mut items = vec![];
+    for (id, organizer, attendees) in [
+        ("unlisted", host.clone(), json!([me])),
+        ("listed", host.clone(), json!([me, listed])),
+        (
+            "declined",
+            host.clone(),
+            json!([me,{"email":"HOST@example.org","responseStatus":"declined"}]),
+        ),
+        (
+            "room",
+            host.clone(),
+            json!([me,{"email":"HOST@example.org","resource":true}]),
+        ),
+        (
+            "resource",
+            json!({"email":"lobby@resource.calendar.google.com"}),
+            json!([me]),
+        ),
+        ("no-self", host.clone(), json!([])),
+        (
+            "rejected",
+            host.clone(),
+            json!([{"self":true,"responseStatus":"declined"}]),
+        ),
+        ("too-many", host.clone(), json!(full)),
+    ] {
+        items.push(json!({"id":id,"start":{"date":"2026-03-12"},"organizer":organizer,"attendees":attendees}));
+    }
+    // Twelve listed attendees with the organizer already present still fit.
+    full[1] = listed;
+    items.push(
+        json!({"id":"twelve","start":{"date":"2026-03-13"},"organizer":host,"attendees":full}),
+    );
+    let result = sample(
+        PeopleSources {
+            mail: false,
+            ..BOTH
+        },
+        now(),
+        ZONE,
+        |_, url| {
+            let q = url.query_pairs().collect::<HashMap<_, _>>();
+            assert!(q["fields"].contains("organizer(self,email,displayName)"));
+            Ok(json!({"items":items}).to_string().into_bytes())
+        },
+    )
+    .unwrap();
+    let rows = &result.interactions;
+    assert_eq!(rows.len(), 13);
+    assert_eq!(rows[0].name, "A Host");
+    assert_eq!(rows[1].name, "Listed Host");
+    assert_eq!(
+        rows.iter()
+            .filter(|r| r.address == "host@example.org")
+            .count(),
+        3
+    );
+}

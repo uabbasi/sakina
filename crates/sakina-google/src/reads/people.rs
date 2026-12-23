@@ -193,7 +193,7 @@ fn calendar_url(window: &Window) -> Result<Url> {
             ("maxAttendees", "12"),
             (
                 "fields",
-                "nextPageToken,items(id,start(date,dateTime),status,attendeesOmitted,organizer(self,email),attendees(self,email,displayName,responseStatus,resource))",
+                "nextPageToken,items(id,start(date,dateTime),status,attendeesOmitted,organizer(self,email,displayName),attendees(self,email,displayName,responseStatus,resource))",
             ),
         ],
     ))
@@ -238,7 +238,7 @@ fn calendar(data: &[u8], window: &Window, people: &mut People) -> Result<()> {
     let page: EventPage = decode(data)?;
     people.limited = page.next_page_token.is_some() || page.items.len() > EVENT_LIMIT;
     let mut ids = HashSet::new();
-    for event in page.items.into_iter().take(EVENT_LIMIT) {
+    for mut event in page.items.into_iter().take(EVENT_LIMIT) {
         people.events_checked += 1;
         if event.id.is_empty()
             || !ids.insert(event.id)
@@ -254,11 +254,24 @@ fn calendar(data: &[u8], window: &Window, people: &mut People) -> Result<()> {
             continue;
         };
         let mut seen = HashSet::new();
-        if let Some(organizer) = &event.organizer
-            && organizer.me
+        if let Some(organizer) = event.organizer
             && let Some(email) = &organizer.email
         {
-            people.owner_addresses.push(email.clone());
+            if organizer.me {
+                people.owner_addresses.push(email.clone());
+            } else if !event
+                .attendees
+                .iter()
+                .filter_map(|a| a.email.as_deref())
+                .any(|a| a.trim().eq_ignore_ascii_case(email.trim()))
+            {
+                // Google can omit the host from a one-on-one guest list.
+                // Listed rows take precedence, even when declined or a resource.
+                if event.attendees.len() == 12 {
+                    continue;
+                }
+                event.attendees.push(organizer);
+            }
         }
         for attendee in &event.attendees {
             let Some(email) = &attendee.email else {
