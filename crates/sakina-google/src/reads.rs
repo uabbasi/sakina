@@ -8,6 +8,8 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use url::Url;
 
+pub(crate) mod people;
+
 pub struct Contact {
     pub id: String,
     pub name: String,
@@ -71,13 +73,24 @@ fn allowed_endpoint(source: Source, url: &Url) -> bool {
         && url.password().is_none()
         && url.port().is_none()
         && url.host_str() == Some(host)
-        && url.path().starts_with(path)
+        && match source {
+            Source::Gmail => {
+                url.path() == path
+                    || url.path() == "/gmail/v1/users/me/profile"
+                    || url
+                        .path()
+                        .strip_prefix("/gmail/v1/users/me/messages/")
+                        .is_some_and(identifier)
+            }
+            _ => url.path().starts_with(path),
+        }
 }
 
 /// A worker can lose access while a paged response is in flight. Check
 /// before every request, including message details and later calendar pages.
 pub struct Reader<'a> {
     grant: &'a Grant,
+    agent: ureq::Agent,
     active: &'a AtomicBool,
 }
 static ACTIVE: AtomicBool = AtomicBool::new(true);
@@ -85,6 +98,7 @@ impl Grant {
     pub fn while_active<'a>(&'a self, active: &'a AtomicBool) -> Reader<'a> {
         Reader {
             grant: self,
+            agent: agent(),
             active,
         }
     }
@@ -124,13 +138,13 @@ impl Reader<'_> {
         }
         let auth = format!("Bearer {}", self.grant.access);
         let res = if let Some(body) = body {
-            agent()
+            self.agent
                 .post(url.as_str())
                 .header("authorization", &auth)
                 .header("content-type", "application/json")
                 .send(body)
         } else {
-            agent()
+            self.agent
                 .get(url.as_str())
                 .header("authorization", &auth)
                 .call()

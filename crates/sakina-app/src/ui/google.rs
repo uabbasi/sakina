@@ -14,8 +14,11 @@ use std::{
     time::Duration,
 };
 
+mod discovery;
 #[cfg(target_os = "macos")]
 mod keychain;
+
+pub(super) use discovery::people;
 
 struct Selection(BTreeSet<Source>);
 impl Default for Selection {
@@ -31,6 +34,7 @@ pub(crate) struct Session {
     requested: Selection,
     advanced: bool,
     contacts: Option<ContactPage>,
+    people: Option<Outcome<discovery::Preview>>,
     queue: VecDeque<Source>,
     failures: BTreeMap<Source, String>,
     #[cfg(target_os = "macos")]
@@ -57,6 +61,7 @@ enum Reply {
     Saved,
     Disconnected,
     Contacts(ContactPage),
+    People(discovery::Preview),
     Revoked,
     Metadata(Source, Vec<Row>),
     Calendar(String, chrono_tz::Tz, Vec<sakina_planner::Event>),
@@ -67,6 +72,7 @@ enum Reply {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Job {
     Read(Source),
+    People(sakina_google::PeopleSources),
     SignIn,
     #[cfg(target_os = "macos")]
     Restore,
@@ -76,7 +82,7 @@ enum Job {
 }
 impl Job {
     fn cancellable(self) -> bool {
-        matches!(self, Self::SignIn | Self::Read(_))
+        matches!(self, Self::SignIn | Self::Read(_) | Self::People(_))
     }
 }
 
@@ -171,22 +177,33 @@ impl Session {
 
     fn apply(&mut self, result: Outcome<Reply>) {
         if let Some(work) = self.pending.take() {
+            if matches!(work.job, Job::People(_) | Job::Read(_))
+                && let Err(error) = &result
+                && sakina_google::access_lost(error)
+            {
+                // Revocation withdraws every preview, including people and the graph.
+                #[cfg(target_os = "macos")]
+                let saved = std::mem::take(&mut self.keychain);
+                *self = Self::default();
+                #[cfg(target_os = "macos")]
+                self.keychain.invalidated(saved);
+                self.status = error.clone();
+                return;
+            }
             if let Job::Read(source) = work.job {
                 if let Err(error) = &result {
-                    if sakina_google::access_lost(error) {
-                        // Revocation must also withdraw data from Coach and the graph review.
-                        #[cfg(target_os = "macos")]
-                        let saved = std::mem::take(&mut self.keychain);
-                        *self = Self::default();
-                        #[cfg(target_os = "macos")]
-                        self.keychain.invalidated(saved);
-                        self.status = error.clone();
-                        return;
+                    if matches!(source, Source::Calendar | Source::Gmail) {
+                        self.people = None;
                     }
                     self.failures.insert(source, error.clone());
                 } else {
                     self.failures.remove(&source);
                 }
+            }
+            if matches!(work.job, Job::People(_))
+                && let Err(error) = &result
+            {
+                self.people = Some(Err(error.clone()));
             }
             #[cfg(target_os = "macos")]
             self.keychain.completed(work.job, &result);
@@ -196,6 +213,7 @@ impl Session {
             Ok(Reply::SignedIn(grant)) => {
                 self.events = None;
                 self.for_graph = None;
+                self.people = None;
                 self.contacts = None;
                 let approved = SOURCES
                     .into_iter()
@@ -217,6 +235,10 @@ impl Session {
             Ok(Reply::Disconnected) => {
                 *self = Self::default();
                 "Disconnected on this device.".into()
+            }
+            Ok(Reply::People(preview)) => {
+                self.people = Some(Ok(preview));
+                String::new()
             }
             Ok(Reply::Contacts(page)) => {
                 let count = page.contacts.len();
@@ -256,7 +278,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if !available(s) {
         return false;
     }
-    let mut changed = false;
+    let mut changed = discovery::expire(s);
     if let Some(work) = &s.google.pending {
         let result = match work.receiver.try_recv() {
             Ok(r) => r,
@@ -268,9 +290,12 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         };
         if s.page == Page::Welcome {
             match &result {
-                Ok(Reply::Calendar(..) | Reply::Contacts(_) | Reply::Metadata(..)) => {
-                    s.measure(crate::study::Event::SourceReady)
-                }
+                Ok(
+                    Reply::Calendar(..)
+                    | Reply::Contacts(_)
+                    | Reply::Metadata(..)
+                    | Reply::People(_),
+                ) => s.measure(crate::study::Event::SourceReady),
                 Err(_) => s.measure(crate::study::Event::Retry),
                 _ => {}
             }
@@ -543,6 +568,9 @@ fn cancel(s: &mut State) -> Outcome {
         return Err("Wait for Google to finish.".into());
     }
     if let Some(Job::Read(source)) = s.google.pending.as_ref().map(|w| w.job) {
+        if matches!(source, Source::Calendar | Source::Gmail) {
+            s.google.people = None;
+        }
         s.google
             .failures
             .insert(source, "Refresh cancelled.".into());
@@ -554,6 +582,7 @@ fn cancel(s: &mut State) -> Outcome {
 }
 
 fn disconnect(s: &mut State, tx: &mut Tx, revoke: bool) -> Outcome {
+    s.google.people = None;
     #[cfg(target_os = "macos")]
     if s.google.keychain.saved() || s.google.keychain.retry_needed() {
         return keychain::disconnect(s, tx, revoke);
