@@ -1,5 +1,6 @@
 //! Explicitly reviewed handoffs to two local applications. Never accept URLs,
 //! redirects, authorization headers or executable paths from a note or model.
+use crate::camel::{Privacy, classify, permits_cloud};
 use crate::{Activity, Answer, Consent, Error, Purpose, Result, Route};
 use serde_json::{Value, json};
 use std::{io::Read, path::Path, time::Duration};
@@ -66,13 +67,13 @@ impl Format {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Backend {
     Ollama(String),
     Comfy(Format, Value),
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Job {
     label: String,
     prompt: String,
@@ -95,6 +96,7 @@ impl Job {
                 .all(|b| b.is_ascii_alphanumeric() || b"_:/.-".contains(&b))
             || model.to_ascii_lowercase().contains("cloud")
             || model.starts_with("sk-")
+            || classify(model) > Privacy::Personal
         {
             return Err(Error::NoModel);
         }
@@ -141,6 +143,11 @@ impl Job {
         if replacements != 1 {
             return Err(Error::Rejected);
         }
+        // A workflow is user-supplied data too. Classify decoded content
+        // so JSON escapes cannot hide a sensitive field.
+        if private_workflow(&workflow) {
+            return Err(Error::Denied);
+        }
         let filename = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -156,21 +163,26 @@ impl Job {
         self,
         route: Route,
         active: impl Fn() -> bool,
+        authorize: impl FnOnce() -> bool,
         audit: impl FnMut(&Activity) -> Result<()>,
     ) -> Result<Answer> {
-        self.execute(route, active, audit, request)
+        self.execute(route, active, authorize, audit, request)
     }
 
     fn execute(
         self,
         route: Route,
         active: impl Fn() -> bool,
+        authorize: impl FnOnce() -> bool,
         audit: impl FnMut(&Activity) -> Result<()>,
         mut transport: impl FnMut(&str, Option<&Value>) -> Result<Value>,
     ) -> Result<Answer> {
         // Local services can themselves forward prompts. They never participate
         // in automatic summaries or the on-device-only policy.
-        if route != Route::LocalFirst || !active() {
+        if !matches!(route, Route::LocalFirst | Route::Smart)
+            || !permits_cloud(route.policy(), classify(&self.prompt), true)
+            || !active()
+        {
             return Err(Error::Denied);
         }
         let mut activity =
@@ -179,6 +191,10 @@ impl Job {
         activity.run(audit, || {
             if !active() {
                 return Err(Error::Interrupted);
+            }
+            // The review or source may have changed during the audit write.
+            if !authorize() || !active() {
+                return Err(Error::Denied);
             }
             let text = match self.backend {
                 Backend::Comfy(kind, workflow) => {
@@ -234,7 +250,23 @@ impl Job {
     }
 }
 
+// Inspect actual strings, including nested fields and escaped newlines.
+// Numeric sampler seeds in a workflow are parameters, not user text.
+fn private_workflow(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.iter().any(|(key, value)| {
+            classify(&format!("{key}:")) > Privacy::Personal || private_workflow(value)
+        }),
+        Value::Array(items) => items.iter().any(private_workflow),
+        Value::String(text) => classify(text) > Privacy::Personal,
+        _ => false,
+    }
+}
+
 fn validate(prompt: &str) -> Result<()> {
+    if classify(prompt) > Privacy::Personal {
+        return Err(Error::Denied);
+    }
     if prompt.trim().is_empty() {
         return Err(Error::Empty);
     }
@@ -291,10 +323,58 @@ mod tests {
     use tempfile::NamedTempFile;
 
     #[test]
+    fn protected_requests_are_denied_before_activity_or_network_access() {
+        for input in [
+            "What was my blood pressure?",
+            "My password is: test-only-value",
+        ] {
+            assert!(matches!(Job::ollama("tiny", input), Err(Error::Denied)));
+            let file = NamedTempFile::new().unwrap();
+            assert!(matches!(
+                Job::creative(Format::Image, file.path(), input),
+                Err(Error::Denied)
+            ));
+        }
+        assert!(private_workflow(
+            &json!({"nodes":[{"auth_token":"example"}]})
+        ));
+        assert!(!private_workflow(&json!({"seed": 123456789123456_i64})));
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(
+            br#"{"42":{"inputs":{"text":"{{prompt}}","caption":"First line\nbl\u006fod pressure"}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            Job::creative(Format::Video, file.path(), "A mountain"),
+            Err(Error::Denied)
+        ));
+    }
+
+    #[test]
+    fn changed_permission_during_audit_blocks_send_even_when_smart_is_on() {
+        let allowed = std::cell::Cell::new(true);
+        let answer = Job::ollama("tiny", "Explain how the moon formed")
+            .unwrap()
+            .execute(
+                Route::Smart,
+                || true,
+                || allowed.get(),
+                |activity| {
+                    assert_eq!(activity.consent, Some(Consent::Reviewed));
+                    allowed.set(false);
+                    Ok(())
+                },
+                |_, _| panic!("revoked after review"),
+            );
+        assert_eq!(answer, Err(Error::Denied));
+    }
+
+    #[test]
     fn a_local_service_cannot_bypass_policy_or_cancellation() {
         for route in [Route::Paused, Route::Subscription, Route::Local] {
             let result = Job::ollama("tiny:1b", "q").unwrap().execute(
                 route,
+                || true,
                 || true,
                 |_| panic!("no audit"),
                 |_, _| panic!("no send"),
@@ -305,6 +385,7 @@ mod tests {
         let result = Job::ollama("tiny:1b", "q").unwrap().execute(
             Route::LocalFirst,
             || active.get(),
+            || true,
             |_| {
                 active.set(false);
                 Ok(())
@@ -323,6 +404,7 @@ mod tests {
             .unwrap()
             .execute(
                 Route::LocalFirst,
+                || true,
                 || true,
                 |a| {
                     history.push(a.clone());
@@ -357,7 +439,7 @@ mod tests {
             let prompt = "moon\",\"extra\": 2";
             let mut calls = 0;
             let result=Job::creative(kind,file.path(),prompt).unwrap().execute(
-                Route::LocalFirst,||true,|_|Ok(()),|url,body|{
+                Route::Smart,||true,||true,|_|Ok(()),|url,body|{
                     calls+=1;
                     if let Some(body)=body {
                         assert_eq!(url,format!("{COMFY}/prompt"));

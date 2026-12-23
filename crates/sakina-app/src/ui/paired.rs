@@ -1,6 +1,7 @@
 //! The phone never imports the computer's data into its own workspace.
 //! Only explicit actions contact the private endpoint, always off the UI thread.
 use super::*;
+use sakina_assistant::camel::{Privacy, classify, permits_cloud};
 use sakina_phone::client::{
     self, Answer, Change, CloudReview, Connection, Failure, Section, Snapshot,
 };
@@ -27,6 +28,7 @@ pub(crate) struct Session {
     question: TextEdit,
     review: Option<CloudReview>,
     reviewing: bool,
+    review_revision: u64,
     excerpt: Option<TextEdit>,
     pair: Option<Arc<Connection>>,
     snapshot: Option<Snapshot>,
@@ -44,6 +46,7 @@ impl Default for Session {
             question: TextEdit::default(),
             review: None,
             reviewing: false,
+            review_revision: 0,
             excerpt: None,
             pair: None,
             snapshot: None,
@@ -80,9 +83,13 @@ impl Session {
     }
 
     fn current(&self, review: &CloudReview) -> bool {
-        self.snapshot
-            .as_ref()
-            .is_some_and(|data| review.valid_for(data, &self.question.text))
+        // Also protect against older paired desktops offering an unsafe preview.
+        classify(review.excerpt()) <= Privacy::Personal
+            && classify(review.question()) <= Privacy::Personal
+            && self
+                .snapshot
+                .as_ref()
+                .is_some_and(|data| review.valid_for(data, &self.question.text))
     }
 
     fn take_review(&mut self, id: Uuid) -> Outcome<CloudReview> {
@@ -219,7 +226,27 @@ fn update(s: &mut State, tx: &mut Tx, change: Change) -> Outcome {
     })
 }
 
+fn can_review(s: &State) -> bool {
+    s.enabled(Page::Ask)
+        && permits_cloud(
+            s.data.ai.route.policy(),
+            classify(&s.paired.question.text).max(Privacy::Personal),
+            true,
+        )
+}
+
+fn check_review(s: &mut State) -> Outcome {
+    if s.paired.review_revision != s.data.ai_revision || !can_review(s) {
+        s.paired.dismiss_review();
+        return Err("This request can’t be shared with ChatGPT.".into());
+    }
+    Ok(())
+}
+
 fn ask(s: &mut State, tx: &mut Tx, section: &str) -> Outcome {
+    if !s.enabled(Page::Ask) || classify(&s.paired.question.text) == Privacy::Restricted {
+        return Err("This question can’t be sent to your computer.".into());
+    }
     let pair = s.paired.pair.clone().ok_or("Pair your computer again.")?;
     if !s.paired.snapshot.as_ref().is_some_and(|d| {
         d.sections
@@ -240,6 +267,9 @@ fn ask(s: &mut State, tx: &mut Tx, section: &str) -> Outcome {
 }
 
 fn prepare(s: &mut State, tx: &mut Tx, section: &Section) -> Outcome {
+    if !can_review(s) {
+        return Err("This request can’t be shared with ChatGPT.".into());
+    }
     let p = &s.paired;
     let pair = p.pair.clone().ok_or("Pair your computer again.")?;
     if !section.reviewable()
@@ -260,11 +290,13 @@ fn prepare(s: &mut State, tx: &mut Tx, section: &Section) -> Outcome {
             .map(Box::new)
             .map(Update::Review)
     })?;
+    s.paired.review_revision = s.data.ai_revision;
     s.paired.reviewing = true;
     Ok(())
 }
 
 fn revise(s: &mut State, tx: &mut Tx, id: Uuid) -> Outcome {
+    check_review(s)?;
     let p = &mut s.paired;
     let pair = p.pair.clone().ok_or("Pair your computer again.")?;
     let excerpt = p
@@ -273,7 +305,9 @@ fn revise(s: &mut State, tx: &mut Tx, id: Uuid) -> Outcome {
         .ok_or("Choose a shorter excerpt.")?
         .text
         .clone();
-    if !p.review.as_ref().is_some_and(|r| r.can_shorten(&excerpt)) {
+    if classify(&excerpt) > Privacy::Personal
+        || !p.review.as_ref().is_some_and(|r| r.can_shorten(&excerpt))
+    {
         return Err("Keep one shorter, continuous part of the original excerpt.".into());
     }
     let review = p.take_review(id)?;
@@ -282,11 +316,13 @@ fn revise(s: &mut State, tx: &mut Tx, id: Uuid) -> Outcome {
             .map(Box::new)
             .map(Update::Review)
     })?;
+    s.paired.review_revision = s.data.ai_revision;
     s.paired.reviewing = true;
     Ok(())
 }
 
 fn send(s: &mut State, tx: &mut Tx, id: Uuid) -> Outcome {
+    check_review(s)?;
     let p = &mut s.paired;
     let pair = p.pair.clone().ok_or("Pair your computer again.")?;
     if p.excerpt.is_some() {
@@ -311,7 +347,12 @@ fn cancel(s: &mut State, _: &mut Tx) -> Outcome {
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    if s.page != Page::Settings || s.blocked || s.demo {
+    if s.page != Page::Settings
+        || s.blocked
+        || s.demo
+        || ((s.paired.reviewing || s.paired.review.is_some())
+            && (s.paired.review_revision != s.data.ai_revision || !can_review(s)))
+    {
         s.paired.dismiss_review();
     } else if let Some(review) = &s.paired.review {
         if !s.paired.current(review) {
@@ -451,10 +492,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             .child(t.action("paired-forget", "Forget", forget)),
     );
     let Some(data) = &p.snapshot else { return c };
-    if data
-        .sections
-        .iter()
-        .any(|section| section.conversation_id.is_some())
+    if s.enabled(Page::Ask)
+        && data
+            .sections
+            .iter()
+            .any(|section| section.conversation_id.is_some())
     {
         c = c.child(input(
             t,
@@ -476,7 +518,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         for line in &section.lines {
             c = c.child(t.body(line))
         }
-        if let Some(id) = section.conversation_id.clone() {
+        if s.enabled(Page::Ask)
+            && let Some(id) = section.conversation_id.clone()
+        {
             if let Some((source, question, answer)) = &p.answer
                 && source == &id
                 && question == p.question.text.trim()
@@ -491,7 +535,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                 "Ask this source",
                 move |s, tx| ask(s, tx, &id),
             ));
-            if section.reviewable() {
+            if section.reviewable() && !can_review(s) {
+                c = c.child(t.small("Reviews need cloud access on both devices. Sensitive requests stay off ChatGPT."));
+            } else if section.reviewable() {
                 let source = section.clone();
                 c=c.child(t.small("Your computer prepares a preview. Only Send shares the reviewed message with ChatGPT."))
                     .child(t.action(format!("paired-review-{index}"),"Review for ChatGPT",move |s,tx|prepare(s,tx,&source)));

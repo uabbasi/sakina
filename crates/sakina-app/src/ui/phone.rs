@@ -22,7 +22,7 @@ pub(crate) struct Session {
     setup: Option<String>,
 }
 impl Session {
-    pub(super) fn disable_cloud(&mut self) {
+    pub(crate) fn disable_cloud(&mut self) {
         for (id, grant) in &mut self.grants {
             if grant.cloud.take().is_some()
                 && let Some(host) = &mut self.server
@@ -125,6 +125,14 @@ impl Grant {
     }
 }
 
+// A second client can change plugins while the desktop link is open.
+// Re-read effective permissions (Ask also depends on Notes) at dispatch.
+fn ask_enabled(s: &State) -> bool {
+    s.enabled(Page::Ask)
+        && sakina_modules::features::Features::load(s.storage.as_ref())
+            .is_ok_and(|features| features.enabled("ask"))
+}
+
 fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
     if s.demo || s.blocked || !s.vault_ready() {
         return Reply::unavailable();
@@ -142,13 +150,16 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         .phone
         .grants
         .get(&device)
-        .filter(|grant| grant.vault == s.vault())
+        .filter(|grant| grant.vault == s.vault() && ask_enabled(s))
         .map(|grant| grant.conversation.clone());
     if let Command::Ask {
         conversation_id,
         question,
     } = command
     {
+        if !ask_enabled(s) {
+            return Reply::denied();
+        }
         // A reflection scope never falls through to note search or to a provider.
         if let Some(copy) = s
             .phone
@@ -475,6 +486,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                         "Allow note questions"
                     },
                     move |s| {
+                        if !allowed && !ask_enabled(s) {
+                            return Err("Enable Ask Sakina to share notes.".into());
+                        }
                         let grant = Grant::new(s);
                         if let Some(server) = &mut s.phone.server
                             && server.gate().devices().iter().any(|d| d.id == id)
