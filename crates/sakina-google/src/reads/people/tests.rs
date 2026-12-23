@@ -282,3 +282,82 @@ fn only_the_exact_profile_and_message_paths_can_receive_gmail_credentials() {
         assert!(!super::super::allowed_endpoint(Source::Gmail, &url));
     }
 }
+
+#[test]
+fn calendar_keeps_the_first_day_across_skipped_and_repeated_midnights() {
+    for (zone, now, date, first) in [
+        (
+            chrono_tz::Africa::Cairo,
+            "2026-05-23T12:00:00+03:00",
+            "2026-04-24",
+            "2026-04-24T01:00:00+03:00",
+        ),
+        (
+            chrono_tz::America::Havana,
+            "2026-11-30T12:00:00-05:00",
+            "2026-11-01",
+            "2026-11-01T00:00:00-04:00",
+        ),
+    ] {
+        let now = DateTime::parse_from_rfc3339(now)
+            .unwrap()
+            .timestamp_millis();
+        let result=sample(PeopleSources{mail:false,..BOTH},now,zone,|_,url|{
+            let q=url.query_pairs().collect::<HashMap<_,_>>();
+            assert_eq!(q["timeMin"],first);
+            let people=json!([{"self":true,"email":"Me+event@example.org"},{"email":"person@example.org"}]);
+            Ok(json!({"items":[
+                {"id":"all","start":{"date":date},"attendees":people},
+                {"id":"timed","start":{"dateTime":first},"attendees":people}
+            ]}).to_string().into_bytes())
+        }).unwrap();
+        assert_eq!(result.owner_addresses, ["Me+event@example.org"]);
+        assert_eq!(result.interactions.len(), 2);
+        assert!(
+            result
+                .interactions
+                .iter()
+                .all(|row| row.day.to_string() == date)
+        );
+    }
+}
+
+#[test]
+fn gmail_only_filter_does_not_require_a_local_midnight() {
+    let now = DateTime::parse_from_rfc3339("2026-05-23T12:00:00+03:00")
+        .unwrap()
+        .timestamp_millis();
+    let first = DateTime::parse_from_rfc3339("2026-04-24T01:00:00+03:00")
+        .unwrap()
+        .timestamp_millis();
+    let result = sample(
+        PeopleSources {
+            calendar: false,
+            ..BOTH
+        },
+        now,
+        chrono_tz::Africa::Cairo,
+        |source, url| {
+            assert_eq!(source, Source::Gmail);
+            let data = match url.path().rsplit('/').next().unwrap() {
+                "profile" => json!({"emailAddress":"My.Name@gmail.com"}),
+                "messages" => json!({"messages":[{"id":"before"},{"id":"first"}]}),
+                id => {
+                    let mut msg = sent("myname@gmail.com, guest@example.org");
+                    msg["internalDate"] =
+                        json!((if id == "first" { first } else { first - 1 }).to_string());
+                    msg
+                }
+            };
+            Ok(data.to_string().into_bytes())
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result.owner_addresses,
+        ["My.Name@gmail.com", "writer@example.org"]
+    );
+    assert_eq!(result.interactions.len(), 1);
+    assert_eq!(result.interactions[0].address, "guest@example.org");
+    assert_eq!(result.interactions[0].day.to_string(), "2026-04-24");
+}

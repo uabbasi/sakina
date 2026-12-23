@@ -9,6 +9,7 @@ pub(super) struct Preview {
     sources: PeopleSources,
     summary: String,
     rows: Vec<Interaction>,
+    owner_addresses: Vec<String>,
 }
 
 impl Preview {
@@ -43,6 +44,7 @@ impl Preview {
             sources,
             summary,
             rows,
+            owner_addresses: result.owner_addresses,
         }
     }
 
@@ -52,18 +54,26 @@ impl Preview {
 }
 
 impl Session {
-    pub(in crate::ui) fn interactions(&self, day: &str, zone: chrono_tz::Tz) -> &[Interaction] {
-        let Some(Ok(preview)) = &self.people else {
-            return &[];
-        };
+    fn active_preview(&self, day: &str, zone: chrono_tz::Tz) -> Option<&Preview> {
+        let preview = self.people.as_ref()?.as_ref().ok()?;
         if self.pending.is_some()
             || !preview.current(day, zone)
             || (preview.sources.calendar && self.access(Source::Calendar).is_err())
             || (preview.sources.mail && self.access(Source::Gmail).is_err())
         {
-            return &[];
+            return None;
         }
-        &preview.rows
+        Some(preview)
+    }
+
+    pub(in crate::ui) fn interactions(&self, day: &str, zone: chrono_tz::Tz) -> &[Interaction] {
+        self.active_preview(day, zone)
+            .map_or(&[], |p| p.rows.as_slice())
+    }
+
+    pub(in crate::ui) fn owner_addresses(&self, day: &str, zone: chrono_tz::Tz) -> &[String] {
+        self.active_preview(day, zone)
+            .map_or(&[], |p| p.owner_addresses.as_slice())
     }
 }
 
@@ -199,6 +209,7 @@ mod tests {
                 day: "2026-01-01".parse().unwrap(),
                 sent: false,
             }],
+            owner_addresses: vec!["owner@example.org".into()],
             events_checked: 3,
             messages_checked: 4,
             limited: true,
@@ -231,7 +242,13 @@ mod tests {
         assert!(p.summary.contains("sample"));
         assert!(!p.current("2026-01-01", chrono_tz::Asia::Tokyo));
         assert!(!p.current("2026-01-02", chrono_tz::UTC));
+        assert_eq!(p.owner_addresses, ["owner@example.org"]);
         s.google.apply(Ok(Reply::People(p)));
+        assert!(
+            s.google
+                .owner_addresses("2026-01-01", chrono_tz::UTC)
+                .is_empty()
+        );
         assert!(
             s.google
                 .interactions("2026-01-01", chrono_tz::UTC)
@@ -239,6 +256,7 @@ mod tests {
         );
         s.update(|_, _| Ok(())).unwrap();
         let bytes = std::fs::read_to_string(root.path().join("workspace.json")).unwrap();
+        assert!(!bytes.contains("owner@example.org"));
         assert!(!bytes.contains("Fictional Guest") && !bytes.contains("fixture@example.org"));
         assert!(State::open(root.path()).unwrap().google.people.is_none());
         assert!(expire(&mut s));

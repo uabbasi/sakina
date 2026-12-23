@@ -1,10 +1,8 @@
 //! Optional in-memory sampling, separate from the normal sign-in previews.
 //! Only requested sources are read. Never expand a list or resolve an address.
-use super::{
-    BAD, DENIED, Reader, Result, Source, TimeValue, clean, decode, endpoint, identifier, midnight,
-};
-use chrono::{DateTime, Days, NaiveDate};
-use chrono_tz::Tz;
+use super::{BAD, DENIED, Reader, Result, Source, TimeValue, clean, decode, endpoint, identifier};
+use chrono::{DateTime, Days, NaiveDate, TimeZone};
+use chrono_tz::{GapInfo, Tz};
 use mailparse::{MailAddr, MailAddrList};
 use serde::Deserialize;
 use std::{
@@ -34,6 +32,7 @@ pub struct Interaction {
 #[derive(Default)]
 pub struct People {
     pub interactions: Vec<Interaction>,
+    pub owner_addresses: Vec<String>,
     pub events_checked: usize,
     pub messages_checked: usize,
     pub limited: bool,
@@ -59,13 +58,24 @@ impl Reader<'_> {
 
 // Local dates rather than 30 * 24 hours across daylight-saving changes.
 struct Window {
-    min: DateTime<Tz>,
+    min: NaiveDate,
     now: DateTime<Tz>,
 }
 impl Window {
     fn day(&self, timestamp: i64) -> Option<NaiveDate> {
         let time = DateTime::from_timestamp_millis(timestamp)?.with_timezone(&self.now.timezone());
-        (self.min <= time && time <= self.now).then(|| time.date_naive())
+        (self.min <= time.date_naive() && time <= self.now).then(|| time.date_naive())
+    }
+
+    fn event_day(&self, start: TimeValue) -> Option<NaiveDate> {
+        // A date-only event has no start time. Midnight may not even exist.
+        match (start.date, &start.timed) {
+            (Some(date), None) => (self.min..=self.now.date_naive())
+                .contains(&date)
+                .then_some(date),
+            (None, Some(_)) => self.day(start.stamp(self.now.timezone()).ok()?),
+            _ => None,
+        }
     }
 }
 
@@ -78,23 +88,28 @@ fn sample(
     let now = DateTime::from_timestamp_millis(now_ms)
         .ok_or(BAD)?
         .with_timezone(&zone);
-    let min = midnight(
-        now.date_naive()
-            .checked_sub_days(Days::new(29))
-            .ok_or(BAD)?,
-        zone,
-    )?;
+    let min = now
+        .date_naive()
+        .checked_sub_days(Days::new(29))
+        .ok_or(BAD)?;
     let window = Window { min, now };
     let mut people = People::default();
-    let mut mine = HashSet::new();
     if sources.calendar {
-        let data = get(Source::Calendar, &calendar_url(&window))?;
-        calendar(&data, &window, &mut people, &mut mine)?;
+        let data = get(Source::Calendar, &calendar_url(&window)?)?;
+        calendar(&data, &window, &mut people)?;
     }
     if sources.mail {
-        mail(&window, &mut people, &mut mine, |u| get(Source::Gmail, u))?;
+        mail(&window, &mut people, |u| get(Source::Gmail, u))?;
     }
-    // An alias can first appear as the sender later in the sample.
+    // An alias can first appear as the sender later in the sample. Keep
+    // observed addresses for the same exclusion across active providers.
+    people.owner_addresses.sort_unstable();
+    people.owner_addresses.dedup();
+    let mine: HashSet<_> = people
+        .owner_addresses
+        .iter()
+        .map(|email| self_key(email))
+        .collect();
     people
         .interactions
         .retain(|r| !mine.contains(&self_key(&r.address)));
@@ -151,14 +166,23 @@ fn interaction(
     })
 }
 
-fn calendar_url(window: &Window) -> Url {
+fn calendar_url(window: &Window) -> Result<Url> {
+    // Calendar needs an instant. Use the first occurrence of a repeated
+    // midnight, or the first valid instant after a local clock gap.
+    let zone = window.now.timezone();
+    let midnight = window.min.and_hms_opt(0, 0, 0).ok_or(BAD)?;
+    let first = zone
+        .from_local_datetime(&midnight)
+        .earliest()
+        .or_else(|| GapInfo::new(&midnight, &zone)?.end)
+        .ok_or(BAD)?;
     // Calendar ignores milliseconds and timeMax is exclusive. Recheck exact
     // starts locally, including events ending within but starting before this range.
     let exclusive = window.now + chrono::Duration::seconds(1);
-    endpoint(
+    Ok(endpoint(
         "https://www.googleapis.com/calendar/v3/calendars/primary/events",
         &[
-            ("timeMin", &window.min.to_rfc3339()),
+            ("timeMin", &first.to_rfc3339()),
             (
                 "timeMax",
                 &exclusive.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
@@ -172,7 +196,7 @@ fn calendar_url(window: &Window) -> Url {
                 "nextPageToken,items(id,start(date,dateTime),status,attendeesOmitted,organizer(self,email),attendees(self,email,displayName,responseStatus,resource))",
             ),
         ],
-    )
+    ))
 }
 
 #[derive(Deserialize)]
@@ -210,12 +234,7 @@ impl Attendee {
     }
 }
 
-fn calendar(
-    data: &[u8],
-    window: &Window,
-    people: &mut People,
-    mine: &mut HashSet<String>,
-) -> Result<()> {
+fn calendar(data: &[u8], window: &Window, people: &mut People) -> Result<()> {
     let page: EventPage = decode(data)?;
     people.limited = page.next_page_token.is_some() || page.items.len() > EVENT_LIMIT;
     let mut ids = HashSet::new();
@@ -231,11 +250,7 @@ fn calendar(
         {
             continue;
         }
-        let Some(day) = event
-            .start
-            .and_then(|t| t.stamp(window.now.timezone()).ok())
-            .and_then(|t| window.day(t))
-        else {
+        let Some(day) = event.start.and_then(|t| window.event_day(t)) else {
             continue;
         };
         let mut seen = HashSet::new();
@@ -243,14 +258,14 @@ fn calendar(
             && organizer.me
             && let Some(email) = &organizer.email
         {
-            mine.insert(self_key(email));
+            people.owner_addresses.push(email.clone());
         }
         for attendee in &event.attendees {
             let Some(email) = &attendee.email else {
                 continue;
             };
             if attendee.me {
-                mine.insert(self_key(email));
+                people.owner_addresses.push(email.clone());
             } else if !attendee.resource
                 && !attendee.declined()
                 && let Some(row) = interaction(
@@ -306,7 +321,6 @@ struct Header {
 fn mail(
     window: &Window,
     people: &mut People,
-    mine: &mut HashSet<String>,
     mut get: impl FnMut(&Url) -> Result<Vec<u8>>,
 ) -> Result<()> {
     let profile: Profile = decode(&get(&endpoint(
@@ -316,7 +330,7 @@ fn mail(
     if !profile.email.contains('@') {
         return Err(BAD.into());
     }
-    mine.insert(self_key(&profile.email));
+    people.owner_addresses.push(profile.email);
     // gmail.metadata does not permit q. Read just one page of Sent IDs,
     // then use internalDate from the selected metadata to filter locally.
     let base = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
@@ -371,7 +385,7 @@ fn mail(
         let Some(payload) = envelope.payload else {
             continue;
         };
-        recipients(&payload.headers, day, people, mine);
+        recipients(&payload.headers, day, people);
     }
     Ok(())
 }
@@ -391,7 +405,7 @@ fn addresses(headers: &[Header], key: &str) -> Option<MailAddrList> {
     mailparse::addrparse_header(&header).ok()
 }
 
-fn recipients(headers: &[Header], day: NaiveDate, people: &mut People, mine: &mut HashSet<String>) {
+fn recipients(headers: &[Header], day: NaiveDate, people: &mut People) {
     if headers
         .iter()
         .any(|h| match h.name.to_ascii_lowercase().as_str() {
@@ -408,7 +422,7 @@ fn recipients(headers: &[Header], day: NaiveDate, people: &mut People, mine: &mu
     let [MailAddr::Single(author)] = sender.as_slice() else {
         return;
     };
-    mine.insert(self_key(&author.addr));
+    people.owner_addresses.push(author.addr.clone());
     let Some(to) = addresses(headers, "To") else {
         return;
     };
