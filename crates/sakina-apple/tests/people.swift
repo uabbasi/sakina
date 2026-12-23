@@ -38,7 +38,7 @@ precondition(scan.owners == ["me@example.org"])
 precondition(scan.collect(start: now, canceled: false, host: nil,
                           attendees: [me, guest("mailto:host@example.org"), guest("urn:uuid:unknown", current: true)]))
 precondition(scan.collect(start: first, canceled: false, host: nil, attendees: group + [robin]))
-precondition(scan.collect(start: now, canceled: false, host: host, attendees: Array(repeating: robin, count: 12)))
+precondition(scan.collect(start: now, canceled: false, host: host, attendees: Array(repeating: robin, count: 11)))
 precondition(scan.results.map(\.day) == ["2025-03-01", "2025-03-30"])
 precondition(scan.results.allSatisfy { $0.address == "robin@example.org" && $0.name == "Robin" })
 precondition(scan.owners == ["me@example.org", "host@example.org"])
@@ -64,3 +64,12 @@ precondition(invites.collect(start: now, canceled: false, host: same, attendees:
 precondition(invites.results.map(\.day) == ["2025-03-01", "2025-03-30"])
 precondition(invites.results.allSatisfy { $0.address == "robin@example.org" })
 precondition(invites.owners == ["me@example.org"])
+
+// A host outside a full guest list would be participant thirteen.
+var boundary = CalendarPeople(day: "2025-03-30", zone: zone, now: now)!
+let twelve = (0..<12).map { guest("mailto:guest\($0)@example.org") }
+precondition(boundary.collect(start: now, canceled: false, host: me, attendees: twelve))
+precondition(boundary.collect(start: now, canceled: false, host: robin, attendees: [me] + Array(twelve.prefix(11))))
+precondition(boundary.results.isEmpty)
+precondition(boundary.collect(start: now, canceled: false, host: me, attendees: [me] + Array(twelve.prefix(11))))
+precondition(boundary.results.count == 11)

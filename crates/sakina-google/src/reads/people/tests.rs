@@ -395,6 +395,12 @@ fn calendar_counts_unlisted_hosts_once_and_respects_invitation_limits() {
             json!([{"self":true,"responseStatus":"declined"}]),
         ),
         ("too-many", host.clone(), json!(full)),
+        (
+            "self-too-many",
+            json!({"self":true,"email":"organizer@example.org"}),
+            json!(full),
+        ),
+        ("no-address-too-many", json!({"self":true}), json!(full)),
     ] {
         items.push(json!({"id":id,"start":{"date":"2026-03-12"},"organizer":organizer,"attendees":attendees}));
     }

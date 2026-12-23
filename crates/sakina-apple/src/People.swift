@@ -69,6 +69,12 @@ struct CalendarPeople {
     mutating func collect(start: Date, canceled: Bool, host: Guest?, attendees: [Guest]) -> Bool {
         guard start >= since, start <= now, !canceled,
               attendees.count <= Self.groupLimit else { return true }
+        // At the boundary, require evidence that the organizer is already
+        // part of the guest list. Never count a thirteenth participant.
+        if attendees.count == Self.groupLimit, let host {
+            guard let address = host.address,
+                  attendees.contains(where: { $0.address == address }) else { return true }
+        }
         let me = attendees.filter(\.current)
         guard host?.current == true || !me.isEmpty,
               !me.contains(where: { $0.status == .declined || $0.status == .delegated }) else { return true }

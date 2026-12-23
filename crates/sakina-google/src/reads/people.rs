@@ -254,22 +254,25 @@ fn calendar(data: &[u8], window: &Window, people: &mut People) -> Result<()> {
             continue;
         };
         let mut seen = HashSet::new();
-        if let Some(organizer) = event.organizer
-            && let Some(email) = &organizer.email
-        {
+        if let Some(organizer) = event.organizer {
+            // An unlisted organizer counts toward the limit, including when
+            // the account holder hosted. Never assume a missing address matches.
+            let listed = organizer.email.as_ref().is_some_and(|email| {
+                event
+                    .attendees
+                    .iter()
+                    .filter_map(|a| a.email.as_deref())
+                    .any(|a| a.trim().eq_ignore_ascii_case(email.trim()))
+            });
+            if !listed && event.attendees.len() == 12 {
+                continue;
+            }
             if organizer.me {
-                people.owner_addresses.push(email.clone());
-            } else if !event
-                .attendees
-                .iter()
-                .filter_map(|a| a.email.as_deref())
-                .any(|a| a.trim().eq_ignore_ascii_case(email.trim()))
-            {
-                // Google can omit the host from a one-on-one guest list.
-                // Listed rows take precedence, even when declined or a resource.
-                if event.attendees.len() == 12 {
-                    continue;
+                if let Some(email) = organizer.email {
+                    people.owner_addresses.push(email);
                 }
+            } else if !listed {
+                // Listed rows take precedence, even when declined or a resource.
                 event.attendees.push(organizer);
             }
         }
