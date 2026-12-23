@@ -3,7 +3,7 @@
 use super::*;
 use ai::camel::{
     Privacy,
-    agent::{Plan, Read as ToolRead, Registry, Tool},
+    agent::{Plan, Read as ToolRead, Registry, SelectedNote, Tool},
     classify,
 };
 
@@ -18,6 +18,7 @@ pub(super) enum Origin {
 #[derive(Clone, PartialEq)]
 pub(super) struct Evidence {
     origin: Origin,
+    note_key: Option<String>,
     pub text: String,
     pub(super) privacy: Privacy,
 }
@@ -33,6 +34,7 @@ impl Origin {
         let result = step.execute(s)?;
         Some(Evidence {
             origin: self,
+            note_key: result.note_key().map(str::to_owned),
             privacy: result.privacy(),
             text: result.into_text(),
         })
@@ -53,7 +55,7 @@ impl Registry for State {
             }
     }
 
-    fn notes(&self, query: &str) -> Option<String> {
+    fn notes(&self, query: &str) -> Option<SelectedNote> {
         let fresh;
         let notes = if self.demo {
             &self.notes
@@ -61,14 +63,20 @@ impl Registry for State {
             fresh = self.fresh_notes().unwrap_or_default();
             &fresh
         };
-        let matches = search(query, notes);
+        let select = |root: &str, notes: &[sakina_planner::Note]| {
+            let passage = search(query, notes).into_iter().next()?;
+            let note = notes.iter().find(|note| note.path == passage.path)?;
+            Some(SelectedNote::new(
+                format!("{root}:{}:{}:{}", note.modified, passage.line, note.path),
+                &note.path,
+                &note.body,
+                ai::evidence(&passage.title, &passage.text),
+            ))
+        };
+        let selected = select("vault", notes);
         #[cfg(target_os = "android")]
-        let matches = matches
-            .into_iter()
-            .chain(search(query, self.android_folder.notes()))
-            .collect::<Vec<_>>();
-        let p = matches.first()?;
-        Some(ai::evidence(&p.title, &p.text))
+        let selected = selected.or_else(|| select("android", self.android_folder.notes()));
+        selected
     }
 
     fn today(&self) -> Option<String> {
@@ -528,7 +536,7 @@ mod tests {
         let mut s = State::open(root.path()).unwrap();
         s.navigate(Page::Ask);
         let path = s.vault().join("Harbor.md");
-        std::fs::write(path, "Harbor has my health symptoms.").unwrap();
+        std::fs::write(path, "Harbor has a new map.\n\n# Health\nReview symptoms.").unwrap();
         read(&mut s, Origin::Notes("Harbor".into()), "Harbor").unwrap();
         follow(&mut s, 0, false).unwrap();
         s.input = TextEdit::new("Explain quantum computing");

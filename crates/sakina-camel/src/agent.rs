@@ -18,9 +18,41 @@ pub enum Read<'a> {
     Graph(&'a str),
 }
 
+/// Label the whole selected note, including its folder. A neutral excerpt
+/// alone cannot declassify a private journal, financial record or credential.
+pub fn note_privacy(path: &str, body: &str) -> Privacy {
+    // Same bound as the Markdown search adapter. An adapter that cannot
+    // provide a bounded original cannot authorize an excerpt for inference.
+    if body.len() > 512 * 1024 || path.is_empty() || body.is_empty() {
+        return Privacy::Restricted;
+    }
+    Privacy::Personal
+        .max(classify(path))
+        .max(classify(&path.replace('_', " ")))
+        .max(classify(body))
+}
+
+pub struct SelectedNote {
+    key: String,
+    text: String,
+    privacy: Privacy,
+}
+
+impl SelectedNote {
+    /// The host's key is for local source comparisons only. Only the
+    /// reviewed passage is retained alongside its label.
+    pub fn new(key: String, path: &str, body: &str, text: String) -> Self {
+        Self {
+            key,
+            text,
+            privacy: note_privacy(path, body),
+        }
+    }
+}
+
 pub trait Registry {
     fn enabled(&self, tool: Tool) -> bool;
-    fn notes(&self, query: &str) -> Option<String>;
+    fn notes(&self, query: &str) -> Option<SelectedNote>;
     fn today(&self) -> Option<String>;
     fn graph(&self, _query: &str) -> Option<String> {
         None
@@ -28,6 +60,7 @@ pub trait Registry {
 }
 
 pub struct Extraction {
+    note_key: Option<String>,
     text: String,
     privacy: Privacy,
 }
@@ -35,6 +68,10 @@ pub struct Extraction {
 impl Extraction {
     pub fn privacy(&self) -> Privacy {
         self.privacy
+    }
+
+    pub fn note_key(&self) -> Option<&str> {
+        self.note_key.as_deref()
     }
 
     pub fn into_text(self) -> String {
@@ -61,16 +98,21 @@ impl Read<'_> {
             }
             plan = plan.include(classify(query));
         }
-        let raw = match self {
-            Self::Notes(query) => host.notes(query)?,
-            Self::Today => host.today()?,
-            Self::Graph(query) => host.graph(query)?,
+        let (raw, note_key) = match self {
+            Self::Notes(query) => {
+                let note = host.notes(query)?;
+                plan = plan.include(note.privacy);
+                (note.text, Some(note.key))
+            }
+            Self::Today => (host.today()?, None),
+            Self::Graph(query) => (host.graph(query)?, None),
         };
         if raw.len() > 64 * 1024 || raw.trim().is_empty() {
             return None;
         }
         // Trimming or summarizing never downgrades a source.
         Some(Extraction {
+            note_key,
             privacy: plan.include(classify(&raw)).privacy(),
             text: raw.chars().take(limit).collect(),
         })
@@ -128,8 +170,13 @@ mod tests {
         fn enabled(&self, tool: Tool) -> bool {
             self.enabled == tool
         }
-        fn notes(&self, _: &str) -> Option<String> {
-            self.read()
+        fn notes(&self, _: &str) -> Option<SelectedNote> {
+            Some(SelectedNote::new(
+                "source:1".into(),
+                "demo.md",
+                &self.output,
+                self.read()?,
+            ))
         }
         fn today(&self) -> Option<String> {
             self.read()
@@ -137,6 +184,26 @@ mod tests {
         fn graph(&self, _: &str) -> Option<String> {
             self.read()
         }
+    }
+
+    #[test]
+    fn private_path_and_full_note_can_only_raise_the_label() {
+        assert_eq!(
+            note_privacy("Notes/Agenda.md", "Bring maps"),
+            Privacy::Personal
+        );
+        assert_eq!(
+            note_privacy("My_Health/Agenda.md", "Bring maps"),
+            Privacy::Sensitive
+        );
+        assert_eq!(
+            note_privacy("Agenda.md", "Bring maps.\n\nPassword: example"),
+            Privacy::Restricted
+        );
+        assert_eq!(
+            note_privacy("Agenda.md", &"a".repeat(512 * 1024 + 1)),
+            Privacy::Restricted
+        );
     }
 
     #[test]
