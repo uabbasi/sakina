@@ -20,6 +20,45 @@ fn smart_only_sends_recognized_general_questions() {
 }
 
 #[test]
+fn general_templates_accept_only_bounded_arguments() {
+    for topic in [
+        "solar energy",
+        "astronomy",
+        "ancient history",
+        "artificial intelligence",
+    ] {
+        for prompt in [
+            format!("Can you explain {topic} for beginners?"),
+            format!("What are the benefits of {topic}?"),
+            format!("Write a short introduction to {topic}."),
+            format!("Compare {topic} and quantum physics"),
+        ] {
+            assert_eq!(classify(&prompt), Public, "{prompt}");
+            for extra in [
+                " Jordan",
+                " at home",
+                " 📅",
+                " 2026",
+                " and my plans",
+                " private-key",
+            ] {
+                let edited = prompt.replace(topic, &format!("{topic}{extra}"));
+                assert_ne!(classify(&edited), Public, "{edited}");
+            }
+        }
+    }
+    for prompt in [
+        "What's the difference between Java and Rust?",
+        "Give me a recipe for pancakes.",
+        "How do I make sourdough bread?",
+        "Can you write a haiku about winter?",
+        "Describe the history of art.",
+    ] {
+        assert_eq!(classify(prompt), Public, "{prompt}");
+    }
+}
+
+#[test]
 fn arbitrary_text_or_an_attached_suffix_never_qualifies_for_automatic_release() {
     for text in [
         "",
@@ -90,6 +129,16 @@ fn classify_the_content_even_when_the_sender_is_trusted() {
         "Bearer synthetic",
         "ghp_syntheticexample",
         "123-45-6789",
+        "My credit card number",
+        "The seed phrase is a fixture",
+        "2FA code 723189",
+        "AUTH_TOKEN: placeholder",
+        r#"{"private_key_id":"sample"}"#,
+        r#"{"accessToken":"sample"}"#,
+        "My one-time password",
+        "OTP 45678",
+        "http://synthetic:fixture@localhost/",
+        "my_secret=sample",
         "A long note with a health detail and a recovery code: 1234",
     ] {
         assert_eq!(classify(text), Restricted, "{text}");
