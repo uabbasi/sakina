@@ -296,3 +296,47 @@ fn all_day_and_local_times_remain_readable_when_a_title_contains_punctuation() {
     assert!(page.body.contains("Why is #4 late?"));
     assert_eq!(saved.mentions.len(), 3);
 }
+
+#[test]
+fn recurring_events_keep_separate_links_across_times_and_days() {
+    let dir = tempdir().unwrap();
+    let empty = Graph::open(dir.path()).unwrap();
+    let two = start(vec![
+        event("Standup"),
+        Starter::Event {
+            title: "Standup".into(),
+            when: "4:00 PM".into(),
+            source: CalendarSource::Google,
+        },
+    ]);
+    let today = empty
+        .apply(&two, &empty.preview(&two).unwrap().digest)
+        .unwrap();
+    let original = today.lookup("Standup").unwrap().clone();
+    let next = Change::Start {
+        date: "2026-12-24".into(),
+        items: vec![event("Standup")],
+    };
+    let saved = today
+        .apply(&next, &today.preview(&next).unwrap().digest)
+        .unwrap();
+    assert_eq!(&original, saved.lookup("Standup").unwrap());
+    assert!(saved.issues.is_empty());
+    for (date, count) in [(DAY, 2), ("2026-12-24", 1)] {
+        let day = saved.lookup(&format!("Days/{date}.md")).unwrap();
+        let target_ids = saved
+            .mentions
+            .iter()
+            .filter(|m| m.from == day.id)
+            .map(|m| &m.to)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(target_ids.len(), count + 1);
+        for id in target_ids {
+            let event = saved.lookup(id).unwrap();
+            if !event.owner {
+                assert_eq!(event.date.as_deref(), Some(date));
+                assert!(event.body.contains("Standup"));
+            }
+        }
+    }
+}

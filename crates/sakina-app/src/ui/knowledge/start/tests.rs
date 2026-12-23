@@ -175,3 +175,31 @@ fn timed_entries_belong_to_their_start_date_and_save_no_provider_ids() {
     );
     assert!(!plan.summary.contains("private-id") && !plan.summary.contains("Private calendar"));
 }
+
+#[test]
+fn opening_the_graph_cannot_discard_a_check_in_draft() {
+    let app = tempdir().unwrap();
+    let mut s = State::open(app.path()).unwrap();
+    s.navigate(Page::Today);
+    s.write_note(&format!("Journal {} - Focus", s.day()), "Take a walk")
+        .unwrap();
+    let mut rt = Runtime::new(s, crate::ui::view, (1120., 820.), Env::new(true, 1.));
+    rt.frame(0.);
+    assert!(rt.find("today-graph").is_some());
+    tap(&mut rt, "moment-check");
+    tap(&mut rt, "moment-input");
+    rt.key(KeyEvent::from(Key::Text("Went round the park".into())));
+    rt.frame(0.02);
+    assert!(rt.find("today-graph").is_none());
+    assert!(onboarding::build(&mut rt.state).is_err());
+    assert_eq!(rt.state.page, Page::Today);
+    tap(&mut rt, "moment-save");
+    assert!(
+        rt.state
+            .fresh_notes()
+            .unwrap()
+            .iter()
+            .any(|n| n.body.contains("Went round the park"))
+    );
+    assert!(rt.find("today-graph").is_some());
+}

@@ -128,14 +128,25 @@ impl Graph {
                     let title = title.trim();
                     let when = when.trim();
                     let name = event_name(date, when, title);
-                    if !names.insert(fold(&name)) || !names.insert(fold(title)) {
+                    if !names.insert(fold(&name)) {
                         return Err(COLLISION.into());
                     }
+                    // An event can repeat, but every link must still resolve to
+                    // exactly one occurrence. Leave the earlier note untouched.
+                    let heading = if names.insert(fold(title)) {
+                        title.to_owned()
+                    } else {
+                        let occurrence = format!("{title} · {date} {when}");
+                        if !names.insert(fold(&occurrence)) {
+                            return Err(COLLISION.into());
+                        }
+                        occurrence
+                    };
                     calendar.push(format!("- {when} · [[{name}|{title}]]"));
                     (
                         format!("Days/{name}.md"),
                         format!(
-                            "---\ndate: {date}\n---\n# {title}\n\n{when} · From {}",
+                            "---\ndate: {date}\n---\n# {heading}\n\n{when} · From {}",
                             source.label()
                         ),
                     )

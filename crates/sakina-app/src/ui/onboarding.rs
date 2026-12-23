@@ -249,6 +249,9 @@ pub(super) fn build(s: &mut State) -> Outcome {
     if !s.enabled(Page::Knowledge) || s.demo || s.blocked || s.scripted {
         return Err("Open your own workspace to start your graph.".into());
     }
+    if s.moment.has_draft() {
+        return Err("Save or discard your draft before reviewing your day.".into());
+    }
     if !matches!(s.page, Page::Welcome | Page::Today) {
         return Err("Open Today to review your day.".into());
     }

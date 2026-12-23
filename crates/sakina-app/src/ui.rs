@@ -608,7 +608,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         .child(hero)
         .child(moment::today(s, t));
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let day = if knowledge::start::available(s) && !s.onboarding.damaged() {
+    let day = if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged()
+    {
         day.child(t.button("today-graph", "Review today in my graph", onboarding::build))
     } else {
         day
