@@ -56,6 +56,7 @@ impl Session {
                     .find(|n| Some(&n.path) == selected_path.as_ref())
                     .map(|n| n.id.clone());
             }
+            Change::Start { .. } => return Err("Review this day in setup.".into()),
             Change::Init { .. } => {
                 self.selected = self
                     .graph

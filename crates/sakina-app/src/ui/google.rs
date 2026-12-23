@@ -39,6 +39,9 @@ pub(crate) struct Session {
     pending: Option<Work>,
     pub(super) entries: BTreeMap<Source, Vec<Row>>,
     events: Option<(String, chrono_tz::Tz, Vec<sakina_planner::Event>)>,
+    // Session-only, also after an explicit copy to Today. Never reconstruct
+    // this preview from an imported or previous account's workspace.
+    for_graph: Option<(String, chrono_tz::Tz, Vec<sakina_planner::Event>)>,
     choices: Vec<Sheet>,
     input: TextEdit,
     preview: Option<Workbook>,
@@ -128,6 +131,24 @@ impl Session {
             && self.requested.0 == BTreeSet::from([Source::Calendar])
     }
 
+    pub(super) fn graph_events(
+        &self,
+        today: &str,
+        zone: chrono_tz::Tz,
+    ) -> &[sakina_planner::Event] {
+        if self.access(Source::Calendar).is_err()
+            || self.pending.is_some()
+            || self.failures.contains_key(&Source::Calendar)
+        {
+            return &[];
+        }
+        self.events
+            .as_ref()
+            .or(self.for_graph.as_ref())
+            .filter(|(day, tz, _)| day == today && *tz == zone)
+            .map_or(&[], |(_, _, events)| events.as_slice())
+    }
+
     pub(crate) fn contacts(&self) -> &[Contact] {
         if self.access(Source::Contacts).is_err()
             || self.pending.is_some()
@@ -173,6 +194,9 @@ impl Session {
         self.status = match result {
             Err(e) => e,
             Ok(Reply::SignedIn(grant)) => {
+                self.events = None;
+                self.for_graph = None;
+                self.contacts = None;
                 let approved = SOURCES
                     .into_iter()
                     .filter(|s| grant.authorized(*s))
@@ -242,6 +266,15 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 return false;
             }
         };
+        if s.page == Page::Welcome {
+            match &result {
+                Ok(Reply::Calendar(..) | Reply::Contacts(_) | Reply::Metadata(..)) => {
+                    s.measure(crate::study::Event::SourceReady)
+                }
+                Err(_) => s.measure(crate::study::Event::Retry),
+                _ => {}
+            }
+        }
         s.google.apply(result);
         changed = true;
     }
@@ -496,7 +529,7 @@ fn use_calendar(s: &mut State) -> Outcome {
         d.covered_day = None;
         Ok(())
     })?;
-    s.google.events = None;
+    s.google.for_graph = s.google.events.take();
     s.google.status = "Calendar saved. Confirm coverage in Sources before scheduling.".into();
     Ok(())
 }

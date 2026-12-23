@@ -26,6 +26,9 @@ sakina-backup = { path = "../sakina-backup" }
 sakina-storage = { path = "../sakina-storage" }
 mailparse = "0.19"
 
+url = "2"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
 [lib]
 crate-type = ["rlib", "cdylib"]
 

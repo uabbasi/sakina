@@ -160,6 +160,8 @@ impl Page {
 }
 
 pub struct State {
+    pub moment: crate::ui::moment::Session,
+    pub pilot: crate::ui::pilot::Session,
     pub onboarding: crate::ui::onboarding::Session,
     pub features: Outcome<Features>,
     pub data: Data,
@@ -272,6 +274,8 @@ impl State {
         Self {
             root,
             onboarding: Default::default(),
+            moment: Default::default(),
+            pilot: Default::default(),
             #[cfg(any(target_os = "android", test))]
             android_calendar: Default::default(),
             #[cfg(target_os = "android")]
@@ -469,6 +473,7 @@ impl State {
             Err(e) => s.notice = e,
         }
         s.onboarding = crate::ui::onboarding::Session::load(s.storage.as_ref());
+        s.pilot = crate::ui::pilot::Session::load(s.storage.as_ref());
         s.raw = s.storage.read(FILE).map_err(message)?;
         if let Some(raw) = &s.raw {
             s.data = serde_json::from_slice(raw).map_err(message)?;
@@ -802,6 +807,7 @@ impl State {
         }
         if !self.enabled(Page::Notes) {
             self.opened_prep = None;
+            self.moment.leave();
         }
         if !self.enabled(self.page) {
             self.navigate(Page::Settings);
@@ -978,8 +984,23 @@ impl State {
         if toggle.is_none() {
             self.input = TextEdit::default();
         }
-        self.refresh()
+        self.refresh()?;
+        self.measure(crate::study::Event::FirstUse);
+        Ok(())
     }
+    pub(crate) fn write_note(&mut self, title: &str, body: &str) -> Outcome {
+        unlocked()?;
+        if self.blocked || self.demo || self.scripted || !self.enabled(Page::Notes) {
+            return Err("Open your notes before saving.".into());
+        }
+        self.vault_io
+            .as_ref()
+            .ok_or("Choose a notes folder first.")?
+            .create_note(title, body)
+            .map_err(message)?;
+        self.load_vault()
+    }
+
     pub fn create_note(&mut self) -> Outcome {
         let title = self.input.text.trim();
         if title.is_empty() {
@@ -995,12 +1016,9 @@ impl State {
                 },
             );
         } else {
-            self.vault_io
-                .as_ref()
-                .ok_or("Choose a notes folder first.")?
-                .create_note(title, &self.body.text)
-                .map_err(message)?;
-            self.load_vault()?;
+            let title = title.to_owned();
+            self.write_note(&title, &self.body.text.clone())?;
+            self.measure(crate::study::Event::FirstUse);
         }
         self.navigate(Page::Notes);
         Ok(())
@@ -1011,6 +1029,8 @@ impl State {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         self.chatgpt.leave();
         self.assistant.leave();
+        self.moment.leave();
+        self.pilot.leave();
         self.onboarding.leave();
         self.backup.leave_settings();
         #[cfg(any(target_os = "linux", target_os = "macos"))]

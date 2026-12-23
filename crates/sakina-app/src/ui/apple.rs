@@ -46,6 +46,14 @@ impl Session {
             .filter(|c| c.revision == contacts_revision())
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn graph_events(&self, today: &str) -> Vec<Event> {
+        if self.day.is_none() || self.loading(Service::Calendar) || !Read::Calendar.permitted() {
+            return vec![];
+        }
+        self.planning(&[], &[], false, today, true).0
+    }
+
     pub(super) fn selected_reminders(&self) -> impl Iterator<Item = &Reminder> {
         self.reminders
             .iter()
@@ -246,7 +254,14 @@ fn finish(s: &mut State, records: Records) -> Outcome {
             })?;
         }
     }
+    let ready = matches!(
+        records,
+        Records::Calendar(_) | Records::Contact(_) | Records::Reminders(_)
+    );
     s.apple.apply(records);
+    if ready && s.page == Page::Welcome {
+        s.measure(crate::study::Event::SourceReady);
+    }
     Ok(())
 }
 
@@ -284,6 +299,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 Err("Access is off. Allow Sakina in Privacy & Security, then try again.".into())
             };
             if let Err(error) = result {
+                if s.page == Page::Welcome {
+                    s.measure(crate::study::Event::Retry);
+                }
                 invalidate(s, service, error);
             }
             changed = true;

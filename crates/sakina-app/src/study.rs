@@ -23,6 +23,7 @@ pub(crate) enum Event {
     QuickStart,
     Connect,
     SourceReady,
+    GraphReview,
     GraphPreview,
     GraphSaved,
     GraphOpened,
@@ -144,6 +145,27 @@ impl Session {
         }
     }
 
+    pub(crate) fn revision(&self) -> Option<u32> {
+        self.sample.as_ref().map(|data| data.revision)
+    }
+    pub(crate) fn participant(&self) -> Option<&str> {
+        self.sample.as_ref().map(|data| data.pilot_id.as_str())
+    }
+
+    pub(crate) fn until_checkpoint(&self, now_ms: i64) -> Option<std::time::Duration> {
+        let data = self.sample.as_ref()?;
+        [30000, 300000, 900000]
+            .into_iter()
+            .find(|limit| *limit > data.age_ms)
+            .map(|limit| {
+                std::time::Duration::from_millis(
+                    limit
+                        .saturating_sub(now_ms.saturating_sub(data.start_ms))
+                        .clamp(0, limit) as u64,
+                )
+            })
+    }
+
     pub(crate) fn enabled(&self) -> bool {
         self.sample.is_some()
     }
@@ -201,6 +223,15 @@ impl Session {
     /// that exact preview, without advancing the clock again.
     pub(crate) fn observe(&mut self, store: &dyn Storage, now_ms: i64) -> Result<()> {
         self.advance(store, now_ms, None)
+    }
+
+    // Reaching a clock boundary says nothing about attention. Keep the
+    // previous interaction for the next measured interval.
+    pub(crate) fn checkpoint(&mut self, store: &dyn Storage, now_ms: i64) -> Result<()> {
+        let previous = self.previous_ms.take();
+        self.observe(store, now_ms)?;
+        self.previous_ms = previous;
+        Ok(())
     }
 
     fn advance(&mut self, store: &dyn Storage, now_ms: i64, event: Option<Event>) -> Result<()> {

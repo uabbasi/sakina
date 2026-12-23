@@ -17,6 +17,18 @@ fn available(s: &State) -> bool {
     !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Sources) && s.enabled(Page::Knowledge)
 }
 
+pub(super) fn starters(s: &State) -> impl Iterator<Item = (String, sakina_graph::Starter)> {
+    cards(s).into_iter().map(|card| {
+        (
+            format!("{}:{:?}", card.id, card.revision),
+            sakina_graph::Starter::Contact {
+                name: card.name,
+                source: card.source,
+            },
+        )
+    })
+}
+
 fn cards(s: &State) -> Vec<Card> {
     let mut records = vec![];
     if !available(s) {

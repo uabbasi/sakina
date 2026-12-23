@@ -1,6 +1,7 @@
 //! First run and Settings use the same provider sessions and import review.
 //! Only the user's display name for the assistant and progress go in this file.
 use super::*;
+use crate::study::Event as Milestone;
 use sakina_storage::Storage;
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +15,9 @@ const KEY: &str = "welcome.json";
 enum Step {
     #[default]
     Name,
+    Moment,
     Connect,
+    Build,
     Apple,
     Google,
     Notes,
@@ -91,6 +94,7 @@ pub(crate) fn first_run(s: &mut State) {
         && s.features.is_ok()
     {
         s.page = Page::Welcome;
+        s.measure(Milestone::Welcome);
         s.input = TextEdit::new(s.onboarding.profile.name.clone());
     }
 }
@@ -117,6 +121,10 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     s.onboarding.original = Some(bytes);
     s.onboarding.profile = next;
     s.onboarding.leave();
+    s.moment.leave();
+    s.pilot.leave();
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    s.knowledge.cancel_edit();
     s.source_draft = None;
     s.input = if step == Step::Name {
         TextEdit::new(s.onboarding.profile.name.clone())
@@ -128,6 +136,13 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
 
 fn go(s: &mut State, step: Step) -> Outcome {
     save(s, step, false)?;
+    match step {
+        Step::Moment => s.measure(Milestone::QuickStart),
+        Step::Connect => s.measure(Milestone::Connect),
+        Step::Ready => s.measure(Milestone::Ready),
+        Step::Build => s.measure(Milestone::GraphReview),
+        _ => {}
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if step != Step::Ready {
         s.chatgpt.leave();
@@ -137,6 +152,7 @@ fn go(s: &mut State, step: Step) -> Outcome {
 
 pub(super) fn finish(s: &mut State, page: Page) -> Outcome {
     save(s, Step::Connect, true)?;
+    s.measure(Milestone::SetupComplete);
     s.navigate(page);
     Ok(())
 }
@@ -163,19 +179,81 @@ pub(super) fn revisit(s: &State, t: Theme) -> El {
         }))
 }
 
+pub(super) fn can_join(s: &State) -> bool {
+    s.page == Page::Welcome
+        && s.onboarding.profile.step == Step::Name
+        && !s.onboarding.damaged
+        && s.onboarding.original.is_none()
+}
+
 fn start(s: &State, t: Theme, compact: bool) -> El {
-    col().w_full().gap(16.)
-        .child(el().w_full().h(if compact {100.} else {154.}).radius(18.)
+    let greeting = match s.display(s.now, "%H").parse::<u8>().unwrap_or(12) {
+        5..=11 => "Good morning",
+        12..=16 => "Good afternoon",
+        _ => "Good evening",
+    };
+    let mut body = col().w_full().gap(12.)
+        .child(el().w_full().h(if compact {94.} else {145.}).radius(18.)
                .pixels_fit(if s.data.light {&LIGHT} else {&DARK},SurfaceFit::Fill))
-        .child(labelled("Your personal concierge",if compact{25.}else{32.},620.,t.ink).w_full().wrap())
-        .child(t.body("Find a note, prepare for your day or ask a question about your life. You choose what to share and which model to use."))
-        .child(t.card()
-            .child(t.heading("What would you like to call your assistant?"))
-            .child(t.input(s,"Name · optional"))
-            .child(t.small("You can rename your assistant in Settings."))
-            .child(next(t,"welcome-next","Continue",Step::Connect).w_full()))
-        .child(t.button("welcome-example","Try an example day",|s|{s.example();Ok(())}))
-        .child(t.small("No sign-in required. The example uses fictional notes and events."))
+        .child(labelled(greeting,if compact{26.}else{32.},620.,t.ink).w_full().wrap())
+        .child(t.body("What would make today a little easier? Start with one thought, or let’s look at your day together."));
+    if s.enabled(Page::Notes) && s.vault_ready() && !s.demo {
+        body = body.child(next(t, "welcome-moment", "Start with one thing", Step::Moment).w_full());
+    }
+    let body = body
+        .child(
+            t.card()
+                .child(t.heading("What would you like to call your assistant?"))
+                .child(t.input(s, "Name · optional"))
+                .child(t.small("Your data stays yours. You choose what I can see."))
+                .child(
+                    next(
+                        t,
+                        "welcome-next",
+                        "Connect my calendar and more",
+                        Step::Connect,
+                    )
+                    .w_full(),
+                ),
+        )
+        .child(t.button("welcome-example", "Try an example day", |s| {
+            s.example();
+            Ok(())
+        }))
+        .child(t.small("No sign-in required. The example uses fictional notes and events."));
+    if !s.demo && !s.scripted && can_join(s) {
+        body.child(pilot::invite(s, t))
+    } else {
+        body
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn building(s: &State) -> bool {
+    s.page == Page::Welcome && s.onboarding.profile.step == Step::Build
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn build(s: &mut State) -> Outcome {
+    if !s.enabled(Page::Knowledge) || s.demo || s.blocked || s.scripted {
+        return Err("Open your own workspace to start your graph.".into());
+    }
+    if s.page != Page::Welcome {
+        s.navigate(Page::Welcome);
+        s.onboarding.profile.step = Step::Connect;
+    }
+    go(s, Step::Build)
+}
+
+fn next_stage(s: &State, t: Theme) -> El {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if knowledge::start::available(s) {
+        return t
+            .button("welcome-build", "Review my day and people", build)
+            .w_full();
+    }
+    let _ = s;
+    next(t, "welcome-ready", "Continue", Step::Ready).w_full()
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -269,7 +347,7 @@ fn connect(s: &State, t: Theme) -> El {
             Step::Tasks,
         ));
     }
-    body.child(next(t, "welcome-ready", "Continue", Step::Ready).w_full())
+    body.child(next_stage(s, t))
 }
 
 fn service(s: &State, t: Theme, step: Step) -> El {
@@ -408,7 +486,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         .child(labelled("Sakina", 25., 650., t.ink));
     if step != Step::Name {
         let prev = match step {
-            Step::Connect => Step::Name,
+            Step::Moment | Step::Connect => Step::Name,
             Step::Trello => Step::Tasks,
             _ => Step::Connect,
         };
@@ -430,7 +508,9 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
                 } else {
                     Page::Settings
                 };
-                finish(s, dest)
+                finish(s, dest)?;
+                s.measure(Milestone::Skip);
+                Ok(())
             },
         ));
     }
@@ -445,7 +525,36 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
             },
         ));
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if matches!(step, Step::Apple | Step::Google) && knowledge::start::available(s) {
+        body = body.child(next_stage(s, t));
+    }
     body = body.child(match step {
+        Step::Moment if s.enabled(Page::Notes) => {
+            let mut moment = moment::welcome(s, t);
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            if knowledge::start::available(s) {
+                moment = moment.child(next_stage(s, t));
+            }
+            moment = moment.child(next(
+                t,
+                "moment-continue",
+                "Connect my calendar and more",
+                Step::Connect,
+            ));
+            moment
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Step::Build if s.enabled(Page::Knowledge) => knowledge::start::page(s, t).child(next(
+            t,
+            "welcome-ready",
+            "Continue to my assistant",
+            Step::Ready,
+        )),
+        Step::Build | Step::Moment => t
+            .card()
+            .child(t.body("This step isn’t available here. You can keep going."))
+            .child(next(t, "welcome-ready", "Continue", Step::Ready)),
         Step::Name => start(s, t, compact),
         Step::Connect => connect(s, t),
         Step::Notes if s.enabled(Page::Notes) => files::page(s, t),
@@ -453,7 +562,10 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         Step::Ready => ready(s, t),
         _ => service(s, t, step),
     });
-    if !matches!(step, Step::Name | Step::Connect | Step::Ready) {
+    if !matches!(
+        step,
+        Step::Name | Step::Moment | Step::Build | Step::Connect | Step::Ready
+    ) {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if matches!(step, Step::Apple | Step::Google)
             && s.enabled(Page::Knowledge)
@@ -463,7 +575,12 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         }
         body = body
             .child(next(t, "welcome-more", "More connections", Step::Connect))
-            .child(next(t, "welcome-ready", "Continue", Step::Ready));
+            .child(next(
+                t,
+                "welcome-ready",
+                "Continue without adding to my graph",
+                Step::Ready,
+            ));
     }
     col()
         .grow(1.)

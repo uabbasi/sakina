@@ -6,6 +6,7 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --locked --all-features
 python3 scripts/test-google-client.py
+python3 scripts/test-sakina-study.py
 python3 -m unittest discover -s platforms/ios
 cargo run --quiet --locked -p sakina-model --example check_records -- examples/ontology/study.json
 cargo run --quiet --locked -p sakina-modules --example validate -- examples/modules/*.json

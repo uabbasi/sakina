@@ -188,3 +188,21 @@ fn returning_after_day_zero_cannot_create_an_earlier_useful_action() {
     assert!(s.record(&store, START, Event::GraphSaved).is_err());
     assert_eq!(before, s.report().unwrap());
 }
+
+#[test]
+fn a_timer_does_not_invent_activity_or_restart_the_dwell_clock() {
+    let store = Memory::default();
+    let mut s = Session::load(&store);
+    s.start(&store, START).unwrap();
+    assert_eq!(s.until_checkpoint(START - 1000).unwrap().as_secs(), 30);
+    s.checkpoint(&store, START + 30_000).unwrap();
+    let report = read(&s);
+    assert_eq!(report["through_seconds"], 30);
+    assert!(report["steps"]["welcome"]["dwell"].is_null());
+    s.record(&store, START + 45_000, Event::Connect).unwrap();
+    assert_eq!(read(&s)["steps"]["welcome"]["dwell"], "60s");
+    s.checkpoint(&store, START + 300_000).unwrap();
+    s.record(&store, START + 302_000, Event::SourceReady)
+        .unwrap();
+    assert!(read(&s)["steps"]["connect"]["dwell"].is_null());
+}

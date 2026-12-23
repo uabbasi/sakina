@@ -225,6 +225,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 answers,
             });
             s.input = TextEdit::default();
+            s.measure(crate::study::Event::FirstUse);
         }
         Err(e) => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
