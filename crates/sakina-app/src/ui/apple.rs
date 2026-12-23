@@ -5,6 +5,8 @@
     allow(dead_code)
 )]
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod people;
 mod views;
 use super::*;
 use sakina_apple::{
@@ -13,12 +15,16 @@ use sakina_apple::{
 use sakina_planner::{Event, Task};
 use std::time::Duration;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) use people::people;
 pub(super) use views::{connections, settings};
 
 #[derive(Default)]
 pub(crate) struct Session {
     calendars: Option<Vec<ReminderList>>,
     day: Option<Day>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    people: Option<people::Search>,
     // Stop after a failure or a cancellation. Never loop on permission denial.
     paused: bool,
     lists: Option<Vec<ReminderList>>,
@@ -102,6 +108,15 @@ impl Session {
             .is_some_and(|job| job.source().service() == service)
     }
 
+    // The opt-in is only for the current snapshot, including its exact scope.
+    fn replace_day(&mut self, day: Option<Day>) {
+        self.day = day;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            self.people = None;
+        }
+    }
+
     fn clear(&mut self, service: Service) {
         if self.loading(service) {
             self.job = None
@@ -109,7 +124,7 @@ impl Session {
         match service {
             Service::Calendar => {
                 self.calendars = None;
-                self.day = None;
+                self.replace_day(None);
                 self.paused = true;
             }
             Service::Reminders => {
@@ -129,7 +144,7 @@ impl Session {
         match records {
             Records::Calendar(day) => {
                 self.paused = false;
-                self.day = Some(day);
+                self.replace_day(Some(day));
             }
             Records::Calendars(rows) => self.calendars = Some(rows),
             Records::Lists(lists) => self.lists = Some(lists),
@@ -206,7 +221,7 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
     s.apple.validate(&read)?;
     match &read {
         Read::Calendar | Read::Calendars => s.apple.clear(Service::Calendar),
-        Read::CalendarOnly(_) => s.apple.day = None,
+        Read::CalendarOnly(_) => s.apple.replace_day(None),
         Read::Lists => s.apple.clear(Service::Reminders),
         Read::Reminders(id) => {
             s.apple.selected = Some(id.clone());
@@ -338,6 +353,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             "Contacts changed. Search again to select a card.",
         );
         changed = true;
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        changed |= people::poll(s, tx);
     }
     if s.apple.wants_resume(&s.data, &s.day()) {
         // No automatic request can ask for OS access, even if access changes

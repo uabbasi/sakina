@@ -20,9 +20,15 @@ import FoundationModels
 #endif
 
 private struct Input: Decodable {
-    enum Kind: String, Decodable { case calendar, calendars, lists, reminders, contacts, contact, answer, timer }
+    enum Kind: String, Decodable {
+        case calendar, calendars, lists, reminders, contacts, contact, answer, timer
+        #if os(macOS)
+        case people
+        #endif
+    }
     var kind: Kind
     var list: String?
+    var day, zone: String?
     var promptAllowed: Bool?
     var name: String?
     var revision: UInt64?
@@ -83,6 +89,12 @@ private func read(_ input: Input) async throws -> Data? {
         return nil
     }
 
+    #if os(macOS)
+    if input.kind == .people {
+        guard let day = input.day, let zone = input.zone, let revision = input.revision else { return nil }
+        return try await calendarPeople(day: day, zone: zone, scope: input.list, revision: revision)
+    }
+    #endif
     if input.kind == .contacts || input.kind == .contact {
         return try await contactResults(name: input.name, id: input.list, expected: input.revision,
                                         prompt: input.kind == .contacts && input.promptAllowed == true)
