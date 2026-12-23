@@ -37,6 +37,14 @@ pub trait Transport {
     fn selected_model(&self) -> Option<&str> {
         None
     }
+    /// Plan choices must still be present in this account's live catalog.
+    fn preferred_model(&self) -> Option<&str> {
+        None
+    }
+    /// Only called after HTTP 401, before any response stream has opened.
+    fn renew(&mut self) -> Result<bool> {
+        Ok(false)
+    }
     fn post(&mut self, body: &str) -> Result<Response>;
 }
 use serde_json::{Value, json};
@@ -128,7 +136,7 @@ impl Review {
         transport: &mut impl Transport,
         current: impl Fn() -> Option<Access>,
         validate: impl Fn() -> bool,
-        audit: impl FnMut(&Activity) -> Result<()>,
+        mut audit: impl FnMut(&Activity) -> Result<()>,
     ) -> Result<Answer> {
         let check = || {
             if current().is_some_and(|access| {
@@ -146,27 +154,64 @@ impl Review {
                 Err(Error::Denied)
             }
         };
-        check()?;
-        if transport.account() != self.recipient() || !validate() {
-            return Err(Error::Denied);
-        }
-        let model = match transport.selected_model() {
-            Some(name) if valid_model(name) => name.to_owned(),
-            Some(_) => return Err(Error::NoModel),
-            None => catalog(checked(transport.models()?)?)?,
-        };
-        check()?;
-        let body=json!({"model":model,"store":false,"stream":true,"input":[{"role":"user","content":self.prompt}]}).to_string();
-        let mut activity = Activity::start(Purpose::Question, model.clone(), self.prompt);
-        activity.request = Some(body.clone());
-        activity.consent = Some(self.consent);
-        activity.run(audit, || {
+        let authorize = |recipient: &str| {
             check()?;
-            if transport.account() != self.access.account || !validate() {
+            if recipient != self.recipient() || !validate() {
                 return Err(Error::Denied);
             }
-            answer(checked(transport.post(&body)?)?, model, check)
-        })
+            Ok(())
+        };
+
+        // Only an HTTP 401 proves the request was rejected before streaming.
+        // Never replay after a partial answer, an error event or a timeout.
+        let mut renewed = false;
+        let mut selected = transport.preferred_model().map(str::to_owned);
+        loop {
+            authorize(transport.account())?;
+            let model = match transport.selected_model() {
+                Some(name) if valid_model(name) => name.to_owned(),
+                Some(_) => return Err(Error::NoModel),
+                None => {
+                    let response = transport.models()?;
+                    if response.status == 401 && !renewed {
+                        authorize(transport.account())?;
+                        if transport.renew()? {
+                            renewed = true;
+                            continue;
+                        }
+                    }
+                    catalog(checked(response)?)?
+                        .into_iter()
+                        .find(|item| selected.as_ref().is_none_or(|id| id == &item.slug))
+                        .ok_or(Error::NoModel)?
+                        .slug
+                }
+            };
+            check()?;
+            let body = json!({"model":model,"store":false,"stream":true,"input":[{"role":"user","content":self.prompt}]}).to_string();
+            let mut activity =
+                Activity::start(Purpose::Question, model.clone(), self.prompt.clone());
+            activity.request = Some(body.clone());
+            activity.consent = Some(self.consent);
+            let mut rejected_before_stream = false;
+            let result = activity.run(&mut audit, || {
+                authorize(transport.account())?;
+                let response = transport.post(&body)?;
+                rejected_before_stream = response.status == 401;
+                answer(checked(response)?, model.clone(), check)
+            });
+            // A failed audit or lost grant stops recovery as well. Each actual
+            // POST has its own receipt, including a rejected first attempt.
+            if !rejected_before_stream || result != Err(Error::Unauthorized) || renewed {
+                return result;
+            }
+            authorize(transport.account())?;
+            if !transport.renew()? {
+                return result;
+            }
+            selected = Some(model);
+            renewed = true;
+        }
     }
 }
 
@@ -192,11 +237,29 @@ fn bounded(reader: impl Read, max: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn rejected(code: Option<&str>) -> Error {
-    if code == Some("subscription_sharing_usage_limit_exceeded") {
-        Error::Limit
-    } else {
-        Error::Rejected
+fn rejected(code: Option<&str>, status: Option<u16>) -> Error {
+    // Never include provider text in a user-visible error or an activity record.
+    match code {
+        Some("subscription_sharing_usage_limit_exceeded") => Error::Limit,
+        Some(
+            "subscription_sharing_user_unavailable" | "subscription_sharing_usage_unavailable",
+        ) => Error::PlanUnavailable,
+        Some(
+            "subscription_sharing_user_not_eligible"
+            | "chatpass_v2_scope_not_authorized"
+            | "chatpass_v2_invalid_authorization_context",
+        ) => Error::PlanIneligible,
+        Some(
+            "subscription_sharing_unsupported_capability"
+            | "subscription_sharing_route_not_supported",
+        ) => Error::PlanUnsupported,
+        Some("subscription_sharing_invalid_user") => Error::Unauthorized,
+        _ => match status {
+            Some(403) => Error::PlanIneligible,
+            Some(429) => Error::Limit,
+            Some(503) => Error::PlanUnavailable,
+            _ => Error::Rejected,
+        },
     }
 }
 
@@ -206,27 +269,48 @@ fn checked(response: Response) -> Result<Box<dyn Read>> {
         401 => Err(Error::Unauthorized),
         status => {
             let bytes = bounded(response.body, 64 * 1024)?;
-            if status == 429 {
-                return Err(Error::Limit);
-            }
             let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-            Err(rejected(body["error"]["code"].as_str()))
+            Err(rejected(body["error"]["code"].as_str(), Some(status)))
         }
     }
 }
 
-fn catalog(reader: impl Read) -> Result<String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanModel {
+    pub slug: String,
+    pub display_name: String,
+}
+
+fn catalog(reader: impl Read) -> Result<Vec<PlanModel>> {
     let data: Value =
         serde_json::from_slice(&bounded(reader, 512 * 1024)?).map_err(|_| Error::NoModel)?;
-    data["models"]
+    let models: Vec<_> = data["models"]
         .as_array()
         .ok_or(Error::NoModel)?
         .iter()
         .filter(|m| m["visibility"] == "list")
-        .filter_map(|m| m["slug"].as_str())
-        .find(|id| valid_model(id))
-        .map(str::to_owned)
-        .ok_or(Error::NoModel)
+        .filter_map(|m| {
+            let slug = m["slug"].as_str().filter(|id| valid_model(id))?;
+            let display_name = m["display_name"]
+                .as_str()
+                .filter(|name| {
+                    !name.trim().is_empty()
+                        && name.len() <= 128
+                        && !name.chars().any(char::is_control)
+                        && !name.starts_with("sk-")
+                        && !name.starts_with("eyJ")
+                })
+                .unwrap_or(slug);
+            Some(PlanModel {
+                slug: slug.into(),
+                display_name: display_name.into(),
+            })
+        })
+        .collect();
+    if models.is_empty() {
+        return Err(Error::NoModel);
+    }
+    Ok(models)
 }
 
 fn answer(reader: impl Read, mut model: String, check: impl Fn() -> Result<()>) -> Result<Answer> {
@@ -282,6 +366,7 @@ fn answer(reader: impl Read, mut model: String, check: impl Fn() -> Result<()>) 
                             .as_str()
                             .or_else(|| item["error"]["code"].as_str())
                             .or_else(|| item["code"].as_str()),
+                        None,
                     ));
                 }
                 "response.incomplete" => return Err(Error::Interrupted),
@@ -382,5 +467,168 @@ impl Transport for ChatGpt<'_> {
             .send(body)
             .map(Self::response)
             .map_err(|_| Error::Interrupted)
+    }
+}
+
+/// An authenticated ChatGPT plan bound to one account and one operation.
+/// The caller resolves credentials from that account and must check the
+/// current authorization before each network effect, including after refresh.
+#[cfg(feature = "https")]
+pub struct ChatGptPlan<T, L> {
+    account: String,
+    preferred: Option<String>,
+    resolve: T,
+    live: L,
+    token: Option<String>,
+}
+
+#[cfg(feature = "https")]
+impl<T: FnMut(Option<&str>) -> Result<String>, L: Fn() -> bool> ChatGptPlan<T, L> {
+    pub fn new(account: &str, token: T, live: L) -> Result<Self> {
+        if account.trim().is_empty() || account.chars().any(char::is_control) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(Self {
+            account: account.to_owned(),
+            preferred: None,
+            resolve: token,
+            live,
+            token: None,
+        })
+    }
+    pub fn with_model(mut self, model: &str) -> Result<Self> {
+        if !valid_model(model) {
+            return Err(Error::NoModel);
+        }
+        self.preferred = Some(model.to_owned());
+        Ok(self)
+    }
+    /// Explicit model selection in settings. A send always queries the
+    /// catalog again, even if the model was visible in a previous list.
+    pub fn list_models(&mut self) -> Result<Vec<PlanModel>> {
+        let mut response = self.models()?;
+        if response.status == 401 && self.renew()? {
+            response = self.models()?;
+        }
+        catalog(checked(response)?)
+    }
+    fn credential(&mut self, rejected: Option<&str>) -> Result<String> {
+        if !(self.live)() {
+            return Err(Error::Denied);
+        }
+        let value = (self.resolve)(rejected)?;
+        ChatGpt::validate_session(&self.account, &value)?;
+        if rejected == Some(value.as_str()) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(value)
+    }
+    fn client(&mut self) -> Result<ChatGpt<'_>> {
+        if self.token.is_none() {
+            self.token = Some(self.credential(None)?);
+        }
+        let token = self.token.as_deref().ok_or(Error::Unauthorized)?;
+        let client = ChatGpt::new(&self.account, token)?;
+        // Token resolution or rotation can block while sharing is revoked.
+        if !(self.live)() {
+            return Err(Error::Denied);
+        }
+        Ok(client)
+    }
+}
+
+#[cfg(feature = "https")]
+impl<T: FnMut(Option<&str>) -> Result<String>, L: Fn() -> bool> Transport for ChatGptPlan<T, L> {
+    fn account(&self) -> &str {
+        &self.account
+    }
+    fn preferred_model(&self) -> Option<&str> {
+        self.preferred.as_deref()
+    }
+    fn models(&mut self) -> Result<Response> {
+        self.client()?.models()
+    }
+    fn post(&mut self, body: &str) -> Result<Response> {
+        self.client()?.post(body)
+    }
+    fn renew(&mut self) -> Result<bool> {
+        let rejected = self.token.take().ok_or(Error::Unauthorized)?;
+        self.token = Some(self.credential(Some(&rejected))?);
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn plan_catalog_preserves_server_order_and_only_safe_visible_names() {
+        let input = r#"{"models":[
+            {"slug":"hidden","visibility":"hide"},
+            {"slug":"other","visibility":"list","display_name":"Name"},
+            {"slug":"invalid model","visibility":"list"},
+            {"slug":"first","visibility":"list","display_name":"unnamed\n"},
+            {"slug":"second","visibility":"list","display_name":"sk-example"},
+            {"slug":"third","visibility":"list"}
+        ]}"#;
+        let models = catalog(input.as_bytes()).unwrap();
+        assert_eq!(
+            models
+                .into_iter()
+                .map(|m| (m.slug, m.display_name))
+                .collect::<Vec<_>>(),
+            [
+                ("other".into(), "Name".into()),
+                ("first".into(), "first".into()),
+                ("second".into(), "second".into()),
+                ("third".into(), "third".into())
+            ]
+        );
+    }
+    #[cfg(feature = "https")]
+    #[test]
+    fn token_rotation_requires_a_fresh_grant_and_credential() {
+        use std::cell::Cell;
+        let live = Cell::new(true);
+        let calls = Cell::new(0);
+        let mut plan = ChatGptPlan::new(
+            "example",
+            |rejected| {
+                calls.set(calls.get() + 1);
+                match rejected {
+                    None => Ok("first".into()),
+                    Some("first") => Ok("second".into()),
+                    Some("second") => Ok("second".into()),
+                    _ => panic!("wrong rejected credential"),
+                }
+            },
+            || live.get(),
+        )
+        .unwrap();
+        assert_eq!(plan.client().unwrap().token, "first");
+        assert!(plan.renew().unwrap());
+        assert_eq!(plan.client().unwrap().token, "second");
+        assert_eq!(plan.renew(), Err(Error::Unauthorized));
+        live.set(false);
+        assert!(matches!(plan.client(), Err(Error::Denied)));
+        assert_eq!(calls.get(), 3);
+    }
+    #[cfg(feature = "https")]
+    #[test]
+    fn lost_permission_or_an_api_key_stops_requests_before_network_access() {
+        use std::cell::Cell;
+        let live = Cell::new(true);
+        let mut revoked = ChatGptPlan::new(
+            "example",
+            |_| {
+                live.set(false);
+                Ok("first".into())
+            },
+            || live.get(),
+        )
+        .unwrap();
+        assert!(matches!(revoked.client(), Err(Error::Denied)));
+        let mut wrong = ChatGptPlan::new("example", |_| Ok("sk-test".into()), || true).unwrap();
+        assert!(matches!(wrong.client(), Err(Error::Unauthorized)));
     }
 }

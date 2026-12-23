@@ -171,6 +171,12 @@ pub enum Error {
     Rejected,
     #[error("The provider reported a usage limit.")]
     Limit,
+    #[error("This account or workspace can’t use that model service.")]
+    PlanIneligible,
+    #[error("The provider can’t check usage right now. Try again later.")]
+    PlanUnavailable,
+    #[error("This plan doesn’t support the requested model or feature.")]
+    PlanUnsupported,
     #[error("Gemini Nano is unavailable on this phone. Read the source passage below.")]
     NanoUnavailable,
     #[error("This local engine or its verified weights are not available.")]
