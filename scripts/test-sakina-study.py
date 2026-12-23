@@ -82,8 +82,56 @@ class Pilot(unittest.TestCase):
         late["returned_day_7"] = True
         no_use = sample(8, 900)
         r = study.analyze([day_one, early, late, no_use])
-        self.assertEqual(r["day_1"], {"eligible": 2, "returned": 1, "pending": 1})
-        self.assertEqual(r["day_7"], {"eligible": 1, "returned": 1, "pending": 2})
+        self.assertEqual(r["day_1"], {"eligible": 2, "returned": 1, "pending": 1,
+                                      "observed_hits": 1, "known_misses": 1, "unknown": 1})
+        self.assertEqual(r["day_7"], {"eligible": 1, "returned": 1, "pending": 2,
+                                      "observed_hits": 1, "known_misses": 0, "unknown": 2})
+
+    def test_early_hits_are_observed_without_changing_full_window_statistics(self):
+        hit = sample()
+        for event in ("first_use", "source_review", "setup_complete", "follow_up"):
+            mark(hit, event, "15s")
+        self.assertEqual(study.parse(payload(hit)), hit)
+        result = study.analyze([hit, sample(), sample(0, 900)])
+        for when in ("30s", "300s", "900s"):
+            window = result["milestones"][when]
+            self.assertEqual((window["eligible"], window["reached"], window["pending"]), (1, 0, 2))
+            self.assertEqual((window["observed_hits"], window["known_misses"], window["unknown"]), (1, 1, 1))
+            self.assertEqual(window["actions"]["source_review"], 0)
+            self.assertEqual(window["observed_actions"]["source_review"], 1)
+
+    def test_short_return_reports_count_actual_returns_as_known(self):
+        hit = sample(1, 900)
+        mark(hit, "first_use", count=2)
+        hit["returned_day_1"] = True
+        completed = sample(8, 900)
+        mark(completed, "graph_saved")
+        waiting = sample()
+        mark(waiting, "first_use")
+        r = study.analyze([hit, completed, waiting, sample()])["day_1"]
+        self.assertEqual(r, {"eligible": 1, "returned": 0, "pending": 2,
+                             "observed_hits": 1, "known_misses": 1, "unknown": 1})
+        hit["through_days"] = 7
+        mark(hit, "follow_up", "24h_or_later")
+        hit["returned_day_7"] = True
+        self.assertEqual(study.parse(payload(hit)), hit)
+        self.assertEqual(study.analyze([hit, completed, waiting])["day_7"], r)
+
+    def test_a_skip_is_separate_from_an_unfinished_setup_even_after_completion(self):
+        skipped = sample()
+        mark(skipped, "skip")
+        completed_then_skipped = sample()
+        mark(completed_then_skipped, "setup_complete")
+        mark(completed_then_skipped, "skip")
+        mark(completed_then_skipped, "first_use")
+        completed = sample()
+        mark(completed, "setup_complete")
+        incomplete = sample()
+        mark(incomplete, "source_review")
+        result = study.analyze([completed, incomplete, skipped, completed_then_skipped])
+        self.assertEqual(result["setup"], {"skipped": 2, "completed": 1, "incomplete": 1})
+        self.assertEqual(result["last_before_completion"], {"source_review": 1})
+        self.assertEqual(result["milestones"]["30s"]["observed_hits"], 1)
 
     def test_allowlist_rejects_arbitrary_fields_and_impossible_values(self):
         clean = sample()

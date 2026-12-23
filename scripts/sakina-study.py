@@ -7,11 +7,17 @@ proxy logs and restrict access at your proxy. Use a private, empty directory.
 Each revision is immutable. Set a retention policy for the collected files.
 
 Run "analyze FILE_OR_DIR ..." for aggregate results, one latest report per
-random study ID. All windows use elapsed time since opt-in. Pending reports
-are excluded from that window's denominator. Dwell buckets are upper bounds
-for the sum of within-session gaps of at most 60 seconds. Longer gaps and
-time while the app is closed are unknown. Only participants who sent reports
-are represented. An incomplete report can indicate a user still in setup.
+random study ID. Elapsed time starts at opt-in. For each deadline, eligible
+counts full windows. Divide reached or returned by eligible. Pending counts
+shorter windows, including any early successes. Across the full cohort,
+observed_hits includes early successes, known_misses requires a complete
+window, and unknown counts shorter windows without a recorded hit. Returns
+are measured only among people with a useful action in the first 24 hours.
+
+Dwell buckets are upper bounds for the sum of within-session gaps of at most
+60 seconds. Longer gaps and closed-app time are unknown. Setup skips form a
+separate group. An incomplete snapshot can mean someone is still in setup.
+Only participants who sent reports are represented.
 """
 
 import argparse
@@ -28,9 +34,9 @@ LIMIT = 8192
 MAX_FILES = 2048
 FIELDS = {"version", "pilot_id", "revision", "through_seconds", "through_days",
           "returned_day_1", "returned_day_7", "last", "steps"}
-ACTIONS = ("welcome", "quick_start", "connect", "source_ready", "graph_review", "graph_preview",
-           "graph_saved", "graph_opened", "ready", "setup_complete", "first_use",
-           "follow_up", "retry", "skip")
+ACTIONS = ("welcome", "quick_start", "connect", "source_review", "source_ready", "graph_review",
+           "graph_preview", "graph_saved", "graph_opened", "ready", "setup_complete",
+           "first_use", "follow_up", "retry", "skip")
 USEFUL = {"first_use", "follow_up", "graph_saved"}
 BOUNDS = ("5s", "15s", "30s", "60s", "120s", "300s", "600s", "900s",
           "under_24h", "24h_or_later")
@@ -109,29 +115,53 @@ def collect(paths):
     return list(latest.values())
 
 
+def outcomes(windows, label):
+    # The full-window rate and the known outcome counts answer different questions.
+    eligible = hits = observed = pending = unknown = 0
+    for mature, hit in windows:
+        observed += hit
+        if mature:
+            eligible += 1
+            hits += hit
+        else:
+            pending += 1
+            unknown += int(not hit)
+    return {"eligible": eligible, label: hits, "pending": pending,
+            "observed_hits": observed, "known_misses": eligible - hits, "unknown": unknown}
+
+
 def milestone(reports, seconds):
-    eligible = [r for r in reports if r["through_seconds"] >= seconds]
     bounds = BOUNDS[:BOUNDS.index(f"{seconds}s") + 1]
-    reached, counts = 0, Counter()
-    for report in eligible:
+    counts, observed = Counter(), Counter()
+    windows = []
+    for report in reports:
+        mature = report["through_seconds"] >= seconds
         events = {k for k, step in report["steps"].items() if step["first"] in bounds}
-        counts.update(events)
+        observed.update(events)
+        if mature:
+            counts.update(events)
         if seconds == 30:
             hit = "first_use" in events
         elif seconds == 300:
             hit = "setup_complete" in events and bool(events & {"graph_saved", "first_use"})
         else:
             hit = "follow_up" in events or {"graph_saved", "graph_opened"} <= events
-        reached += int(hit)
-    return {"reached": reached, "eligible": len(eligible), "pending": len(reports) - len(eligible),
-            "actions": {k: counts[k] for k in ACTIONS}}
+        windows.append((mature, hit))
+    return {**outcomes(windows, "reached"),
+            "actions": {k: counts[k] for k in ACTIONS},
+            "observed_actions": {k: observed[k] for k in ACTIONS}}
 
 
 def analyze(reports):
+    # A shortcut can also emit setup_complete. Give explicit skips precedence.
+    skipped = sum("skip" in r["steps"] for r in reports)
+    incomplete = [r for r in reports if not {"setup_complete", "skip"}.intersection(r["steps"])]
     result = {
         "reports": len(reports),
         "milestones": {f"{n}s": milestone(reports, n) for n in (30, 300, 900)},
-        "last_before_completion": Counter(r["last"] for r in reports if "setup_complete" not in r["steps"]),
+        "setup": {"skipped": skipped, "completed": len(reports) - skipped - len(incomplete),
+                  "incomplete": len(incomplete)},
+        "last_before_completion": Counter(r["last"] for r in incomplete),
         "actions": {},
     }
     for event in ACTIONS:
@@ -144,11 +174,8 @@ def analyze(reports):
         }
     cohort = [r for r in reports if used_on_day_zero(r)]
     for day in (1, 7):
-        mature = [r for r in cohort if r["through_days"] >= day + 1]
-        result[f"day_{day}"] = {
-            "eligible": len(mature), "pending": len(cohort) - len(mature),
-            "returned": sum(r[f"returned_day_{day}"] for r in mature),
-        }
+        windows = ((r["through_days"] >= day + 1, r[f"returned_day_{day}"]) for r in cohort)
+        result[f"day_{day}"] = outcomes(windows, "returned")
     return result
 
 
