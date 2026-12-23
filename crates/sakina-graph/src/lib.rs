@@ -142,6 +142,10 @@ pub const MAX_STARTERS: usize = 12;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Starter {
+    /// An explicitly selected local person. This never imports provider evidence.
+    Existing {
+        id: String,
+    },
     Event {
         title: String,
         when: String,
@@ -248,6 +252,11 @@ mod tests;
 
 fn fold(s: &str) -> String {
     s.trim().nfc().collect::<String>().to_lowercase()
+}
+fn claims_name(note: &Note, folded: &str) -> bool {
+    fold(stem(&note.path)) == folded
+        || fold(&note.name) == folded
+        || note.aliases.iter().any(|a| fold(a) == folded)
 }
 fn stem(path: &str) -> &str {
     path.rsplit('/')

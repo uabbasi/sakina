@@ -173,3 +173,105 @@ fn cannot_extend_ambiguous_unrelated_or_unparsed_days() {
         assert_eq!(fs::read_to_string(folder.path().join(PATH)).unwrap(), text);
     }
 }
+
+fn existing(id: &str) -> Starter {
+    Starter::Existing { id: id.into() }
+}
+
+#[test]
+fn matches_folded_titles_stems_and_aliases_but_never_owners_groups_or_ambiguous_people() {
+    let folder = tempdir().unwrap();
+    let root = folder.path();
+    fs::create_dir(root.join("People")).unwrap();
+    fs::write(root.join("Me.md"), "# Morgan").unwrap();
+    fs::write(
+        root.join("People/JP.md"),
+        "---\naliases: [Jay, Sam]\n---\n# José Park",
+    )
+    .unwrap();
+    fs::write(
+        root.join("People/Lee.md"),
+        "---\naliases: [Sam]\n---\n# Lee",
+    )
+    .unwrap();
+    fs::write(root.join("People/Issue.md"), "# Issue\n\n[[Missing]]").unwrap();
+    fs::write(root.join("Club.md"), "# Art club").unwrap();
+    let g = Graph::open(root).unwrap();
+    for name in ["Me", "Morgan", "Sam", "club", "ART CLUB", "Issue"] {
+        assert!(g.name_taken(name), "{name}");
+        assert!(g.matching_person(name).is_none(), "{name}");
+    }
+    for name in ["  jp ", "JAY", "JOSE\u{301} PARK"] {
+        assert!(g.name_taken(name));
+        assert_eq!(g.matching_person(name).unwrap().name, "José Park");
+    }
+    assert!(!g.name_taken("No such note"));
+    for id in [
+        "Morgan",
+        "JP",
+        "path:Me.md",
+        "path:Club.md",
+        "path:People/Issue.md",
+    ] {
+        assert!(g.preview(&change(false, vec![existing(id)])).is_err());
+    }
+    fs::write(root.join("People/Other.md"), "# José Park").unwrap();
+    let g = Graph::open(root).unwrap();
+    assert!(g.matching_person("José Park").is_none());
+    assert!(
+        g.preview(&change(false, vec![existing("path:People/JP.md")]))
+            .is_err()
+    );
+}
+
+#[test]
+fn a_reviewed_existing_person_is_linked_once_without_rewriting_or_attaching_activity() {
+    let folder = tempdir().unwrap();
+    let root = folder.path();
+    fs::create_dir(root.join("People")).unwrap();
+    fs::write(root.join("Me.md"), "# Jo").unwrap();
+    let one = root.join("People/Old name.md");
+    let two = root.join("People/Lee.md");
+    let original = "---\r\naliases: [Ren]\r\n---\r\n# Renée\r\n\r\nPrivate context.\r\n";
+    let second = "# Lee\n\n<!-- sakina-id: 7bd37c17-15b8-43e3-842d-f65893d89898 -->\n";
+    fs::write(&one, original).unwrap();
+    fs::write(&two, second).unwrap();
+    let g = Graph::open(root).unwrap();
+    let a = existing(&g.matching_person("Ren").unwrap().id);
+    let id = g.matching_person("Lee").unwrap().id.clone();
+    let b = existing(&id);
+    let c = change(false, vec![a.clone(), a.clone()]);
+    let plan = g.preview(&c).unwrap();
+    assert!(plan.summary.contains("Link existing") && plan.summary.contains("Renée"));
+    assert!(!plan.summary.contains("Private context") && !plan.summary.contains("path:"));
+    let g = g.apply(&c, &plan.digest).unwrap();
+    assert!(g.preview(&change(true, vec![a.clone()])).is_err());
+    let c = change(true, vec![a, b.clone(), b]);
+    let plan = g.preview(&c).unwrap();
+    assert!(!plan.summary.contains(&id));
+    let g = g.apply(&c, &plan.digest).unwrap();
+    let text = &g.lookup(PATH).unwrap().body;
+    assert_eq!(text.matches("[[Old name]]").count(), 1);
+    assert_eq!(text.matches("[[Lee]]").count(), 1);
+    assert!(!text.contains(&id) && !text.contains("path:"));
+    assert_eq!(fs::read_to_string(one).unwrap(), original);
+    assert_eq!(fs::read_to_string(two).unwrap(), second);
+    assert_eq!(g.mentions.len(), 3);
+    assert!(g.connections.is_empty() && g.suggestions.is_empty());
+}
+
+#[test]
+fn a_replaced_person_invalidates_a_reviewed_link() {
+    let folder = tempdir().unwrap();
+    let root = folder.path();
+    fs::create_dir(root.join("People")).unwrap();
+    fs::write(root.join("Me.md"), "# Jo").unwrap();
+    let path = root.join("People/Lee.md");
+    fs::write(&path, "# Lee").unwrap();
+    let g = Graph::open(root).unwrap();
+    let c = change(false, vec![existing(&g.matching_person("Lee").unwrap().id)]);
+    let plan = g.preview(&c).unwrap();
+    fs::write(path, "# Another Lee").unwrap();
+    assert!(g.apply(&c, &plan.digest).is_err());
+    assert!(!root.join(PATH).exists());
+}

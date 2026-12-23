@@ -38,12 +38,10 @@ impl Graph {
         let name = fold(name);
         if name == "me"
             || name.ends_with(".md")
-            || self.notes.iter().any(|n| {
-                Some(n.id.as_str()) != except
-                    && (fold(stem(&n.path)) == name
-                        || fold(&n.name) == name
-                        || n.aliases.iter().any(|a| fold(a) == name))
-            })
+            || self
+                .notes
+                .iter()
+                .any(|n| Some(n.id.as_str()) != except && claims_name(n, &name))
         {
             return Err("Choose a distinct title for this note.".into());
         }

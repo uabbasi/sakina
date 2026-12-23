@@ -28,6 +28,11 @@ impl Starter {
     /// for conflicts between choices and with notes already in the folder.
     pub fn validate(&self) -> Result<()> {
         match self {
+            Self::Existing { id } => {
+                if id.trim().is_empty() || id.chars().any(char::is_control) {
+                    return Err("Choose an existing person in this folder.".into());
+                }
+            }
             Self::Contact { name, .. } | Self::Frequent { name, .. } => {
                 let name = Graph::plain_name(line(name)?)?;
                 if fold(name).ends_with(".md") {
@@ -106,6 +111,38 @@ fn event_name(date: &str, when: &str, title: &str) -> String {
 }
 
 impl Graph {
+    /// Even a protected or ambiguous note reserves its name. Never treat a
+    /// failed lookup as permission to create a second person with that name.
+    pub fn name_taken(&self, name: &str) -> bool {
+        let key = fold(name);
+        key == "me" || self.notes.iter().any(|n| claims_name(n, &key))
+    }
+
+    /// A candidate for an explicit link, never an automatic identity match.
+    /// The query, display name and file stem must all point to just this note.
+    pub fn matching_person(&self, name: &str) -> Option<&Note> {
+        let key = fold(line(name).ok()?);
+        let note = self.notes.iter().find(|n| claims_name(n, &key))?;
+        if !note.person || note.owner || note.id.is_empty() {
+            return None;
+        }
+        self.current_source(&note.path)?;
+        for label in [name, note.name.as_str(), stem(&note.path)] {
+            let key = fold(line(label).ok()?);
+            if key == "me"
+                || Uuid::parse_str(&key).is_ok()
+                || self
+                    .notes
+                    .iter()
+                    .any(|n| n.path != note.path && claims_name(n, &key))
+            {
+                return None;
+            }
+        }
+        wiki(self, note).ok()?;
+        Some(note)
+    }
+
     pub(super) fn start(&self, date: &str, items: &[Starter], extend: bool) -> Result<Plan> {
         let through = NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .ok()
@@ -145,12 +182,54 @@ impl Graph {
         let mut calendar = vec![];
         let mut people = vec![];
         let mut intentions = vec![];
+        let mut summary = String::new();
+        let prior_day = if extend {
+            Some(
+                self.current_source(&day_path)
+                    .ok_or("Open the current day note first.")?,
+            )
+        } else {
+            None
+        };
         for item in items {
             item.validate()?;
-            if extend && !matches!(item, Starter::Contact { .. } | Starter::Frequent { .. }) {
+            if extend
+                && !matches!(
+                    item,
+                    Starter::Contact { .. } | Starter::Frequent { .. } | Starter::Existing { .. }
+                )
+            {
                 return Err("Choose people to add to the existing day.".into());
             }
             let (path, body) = match item {
+                Starter::Existing { id } => {
+                    // Never fall back to a name or path lookup after the selection.
+                    let person = self
+                        .notes
+                        .iter()
+                        .find(|n| n.id == *id)
+                        .and_then(|n| self.matching_person(&n.name))
+                        .filter(|n| n.id == *id)
+                        .ok_or("Choose an unambiguous person from your current graph.")?;
+                    if prior_day.is_some_and(|(day, _)| {
+                        self.mentions
+                            .iter()
+                            .any(|m| m.from == day.id && m.to == *id)
+                            || self
+                                .connections
+                                .iter()
+                                .any(|c| c.from == day.id && c.to == *id)
+                    }) || !targets.insert(person.path.clone())
+                    {
+                        continue;
+                    }
+                    people.push(format!("- {}", wiki(self, person)?));
+                    summary.push_str(&format!(
+                        "Link existing person {} · {}\nTheir note stays unchanged.\n\n",
+                        person.name, person.path
+                    ));
+                    continue;
+                }
                 Starter::Contact { name, .. } | Starter::Frequent { name, .. } => {
                     let name = name.trim();
                     if !names.insert(fold(name)) {
@@ -215,11 +294,10 @@ impl Graph {
             additions.insert(path, body);
         }
         let mut files = self.files.clone();
-        let mut summary = String::new();
-        if extend {
-            let (day, raw) = self
-                .current_source(&day_path)
-                .ok_or("Open the current day note first.")?;
+        if let Some((day, raw)) = prior_day {
+            if people.is_empty() {
+                return Err("These people are already linked to this day.".into());
+            }
             let owner = self.lookup(&owner_path)?;
             if day.date.as_deref() != Some(date)
                 || !self
@@ -257,12 +335,16 @@ impl Graph {
             }
             additions.insert(day_path.clone(), body);
         }
+        let creates_notes = !additions.is_empty();
         for (path, body) in additions {
             summary.push_str(&format!("Create {path}\n\n{body}\n\n"));
             files.insert(path.clone(), identify(&body, &uuid(), path == "Me.md"));
         }
-        summary
-            .push_str("Hidden lines at the end let Sakina recognize these notes after a rename.");
+        if creates_notes {
+            summary.push_str(
+                "Hidden lines at the end let Sakina recognize these notes after a rename.",
+            );
+        }
         let graph = Self::parse(files);
         // Adding even one filename can activate a previously dangling
         // relationship, or change what an existing short link means.
