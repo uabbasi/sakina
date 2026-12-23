@@ -10,6 +10,8 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. Name your assistant, try a fictional day or connect Apple Calendar. You can use a synced Google calendar or choose your own Google Desktop client in Advanced.
 
+Choose **Start with one thing** to save a thought for today. After connecting a calendar or previewing contacts, **Review my day and people** lets you save a [Personal Knowledge Graph](docs/personal-knowledge-graph/README.md) in plain Markdown. You can also start with just your thought. [Try the optional first-week study](docs/first-week.md).
+
 Answers start on your device. To [use an eligible ChatGPT plan](docs/onboarding.md#connect-chatgpt), choose **Continue with ChatGPT** during setup or in Settings. You decide which questions can go to OpenAI. [Set up connections](docs/onboarding.md) · [Chat with your assistant](docs/conversation.md) · [Choose where your assistant answers](docs/model-routing.md)
 
 ## Try the local web app and CLI

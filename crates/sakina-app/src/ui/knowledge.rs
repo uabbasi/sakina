@@ -12,6 +12,7 @@ use tempfile::TempDir;
 
 mod browse;
 mod contacts;
+pub(super) mod start;
 pub(super) use contacts::contact_entry;
 mod edit;
 #[cfg(test)]
@@ -81,6 +82,7 @@ struct Draft {
 
 #[derive(Default)]
 pub(crate) struct Session {
+    starter: start::Selection,
     folder: Option<Folder>,
     graph: Graph,
     all_notes: bool,
@@ -134,6 +136,7 @@ impl Session {
         Ok(())
     }
     pub(crate) fn cancel_edit(&mut self) {
+        self.starter = Default::default();
         self.draft = None;
         self.input = TextEdit::default();
         self.pane = match self.pane {
@@ -198,7 +201,8 @@ fn open(s: &mut State, path: PathBuf) -> Outcome {
     if s.demo
         || s.scripted
         || s.blocked
-        || s.page != Page::Knowledge
+        || !(s.page == Page::Knowledge || onboarding::building(s))
+        || !s.enabled(Page::Knowledge)
         || s.knowledge.folder.is_some()
     {
         return Err("Open Knowledge graph outside the example to choose a folder.".into());
@@ -218,7 +222,9 @@ fn open(s: &mut State, path: PathBuf) -> Outcome {
     let graph = Graph::open(&folder.path)?;
     folder.verify()?;
     let reviewing = s.knowledge.pane == Pane::Contacts;
+    let starter = std::mem::take(&mut s.knowledge.starter);
     s.knowledge.attach(folder, graph);
+    s.knowledge.starter = starter;
     if reviewing {
         s.knowledge.show(Pane::Contacts);
     }

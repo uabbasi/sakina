@@ -1,3 +1,4 @@
+mod study;
 #[cfg(test)]
 mod tests;
 mod transfer;
@@ -33,6 +34,7 @@ pub fn start() {
             let current = chrono::Utc::now().timestamp_millis();
             tx.wake_at_unix((current / 60000 + 1) * 60000);
             let changed = atlas
+                | ui::pilot::poll(s, tx)
                 | ui::backup::poll(s, tx)
                 | ui::sources::poll(s, tx)
                 | ui::assistant::poll(s, clock, tx);
@@ -68,6 +70,7 @@ pub fn start() {
         }
         if focused {
             s.tick();
+            ui::moment::refocus(s);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if s.page == Page::Knowledge {
                 ui::knowledge::refresh(s);

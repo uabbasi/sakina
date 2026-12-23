@@ -29,6 +29,9 @@ impl Session {
     }
     fn apply(&mut self) -> Outcome {
         let draft = self.draft.take().ok_or("Review your changes again.")?;
+        if matches!(draft.change, Change::Start { .. }) {
+            return Err("Review this day in setup.".into());
+        }
         self.folder.as_ref().ok_or(GONE)?.verify()?;
         // Use the exact reviewed digest even when another editor changed a
         // source in the background. A stale proposal must never be retried.
@@ -56,6 +59,7 @@ impl Session {
                     .find(|n| Some(&n.path) == selected_path.as_ref())
                     .map(|n| n.id.clone());
             }
+            Change::Start { .. } => unreachable!("only setup can start a day"),
             Change::Init { .. } => {
                 self.selected = self
                     .graph

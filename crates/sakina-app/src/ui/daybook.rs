@@ -65,6 +65,7 @@ fn save_entry(s: &mut State) -> Outcome {
     s.activities.clear();
     s.mood.clear();
     s.body = TextEdit::default();
+    s.measure(crate::study::Event::FirstUse);
     s.notice = "Check-in saved.".into();
     Ok(())
 }

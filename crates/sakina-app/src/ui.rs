@@ -25,11 +25,13 @@ pub(crate) mod google;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod knowledge;
 pub(crate) mod modules;
+pub(crate) mod moment;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod phone;
+pub(crate) mod pilot;
 mod plugins;
 pub(crate) mod sources;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
@@ -457,7 +459,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                             } else {
                                 Err("Refresh to check availability.".into())
                             }
-                        })
+                        })?;
+                        s.measure(crate::study::Event::FirstUse);
+                        Ok(())
                     }))
                     .child(t.button("dismiss", "Dismiss", |s| {
                         let task = s.plan.step.clone().ok_or("Suggestion expired")?.task;
@@ -598,11 +602,19 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             .child(col().grow(1.).w(0.).gap(16.).child(plan).child(list))
             .child(col().grow(1.).w(0.).child(agenda))
     };
-    col()
+    let day = col()
         .w_full()
         .gap(18.)
         .child(hero)
-        .child(layout.w_full())
+        .child(moment::today(s, t));
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let day = if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged()
+    {
+        day.child(t.button("today-graph", "Review today in my graph", onboarding::build))
+    } else {
+        day
+    };
+    day.child(layout.w_full())
         .child(modules::today(s, t))
         .child(sources::today(s, t))
 }
@@ -778,6 +790,7 @@ fn settings(s: &State, t: Theme) -> El {
         if s.enabled(Page::Ask) || s.data.chatgpt.is_some() {
             c = c.child(chatgpt::settings(s, t));
         }
+        c = c.child(pilot::settings(s, t));
         let folder = notes_folder(s, t);
         c = c
             .child(upgrade::upgrade(s, t))

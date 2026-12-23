@@ -263,3 +263,49 @@ fn smart_is_opt_in_and_never_sends_while_typing() {
         assert_eq!(reopened.data.ai.route, Route::Smart);
     }
 }
+
+#[test]
+fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
+    for skip in [true, false] {
+        let app = tempdir().unwrap();
+        let mut rt = start(app.path(), 1120.);
+        let store = rt.state.storage.as_ref();
+        crate::study::Session::load(store)
+            .start(store, chrono::Utc::now().timestamp_millis())
+            .unwrap();
+        rt = start(app.path(), 1120.);
+        let report = || {
+            let s = State::open(app.path()).unwrap();
+            let json = crate::study::Session::load(s.storage.as_ref())
+                .report()
+                .unwrap();
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()
+        };
+        if !skip {
+            tap(&mut rt, "welcome-next");
+            rt = start(app.path(), 1120.);
+            assert_eq!(report()["last"], "connect");
+        }
+        tap(&mut rt, "welcome-skip");
+        let stats = report();
+        assert_eq!(stats["steps"]["skip"].is_object(), skip);
+        assert_eq!(stats["steps"]["setup_complete"].is_object(), !skip);
+        assert_eq!(start(app.path(), 1120.).state.page, Page::Today);
+    }
+}
+
+#[test]
+fn a_draft_stays_in_setup_until_saved_or_explicitly_discarded() {
+    let app = tempdir().unwrap();
+    let mut rt = start(app.path(), 393.);
+    tap(&mut rt, "welcome-moment");
+    tap(&mut rt, "moment-input");
+    rt.key(KeyEvent::from(Key::Text("Keep me".into())));
+    rt.frame(0.02);
+    for key in ["welcome-skip", "welcome-back", "moment-continue"] {
+        assert!(rt.find(key).is_none());
+    }
+    tap(&mut rt, "moment-cancel");
+    assert!(rt.find("moment-continue").is_some());
+    assert!(rt.state.fresh_notes().unwrap().is_empty());
+}
