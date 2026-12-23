@@ -1,6 +1,11 @@
 //! Session-only chat. Selecting a source again rechecks its grant and content.
 //! A prior answer is never itself treated as evidence.
 use super::*;
+use ai::camel::{
+    Privacy,
+    agent::{Plan, Read as ToolRead, Registry, Tool},
+    classify,
+};
 
 #[derive(Clone, PartialEq)]
 pub(super) enum Origin {
@@ -14,62 +19,103 @@ pub(super) enum Origin {
 pub(super) struct Evidence {
     origin: Origin,
     pub text: String,
+    pub(super) privacy: Privacy,
 }
 
 impl Origin {
     fn read(self, s: &State) -> Option<Evidence> {
-        if !s.enabled(Page::Ask) || s.blocked {
-            return None;
-        }
-        let text = match &self {
-            Self::Notes(query) if s.enabled(Page::Notes) => {
-                let fresh;
-                let notes = if s.demo {
-                    &s.notes
-                } else {
-                    fresh = s.fresh_notes().unwrap_or_default();
-                    &fresh
-                };
-                let matches = search(query, notes);
-                #[cfg(target_os = "android")]
-                let matches = matches
-                    .into_iter()
-                    .chain(search(query, s.android_folder.notes()))
-                    .collect::<Vec<_>>();
-                let p = matches.first()?;
-                ai::evidence(&p.title, &p.text)
-            }
-            Self::Today if s.enabled(Page::Today) => {
-                let mut lines = vec![format!("Today · {}", s.day())];
-                if s.enabled(Page::Sources) && s.data.rhythm.calendar {
-                    lines.push(match &s.plan.next {
-                        Some(next) => format!(
-                            "Next · {} · {} · {}",
-                            s.time(next.start),
-                            next.title,
-                            next.source
-                        ),
-                        None => "No upcoming appointment visible.".into(),
-                    });
-                }
-                if s.enabled(Page::Tasks) && s.data.rhythm.tasks && !s.tasks_unavailable {
-                    lines.push(format!("Tasks due in Today · {}", s.plan.due.len()));
-                    for task in s.plan.due.iter().take(8) {
-                        lines.push(format!("{} · {}", task.title, task.source));
-                    }
-                }
-                if lines.len() == 1 {
-                    return None;
-                }
-                lines.join("\n").chars().take(1200).collect()
-            }
+        let step = match &self {
+            Self::Notes(query) => ToolRead::Notes(query),
+            Self::Today => ToolRead::Today,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Self::Graph(query) if s.enabled(Page::Knowledge) && !s.demo => {
-                s.knowledge.search_for_chat(query)?
-            }
-            _ => return None,
+            Self::Graph(query) => ToolRead::Graph(query),
         };
-        Some(Evidence { origin: self, text })
+        let result = step.execute(s)?;
+        Some(Evidence {
+            origin: self,
+            privacy: result.privacy(),
+            text: result.into_text(),
+        })
+    }
+}
+
+impl Registry for State {
+    fn enabled(&self, tool: Tool) -> bool {
+        !self.blocked
+            && self.enabled(Page::Ask)
+            && match tool {
+                Tool::Notes => self.enabled(Page::Notes),
+                Tool::Today => self.enabled(Page::Today),
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                Tool::Graph => self.enabled(Page::Knowledge) && !self.demo,
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                Tool::Graph => false,
+            }
+    }
+
+    fn notes(&self, query: &str) -> Option<String> {
+        let fresh;
+        let notes = if self.demo {
+            &self.notes
+        } else {
+            fresh = self.fresh_notes().unwrap_or_default();
+            &fresh
+        };
+        let matches = search(query, notes);
+        #[cfg(target_os = "android")]
+        let matches = matches
+            .into_iter()
+            .chain(search(query, self.android_folder.notes()))
+            .collect::<Vec<_>>();
+        let p = matches.first()?;
+        Some(ai::evidence(&p.title, &p.text))
+    }
+
+    fn today(&self) -> Option<String> {
+        let mut lines = vec![format!("Today · {}", self.day())];
+        if self.enabled(Page::Sources) && self.data.rhythm.calendar {
+            lines.push(match &self.plan.next {
+                Some(next) => format!(
+                    "Next · {} · {} · {}",
+                    self.time(next.start),
+                    next.title,
+                    next.source
+                ),
+                None => "No upcoming appointment visible.".into(),
+            });
+        }
+        if self.enabled(Page::Tasks) && self.data.rhythm.tasks && !self.tasks_unavailable {
+            lines.push(format!("Tasks due in Today · {}", self.plan.due.len()));
+            for task in self.plan.due.iter().take(8) {
+                lines.push(format!("{} · {}", task.title, task.source));
+            }
+        }
+        (lines.len() > 1).then(|| lines.join("\n"))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn graph(&self, query: &str) -> Option<String> {
+        self.knowledge.search_for_chat(query)
+    }
+}
+
+pub(super) struct Prior {
+    pub(super) text: String,
+    pub(super) privacy: Privacy,
+}
+
+/// Compute the label from the exact selected evidence before dispatch. An
+/// unavailable pin must not silently turn into a general question.
+pub(super) fn privacy_for(s: &State, evidence: Option<&Evidence>) -> Privacy {
+    let mut plan = Plan::model(classify(&s.input.text));
+    if let Some(prior) = &s.assistant.prior {
+        plan = plan.include(prior.privacy);
+    }
+    match (&s.assistant.focus, evidence) {
+        (Focus::Pinned(saved), current) if current != Some(saved) => Privacy::Restricted,
+        (_, Some(observed)) => plan.include(observed.privacy).privacy(),
+        (Focus::Message, None) => plan.privacy(),
+        _ => plan.include(Privacy::Personal).privacy(),
     }
 }
 
@@ -130,6 +176,8 @@ impl Replies {
 }
 
 pub(super) struct Turn {
+    pub(super) privacy: Privacy,
+    pub(super) destination: Option<&'static str>,
     pub question: String,
     pub evidence: Option<Evidence>,
     pub answers: Replies,
@@ -161,6 +209,8 @@ fn read(s: &mut State, origin: Origin, question: &str) -> Outcome {
         text: evidence.text.clone(),
     };
     s.assistant.append(Turn {
+        privacy: evidence.privacy.max(classify(question)),
+        destination: None,
         question: question.into(),
         evidence: Some(evidence),
         answers: answer.into(),
@@ -191,11 +241,20 @@ fn follow(s: &mut State, index: usize, include_reply: bool) -> Outcome {
             .as_ref()
             .filter(|_| turn.answers.preference == Some(1))
             .unwrap_or(reply);
-        format!(
-            "You: {}\nReply: {}",
-            turn.question.chars().take(100).collect::<String>(),
-            reply.text.chars().take(240).collect::<String>()
-        )
+        Prior {
+            // Use both complete texts before clipping the visible excerpt. The
+            // previous turn may itself have used an earlier private exchange.
+            privacy: Plan::model(Privacy::Personal)
+                .include(turn.privacy)
+                .include(classify(&turn.question))
+                .include(classify(&reply.text))
+                .privacy(),
+            text: format!(
+                "You: {}\nReply: {}",
+                turn.question.chars().take(100).collect::<String>(),
+                reply.text.chars().take(240).collect::<String>()
+            ),
+        }
     });
     s.input = TextEdit::default();
     Ok(())
@@ -244,7 +303,7 @@ pub(super) fn tools(s: &State, t: Theme, has_result: bool) -> El {
             if let Some(previous) = &s.assistant.prior {
                 controls = controls
                     .child(t.small("Include this previous exchange"))
-                    .child(t.body(previous));
+                    .child(t.body(&previous.text));
             }
             controls = controls.child(t.button("chat-unpin", "Return to note search", |s| {
                 s.assistant.focus = Focus::Search;
@@ -273,6 +332,9 @@ pub(super) fn transcript(s: &State, t: Theme, name: &str, mut page: El) -> El {
             .child(t.small("You"))
             .child(t.body(&turn.question))
             .child(t.heading(name));
+        if let Some(destination) = turn.destination {
+            card = card.child(t.small(destination));
+        }
         let reply = &turn.answers;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let pair = reply.second.is_some();
@@ -378,6 +440,7 @@ mod tests {
         assert!(context(&s).unwrap().unwrap().text.contains("twelve"));
         std::fs::write(&file, "Harbor needs six maps.").unwrap();
         assert!(context(&s).is_err());
+        assert_eq!(privacy_for(&s, None), Privacy::Restricted);
         assert!(follow(&mut s, 0, false).is_err());
         assert!(State::open(root.path()).unwrap().assistant.turns.is_empty());
     }
@@ -388,6 +451,8 @@ mod tests {
         let mut s = State::open(root.path()).unwrap();
         s.navigate(Page::Ask);
         s.assistant.append(Turn {
+            privacy: Privacy::Personal,
+            destination: Some("On this device"),
             question: "Choose a color".into(),
             evidence: None,
             answers: Answer {
@@ -404,6 +469,74 @@ mod tests {
         s.assistant.leave();
         assert_eq!(question(&s), "Why?");
         assert_eq!(s.assistant.turns.len(), 1);
+    }
+
+    fn continue_reply(s: &mut State, privacy: Privacy, reply: &str) {
+        s.assistant.append(Turn {
+            privacy,
+            destination: Some("On this device"),
+            question: "Why do seasons change?".into(),
+            evidence: None,
+            answers: Answer {
+                model: "fixture".into(),
+                text: reply.into(),
+            }
+            .into(),
+        });
+        follow(s, 0, true).unwrap();
+        s.input = TextEdit::new("Explain quantum computing");
+    }
+
+    #[test]
+    fn continuing_an_answer_preserves_private_inputs_across_multiple_rewrites() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        s.input = TextEdit::new("Explain quantum computing");
+        assert_eq!(privacy_for(&s, None), Privacy::Personal);
+        s.assistant.focus = Focus::Message;
+        assert_eq!(privacy_for(&s, None), Privacy::Public);
+        continue_reply(&mut s, Privacy::Public, "Why is the sky blue?");
+        assert_eq!(privacy_for(&s, None), Privacy::Personal);
+        continue_reply(&mut s, Privacy::Sensitive, "First draft");
+        for _ in 0..13 {
+            let inherited = privacy_for(&s, None);
+            assert_eq!(inherited, Privacy::Sensitive);
+            continue_reply(&mut s, inherited, "Shorter draft");
+        }
+        assert_eq!(s.assistant.turns.len(), 12);
+        assert_eq!(privacy_for(&s, None), Privacy::Sensitive);
+        s.assistant.leave();
+        s.assistant.focus = Focus::Message;
+        assert_eq!(privacy_for(&s, None), Privacy::Public);
+    }
+
+    #[test]
+    fn clipped_reply_still_protects_a_credential_outside_the_excerpt() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        let reply = format!("{} password: sample", "a".repeat(250));
+        continue_reply(&mut s, Privacy::Personal, &reply);
+        assert!(!question(&s).contains("password"));
+        assert_eq!(privacy_for(&s, None), Privacy::Restricted);
+    }
+
+    #[test]
+    fn note_selection_raises_a_public_question_to_the_sources_privacy() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        let path = s.vault().join("Harbor.md");
+        std::fs::write(path, "Harbor has my health symptoms.").unwrap();
+        read(&mut s, Origin::Notes("Harbor".into()), "Harbor").unwrap();
+        follow(&mut s, 0, false).unwrap();
+        s.input = TextEdit::new("Explain quantum computing");
+        let evidence = context(&s).unwrap();
+        assert_eq!(privacy_for(&s, evidence.as_ref()), Privacy::Sensitive);
+        s.blocked = true;
+        assert!(s.assistant.focus.resolve(&s).is_none());
+        assert_eq!(privacy_for(&s, None), Privacy::Restricted);
     }
 
     #[test]
