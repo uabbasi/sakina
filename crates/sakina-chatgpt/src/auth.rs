@@ -20,6 +20,9 @@ const REVOKE: &str = "https://auth.openai.com/api/accounts/oauth/revoke";
 const KEYS: &str = "https://auth.openai.com/.well-known/jwks.json";
 const PLAN: &str = "chatgpt.tokens.use.direct";
 const DYNAMIC: &str = "dynamic_agent_client";
+// macOS uses NSWorkspace. External launchers such as xdg-open can expose
+// browser URLs in process arguments, so use OpenAI's account selector there.
+const USE_ACCOUNT_HINTS: bool = cfg!(target_os = "macos");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -318,7 +321,7 @@ trait Service {
                 email: identity.email,
                 access_token: tokens.access_token,
                 refresh_token: tokens.refresh_token,
-                id_token: tokens.id_token,
+                id_token: tokens.id_token.filter(|_| USE_ACCOUNT_HINTS),
                 nonce: Some(nonce.clone()),
                 expires,
                 scopes,
@@ -389,7 +392,10 @@ trait Service {
             email,
             access_token: tokens.access_token,
             refresh_token: Some(replacement),
-            id_token: tokens.id_token.or_else(|| old.id_token.clone()),
+            id_token: tokens
+                .id_token
+                .or_else(|| old.id_token.clone())
+                .filter(|_| USE_ACCOUNT_HINTS),
             nonce: old.nonce.clone(),
             expires,
             scopes,

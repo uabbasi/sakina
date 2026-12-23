@@ -55,11 +55,13 @@ impl Attempt {
             ("code_challenge", challenge.as_str()),
         ]);
         if let Some(old) = previous {
-            if let Some(token) = old.id_token.as_deref() {
-                url.query_pairs_mut().append_pair("id_token_hint", token);
-            }
-            if let Some(email) = old.email.as_deref() {
-                url.query_pairs_mut().append_pair("login_hint", email);
+            if super::USE_ACCOUNT_HINTS {
+                if let Some(token) = old.id_token.as_deref() {
+                    url.query_pairs_mut().append_pair("id_token_hint", token);
+                }
+                if let Some(email) = old.email.as_deref() {
+                    url.query_pairs_mut().append_pair("login_hint", email);
+                }
             }
             if old.is_signed_in() && !old.can_use_plan() {
                 url.query_pairs_mut().append_pair("prompt", "consent");

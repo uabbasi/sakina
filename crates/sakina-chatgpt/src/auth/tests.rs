@@ -289,6 +289,7 @@ fn spent_code_reuses_persisted_registration_with_fresh_browser_state() {
     assert_eq!(states.len(), 2);
     assert_ne!(states[0], states[1]);
     assert_eq!(reg.subject, "account");
+    assert_eq!(reg.id_token.is_some(), cfg!(target_os = "macos"));
     assert!(reg.can_use_plan());
     assert!(reg.expires > now().unwrap());
     assert_eq!(mock.exchange_count.get(), 2);
@@ -320,8 +321,13 @@ fn only_signed_identity_and_granted_scopes_control_reconnect() {
             |_| unreachable!(),
             |url| {
                 let q = parameters(url);
-                assert_eq!(q["id_token_hint"], "retained-hint");
-                assert_eq!(q["login_hint"], "fixture+tag@example.test");
+                if cfg!(target_os = "macos") {
+                    assert_eq!(q["id_token_hint"], "retained-hint");
+                    assert_eq!(q["login_hint"], "fixture+tag@example.test");
+                } else {
+                    assert!(!q.contains_key("id_token_hint"));
+                    assert!(!q.contains_key("login_hint"));
+                }
                 assert!(!q.contains_key("prompt"));
                 redirect(&q, "code=identity&scope=chatgpt.tokens.use.direct");
                 mock.query.replace(q);
