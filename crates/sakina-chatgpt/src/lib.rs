@@ -44,15 +44,49 @@ pub struct Accounts {
     observed: Arc<AtomicU64>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Entry {
-    registration: Registration,
+    registration: Account,
     welcomed: bool,
 }
 
+// The private variant has the original Keychain representation. Only the
+// separate allowlist in saved::desktop may serialize unprotected metadata.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Account {
+    Private(Registration),
+    #[cfg(not(target_os = "macos"))]
+    #[serde(skip)]
+    Remembered {
+        id: String,
+        client_id: String,
+    },
+}
+
 impl Entry {
+    fn credentials(&self) -> Option<&Registration> {
+        match &self.registration {
+            Account::Private(reg) => Some(reg),
+            #[cfg(not(target_os = "macos"))]
+            Account::Remembered { .. } => None,
+        }
+    }
+    fn client_id(&self) -> &str {
+        match &self.registration {
+            Account::Private(reg) => &reg.client_id,
+            #[cfg(not(target_os = "macos"))]
+            Account::Remembered { client_id, .. } => client_id,
+        }
+    }
     fn id(&self) -> String {
-        let reg = &self.registration;
+        match &self.registration {
+            Account::Private(reg) => Self::profile_id(reg),
+            #[cfg(not(target_os = "macos"))]
+            Account::Remembered { id, .. } => id.clone(),
+        }
+    }
+    fn profile_id(reg: &Registration) -> String {
         let mut digest = Sha256::new();
         for value in [
             "sakina-chatgpt-v1",
@@ -67,10 +101,9 @@ impl Entry {
     }
     fn profile(&self) -> Profile {
         let id = self.id();
-        let reg = &self.registration;
+        let reg = self.credentials();
         let email = reg
-            .email
-            .as_deref()
+            .and_then(|r| r.email.as_deref())
             .filter(|email| {
                 email.len() <= 128
                     && email.contains('@')
@@ -80,13 +113,13 @@ impl Entry {
         Profile {
             label: format!("{email} · {}", &id[..8]),
             id,
-            signed_in: reg.is_signed_in(),
-            can_use_plan: reg.can_use_plan(),
+            signed_in: reg.is_some_and(Registration::is_signed_in),
+            can_use_plan: reg.is_some_and(Registration::can_use_plan),
         }
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Book {
     accounts: Vec<Entry>,
     selected: Option<String>,
@@ -95,15 +128,13 @@ struct Book {
 }
 
 impl Book {
-    fn selected(&self) -> Option<&Registration> {
+    fn selected(&self) -> Option<&Entry> {
         let selected = self.selected.as_ref()?;
-        self.accounts
-            .iter()
-            .find(|a| a.id() == *selected)
-            .map(|a| &a.registration)
+        self.accounts.iter().find(|a| a.id() == *selected)
     }
     fn plan(&self, id: &str, revision: u64) -> Result<&Registration> {
         self.selected()
+            .and_then(Entry::credentials)
             .filter(|r| {
                 self.revision == revision
                     && self.selected.as_deref() == Some(id)
@@ -116,18 +147,19 @@ impl Book {
         Ok(())
     }
     fn replace(&mut self, registration: Registration, new: bool) -> Result<bool> {
+        let permitted = registration.can_use_plan();
         let entry = if new {
             if self.pending.as_ref() != Some(&registration.client_id)
                 || self
                     .accounts
                     .iter()
-                    .any(|a| a.registration.client_id == registration.client_id)
+                    .any(|a| a.client_id() == registration.client_id)
             {
                 return Err(Error::WrongAccount);
             }
             self.pending = None;
             self.accounts.push(Entry {
-                registration,
+                registration: Account::Private(registration),
                 welcomed: false,
             });
             self.accounts.last_mut().ok_or(Error::Storage)?
@@ -137,15 +169,17 @@ impl Book {
                 .iter_mut()
                 .find(|a| self.selected.as_ref() == Some(&a.id()))
                 .ok_or(Error::Reconnect)?;
-            if entry.registration.subject != registration.subject
-                || entry.registration.client_id != registration.client_id
+            // The verified subject, host and issued client must still match
+            // after a restart, even though the raw subject was never saved.
+            if entry.id() != Entry::profile_id(&registration)
+                || entry.client_id() != registration.client_id
             {
                 return Err(Error::WrongAccount);
             }
-            entry.registration = registration;
+            entry.registration = Account::Private(registration);
             entry
         };
-        let welcome = entry.registration.can_use_plan() && !entry.welcomed;
+        let welcome = permitted && !entry.welcomed;
         entry.welcomed |= welcome;
         self.selected = Some(entry.id());
         Ok(welcome)
@@ -228,18 +262,20 @@ impl Accounts {
         ) -> Result<Registration>,
     ) -> Result<bool> {
         let book = self.vault.transaction(|book, _| Ok(book))?;
-        let prev = if new { None } else { book.selected() };
-        let pending = if prev.is_none() {
-            book.pending.as_deref()
-        } else {
-            None
+        let selected = if new { None } else { book.selected() };
+        let prev = selected.and_then(Entry::credentials);
+        let pending = match selected {
+            Some(entry) if prev.is_none() => Some(entry.client_id()),
+            Some(_) => None,
+            None => book.pending.as_deref(),
         };
         let revision = book.revision;
+        let original_selection = &book.selected;
         if self.revision() != revision {
             return Err(Error::Reconnect);
         }
         let reg = authorize(prev, pending, &mut |issued| {
-            if prev.is_some() || pending == Some(issued) {
+            if selected.is_some() || pending == Some(issued) {
                 return Ok(());
             }
             // Saving the issued ID lets an interrupted sign-in resume. It
@@ -252,11 +288,7 @@ impl Accounts {
                 if book.revision != revision || book.pending.as_deref() != pending {
                     return Err(Error::Reconnect);
                 }
-                if book
-                    .accounts
-                    .iter()
-                    .any(|a| a.registration.client_id == issued)
-                {
+                if book.accounts.iter().any(|a| a.client_id() == issued) {
                     return Err(Error::WrongAccount);
                 }
                 book.pending = Some(issued.into());
@@ -267,10 +299,10 @@ impl Accounts {
             if !active() {
                 return Err(Error::Cancelled);
             }
-            if revision != book.revision {
+            if revision != book.revision || original_selection != &book.selected {
                 return Err(Error::Reconnect);
             }
-            book.replace(reg, prev.is_none())
+            book.replace(reg, selected.is_none())
         })
     }
 
@@ -281,6 +313,7 @@ impl Accounts {
         self.update(|book| {
             let account = book
                 .selected()
+                .and_then(Entry::credentials)
                 .filter(|account| account.is_signed_in())
                 .ok_or(Error::Reconnect)?;
             let remote = revoke(account).is_ok();

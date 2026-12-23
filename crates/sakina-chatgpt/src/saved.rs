@@ -1,5 +1,6 @@
 //! The host file contains only a random identifier. Mac credentials live in
-//! one Keychain item per host and workspace. Other desktops keep them in RAM.
+//! one Keychain item per host and workspace. Other desktops persist only
+//! public registration IDs, selection and onboarding state, never credentials.
 use super::{Book, Error, Result};
 use sakina_storage::Folder;
 use std::{collections::HashSet, path::Path, sync::Arc};
@@ -35,11 +36,19 @@ impl Book {
     fn check(&self, host: &str) -> Result<()> {
         let mut clients = HashSet::new();
         if let Some(pending) = &self.pending {
-            clients.insert(pending);
+            clients.insert(pending.as_str());
         }
+        let mut profiles = HashSet::new();
         for item in &self.accounts {
-            let reg = &item.registration;
-            if reg.host_id != host || reg.subject.is_empty() || !clients.insert(&reg.client_id) {
+            let id = item.id();
+            if id.len() != 64
+                || !id.bytes().all(|b| b.is_ascii_hexdigit())
+                || !profiles.insert(id)
+                || !clients.insert(item.client_id())
+                || item
+                    .credentials()
+                    .is_some_and(|reg| reg.host_id != host || reg.subject.is_empty())
+            {
                 return Err(Error::Storage);
             }
         }
@@ -48,7 +57,8 @@ impl Book {
                 || c.len() > 512
                 || *c == "dynamic_agent_client"
                 || !c.bytes().all(|b| b.is_ascii_graphic())
-        }) || self.selected.is_some() && self.selected().is_none()
+        }) || self.selected.is_none() != self.accounts.is_empty()
+            || self.selected.is_some() && self.selected().is_none()
         {
             return Err(Error::Storage);
         }
@@ -62,8 +72,10 @@ pub(super) struct Vault {
 }
 
 enum Backend {
-    #[cfg(any(not(target_os = "macos"), test))]
-    Session(std::sync::Mutex<Option<Vec<u8>>>),
+    #[cfg(test)]
+    Test(std::sync::Mutex<Option<Vec<u8>>>),
+    #[cfg(not(target_os = "macos"))]
+    Session(desktop::Session),
     #[cfg(target_os = "macos")]
     Keychain(mac::Keychain),
 }
@@ -85,7 +97,7 @@ impl Vault {
                 sync::{LazyLock, Mutex, Weak},
             };
             // Windows on one workspace share the same session. No global
-            // reference keeps any profile alive after the last window closes.
+            // reference keeps credentials alive after the last window closes.
             static OPEN: LazyLock<Mutex<HashMap<PathBuf, Weak<Vault>>>> =
                 LazyLock::new(Default::default);
             let mut open = OPEN.lock().map_err(|_| Error::Storage)?;
@@ -97,7 +109,7 @@ impl Vault {
             }
             let vault = Arc::new(Self {
                 host,
-                backend: Backend::Session(Mutex::default()),
+                backend: Backend::Session(desktop::Session::open(&path)?),
             });
             open.insert(path, Arc::downgrade(&vault));
             Ok(vault)
@@ -108,7 +120,7 @@ impl Vault {
     pub(super) fn test_session() -> Arc<Self> {
         Arc::new(Self {
             host: Uuid::new_v4().urn().to_string(),
-            backend: Backend::Session(Default::default()),
+            backend: Backend::Test(Default::default()),
         })
     }
 
@@ -118,30 +130,14 @@ impl Vault {
         &self,
         work: impl FnOnce(Book, &mut dyn FnMut(&Book) -> Result<()>) -> Result<T>,
     ) -> Result<T> {
-        let run = |raw: Option<&[u8]>, write: &mut dyn FnMut(&[u8]) -> Result<()>| {
-            let book = match raw {
-                None => Book::default(),
-                Some(bytes) if bytes.len() <= MAX => {
-                    serde_json::from_slice(bytes).map_err(|_| Error::Storage)?
-                }
-                _ => return Err(Error::Storage),
-            };
-            book.check(&self.host)?;
-            work(book, &mut |updated| {
-                updated.check(&self.host)?;
-                let bytes = serde_json::to_vec(updated).map_err(|_| Error::Storage)?;
-                if bytes.len() > MAX {
-                    return Err(Error::Storage);
-                }
-                write(&bytes)
-            })
-        };
         match &self.backend {
-            #[cfg(any(not(target_os = "macos"), test))]
-            Backend::Session(memory) => {
+            #[cfg(not(target_os = "macos"))]
+            Backend::Session(session) => session.transaction(&self.host, work),
+            #[cfg(test)]
+            Backend::Test(memory) => {
                 let mut lock = memory.lock().map_err(|_| Error::Storage)?;
                 let raw = lock.clone();
-                run(raw.as_deref(), &mut |bytes| {
+                self.protected(work, raw.as_deref(), |bytes| {
                     *lock = Some(bytes.to_owned());
                     Ok(())
                 })
@@ -150,8 +146,173 @@ impl Vault {
             Backend::Keychain(storage) => {
                 let _lock = storage.lock()?;
                 let raw = storage.read()?;
-                run(raw.as_deref(), &mut |bytes| storage.write(bytes))
+                self.protected(work, raw.as_deref(), |bytes| storage.write(bytes))
             }
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn protected<T>(
+        &self,
+        work: impl FnOnce(Book, &mut dyn FnMut(&Book) -> Result<()>) -> Result<T>,
+        raw: Option<&[u8]>,
+        mut write: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<T> {
+        let book = match raw {
+            None => Book::default(),
+            Some(bytes) if bytes.len() <= MAX => {
+                serde_json::from_slice(bytes).map_err(|_| Error::Storage)?
+            }
+            _ => return Err(Error::Storage),
+        };
+        book.check(&self.host)?;
+        work(book, &mut |updated| {
+            updated.check(&self.host)?;
+            let bytes = serde_json::to_vec(updated).map_err(|_| Error::Storage)?;
+            if bytes.len() > MAX {
+                return Err(Error::Storage);
+            }
+            write(&bytes)
+        })
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod desktop {
+    use super::*;
+    use crate::{Account, Entry};
+    use serde::{Deserialize, Serialize};
+    use std::sync::Mutex;
+
+    const FILE: &str = "chatgpt-profiles.json";
+
+    // Keep the disk schema independent of the credentials held in Book.
+    #[derive(Serialize, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    struct Profile {
+        id: String,
+        client_id: String,
+        welcomed: bool,
+    }
+    #[derive(Serialize, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    struct Index {
+        host_id: String,
+        profiles: Vec<Profile>,
+        selected: Option<String>,
+        revision: u64,
+        pending: Option<String>,
+    }
+
+    impl Index {
+        fn from_book(host: &str, book: &Book) -> Self {
+            Self {
+                host_id: host.to_owned(),
+                profiles: book
+                    .accounts
+                    .iter()
+                    .map(|entry| Profile {
+                        id: entry.id(),
+                        client_id: entry.client_id().to_owned(),
+                        welcomed: entry.welcomed,
+                    })
+                    .collect(),
+                selected: book.selected.clone(),
+                revision: book.revision,
+                pending: book.pending.clone(),
+            }
+        }
+
+        fn signed_out(self) -> Book {
+            Book {
+                accounts: self
+                    .profiles
+                    .into_iter()
+                    .map(|p| Entry {
+                        registration: Account::Remembered {
+                            id: p.id,
+                            client_id: p.client_id,
+                        },
+                        welcomed: p.welcomed,
+                    })
+                    .collect(),
+                selected: self.selected,
+                revision: self.revision,
+                pending: self.pending,
+            }
+        }
+    }
+
+    pub(super) struct Session {
+        folder: Folder,
+        memory: Mutex<Book>,
+    }
+
+    impl Session {
+        pub fn open(root: &Path) -> Result<Self> {
+            Ok(Self {
+                folder: Folder::open(root).map_err(|_| Error::Storage)?,
+                memory: Mutex::default(),
+            })
+        }
+
+        pub fn transaction<T>(
+            &self,
+            host: &str,
+            work: impl FnOnce(Book, &mut dyn FnMut(&Book) -> Result<()>) -> Result<T>,
+        ) -> Result<T> {
+            let mut live = self.memory.lock().map_err(|_| Error::Storage)?;
+            let raw_host = self
+                .folder
+                .read(HOST)
+                .map_err(|_| Error::Storage)?
+                .ok_or(Error::Storage)?;
+            if serde_json::from_slice::<String>(&raw_host).map_err(|_| Error::Storage)? != host {
+                return Err(Error::Storage);
+            }
+            let original = self.folder.read(FILE).map_err(|_| Error::Storage)?;
+            if let Some(bytes) = &original {
+                if bytes.len() > MAX {
+                    return Err(Error::Storage);
+                }
+                let saved: Index = serde_json::from_slice(bytes).map_err(|_| Error::Storage)?;
+                if saved.host_id != host {
+                    return Err(Error::Storage);
+                }
+                // Another process may have changed the selected account or
+                // revoked access. Only pending sign-ins leave grants intact.
+                let mut prior = Index::from_book(host, &live);
+                prior.pending = saved.pending.clone();
+                if prior == saved {
+                    live.pending = saved.pending;
+                } else {
+                    *live = saved.signed_out();
+                }
+            } else {
+                *live = Book::default();
+            }
+            live.check(host)?;
+            work(live.clone(), &mut |updated| {
+                updated.check(host)?;
+                let bytes = serde_json::to_vec(&Index::from_book(host, updated))
+                    .map_err(|_| Error::Storage)?;
+                if bytes.len() > MAX {
+                    return Err(Error::Storage);
+                }
+                if original.as_deref() == Some(&bytes) {
+                    // Token rotation is memory-only. Another process may have
+                    // changed the mapping while the request was in flight.
+                    if self.folder.read(FILE).map_err(|_| Error::Storage)? != original {
+                        return Err(Error::Reconnect);
+                    }
+                } else {
+                    self.folder
+                        .replace(FILE, original.as_deref(), &bytes)
+                        .map_err(|_| Error::Storage)?;
+                }
+                *live = updated.clone();
+                Ok(())
+            })
         }
     }
 }
