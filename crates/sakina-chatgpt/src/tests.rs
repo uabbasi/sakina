@@ -506,3 +506,31 @@ fn desktop_cannot_overwrite_a_registration_changed_during_a_transaction() {
         .unwrap()
     );
 }
+
+#[test]
+fn starting_over_only_resets_the_unfinished_registration_the_user_saw() {
+    let accounts = empty();
+    let original = add(&accounts, "oaiapp_A");
+    let revision = accounts.revision();
+    let interrupted = |client| {
+        assert_eq!(
+            accounts.connect(
+                true,
+                || true,
+                |_, _, issued| {
+                    issued(client)?;
+                    Err(Error::Cancelled)
+                }
+            ),
+            Err(Error::Cancelled)
+        );
+        accounts.snapshot().unwrap().pending.unwrap()
+    };
+    let old = interrupted("oaiapp_B");
+    accounts.reset_unfinished(&old).unwrap();
+    assert!(accounts.snapshot().unwrap().pending.is_none());
+    let newer = interrupted("oaiapp_C");
+    assert_eq!(accounts.reset_unfinished(&old), Err(Error::Reconnect));
+    assert!(accounts.snapshot().unwrap().pending == Some(newer));
+    assert!(accounts.current(&original.id, revision));
+}

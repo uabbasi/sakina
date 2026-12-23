@@ -12,6 +12,8 @@ pub(crate) mod android;
 pub(crate) mod apple;
 pub(crate) mod assistant;
 pub(crate) mod backup;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) mod chatgpt;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
 pub(crate) mod daybook;
@@ -221,6 +223,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     let pad = if compact { 16. } else { 32. };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if s.chatgpt.welcome && !s.demo {
+        return root.px(pad).child(
+            col()
+                .key("chatgpt-welcome")
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec::default())
+                .child(chatgpt::welcome(t)),
+        );
+    }
     if s.page == Page::Welcome {
         return root.child(onboarding::view(s, t, compact));
     }
@@ -761,6 +774,10 @@ fn settings(s: &State, t: Theme) -> El {
     }
     c = c.child(plugins::settings(s, t));
     if !s.demo {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if s.enabled(Page::Ask) || s.data.chatgpt.is_some() {
+            c = c.child(chatgpt::settings(s, t));
+        }
         let folder = notes_folder(s, t);
         c = c
             .child(upgrade::upgrade(s, t))

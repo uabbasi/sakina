@@ -222,6 +222,16 @@ pub(super) struct Turn {
 }
 
 impl Session {
+    // Changing routes or accounts invalidates approvals, but a follow-up
+    // or pinned source must keep its privacy level until explicitly cleared.
+    pub(crate) fn invalidate_approvals(&mut self) {
+        let focus = std::mem::take(&mut self.focus);
+        let prior = self.prior.take();
+        self.leave();
+        self.focus = focus;
+        self.prior = prior;
+    }
+
     pub(crate) fn leave(&mut self) {
         let turns = std::mem::take(&mut self.turns);
         *self = Self {

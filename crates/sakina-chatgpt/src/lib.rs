@@ -32,7 +32,11 @@ pub struct Profile {
 }
 
 #[derive(Clone, PartialEq, Eq)]
+pub struct Pending(String);
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct Snapshot {
+    pub pending: Option<Pending>,
     pub profiles: Vec<Profile>,
     pub selected: Option<String>,
     pub revision: u64,
@@ -207,6 +211,7 @@ impl Accounts {
         self.vault.transaction(|book, _| {
             self.observed.store(book.revision, Ordering::Release);
             Ok(Snapshot {
+                pending: book.pending.map(Pending),
                 profiles: book.accounts.iter().map(Entry::profile).collect(),
                 revision: book.revision,
                 selected: book.selected,
@@ -236,6 +241,18 @@ impl Accounts {
             }
             book.selected = Some(id.into());
             Ok(())
+        })
+    }
+
+    /// Explicit recovery for an unusable registration from an unfinished
+    /// browser sign-in. Ordinary retries keep reusing the issued client ID.
+    pub fn reset_unfinished(&self, pending: &Pending) -> Result<()> {
+        self.vault.transaction(|mut book, save| {
+            if self.revision() != book.revision || book.pending.as_ref() != Some(&pending.0) {
+                return Err(Error::Reconnect);
+            }
+            book.pending = None;
+            save(&book)
         })
     }
 

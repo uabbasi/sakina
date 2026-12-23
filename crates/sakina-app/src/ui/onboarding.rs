@@ -127,7 +127,12 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
 }
 
 fn go(s: &mut State, step: Step) -> Outcome {
-    save(s, step, false)
+    save(s, step, false)?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if step != Step::Ready {
+        s.chatgpt.leave();
+    }
+    Ok(())
 }
 
 pub(super) fn finish(s: &mut State, page: Page) -> Outcome {
@@ -329,6 +334,10 @@ fn model_choice(s: &State, t: Theme) -> El {
         .child(t.small(
             "You can change this in Chat. AI activity saves requests and replies on this device.",
         ));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        card = chatgpt::setup(s, t, card);
+    }
     for (key, mode, label) in [
         ("device", Route::Local, "On this device"),
         ("review", Route::LocalFirst, "Ask before each cloud request"),
@@ -341,16 +350,15 @@ fn model_choice(s: &State, t: Theme) -> El {
         let active = s.data.ai.route == mode
             || (mode == Route::LocalFirst && s.data.ai.route == Route::Subscription);
         let mark = if active { "✓ " } else { "" };
-        card = card.child(t.button(
-            format!("welcome-ai-{key}"),
-            format!("{mark}{label}"),
-            move |s| assistant::route(s, mode),
+        card = card.child(assistant::route_button(
+            s,
+            t,
+            &format!("welcome-ai-{key}"),
+            &format!("{mark}{label}"),
+            mode,
         ));
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        card = card.child(t.small("Set up Ollama and ComfyUI in Chat."));
-    }
+
     card
 }
 
@@ -362,7 +370,6 @@ fn ready(s: &State, t: Theme) -> El {
         } else {
             format!("Meet {}", s.onboarding.name())
         }))
-        .child(t.body("Try Chat or see what’s coming up in Today."))
         .child(t.small("Connecting a calendar or notes doesn’t share them with a cloud model."));
     if s.enabled(Page::Notes) {
         card = card.child(t.body(format!(

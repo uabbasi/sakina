@@ -10,7 +10,28 @@ const MODEL: &str = "SAKINA_OPENAI_MODEL";
 const TOKEN: &str = "SAKINA_CHATGPT_PLAN_TOKEN";
 const API: &str = "OpenAI API · ";
 
-pub(super) fn access(route: Route, revision: u64) -> Option<Access> {
+const PLAN: &str = "ChatGPT plan · ";
+
+pub(super) fn access(s: &State, route: Route) -> Option<Access> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if s.chatgpt.busy() {
+        return None;
+    }
+    if s.data.chatgpt.is_some() {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return chatgpt::access(s, route);
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return None;
+    }
+    configured(route, s.data.ai_revision)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn api_configured() -> bool {
+    configured(Route::Smart, 0).is_some_and(|a| a.account.starts_with(API))
+}
+
+fn configured(route: Route, revision: u64) -> Option<Access> {
     if !route.allows_cloud() {
         return None;
     }
@@ -29,29 +50,37 @@ pub(super) fn access(route: Route, revision: u64) -> Option<Access> {
     Some(host)
 }
 
-pub(super) fn recipient(a: &Access) -> String {
-    if a.account.starts_with(API) {
-        let name = a
-            .account
+pub(crate) fn recipient(a: &Access) -> String {
+    recipient_name(&a.account)
+}
+pub(crate) fn recipient_name(account: &str) -> String {
+    if account.starts_with(PLAN) {
+        return account
+            .rsplit_once(" · ")
+            .map_or("ChatGPT plan", |(name, _)| name)
+            .to_owned();
+    }
+    if account.starts_with(API) {
+        let name = account
             .rsplit_once(" · ")
             .map_or("OpenAI API", |(name, _)| name);
         format!("{name} · API usage may cost money.")
     } else {
-        format!("ChatGPT · {}", a.account)
+        format!("ChatGPT · {account}")
     }
 }
 
 // A host-supplied session name alone does not identify the credential.
-// Smart needs an explicit API key and a fixed model. Legacy sessions always
-// require a new review, even if the host keeps the same display name.
+// Smart accepts a verified registration or a specific API key and model.
+// Host-supplied bearer sessions remain review-only.
 pub(super) fn smart_target(s: &State) -> Option<Access> {
-    access(Route::Smart, s.data.ai_revision).filter(|a| a.account.starts_with(API))
+    access(s, Route::Smart).filter(|a| a.account.starts_with(API) || a.account.starts_with(PLAN))
 }
 
 pub(super) fn bound(s: &State, target: &Access) -> bool {
     s.data.ai.route == Route::Smart
         && target.route == Route::Smart
-        && target.account.starts_with(API)
+        && (target.account.starts_with(API) || target.account.starts_with(PLAN))
         && s.data.ai_revision == target.revision
         && s.data.smart_recipient.as_deref() == Some(target.binding().as_str())
 }
@@ -62,14 +91,17 @@ pub(super) fn dispatch(
     review: Review,
     evidence: Option<Evidence>,
 ) -> Outcome {
-    let expected =
-        access(s.data.ai.route, s.data.ai_revision).ok_or_else(|| message(Error::Denied))?;
+    let expected = access(s, s.data.ai.route).ok_or_else(|| message(Error::Denied))?;
     if review.recipient() != expected.account {
         return Err(message(Error::Denied));
     }
     let automatic = review.consent() == Consent::Preference;
     let api = expected.account.starts_with(API);
-    let destination = if api {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let ticket = chatgpt::Ticket::capture(s);
+    let destination = if expected.account.starts_with(PLAN) {
+        "Cloud · ChatGPT plan"
+    } else if api {
         "Cloud · OpenAI API"
     } else {
         "Cloud · ChatGPT"
@@ -85,7 +117,7 @@ pub(super) fn dispatch(
         evidence,
         destination,
         move |state| {
-            access(state.data.ai.route, state.data.ai_revision).as_ref() == Some(&target)
+            access(state, state.data.ai.route).as_ref() == Some(&target)
                 && (!automatic
                     || (bound(state, &target)
                         && matches!(state.assistant.focus, Focus::Message)
@@ -96,6 +128,18 @@ pub(super) fn dispatch(
                 && thread::privacy_for(state, source.as_ref()) == label
         },
         move |active, validate| {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if expected.account.starts_with(PLAN) {
+                return ticket
+                    .ok_or(Error::Denied)?
+                    .send(
+                        review,
+                        || active.load(Ordering::Acquire).then(|| expected.clone()),
+                        validate,
+                        |item| record(storage.as_ref(), item),
+                    )
+                    .map(Into::into);
+            }
             let secret =
                 env::var(if api { KEY } else { TOKEN }).map_err(|_| Error::Unauthorized)?;
             let model;
@@ -111,7 +155,7 @@ pub(super) fn dispatch(
                     || {
                         active
                             .load(Ordering::Acquire)
-                            .then(|| access(expected.route, expected.revision))
+                            .then(|| configured(expected.route, expected.revision))
                             .flatten()
                     },
                     validate,
@@ -301,6 +345,9 @@ mod tests {
         });
         assert!(!standalone(&s, false));
         assert!(auto_review(&s, &target, GENERAL).is_err());
+        s.assistant.invalidate_approvals();
+        assert!(!standalone(&s, false));
+        assert_eq!(preview(&s, None), Privacy::Personal);
         s.assistant.prior = None;
         for text in [
             "Where did we meet?",

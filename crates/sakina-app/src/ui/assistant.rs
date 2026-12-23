@@ -16,7 +16,7 @@ use std::{
 };
 
 mod gate;
-mod routing;
+pub(super) mod routing;
 use ai::camel::{self, Privacy};
 mod thread;
 use thread::{Evidence, Focus, Replies, Turn};
@@ -226,7 +226,13 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
             });
             s.input = TextEdit::default();
         }
-        Err(e) => s.notice = message(e),
+        Err(e) => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if destination == Some("Cloud · ChatGPT plan") && e == Error::Unauthorized {
+                chatgpt::reload(s, tx);
+            }
+            s.notice = message(e)
+        }
     }
     s.assistant.downloading = false;
     true
@@ -240,6 +246,7 @@ pub(super) fn current_access(route: Route, revision: u64) -> Option<Access> {
     if account.trim().is_empty()
         || account.len() > 128
         || account.starts_with("OpenAI API")
+        || account.starts_with("ChatGPT plan")
         || account.trim() != account
         || account.starts_with("sk-")
         || account.starts_with("eyJ")
@@ -317,7 +324,7 @@ fn start_review(s: &mut State) -> Outcome {
     if !camel::permits_cloud(s.data.ai.route.policy(), privacy, true) {
         return Err("This request must stay on this device.".into());
     }
-    let access = routing::access(s.data.ai.route, s.data.ai_revision)
+    let access = routing::access(s, s.data.ai.route)
         .ok_or("Connect a cloud model first. You can still search or use a device model.")?;
     let original = evidence
         .as_ref()
@@ -364,7 +371,7 @@ fn approve(s: &State, access: Option<Access>, displayed: &str) -> ai::Result<Rev
 }
 
 fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
-    let access = routing::access(s.data.ai.route, s.data.ai_revision);
+    let access = routing::access(s, s.data.ai.route);
     let review = approve(s, access, displayed).map_err(message)?;
     let evidence = s
         .assistant
@@ -556,7 +563,7 @@ pub(super) fn smart_description(s: &State) -> String {
     let target = routing::smart_target(s);
     match target {
         Some(a) => format!("Smart routing sends recognized general questions to the cloud. Sensitive requests stay on this device. {}", routing::recipient(&a)),
-        None => "Smart routing uses device models until you set up an OpenAI API model and confirm it in Chat.".into(),
+        None => "Smart routing stays on this device until you connect a provider and confirm it in Chat.".into(),
     }
 }
 
@@ -573,11 +580,26 @@ pub(super) fn route(s: &mut State, route: Route) -> Outcome {
     })?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     s.phone.disable_cloud();
-    cancel(s)
+    s.assistant.invalidate_approvals();
+    Ok(())
+}
+
+pub(super) fn route_button(s: &State, t: Theme, key: &str, label: &str, mode: Route) -> El {
+    let displayed = routing::smart_target(s);
+    t.button(key, label, move |s| {
+        if mode == Route::Smart && displayed != routing::smart_target(s) {
+            return Err(message(Error::Denied));
+        }
+        route(s, mode)
+    })
 }
 
 pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if s.chatgpt.expanded && !s.blocked {
+            return chatgpt::manage(s, t);
+        }
         if let Some(h) = &s.assistant.history {
             return history(s, t, h);
         }
@@ -609,6 +631,10 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
         .child(t.heading(name))
         .child(t.small("Ask about your day, find a note or start with your own words."))
         .child(t.input(s, "What can I help with?"));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if !s.demo && !s.blocked {
+        c = chatgpt::composer(s, t, c);
+    }
     let searching = matches!(s.assistant.focus, Focus::Search) && s.enabled(Page::Notes);
     let results = if searching {
         search(&s.input.text, &s.notes)
@@ -764,12 +790,13 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
             controls = controls.child(t.small(smart_description(s)));
             let target = routing::smart_target(s);
             if selected != Route::Smart || target.as_ref().is_some_and(|a| !routing::bound(s, a)) {
-                controls = controls.child(t.button("smart", "Use Smart routing", move |s| {
-                    if target != routing::smart_target(s) {
-                        return Err(message(Error::Denied));
-                    }
-                    route(s, Route::Smart)
-                }));
+                controls = controls.child(route_button(
+                    s,
+                    t,
+                    "smart",
+                    "Use Smart routing",
+                    Route::Smart,
+                ));
             } else {
                 controls = controls.child(t.small("Smart routing is on."));
             }

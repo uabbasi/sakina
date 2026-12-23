@@ -42,6 +42,12 @@ fn access(s: &State) -> Option<Access> {
     if !ask_enabled(s) {
         return None;
     }
+    if s.chatgpt.busy() {
+        return None;
+    }
+    if s.data.chatgpt.is_some() {
+        return chatgpt::access(s, s.data.ai.route);
+    }
     let access = assistant::current_access(s.data.ai.route, s.data.ai_revision)?;
     let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").ok()?;
     ai::ChatGpt::validate_session(&access.account, &token).ok()?;
@@ -69,18 +75,17 @@ fn permit(s: &State, device: Uuid) -> Option<&Permit> {
     .then_some(permit)
 }
 pub(super) fn allowed(s: &State, device: Uuid) -> bool {
-    permit(s, device).is_some_and(|p| {
-        assistant::current_access(s.data.ai.route, s.data.ai_revision).as_ref() == Some(&p.access)
-    })
+    permit(s, device).is_some_and(|p| access(s).as_ref() == Some(&p.access))
 }
 pub(super) fn controls(s: &State, t: Theme, card: El, id: Uuid) -> El {
     if !s.enabled(Page::Ask) {
         return card;
     }
     let enabled = permit(s, id).is_some();
-    if !enabled && assistant::current_access(s.data.ai.route, s.data.ai_revision).is_none() {
+    if !enabled && access(s).is_none() {
         return card;
     }
+    let target = access(s);
     let label = if enabled {
         "Stop phone requests to ChatGPT"
     } else {
@@ -91,8 +96,11 @@ pub(super) fn controls(s: &State, t: Theme, card: El, id: Uuid) -> El {
             let next = if enabled {
                 None
             } else {
+                if target != access(s) {
+                    return Err("The ChatGPT account changed. Check it and try again.".into());
+                }
                 Some(Permit {
-                    access: access(s).ok_or("Connect a ChatGPT plan first.")?,
+                    access: target.clone().ok_or("Connect a ChatGPT plan first.")?,
                     draft: None,
                     pending: None,
                 })
@@ -134,7 +142,7 @@ impl Draft {
     fn reply(&self) -> Reply {
         Reply::json(
             &json!({"version":1,"id":self.id,"question":self.question,"excerpt":self.excerpt,
-            "recipient":format!("{} at OpenAI",self.review.recipient()),"message":self.review.prompt()}),
+            "recipient":assistant::routing::recipient_name(self.review.recipient()),"message":self.review.prompt()}),
         )
     }
 }
@@ -195,12 +203,8 @@ fn take(s: &mut State, device: Uuid, id: Uuid, current: Option<Access>) -> Optio
 }
 
 pub(super) fn send(s: &mut State, device: Uuid, id: Uuid) -> Reply {
-    let Some((draft, access)) = take(
-        s,
-        device,
-        id,
-        assistant::current_access(s.data.ai.route, s.data.ai_revision),
-    ) else {
+    let ticket = chatgpt::Ticket::capture(s);
+    let Some((draft, access)) = take(s, device, id, access(s)) else {
         return Reply::denied();
     };
     let (verify, checks) = mpsc::channel::<mpsc::Sender<bool>>();
@@ -219,8 +223,9 @@ pub(super) fn send(s: &mut State, device: Uuid, id: Uuid) -> Reply {
         .spawn(move || {
             let current = || {
                 live.load(Ordering::Acquire)
-                    && assistant::current_access(access.route, access.revision).as_ref()
-                        == Some(&access)
+                    && (ticket.is_some()
+                        || assistant::current_access(access.route, access.revision).as_ref()
+                            == Some(&access))
             };
             let check_source = || {
                 let (tx, rx) = mpsc::channel();
@@ -229,25 +234,34 @@ pub(super) fn send(s: &mut State, device: Uuid, id: Uuid) -> Reply {
                     && rx.recv_timeout(Duration::from_secs(5)) == Ok(true)
                     && current()
             };
+            let audit = |activity: &ai::Activity| {
+                let mut receipt = activity.clone();
+                receipt.instructions = Some(format!(
+                    "Reviewed on paired device {device} for {}",
+                    if ticket.is_some() {
+                        "ChatGPT plan".to_owned()
+                    } else {
+                        assistant::routing::recipient(&access)
+                    }
+                ));
+                assistant::record(storage.as_ref(), &receipt)
+            };
+            let approved = || current().then(|| access.clone());
             let answer = (|| {
+                if let Some(plan) = &ticket {
+                    return plan.send(draft.review, approved, check_source, audit);
+                }
                 let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN")
                     .map_err(|_| ai::Error::Unauthorized)?;
                 let mut provider = ai::ChatGpt::new(&access.account, &token)?;
                 draft.review.send_checked(
                     &mut provider,
-                    || current().then(|| access.clone()),
+                    approved,
                     || {
                         check_source()
                             && std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").as_ref() == Ok(&token)
                     },
-                    |activity| {
-                        let mut receipt = activity.clone();
-                        receipt.instructions = Some(format!(
-                            "Reviewed on paired device {device} for {}",
-                            access.account
-                        ));
-                        assistant::record(storage.as_ref(), &receipt)
-                    },
+                    audit,
                 )
             })();
             let reply = match answer {

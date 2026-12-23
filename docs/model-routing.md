@@ -30,6 +30,7 @@ The desktop preview uses OpenAI’s [Sign in with ChatGPT for open-source and lo
 Open **Settings → ChatGPT plan** or **ChatGPT accounts and models** in Chat.
 
 - **Add another account** lets you connect another account or workspace. Check the short code next to the email when two entries share an address.
+- If an interrupted sign-in keeps failing, open **Reload saved accounts** and choose **Start a new connection**. This resets only the unfinished connection.
 - **Choose model** loads the models available to the selected account. **Recommended model** uses the first listed model. If a chosen model disappears, select another. After changing accounts or models, choose **Use Smart routing** again to confirm the new destination.
 - **Manage usage** opens [ChatGPT usage settings](https://chatgpt.com/settings/usage). Eligible requests use your plan allowance or available credits. A limit can apply to Sakina alone. If your account or workspace is ineligible or you reach a limit, you can still search or use a device model. Sakina never switches billing automatically.
 - **Sign out** ends the selected local session. On Mac, Keychain keeps saved accounts across launches. Linux and Windows keep the connection in memory for this session. See [what stays on your device](privacy.md#native-rune-preview).
