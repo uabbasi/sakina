@@ -3,8 +3,26 @@
 use super::*;
 use crate::study::{self, Event};
 use sakina_storage::Storage;
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Duration,
+};
 use url::Url;
+
+struct Delivery {
+    active: Arc<AtomicBool>,
+    result: mpsc::Receiver<bool>,
+}
+
+impl Drop for Delivery {
+    fn drop(&mut self) {
+        self.active.store(false, Ordering::Release);
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Session {
@@ -13,7 +31,7 @@ pub(crate) struct Session {
     preview: Option<String>,
     sharing: Option<String>,
     changed: bool,
-    sending: Option<mpsc::Receiver<bool>>,
+    sending: Option<Delivery>,
     status: String,
 }
 
@@ -30,6 +48,9 @@ impl Session {
     }
     fn pause(&mut self) {
         self.sharing = None;
+        if self.sending.take().is_some() {
+            self.status = "Sharing stopped. A report already in transit may still arrive.".into();
+        }
         self.changed = false;
     }
 }
@@ -62,7 +83,14 @@ impl State {
 // Only an operator building Sakina can designate a receiver. Nothing in a
 // workspace, note, model answer, or external module can select a destination.
 fn endpoint(config: Option<&str>) -> Option<Url> {
-    let url = Url::parse(config?).ok()?;
+    let raw = config?;
+    let authority = raw.strip_prefix("https://")?.strip_suffix("/v1/study")?;
+    if authority.contains(['@', '/', '\\', '?', '#'])
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    let url = Url::parse(raw).ok()?;
     (url.scheme() == "https"
         && url.host_str().is_some()
         && url.path() == "/v1/study"
@@ -101,6 +129,7 @@ fn review(s: &mut State) -> Outcome {
     if !personal(s) {
         return Err("Open your own workspace first.".into());
     }
+    s.pilot.preview = None;
     s.pilot.data.observe(s.storage.as_ref(), clock())?;
     s.pilot.preview = Some(s.pilot.data.report()?);
     Ok(())
@@ -117,9 +146,9 @@ fn latest(s: &State) -> Outcome<String> {
     Ok(report)
 }
 
-fn reviewed(s: &State) -> Outcome<String> {
+fn reviewed(s: &State, displayed: &str) -> Outcome<String> {
     let report = latest(s)?;
-    if s.pilot.preview.as_ref() != Some(&report) {
+    if s.pilot.preview.as_deref() != Some(displayed) || displayed != report {
         return Err("Review the latest report first.".into());
     }
     Ok(report)
@@ -130,7 +159,16 @@ fn send(s: &mut State, report: String, tx: &mut Tx) -> Outcome {
     if report.len() > 8192 || s.pilot.sending.is_some() {
         return Err("Check the report and try again.".into());
     }
-    let (sender, receiver) = mpsc::channel();
+    let (sender, result) = mpsc::channel();
+    let active = Arc::new(AtomicBool::new(true));
+    let worker = active.clone();
+    let store = s.storage.clone();
+    let participant = s
+        .pilot
+        .data
+        .participant()
+        .ok_or("The study is off.")?
+        .to_owned();
     std::thread::Builder::new()
         .name("sakina-pilot".into())
         .spawn(move || {
@@ -141,6 +179,12 @@ fn send(s: &mut State, report: String, tx: &mut Tx) -> Outcome {
                 .timeout_global(Some(Duration::from_secs(8)))
                 .build()
                 .into();
+            // Honor a pause or another window's opt-out while queued.
+            if study::Session::load(store.as_ref()).participant() != Some(&participant)
+                || !worker.load(Ordering::Acquire)
+            {
+                return;
+            }
             let ok = agent
                 .post(url.as_str())
                 .header("Content-Type", "application/json")
@@ -149,7 +193,7 @@ fn send(s: &mut State, report: String, tx: &mut Tx) -> Outcome {
             let _ = sender.send(ok);
         })
         .map_err(|_| "Couldn’t start sending the report.".to_owned())?;
-    s.pilot.sending = Some(receiver);
+    s.pilot.sending = Some(Delivery { active, result });
     s.pilot.changed = false;
     s.pilot.status = "Sending study report…".into();
     tx.wake_after(Duration::from_millis(250));
@@ -161,7 +205,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         return false;
     }
     if let Some(receiver) = &s.pilot.sending {
-        let sent = match receiver.try_recv() {
+        let sent = match receiver.result.try_recv() {
             Ok(done) => done,
             Err(mpsc::TryRecvError::Empty) => {
                 tx.wake_after(Duration::from_millis(250));
@@ -236,6 +280,16 @@ pub(super) fn invite(s: &State, t: Theme) -> El {
     }))
 }
 
+pub(super) fn stop_sharing(s: &State, t: Theme) -> El {
+    if !personal(s) || s.pilot.sharing.is_none() {
+        return col().key("study-sharing-off");
+    }
+    t.button("pilot-pause", "Stop sharing", |s| {
+        s.pilot.pause();
+        Ok(())
+    })
+}
+
 pub(super) fn settings(s: &State, t: Theme) -> El {
     if !personal(s) || !s.pilot.data.enabled() {
         return col().key("study-off");
@@ -248,10 +302,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     if s.pilot.sharing.is_some() {
         card = card
             .child(t.body("Sharing this session’s progress."))
-            .child(t.button("pilot-pause", "Stop sharing", |s| {
-                s.pilot.pause();
-                Ok(())
-            }));
+            .child(stop_sharing(s, t));
     } else {
         card = card.child(t.small("Automatic sharing is off."));
     }
@@ -259,30 +310,36 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         card = card.child(t.small(&s.pilot.status));
     }
     if let Some(report) = &s.pilot.preview {
+        let displayed = report.clone();
         card = card
             .child(t.body(report).selectable(true).wrap_anywhere())
-            .child(
-                t.action("pilot-export", "Save a copy of this report", |s, tx| {
+            .child(t.action(
+                "pilot-export",
+                "Save a copy of this report",
+                move |s, tx| {
                     crate::transfer::save_export(
                         tx,
                         "Sakina-study.json".into(),
-                        reviewed(s)?.into_bytes(),
+                        reviewed(s, &displayed)?.into_bytes(),
                     );
                     Ok(())
-                }),
-            );
+                },
+            ));
         if let Some(url) = destination()
             && s.pilot.sharing.is_none()
             && s.pilot.sending.is_none()
         {
+            let displayed = report.clone();
             card = card
                 .child(t.small(format!(
                     "The server at {} can see your network address.",
                     url.origin().ascii_serialization()
                 )))
-                .child(t.action("pilot-send", "Send this report once", |s, tx| {
-                    send(s, reviewed(s)?, tx)
-                }));
+                .child(
+                    t.action("pilot-send", "Send this report once", move |s, tx| {
+                        send(s, reviewed(s, &displayed)?, tx)
+                    }),
+                );
         }
         card = card.child(t.button("pilot-close", "Close report", |s| {
             s.pilot.leave();
@@ -304,3 +361,6 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             }),
         )
 }
+
+#[cfg(test)]
+mod tests;
