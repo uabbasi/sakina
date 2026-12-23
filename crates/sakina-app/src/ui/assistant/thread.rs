@@ -6,6 +6,7 @@ use ai::camel::{
     agent::{Plan, Read as ToolRead, Registry, SelectedNote, Tool},
     classify,
 };
+use sakina_modules::features::Features;
 
 #[derive(Clone, PartialEq)]
 pub(super) enum Origin {
@@ -24,14 +25,17 @@ pub(super) struct Evidence {
 }
 
 impl Origin {
-    fn read(self, s: &State) -> Option<Evidence> {
-        let step = match &self {
+    fn step(&self) -> ToolRead<'_> {
+        match self {
             Self::Notes(query) => ToolRead::Notes(query),
             Self::Today => ToolRead::Today,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Graph(query) => ToolRead::Graph(query),
-        };
-        let result = step.execute(s)?;
+        }
+    }
+
+    fn read(self, s: &State) -> Option<Evidence> {
+        let result = self.step().execute(s)?;
         Some(Evidence {
             origin: self,
             note_key: result.note_key().map(str::to_owned),
@@ -41,18 +45,35 @@ impl Origin {
     }
 }
 
+// A second window can disable a plugin while this chat remains open.
+// Check both the view's grants and the persisted ones before reusing data.
+fn grants(s: &State) -> Option<Features> {
+    if s.blocked || !s.enabled(Page::Ask) {
+        return None;
+    }
+    if s.demo {
+        return s.features.as_ref().ok().cloned();
+    }
+    Features::load(s.storage.as_ref())
+        .ok()
+        .filter(|f| f.enabled(Page::Ask.key()))
+}
+
+fn granted(s: &State, live: &Features, tool: Tool) -> bool {
+    let page = match tool {
+        Tool::Notes => Page::Notes,
+        Tool::Today => Page::Today,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Tool::Graph if !s.demo => Page::Knowledge,
+        Tool::Graph => return false,
+    };
+    live.enabled(page.key()) && s.enabled(page)
+}
+
 impl Registry for State {
     fn enabled(&self, tool: Tool) -> bool {
-        !self.blocked
-            && self.enabled(Page::Ask)
-            && match tool {
-                Tool::Notes => self.enabled(Page::Notes),
-                Tool::Today => self.enabled(Page::Today),
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                Tool::Graph => self.enabled(Page::Knowledge) && !self.demo,
-                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-                Tool::Graph => false,
-            }
+        grants(self).is_some_and(|live| granted(self, &live, tool))
+            && (self.demo || self.storage.read("workspace.json").ok().as_ref() == Some(&self.raw))
     }
 
     fn notes(&self, query: &str) -> Option<SelectedNote> {
@@ -63,7 +84,7 @@ impl Registry for State {
             fresh = self.fresh_notes().unwrap_or_default();
             &fresh
         };
-        let select = |root: &str, notes: &[sakina_planner::Note]| {
+        let select = |root: &str, notes: &[sakina_planner::Note], minimum: Privacy| {
             let passage = search(query, notes).into_iter().next()?;
             let note = notes.iter().find(|note| note.path == passage.path)?;
             Some(SelectedNote::new(
@@ -71,11 +92,14 @@ impl Registry for State {
                 &note.path,
                 &note.body,
                 ai::evidence(&passage.title, &passage.text),
+                minimum,
             ))
         };
-        let selected = select("vault", notes);
+        let selected = select("vault", notes, Privacy::Personal);
+        // Phone notes folders grant on-device use only, including follow-ups.
         #[cfg(target_os = "android")]
-        let selected = selected.or_else(|| select("android", self.android_folder.notes()));
+        let selected =
+            selected.or_else(|| select("android", self.android_folder.notes(), Privacy::Sensitive));
         selected
     }
 
@@ -115,6 +139,12 @@ pub(super) struct Prior {
 /// Compute the label from the exact selected evidence before dispatch. An
 /// unavailable pin must not silently turn into a general question.
 pub(super) fn privacy_for(s: &State, evidence: Option<&Evidence>) -> Privacy {
+    let Some(live) = grants(s) else {
+        return Privacy::Restricted;
+    };
+    if evidence.is_some_and(|e| !granted(s, &live, e.origin.step().tool())) {
+        return Privacy::Restricted;
+    }
     let mut plan = Plan::model(classify(&s.input.text));
     if let Some(prior) = &s.assistant.prior {
         plan = plan.include(prior.privacy);
@@ -212,12 +242,16 @@ fn read(s: &mut State, origin: Origin, question: &str) -> Outcome {
     let evidence = origin
         .read(s)
         .ok_or("No matching source available. Check your connections or try another search.")?;
+    let privacy = evidence.privacy.max(classify(question));
+    if privacy == Privacy::Restricted {
+        return Err(message(Error::Restricted));
+    }
     let answer = Answer {
         model: "Local lookup".into(),
         text: evidence.text.clone(),
     };
     s.assistant.append(Turn {
-        privacy: evidence.privacy.max(classify(question)),
+        privacy,
         destination: None,
         question: question.into(),
         evidence: Some(evidence),
@@ -227,6 +261,9 @@ fn read(s: &mut State, origin: Origin, question: &str) -> Outcome {
     Ok(())
 }
 fn follow(s: &mut State, index: usize, include_reply: bool) -> Outcome {
+    if grants(s).is_none() {
+        return Err(message(Error::Denied));
+    }
     let turn = s
         .assistant
         .turns
@@ -268,6 +305,12 @@ fn follow(s: &mut State, index: usize, include_reply: bool) -> Outcome {
     Ok(())
 }
 
+fn unpin(s: &mut State) -> Outcome {
+    s.assistant.focus = Focus::Search;
+    s.assistant.prior = None;
+    Ok(())
+}
+
 pub(super) fn tools(s: &State, t: Theme, has_result: bool) -> El {
     let mut controls = col().w_full().gap(8.);
     match &s.assistant.focus {
@@ -301,6 +344,14 @@ pub(super) fn tools(s: &State, t: Theme, has_result: bool) -> El {
             }
         }
         other => {
+            if !grants(s).is_some_and(|live| match other {
+                Focus::Pinned(source) => granted(s, &live, source.origin.step().tool()),
+                _ => true,
+            }) {
+                return controls
+                    .child(t.small("This source is no longer available."))
+                    .child(t.button("chat-unpin", "Return to note search", unpin));
+            }
             if let Focus::Pinned(source) = other {
                 controls = controls
                     .child(t.small("Follow-up · Using this source"))
@@ -313,11 +364,7 @@ pub(super) fn tools(s: &State, t: Theme, has_result: bool) -> El {
                     .child(t.small("Include this previous exchange"))
                     .child(t.body(&previous.text));
             }
-            controls = controls.child(t.button("chat-unpin", "Return to note search", |s| {
-                s.assistant.focus = Focus::Search;
-                s.assistant.prior = None;
-                Ok(())
-            }));
+            controls = controls.child(t.button("chat-unpin", "Return to note search", unpin));
         }
     }
     controls
@@ -334,7 +381,15 @@ pub(super) fn transcript(s: &State, t: Theme, name: &str, mut page: El) -> El {
         s.notice = "Conversation cleared. Saved AI activity is separate.".into();
         Ok(())
     }));
+    let Some(live) = grants(s) else { return page };
     for (index, turn) in s.assistant.turns.iter().enumerate() {
+        if turn
+            .evidence
+            .as_ref()
+            .is_some_and(|e| !granted(s, &live, e.origin.step().tool()))
+        {
+            continue;
+        }
         let mut card = t
             .card()
             .child(t.small("You"))
@@ -451,6 +506,81 @@ mod tests {
         assert_eq!(privacy_for(&s, None), Privacy::Restricted);
         assert!(follow(&mut s, 0, false).is_err());
         assert!(State::open(root.path()).unwrap().assistant.turns.is_empty());
+    }
+
+    #[test]
+    fn equal_text_in_a_different_note_cannot_reuse_a_pin() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        let first = s.vault().join("Harbor.md");
+        let folder = s.vault().join("Other");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&first, "Harbor needs twelve maps.").unwrap();
+        read(&mut s, Origin::Notes("Harbor".into()), "Harbor").unwrap();
+        follow(&mut s, 0, false).unwrap();
+        std::fs::rename(&first, folder.join("Harbor.md")).unwrap();
+        let changed = Origin::Notes("Harbor".into()).read(&s).unwrap();
+        let saved = s.assistant.turns[0].evidence.as_ref().unwrap();
+        assert_eq!(changed.text, saved.text);
+        assert_ne!(changed.note_key, saved.note_key);
+        assert!(s.assistant.focus.resolve(&s).is_none());
+        assert!(follow(&mut s, 0, true).is_err());
+    }
+
+    #[test]
+    fn another_window_revoking_notes_blocks_the_pin_and_prior_reply() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        std::fs::write(s.vault().join("Harbor.md"), "Harbor needs maps.").unwrap();
+        read(&mut s, Origin::Notes("Harbor".into()), "Harbor").unwrap();
+        follow(&mut s, 0, true).unwrap();
+        s.input = TextEdit::new("Explain quantum computing");
+        assert!(context(&s).is_ok());
+        let mut other = State::open(root.path()).unwrap();
+        other.set_plugin(Page::Notes.key(), false).unwrap();
+        assert!(s.enabled(Page::Notes));
+        assert!(grants(&s).is_none());
+        assert!(context(&s).is_err());
+        assert_eq!(privacy_for(&s, None), Privacy::Restricted);
+        assert!(follow(&mut s, 0, true).is_err());
+        assert!(read(&mut s, Origin::Notes("Harbor".into()), "Harbor").is_err());
+    }
+
+    #[test]
+    fn revoking_a_today_dependency_blocks_its_turn_while_ask_remains_available() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        s.data.rhythm.calendar = true;
+        read(&mut s, Origin::Today, "What’s next?").unwrap();
+        follow(&mut s, 0, true).unwrap();
+        s.input = TextEdit::new("Explain quantum computing");
+        let before = context(&s).unwrap();
+        let mut other = State::open(root.path()).unwrap();
+        other.set_plugin(Page::Sources.key(), false).unwrap();
+        assert!(grants(&s).is_some());
+        assert_eq!(privacy_for(&s, before.as_ref()), Privacy::Restricted);
+        assert!(context(&s).is_err());
+        assert!(follow(&mut s, 0, true).is_err());
+        unpin(&mut s).unwrap();
+        assert!(s.assistant.prior.is_none());
+        assert_eq!(privacy_for(&s, None), Privacy::Personal);
+    }
+
+    #[test]
+    fn credentials_do_not_enter_a_lookup_turn() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Ask);
+        let path = s.vault().join("Harbor.md");
+        std::fs::write(&path, "Harbor needs maps.").unwrap();
+        assert!(read(&mut s, Origin::Notes("Harbor".into()), "Password: example").is_err());
+        std::fs::write(&path, "Harbor needs maps.\nPassword: example").unwrap();
+        assert!(read(&mut s, Origin::Notes("Harbor".into()), "Harbor").is_err());
+        assert!(s.assistant.turns.is_empty());
+        assert!(s.history.read(HISTORY).unwrap().is_none());
     }
 
     #[test]

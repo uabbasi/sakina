@@ -41,11 +41,11 @@ pub struct SelectedNote {
 impl SelectedNote {
     /// The host's key is for local source comparisons only. Only the
     /// reviewed passage is retained alongside its label.
-    pub fn new(key: String, path: &str, body: &str, text: String) -> Self {
+    pub fn new(key: String, path: &str, body: &str, text: String, minimum: Privacy) -> Self {
         Self {
             key,
             text,
-            privacy: note_privacy(path, body),
+            privacy: minimum.max(note_privacy(path, body)),
         }
     }
 }
@@ -80,13 +80,21 @@ impl Extraction {
 }
 
 impl Read<'_> {
+    pub fn tool(&self) -> Tool {
+        match self {
+            Self::Notes(_) => Tool::Notes,
+            Self::Today => Tool::Today,
+            Self::Graph(_) => Tool::Graph,
+        }
+    }
+
     pub fn execute(self, host: &impl Registry) -> Option<Extraction> {
-        let (tool, floor, limit) = match self {
-            Self::Notes(_) => (Tool::Notes, Privacy::Personal, 1600),
-            Self::Today => (Tool::Today, Privacy::Personal, 1200),
-            Self::Graph(_) => (Tool::Graph, Privacy::Sensitive, 1600),
+        let (floor, limit) = match self {
+            Self::Notes(_) => (Privacy::Personal, 1600),
+            Self::Today => (Privacy::Personal, 1200),
+            Self::Graph(_) => (Privacy::Sensitive, 1600),
         };
-        if !host.enabled(tool) {
+        if !host.enabled(self.tool()) {
             return None;
         }
         // Search queries are inputs too. Never ignore a private query
@@ -176,6 +184,7 @@ mod tests {
                 "demo.md",
                 &self.output,
                 self.read()?,
+                Privacy::Personal,
             ))
         }
         fn today(&self) -> Option<String> {
@@ -204,6 +213,27 @@ mod tests {
             note_privacy("Agenda.md", &"a".repeat(512 * 1024 + 1)),
             Privacy::Restricted
         );
+    }
+
+    #[test]
+    fn on_device_notes_keep_their_minimum_label() {
+        let note = SelectedNote::new(
+            "android:1".into(),
+            "Agenda.md",
+            "Bring maps",
+            "Bring maps".into(),
+            Privacy::Sensitive,
+        );
+        assert_eq!(note.privacy, Privacy::Sensitive);
+        assert!(!crate::permits_cloud(Policy::Review, note.privacy, true));
+        let secret = SelectedNote::new(
+            "android:2".into(),
+            "Agenda.md",
+            "Password: example",
+            "Bring maps".into(),
+            Privacy::Sensitive,
+        );
+        assert_eq!(secret.privacy, Privacy::Restricted);
     }
 
     #[test]
