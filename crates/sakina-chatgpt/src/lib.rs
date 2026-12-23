@@ -1,0 +1,331 @@
+//! A local ChatGPT connection. Only account labels and opaque IDs reach
+//! the UI. Call all operations from workers, including reads of Keychain.
+#![forbid(unsafe_code)]
+
+mod auth;
+mod saved;
+#[cfg(test)]
+mod tests;
+
+pub use auth::Error;
+use auth::Registration;
+use saved::Vault;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Profile {
+    pub id: String,
+    pub label: String,
+    pub signed_in: bool,
+    pub can_use_plan: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub profiles: Vec<Profile>,
+    pub selected: Option<String>,
+    pub revision: u64,
+}
+
+#[derive(Clone)]
+pub struct Accounts {
+    vault: Arc<Vault>,
+    observed: Arc<AtomicU64>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    registration: Registration,
+    welcomed: bool,
+}
+
+impl Entry {
+    fn id(&self) -> String {
+        let reg = &self.registration;
+        let mut digest = Sha256::new();
+        for value in [
+            "sakina-chatgpt-v1",
+            &reg.host_id,
+            &reg.client_id,
+            &reg.subject,
+        ] {
+            digest.update((value.len() as u64).to_be_bytes());
+            digest.update(value);
+        }
+        format!("{:x}", digest.finalize())
+    }
+    fn profile(&self) -> Profile {
+        let id = self.id();
+        let reg = &self.registration;
+        let email = reg
+            .email
+            .as_deref()
+            .filter(|email| {
+                email.len() <= 128
+                    && email.contains('@')
+                    && email.bytes().all(|b| b.is_ascii_graphic())
+            })
+            .unwrap_or("ChatGPT account");
+        Profile {
+            label: format!("{email} · {}", &id[..8]),
+            id,
+            signed_in: reg.is_signed_in(),
+            can_use_plan: reg.can_use_plan(),
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Book {
+    accounts: Vec<Entry>,
+    selected: Option<String>,
+    revision: u64,
+    pending: Option<String>,
+}
+
+impl Book {
+    fn selected(&self) -> Option<&Registration> {
+        let selected = self.selected.as_ref()?;
+        self.accounts
+            .iter()
+            .find(|a| a.id() == *selected)
+            .map(|a| &a.registration)
+    }
+    fn plan(&self, id: &str, revision: u64) -> Result<&Registration> {
+        self.selected()
+            .filter(|r| {
+                self.revision == revision
+                    && self.selected.as_deref() == Some(id)
+                    && r.can_use_plan()
+            })
+            .ok_or(Error::Reconnect)
+    }
+    fn bump(&mut self) -> Result<()> {
+        self.revision = self.revision.checked_add(1).ok_or(Error::Storage)?;
+        Ok(())
+    }
+    fn replace(&mut self, registration: Registration, new: bool) -> Result<bool> {
+        let entry = if new {
+            if self.pending.as_ref() != Some(&registration.client_id)
+                || self
+                    .accounts
+                    .iter()
+                    .any(|a| a.registration.client_id == registration.client_id)
+            {
+                return Err(Error::WrongAccount);
+            }
+            self.pending = None;
+            self.accounts.push(Entry {
+                registration,
+                welcomed: false,
+            });
+            self.accounts.last_mut().ok_or(Error::Storage)?
+        } else {
+            let entry = self
+                .accounts
+                .iter_mut()
+                .find(|a| self.selected.as_ref() == Some(&a.id()))
+                .ok_or(Error::Reconnect)?;
+            if entry.registration.subject != registration.subject
+                || entry.registration.client_id != registration.client_id
+            {
+                return Err(Error::WrongAccount);
+            }
+            entry.registration = registration;
+            entry
+        };
+        let welcome = entry.registration.can_use_plan() && !entry.welcomed;
+        entry.welcomed |= welcome;
+        self.selected = Some(entry.id());
+        Ok(welcome)
+    }
+}
+
+impl Accounts {
+    pub fn open(root: &Path) -> Result<Self> {
+        Self::load(Vault::open(root)?)
+    }
+    fn load(vault: Arc<Vault>) -> Result<Self> {
+        let accounts = Self {
+            vault,
+            observed: Arc::default(),
+        };
+        accounts.snapshot()?;
+        Ok(accounts)
+    }
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        self.vault.transaction(|book, _| {
+            self.observed.store(book.revision, Ordering::Release);
+            Ok(Snapshot {
+                profiles: book.accounts.iter().map(Entry::profile).collect(),
+                revision: book.revision,
+                selected: book.selected,
+            })
+        })
+    }
+
+    // A window that has not seen a change must not edit or sign out the
+    // new account. Check and save inside the same cross-process transaction.
+    fn update<T>(&self, edit: impl FnOnce(&mut Book) -> Result<T>) -> Result<T> {
+        self.vault.transaction(|mut book, save| {
+            if book.revision != self.observed.load(Ordering::Acquire) {
+                return Err(Error::Reconnect);
+            }
+            let value = edit(&mut book)?;
+            book.bump()?;
+            save(&book)?;
+            self.observed.store(book.revision, Ordering::Release);
+            Ok(value)
+        })
+    }
+
+    pub fn select(&self, id: &str) -> Result<()> {
+        self.update(|book| {
+            if !book.accounts.iter().any(|a| a.id() == id) {
+                return Err(Error::WrongAccount);
+            }
+            book.selected = Some(id.into());
+            Ok(())
+        })
+    }
+
+    /// Returns true if this registration just enabled plan usage for the first time.
+    pub fn sign_in(
+        &self,
+        new: bool,
+        open: impl FnMut(&str) -> Result<()>,
+        active: impl Fn() -> bool,
+    ) -> Result<bool> {
+        self.connect(new, &active, |previous, pending, issued| {
+            auth::sign_in(&self.vault.host, previous, pending, issued, open, &active)
+        })
+    }
+
+    fn connect(
+        &self,
+        new: bool,
+        active: impl Fn() -> bool,
+        authorize: impl FnOnce(
+            Option<&Registration>,
+            Option<&str>,
+            &mut dyn FnMut(&str) -> Result<()>,
+        ) -> Result<Registration>,
+    ) -> Result<bool> {
+        let book = self.vault.transaction(|book, _| Ok(book))?;
+        let prev = if new { None } else { book.selected() };
+        let pending = if prev.is_none() {
+            book.pending.as_deref()
+        } else {
+            None
+        };
+        let mut revision = book.revision;
+        if self.observed.load(Ordering::Acquire) != revision {
+            return Err(Error::Reconnect);
+        }
+        let reg = authorize(prev, pending, &mut |issued| {
+            if prev.is_some() || pending == Some(issued) {
+                return Ok(());
+            }
+            self.update(|book| {
+                if !active() {
+                    return Err(Error::Cancelled);
+                }
+                if book.revision != revision
+                    || book
+                        .accounts
+                        .iter()
+                        .any(|a| a.registration.client_id == issued)
+                {
+                    return Err(Error::WrongAccount);
+                }
+                book.pending = Some(issued.into());
+                Ok(())
+            })?;
+            revision += 1;
+            Ok(())
+        })?;
+        self.update(|book| {
+            if !active() {
+                return Err(Error::Cancelled);
+            }
+            if revision != book.revision {
+                return Err(Error::Reconnect);
+            }
+            book.replace(reg, prev.is_none())
+        })
+    }
+
+    pub fn sign_out(&self) -> Result<bool> {
+        self.revoke(auth::revoke)
+    }
+    fn revoke(&self, revoke: impl FnOnce(&Registration) -> Result<()>) -> Result<bool> {
+        self.update(|book| {
+            let account = book
+                .selected()
+                .filter(|account| account.is_signed_in())
+                .ok_or(Error::Reconnect)?;
+            let remote = revoke(account).is_ok();
+            book.replace(account.signed_out(), false)?;
+            Ok(remote)
+        })
+    }
+
+    /// Recheck the selected grant at the point of disclosure.
+    pub fn current(&self, id: &str, revision: u64) -> bool {
+        self.vault
+            .transaction(|book, _| book.plan(id, revision).map(|_| ()))
+            .is_ok()
+    }
+
+    /// Rejected is the exact access token used on a rejected request, if any.
+    /// A second worker observing the same rejection reuses the rotated token.
+    pub fn token(&self, id: &str, revision: u64, rejected: Option<&str>) -> Result<String> {
+        self.renew(id, revision, rejected, auth::refresh)
+    }
+
+    fn renew(
+        &self,
+        id: &str,
+        revision: u64,
+        rejected: Option<&str>,
+        refresh: impl FnOnce(&Registration) -> Result<Registration>,
+    ) -> Result<String> {
+        self.vault.transaction(|mut book, save| {
+            let account = book.plan(id, revision)?;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| Error::Storage)?
+                .as_secs() as i64;
+            if account.expires > now + 60 && rejected != Some(account.access_token.as_str()) {
+                return Ok(account.access_token.clone());
+            }
+            let next = match refresh(account) {
+                Ok(refreshed) => refreshed,
+                Err(Error::Reconnect) => account.signed_out(),
+                Err(error) => return Err(error),
+            };
+            let permitted = next.can_use_plan();
+            let token = next.access_token.clone();
+            book.replace(next, false)?;
+            if !permitted {
+                book.bump()?
+            }
+            save(&book)?;
+            if !permitted {
+                return Err(Error::Reconnect);
+            }
+            Ok(token)
+        })
+    }
+}
