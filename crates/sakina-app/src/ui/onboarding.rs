@@ -73,6 +73,10 @@ impl Session {
             ..Self::default()
         }
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(super) fn damaged(&self) -> bool {
+        self.damaged
+    }
     pub(crate) fn name(&self) -> &str {
         if self.profile.name.is_empty() {
             "Your assistant"
@@ -94,7 +98,7 @@ pub(crate) fn first_run(s: &mut State) {
         && s.features.is_ok()
     {
         s.page = Page::Welcome;
-        s.measure(Milestone::Welcome);
+        measure_step(s, s.onboarding.profile.step);
         s.input = TextEdit::new(s.onboarding.profile.name.clone());
     }
 }
@@ -134,15 +138,22 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     Ok(())
 }
 
+fn measure_step(s: &mut State, step: Step) {
+    s.measure(match step {
+        Step::Name => Milestone::Welcome,
+        Step::Moment => Milestone::QuickStart,
+        Step::Connect => Milestone::Connect,
+        Step::Ready => Milestone::Ready,
+        Step::Build => Milestone::GraphReview,
+        Step::Apple | Step::Google | Step::Trello | Step::Tasks | Step::Notes => {
+            Milestone::SourceReview
+        }
+    });
+}
+
 fn go(s: &mut State, step: Step) -> Outcome {
     save(s, step, false)?;
-    match step {
-        Step::Moment => s.measure(Milestone::QuickStart),
-        Step::Connect => s.measure(Milestone::Connect),
-        Step::Ready => s.measure(Milestone::Ready),
-        Step::Build => s.measure(Milestone::GraphReview),
-        _ => {}
-    }
+    measure_step(s, step);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if step != Step::Ready {
         s.chatgpt.leave();
@@ -237,6 +248,9 @@ pub(super) fn building(s: &State) -> bool {
 pub(super) fn build(s: &mut State) -> Outcome {
     if !s.enabled(Page::Knowledge) || s.demo || s.blocked || s.scripted {
         return Err("Open your own workspace to start your graph.".into());
+    }
+    if !matches!(s.page, Page::Welcome | Page::Today) {
+        return Err("Open Today to review your day.".into());
     }
     if s.page != Page::Welcome {
         s.navigate(Page::Welcome);
@@ -484,7 +498,8 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         .center_y()
         .justify_between()
         .child(labelled("Sakina", 25., 650., t.ink));
-    if step != Step::Name {
+    let composing = step == Step::Moment && s.moment.has_draft();
+    if step != Step::Name && !composing {
         let prev = match step {
             Step::Moment | Step::Connect => Step::Name,
             Step::Trello => Step::Tasks,
@@ -492,7 +507,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         };
         header = header.child(next(t, "welcome-back", "Back", prev));
     }
-    if step != Step::Ready {
+    if step != Step::Ready && !composing {
         header = header.child(t.button(
             "welcome-skip",
             if step == Step::Name {
@@ -508,13 +523,21 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
                 } else {
                     Page::Settings
                 };
-                finish(s, dest)?;
-                s.measure(Milestone::Skip);
-                Ok(())
+                if s.onboarding.profile.step == Step::Name {
+                    save(s, Step::Connect, true)?;
+                    s.measure(Milestone::Skip);
+                    s.navigate(dest);
+                    Ok(())
+                } else {
+                    finish(s, dest)
+                }
             },
         ));
     }
     let mut body = col().w_full().max_w(680.).gap(16.);
+    if step != Step::Name {
+        body = body.child(pilot::stop_sharing(s, t));
+    }
     if !s.notice.is_empty() {
         body = body.child(t.body(&s.notice)).child(t.button(
             "welcome-exit",
@@ -530,6 +553,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         body = body.child(next_stage(s, t));
     }
     body = body.child(match step {
+        Step::Moment if composing => moment::welcome(s, t),
         Step::Moment if s.enabled(Page::Notes) => {
             let mut moment = moment::welcome(s, t);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -575,12 +599,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         }
         body = body
             .child(next(t, "welcome-more", "More connections", Step::Connect))
-            .child(next(
-                t,
-                "welcome-ready",
-                "Continue without adding to my graph",
-                Step::Ready,
-            ));
+            .child(next(t, "welcome-ready", "Continue", Step::Ready));
     }
     col()
         .grow(1.)

@@ -2,6 +2,12 @@
 
 Sakina starts on your Mac. The Sakina app does not send your notes, prompts, answers, finances or health data to its publisher for training, analytics or crash reporting.
 
+## Optional setup study in Rune
+
+Measurement starts only if you join on the first welcome screen. For eight days Sakina records step counts and timings locally under a random study ID. That ID links reports from the same study. Your writing, assistant name, event titles, people, provider identifiers and exact clock times are excluded from the shareable report.
+
+You can review and export a report in Settings. Ordinary builds have no study server. In a pilot build with a named server, you can separately allow sharing this session or send one reviewed report. The server can see your network address and when a report arrives. You can stop sharing or stop and clear your local report. Copies already sent, in transit or exported are outside the app’s control. [Read how the study works](first-week.md).
+
 ## Native Rune preview
 
 [Choose where your assistant answers](model-routing.md) describes the controls in the Rune preview. Device processing is the default. Older cloud settings require a fresh review for each request. Only an explicit Smart routing choice can authorize a general question without another preview. Personal source material always requires review or stays local. The app blocks recognized credentials from model requests.

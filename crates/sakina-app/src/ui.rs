@@ -459,7 +459,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                             } else {
                                 Err("Refresh to check availability.".into())
                             }
-                        })
+                        })?;
+                        s.measure(crate::study::Event::FirstUse);
+                        Ok(())
                     }))
                     .child(t.button("dismiss", "Dismiss", |s| {
                         let task = s.plan.step.clone().ok_or("Suggestion expired")?.task;
@@ -600,12 +602,18 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             .child(col().grow(1.).w(0.).gap(16.).child(plan).child(list))
             .child(col().grow(1.).w(0.).child(agenda))
     };
-    col()
+    let day = col()
         .w_full()
         .gap(18.)
         .child(hero)
-        .child(moment::today(s, t))
-        .child(layout.w_full())
+        .child(moment::today(s, t));
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let day = if knowledge::start::available(s) && !s.onboarding.damaged() {
+        day.child(t.button("today-graph", "Review today in my graph", onboarding::build))
+    } else {
+        day
+    };
+    day.child(layout.w_full())
         .child(modules::today(s, t))
         .child(sources::today(s, t))
 }

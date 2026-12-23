@@ -17,7 +17,9 @@ struct Row {
 #[derive(Default)]
 pub(super) struct Selection {
     picked: Vec<Row>,
+    page: usize,
     preview: Option<(Change, GraphPreview)>,
+    saved: Option<String>,
 }
 
 fn enabled(s: &State) -> bool {
@@ -38,7 +40,12 @@ fn calendar(
     events: &[sakina_planner::Event],
     source: CalendarSource,
 ) {
-    for event in events.iter().take(50) {
+    let day = s.day();
+    for event in events
+        .iter()
+        .filter(|e| e.all_day || s.display(e.start, "%F") == day)
+        .take(50)
+    {
         let when = if event.all_day {
             "All day".to_owned()
         } else {
@@ -98,7 +105,11 @@ fn day_note(s: &State) -> Option<&Note> {
 }
 
 pub(in crate::ui) fn available(s: &State) -> bool {
-    enabled(s) && (day_note(s).is_some() || !candidates(s, false).is_empty())
+    enabled(s)
+        && (day_note(s).is_some()
+            || candidates(s, false)
+                .iter()
+                .any(|r| r.item.validate().is_ok()))
 }
 
 fn current(s: &State) -> Outcome {
@@ -182,9 +193,15 @@ fn save(s: &mut State, digest: &str) -> Outcome {
     if plan.digest != digest || s.knowledge.graph.preview(&live)?.digest != digest {
         return Err(CHANGED.into());
     }
-    let graph = s.knowledge.graph.apply(&change, digest)?;
+    let graph = s.knowledge.graph.apply(&change, digest).inspect_err(|_| {
+        // An external editor may have changed a file since the preview.
+        super::refresh(s);
+    })?;
     s.knowledge.replace(graph);
-    s.knowledge.starter = Default::default();
+    s.knowledge.starter = Selection {
+        saved: day_note(s).map(|n| n.id.clone()),
+        ..Default::default()
+    };
     s.measure(Milestone::GraphSaved);
     Ok(())
 }
@@ -192,10 +209,13 @@ fn save(s: &mut State, digest: &str) -> Outcome {
 fn read_day(s: &mut State) -> Outcome {
     current(s)?;
     let id = day_note(s).ok_or(CHANGED)?.id.clone();
+    let just_saved = s.knowledge.starter.saved.as_ref() == Some(&id);
     onboarding::finish(s, Page::Knowledge)?;
     s.knowledge.select(&id)?;
     s.knowledge.show(Pane::Note);
-    s.measure(Milestone::GraphOpened);
+    if just_saved {
+        s.measure(Milestone::GraphOpened);
+    }
     Ok(())
 }
 
@@ -263,19 +283,39 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
         return body.child(t.body("Close the example graph to use your own notes."));
     }
     if let Some(note) = day_note(s) {
-        let count = s
-            .knowledge
-            .graph
-            .mentions
-            .iter()
-            .filter(|m| m.from == note.id)
-            .count();
-        return body.child(t.card()
-            .child(t.heading("Your day is connected"))
-            .child(t.small(format!("{}  ·  {count} links in your Personal Knowledge Graph",s.display(s.now,"%A, %B %-d"))))
-            .child(t.body(&note.body).wrap_anywhere())
-            .child(t.button("start-read","Explore my day",read_day))
-            .child(t.small("Open any linked note to see where it came from. You can edit the files at any time.")));
+        let created = s.knowledge.starter.saved.as_ref() == Some(&note.id);
+        let mut card = t
+            .card()
+            .child(t.small(s.display(s.now, "%A, %B %-d")))
+            .child(t.heading(if created {
+                "Your day is connected"
+            } else {
+                "Today’s note"
+            }));
+        if created {
+            if let Some((_, body)) = note.body.split_once("## What matters today")
+                && let Some(line) = body.trim_start().lines().next()
+            {
+                card = card.child(t.body(line.trim_start_matches("- ")).wrap_anywhere());
+            }
+            let graph = &s.knowledge.graph;
+            for link in graph.mentions.iter().filter(|link| link.from == note.id) {
+                if let Ok(target) = graph.lookup(&link.to)
+                    && !target.owner
+                {
+                    card = card.child(t.body(&target.name).wrap_anywhere());
+                }
+            }
+            card=card.child(t.small("Open the day in your Personal Knowledge Graph to follow the links back to their sources."));
+        } else {
+            card=card.child(t.small("A note for this date already exists. You can open it or choose a different folder."));
+        }
+        body = body.child(card.child(t.button("start-read", "Explore my day", read_day)));
+        return if created {
+            body
+        } else {
+            body.child(folder(s, t))
+        };
     }
     let rows = candidates(s, false);
     let pick = &s.knowledge.starter;
@@ -315,7 +355,39 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
     if rows.is_empty() {
         return body.child(t.body("No current previews. Go back to connect a calendar, preview contacts or write one thing for today."));
     }
-    for (i, row) in rows.into_iter().enumerate() {
+    if !pick.picked.is_empty() {
+        if s.knowledge.folder.is_some() {
+            body =
+                body.child(t.button("start-preview", "Preview my notes", |s| failed(s, preview)));
+        }
+        body = body.child(folder(s, t));
+    }
+    const PAGE: usize = 5;
+    let page = pick.page.min((rows.len() - 1) / PAGE);
+    let from = page * PAGE;
+    if rows.len() > PAGE {
+        body = body.child(t.small(format!(
+            "Showing {}–{} of {} previews",
+            from + 1,
+            (from + PAGE).min(rows.len()),
+            rows.len()
+        )));
+        let mut nav = row().gap(8.);
+        if page > 0 {
+            nav = nav.child(t.button("start-previous", "Previous", move |s| {
+                s.knowledge.starter.page = page - 1;
+                Ok(())
+            }));
+        }
+        if from + PAGE < rows.len() {
+            nav = nav.child(t.button("start-next", "Next", move |s| {
+                s.knowledge.starter.page = page + 1;
+                Ok(())
+            }));
+        }
+        body = body.child(nav);
+    }
+    for (i, row) in rows.into_iter().enumerate().skip(from).take(PAGE) {
         let (name, source) = description(&row.item);
         let mut line = t
             .card()
@@ -338,9 +410,8 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
         }
         body = body.child(line);
     }
-    body = body.child(folder(s, t));
-    if s.knowledge.folder.is_some() && !pick.picked.is_empty() {
-        body = body.child(t.button("start-preview", "Preview my notes", |s| failed(s, preview)));
-    }
     body
 }
+
+#[cfg(test)]
+mod tests;

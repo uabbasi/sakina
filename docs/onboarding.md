@@ -7,6 +7,14 @@ Open the **Rune preview** on a Mac for the full setup. From a source checkout, r
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
 4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
 
+## Make your first day
+
+Choose **Start with one thing** on Welcome. Write a plan, a feeling or someone on your mind, then choose **Save to Notes**. Today brings it back with **How did it go?**. Your focus and check-in are separate, editable Markdown notes. Tomorrow you can reuse the previous focus or begin again.
+
+On Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar or contact. Choose **Include** for each item you want to keep. Choose a separate local folder, then **Preview my notes → Save my Personal Knowledge Graph → Explore my day**. You can come back through **Today → Review today in my graph** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
+
+The optional [first-week study](first-week.md) starts only if you join on the first welcome screen. You can use every feature without joining.
+
 ## Connect ChatGPT
 
 1. In a regular Rune workspace on Mac, Linux or Windows, choose **Continue with ChatGPT** under **Where should answers come from?** You can also start in **Settings → ChatGPT plan**. The example day stays offline.

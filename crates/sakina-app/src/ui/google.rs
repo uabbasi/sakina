@@ -1244,7 +1244,12 @@ mod tests {
             }],
         )));
         assert!(s.data.events.is_empty());
+        // A cached reply without a current grant must never seed the graph.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        assert!(s.google.graph_events(&s.day(), s.zone).is_empty());
         use_calendar(&mut s).unwrap();
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        assert!(s.google.graph_events(&s.day(), s.zone).is_empty());
         assert!(s.data.covered_day.is_none());
         assert_eq!(
             State::open(root.path()).unwrap().data.events[0].title,

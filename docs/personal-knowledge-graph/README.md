@@ -4,6 +4,14 @@ In the Rune preview on Mac or Linux, open **Knowledge graph → Try the example*
 
 For a copy you can keep, copy the entire [example folder](example/Me.md) to a local folder. Open the copy as a vault in Obsidian or choose it in Sakina. All names and examples are fictional. The [command line](../../crates/sakina-cli/README.md) can read the same folder.
 
+## Begin with today
+
+On Mac or Linux, choose **Review my day and people** during [setup](../onboarding.md). Pick up to 12 things from today’s focus, calendar events and the contacts currently previewed. Apple previews are available on Mac. You can start without connecting anything by saving a focus. Sakina offers up to 50 events per calendar source and the current contacts preview. Timed events start today. All-day events come from today’s preview.
+
+Choose an empty folder or a graph with a single clear owner. Review the Markdown before saving. In an empty folder Sakina creates `Me.md`. Your assistant’s name stays separate. The note `Days/YYYY-MM-DD.md` links to you, selected event notes and selected people. It includes your focus only if you chose it. Contact notes contain the name and source. You can add a relationship later. Nothing in this step needs a model.
+
+These are independent copies. Changing the original or disconnecting a source leaves your saved Markdown in place. Existing files stay intact. If a name conflicts, choose fewer items or use a different folder. An existing day opens for reading. The graph folder is available for this session. To take your data elsewhere, keep the whole folder with its subfolders and your separate Notes folder.
+
 ## Start your own
 
 1. Open **Knowledge graph → Choose folder** outside the example. Choose an empty local folder or a folder of Markdown notes. Keep it separate from the Notes folder you use with Chat.

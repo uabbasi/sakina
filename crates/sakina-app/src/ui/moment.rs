@@ -16,6 +16,9 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(super) fn has_draft(&self) -> bool {
+        !self.draft.text.trim().is_empty()
+    }
     pub(crate) fn leave(&mut self) {
         *self = Self::default();
     }
@@ -25,6 +28,21 @@ const CHANGED: &str = "Your day or notes changed. Reload local data in Settings 
 
 fn available(s: &State) -> bool {
     !s.demo && !s.scripted && !s.blocked && s.enabled(Page::Notes) && s.vault_ready()
+}
+
+// An external editor may have changed the Markdown while Sakina was in
+// the background. Keep an in-progress draft intact and recheck it at save.
+pub(crate) fn refocus(s: &mut State) {
+    if !available(s) || !matches!(s.page, Page::Today | Page::Welcome) || s.moment.has_draft() {
+        return;
+    }
+    match s.fresh_notes() {
+        Ok(notes) => s.notes = notes,
+        Err(error) => {
+            s.notes.clear();
+            s.notice = error;
+        }
+    }
 }
 
 fn live(s: &State) -> bool {
@@ -197,11 +215,19 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
             },
         ));
     }
-    if s.moment.editing {
-        card = card.child(t.button("moment-cancel", "Cancel", |s| {
-            s.moment.leave();
-            Ok(())
-        }));
+    if s.moment.editing || s.moment.has_draft() {
+        card = card.child(t.button(
+            "moment-cancel",
+            if s.moment.has_draft() {
+                "Discard draft"
+            } else {
+                "Cancel"
+            },
+            |s| {
+                s.moment.leave();
+                Ok(())
+            },
+        ));
     }
     card
 }

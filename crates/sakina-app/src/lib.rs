@@ -70,6 +70,7 @@ pub fn start() {
         }
         if focused {
             s.tick();
+            ui::moment::refocus(s);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if s.page == Page::Knowledge {
                 ui::knowledge::refresh(s);

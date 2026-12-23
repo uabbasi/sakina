@@ -22,6 +22,7 @@ pub(crate) enum Event {
     Welcome,
     QuickStart,
     Connect,
+    SourceReview,
     SourceReady,
     GraphReview,
     GraphPreview,
