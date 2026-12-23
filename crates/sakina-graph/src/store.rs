@@ -97,7 +97,7 @@ impl MarkdownStore for Local {
             guard
                 .try_lock_shared()
                 .map_err(|_| "This folder is busy. Refresh when the save finishes.")?;
-            guard
+            FolderLock(guard)
         };
         let files = read_files(&self.root)?;
         self.verify()?;
@@ -169,11 +169,20 @@ fn scan(
 const RECOVERY: &str = "Sakina Recovery";
 const MANIFEST: &str = "Plan.json";
 const INTERRUPTED: &str = "Save interrupted. Compare the files listed in Sakina Recovery/Plan.json with your notes. Move Plan.json out of that folder after reconciling them.";
-fn lock(root: &Path) -> Result<File> {
+// A child starting the browser may temporarily hold a duplicate of this
+// descriptor. Release our lock explicitly, even on an early return.
+struct FolderLock(File);
+impl Drop for FolderLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(root: &Path) -> Result<FolderLock> {
     let lock = File::open(root).map_err(|_| "Cannot lock this folder for safe editing.")?;
     lock.try_lock()
         .map_err(|_| "This folder is busy or cannot lock safely. Try again later.")?;
-    Ok(lock)
+    Ok(FolderLock(lock))
 }
 pub(super) fn pending(root: &Path) -> bool {
     match Folder::open(root)
@@ -285,4 +294,17 @@ fn publish(root: &Path, before: &Files, after: &Files, remaining: usize) -> Resu
         .remove_checked(MANIFEST, &plan)
         .map_err(|_| INTERRUPTED)?;
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn launching_a_browser_does_not_extend_the_writer_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let writer = lock(root.path()).unwrap();
+    // Simulate a child holding a duplicate descriptor between fork and exec.
+    let inherited = writer.0.try_clone().unwrap();
+    assert!(Graph::open(root.path()).is_err());
+    drop(writer);
+    Graph::open(root.path()).unwrap();
+    drop(inherited);
 }
