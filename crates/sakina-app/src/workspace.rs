@@ -14,12 +14,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// Only a non-secret selection. Keep the credentials and profile in protected storage.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanChoice {
+    pub revision: u64,
+    pub profile: String,
+    pub model: Option<String>,
+}
+
 const FILE: &str = "workspace.json";
 pub type Outcome<T = ()> = Result<T, String>;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Data {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chatgpt: Option<PlanChoice>,
     pub(crate) version: u32,
     pub journal: Journal,
     #[serde(default)]
@@ -87,6 +98,7 @@ impl Default for Data {
             android_import: None,
             ai: Default::default(),
             ai_revision: 0,
+            chatgpt: None,
             smart_recipient: None,
             sources: Default::default(),
             journal: Journal::fresh(),
@@ -176,6 +188,8 @@ pub struct State {
     pub upgrade_draft: Option<Box<crate::ui::upgrade::Draft>>,
     pub modules: Option<sakina_modules::Registry>,
     pub module_draft: Option<sakina_modules::Manifest>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub chatgpt: crate::ui::chatgpt::Session,
     pub assistant: crate::ui::assistant::Session,
     pub source_draft: Option<crate::ui::sources::Draft>,
     pub now: i64,
@@ -282,6 +296,8 @@ impl State {
             #[cfg(any(target_os = "android", test))]
             pending_android: None,
             upgrade_draft: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            chatgpt: Default::default(),
             assistant: Default::default(),
             storage: Arc::new(Memory::default()),
             history: Arc::new(Memory::default()),
@@ -887,10 +903,12 @@ impl State {
         let time = if self.demo { self.now } else { now() };
         next.align_day(time, self.zone)?;
         edit(&mut next, time)?;
-        if next.ai.route != sakina_assistant::Route::Smart {
+        if next.ai.route != sakina_assistant::Route::Smart || next.chatgpt != self.data.chatgpt {
             next.smart_recipient = None;
         }
-        if next.ai.route != self.data.ai.route || next.smart_recipient != self.data.smart_recipient
+        if next.ai.route != self.data.ai.route
+            || next.smart_recipient != self.data.smart_recipient
+            || next.chatgpt != self.data.chatgpt
         {
             next.ai_revision = self
                 .data
@@ -990,6 +1008,8 @@ impl State {
     pub fn navigate(&mut self, page: Page) {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         self.paired.dismiss_review();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        self.chatgpt.leave();
         self.assistant.leave();
         self.onboarding.leave();
         self.backup.leave_settings();

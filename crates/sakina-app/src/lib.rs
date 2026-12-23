@@ -36,6 +36,8 @@ pub fn start() {
                 | ui::backup::poll(s, tx)
                 | ui::sources::poll(s, tx)
                 | ui::assistant::poll(s, clock, tx);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let changed = changed | ui::chatgpt::poll(s, tx);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             let changed =
                 changed | ui::google::poll(s, tx) | ui::phone::poll(s, tx) | ui::coach::poll(s, tx);

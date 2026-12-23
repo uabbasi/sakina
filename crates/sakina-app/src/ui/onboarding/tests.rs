@@ -160,6 +160,8 @@ fn model_choice_survives_relaunch_and_never_replaces_the_name() {
     s.input = TextEdit::new("Ember");
     go(&mut s, Step::Ready).unwrap();
     let mut rt = start(dir.path(), 393.);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    assert!(rt.find("chatgpt-connect").is_some());
     tap(&mut rt, "welcome-ai-pause");
     assert_eq!(rt.state.data.ai.route, sakina_assistant::Route::Paused);
     tap(&mut rt, "welcome-chat");

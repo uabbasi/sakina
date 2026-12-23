@@ -7,6 +7,14 @@ Open the **Rune preview** on a Mac for the full setup. From a source checkout, r
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
 4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
 
+## Connect ChatGPT
+
+1. In a regular Rune workspace on Mac, Linux or Windows, choose **Continue with ChatGPT** under **Where should answers come from?** You can also start in **Settings → ChatGPT plan**. The example day stays offline.
+2. Choose your account and workspace in the browser. OpenAI asks separately for permission to use your plan. If you sign in without that permission, you can choose **Allow ChatGPT plan usage** in Settings later.
+3. Return to Sakina and choose **Ask before each cloud request**. In **Chat**, type “Why do seasons change?” and choose **Use my message alone**. Select **Review for the cloud**, check the account and message, then choose **Send once**. Eligible requests use your plan allowance or credits.
+
+Signing in leaves your privacy settings unchanged. You can keep answers on your device or [choose Smart routing](model-routing.md#try-smart-routing). See [ChatGPT accounts and models](model-routing.md#chatgpt-accounts-and-models) for account switching, usage limits and sign-out.
+
 ## Connect a calendar
 
 **Apple on Mac and iPhone.** Choose **Connect Apple Calendar**. This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.

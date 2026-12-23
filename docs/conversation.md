@@ -6,6 +6,8 @@ In the native app, **Chat** uses the name you choose during setup. You can try t
 
 Start on your device, ask for a preview before every cloud request, choose **Smart routing** or pause AI. [Choosing where your assistant answers](model-routing.md) explains how to connect a model and check the destination. Smart routing uses only a standalone general question for automatic cloud requests. No personal source goes along with it.
 
+On desktop, choose **Continue with ChatGPT** in an empty Chat to [connect your plan](onboarding.md#connect-chatgpt). Open **ChatGPT accounts and models** to switch accounts or choose a model. Chat shows the current account and whether cloud requests are enabled. **Manage usage** opens ChatGPT settings.
+
 ## Find information and follow up
 
 - Type a phrase to search your allowed Markdown notes. The app shows the first matching source and line. You can read the results without a model or keep the first match in the conversation.
