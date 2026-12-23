@@ -1,7 +1,11 @@
 //! The phone never imports the computer's data into its own workspace.
 //! Only explicit actions contact the private endpoint, always off the UI thread.
 use super::*;
-use sakina_assistant::camel::{Privacy, classify, permits_cloud};
+use sakina_assistant::camel::{
+    Privacy,
+    agent::{Registry, Tool},
+    classify, permits_cloud,
+};
 use sakina_phone::client::{
     self, Answer, Change, CloudReview, Connection, Failure, Section, Snapshot,
 };
@@ -226,13 +230,20 @@ fn update(s: &mut State, tx: &mut Tx, change: Change) -> Outcome {
     })
 }
 
+fn can_ask(s: &State) -> bool {
+    !s.demo && Registry::enabled(s, Tool::Notes)
+}
+
+fn review_policy(s: &State) -> bool {
+    permits_cloud(
+        s.data.ai.route.policy(),
+        classify(&s.paired.question.text).max(Privacy::Personal),
+        true,
+    )
+}
+
 fn can_review(s: &State) -> bool {
-    s.enabled(Page::Ask)
-        && permits_cloud(
-            s.data.ai.route.policy(),
-            classify(&s.paired.question.text).max(Privacy::Personal),
-            true,
-        )
+    review_policy(s) && can_ask(s)
 }
 
 fn check_review(s: &mut State) -> Outcome {
@@ -244,7 +255,7 @@ fn check_review(s: &mut State) -> Outcome {
 }
 
 fn ask(s: &mut State, tx: &mut Tx, section: &str) -> Outcome {
-    if !s.enabled(Page::Ask) || classify(&s.paired.question.text) == Privacy::Restricted {
+    if !can_ask(s) || classify(&s.paired.question.text) == Privacy::Restricted {
         return Err("This question can’t be sent to your computer.".into());
     }
     let pair = s.paired.pair.clone().ok_or("Pair your computer again.")?;
@@ -535,7 +546,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                 "Ask this source",
                 move |s, tx| ask(s, tx, &id),
             ));
-            if section.reviewable() && !can_review(s) {
+            if section.reviewable() && !review_policy(s) {
                 c = c.child(t.small("Reviews need cloud access on both devices. Sensitive requests stay off ChatGPT."));
             } else if section.reviewable() {
                 let source = section.clone();
@@ -580,6 +591,26 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_review_stops_after_another_window_disables_ask_or_pauses_ai() {
+        let root = tempfile::tempdir().unwrap();
+        let mut phone = State::open(root.path()).unwrap();
+        assistant::route(&mut phone, sakina_assistant::Route::LocalFirst).unwrap();
+        phone.paired.question = TextEdit::new("Harbor timetable");
+        phone.paired.review_revision = phone.data.ai_revision;
+        assert!(can_review(&phone));
+        let mut other = State::open(root.path()).unwrap();
+        other.set_plugin("ask", false).unwrap();
+        assert!(!can_ask(&phone));
+        assert!(!can_review(&phone));
+        other.set_plugin("ask", true).unwrap();
+        assistant::route(&mut other, sakina_assistant::Route::Paused).unwrap();
+        assert!(!can_review(&phone));
+        assert!(check_review(&mut phone).is_err());
+        assert!(can_ask(&other));
+        assert!(!can_review(&other));
+    }
 
     #[test]
     fn cancel_discards_excerpt_and_keeps_worker_to_observe_revocation() {
