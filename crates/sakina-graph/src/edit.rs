@@ -1,5 +1,6 @@
 //! Markdown is the only source of truth. A preview authorizes one exact
 //! change against one exact folder snapshot. Reads never create identities.
+mod start;
 use super::*;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
@@ -77,6 +78,7 @@ impl Graph {
 
     fn plan(&self, change: &Change) -> Result<Plan> {
         match change {
+            Change::Start { date, items } => self.start(date, items),
             Change::Init { name, sample } => {
                 if !self.files.is_empty() {
                     return Err("Choose a folder without any Markdown notes.".into());

@@ -93,6 +93,11 @@ impl Graph {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Change {
+    /// One explicitly reviewed set of local notes, with no inferred relationships.
+    Start {
+        date: String,
+        items: Vec<Starter>,
+    },
     Init {
         name: String,
         sample: bool,
@@ -115,6 +120,40 @@ pub enum Change {
         id: String,
         choice: Choice,
     },
+}
+pub const MAX_STARTERS: usize = 12;
+
+/// The entire boundary for first-day imports. No access tokens, provider
+/// identifiers, addresses, or unselected fields cross it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Starter {
+    Event {
+        title: String,
+        when: String,
+        source: CalendarSource,
+    },
+    Contact {
+        name: String,
+        source: ContactSource,
+    },
+    Intention {
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalendarSource {
+    Apple,
+    Google,
+}
+impl CalendarSource {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Apple => "Apple Calendar",
+            Self::Google => "Google Calendar",
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContactSource {
