@@ -11,6 +11,10 @@ struct Guest {
     let url: URL
     let name: String
 
+    var eligible: Bool {
+        !current && status != .declined && status != .delegated && (kind == .person || kind == .unknown)
+    }
+
     var address: String? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "mailto", parts.host == nil,
@@ -73,12 +77,14 @@ struct CalendarPeople {
         if let host, host.current, let address = host.address { owners.insert(address) }
         owners.formUnion(me.compactMap(\.address))
         guard owners.count <= 256 else { return false }
-        var seen = Set<String>()
+        // EventKit may omit the organizer from attendees. Include them once,
+        // unless either copy of the address is a decline, resource or owner.
+        var participants = attendees
+        if let host { participants.append(host) }
+        var seen = Set(participants.filter { !$0.eligible }.compactMap(\.address))
         let day = formatter.string(from: start)
-        for attendee in attendees {
-            guard !attendee.current, attendee.status != .declined, attendee.status != .delegated,
-                  attendee.kind == .person || attendee.kind == .unknown,
-                  let address = attendee.address, seen.insert(address).inserted else { continue }
+        for attendee in participants where attendee.eligible {
+            guard let address = attendee.address, seen.insert(address).inserted else { continue }
             guard rows.count < 4096 else { return false }
             let name = attendee.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let safe = name.utf8.count <= 200 && name.rangeOfCharacter(from: .controlCharacters) == nil
@@ -152,7 +158,7 @@ func calendarPeople(day: String, zone: String, scope: String?, revision: UInt64)
         if let id = scope, event.calendar?.calendarIdentifier != id { return }
         guard let start = event.startDate, start >= scan.since, start <= scan.now,
               let attendees = event.attendees, attendees.count <= CalendarPeople.groupLimit else { return }
-        let host = event.organizer.flatMap { $0.isCurrentUser ? Guest($0) : nil }
+        let host = event.organizer.map(Guest.init)
         if !scan.collect(start: start, canceled: event.status == .canceled,
                          host: host, attendees: attendees.map(Guest.init)) {
             overflow = true
