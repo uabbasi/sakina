@@ -15,25 +15,31 @@ func guest(_ url: String = "mailto:Robin%40example.org",
 }
 
 let me = guest("mailto:me@example.org", current: true)
+let host = guest("mailto:host@example.org", current: true)
 let robin = guest()
 let group = [me, robin]
 let first = scan.since
-precondition(scan.collect(start: first.addingTimeInterval(-1), canceled: false, hosted: false, attendees: group))
-precondition(scan.collect(start: now.addingTimeInterval(1), canceled: false, hosted: false, attendees: group))
-precondition(scan.collect(start: now, canceled: true, hosted: false, attendees: group))
-precondition(scan.collect(start: now, canceled: false, hosted: false, attendees: [robin]))
-precondition(scan.collect(start: now, canceled: false, hosted: true, attendees: Array(repeating: robin, count: 13)))
+precondition(scan.collect(start: first.addingTimeInterval(-1), canceled: false, host: nil, attendees: group))
+precondition(scan.collect(start: now.addingTimeInterval(1), canceled: false, host: nil, attendees: group))
+precondition(scan.collect(start: now, canceled: true, host: nil, attendees: group))
+precondition(scan.collect(start: now, canceled: false, host: nil, attendees: [robin]))
+precondition(scan.collect(start: now, canceled: false, host: host, attendees: Array(repeating: robin, count: 13)))
 for status: EKParticipantStatus in [.declined, .delegated] {
     let declined = guest("mailto:me@example.org", current: true, status: status)
-    precondition(scan.collect(start: now, canceled: false, hosted: false, attendees: [declined, robin]))
-    precondition(scan.collect(start: now, canceled: false, hosted: false, attendees: [me, guest(status: status)]))
+    precondition(scan.collect(start: now, canceled: false, host: nil, attendees: [declined, robin]))
+    precondition(scan.collect(start: now, canceled: false, host: nil, attendees: [me, guest(status: status)]))
 }
 let ignored = [me, guest("mailto:me@example.org"), guest(kind: .group), guest(kind: .room),
                guest(kind: .resource), guest("https://example.org/"), guest("mailto:a@example.org?cc=b"),
                guest("mailto:a@example.org,b@example.org"), guest("mailto:bad%0Aaddress@example.org")]
-precondition(scan.collect(start: now, canceled: false, hosted: false, attendees: ignored))
+precondition(scan.collect(start: now, canceled: false, host: nil, attendees: ignored))
 precondition(scan.results.isEmpty)
-precondition(scan.collect(start: first, canceled: false, hosted: false, attendees: group + [robin]))
-precondition(scan.collect(start: now, canceled: false, hosted: true, attendees: Array(repeating: robin, count: 12)))
+precondition(scan.owners == ["me@example.org"])
+precondition(scan.collect(start: now, canceled: false, host: robin, attendees: [me]))
+precondition(scan.collect(start: now, canceled: false, host: nil,
+                          attendees: [me, guest("mailto:host@example.org"), guest("urn:uuid:unknown", current: true)]))
+precondition(scan.collect(start: first, canceled: false, host: nil, attendees: group + [robin]))
+precondition(scan.collect(start: now, canceled: false, host: host, attendees: Array(repeating: robin, count: 12)))
 precondition(scan.results.map(\.day) == ["2025-03-01", "2025-03-30"])
 precondition(scan.results.allSatisfy { $0.address == "robin@example.org" && $0.name == "Robin" })
+precondition(scan.owners == ["me@example.org", "host@example.org"])

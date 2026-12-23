@@ -39,7 +39,7 @@ struct CalendarPeople {
     static let groupLimit = 12
     let since, now: Date
     private let formatter: DateFormatter
-    private var own = Set<String>()
+    private(set) var owners = Set<String>()
     private var rows: [Attendance] = []
 
     init?(day: String, zone: String, now: Date) {
@@ -58,17 +58,21 @@ struct CalendarPeople {
         self.formatter = format
     }
 
-    var results: [Attendance] { rows.filter { !own.contains($0.address) } }
+    var results: [Attendance] { rows.filter { !owners.contains($0.address) } }
 
     // Ignore shared calendars' meetings when there is no evidence that this
     // user was invited or hosted. Declines and delegated invites do not count.
-    mutating func collect(start: Date, canceled: Bool, hosted: Bool, attendees: [Guest]) -> Bool {
+    mutating func collect(start: Date, canceled: Bool, host: Guest?, attendees: [Guest]) -> Bool {
         guard start >= since, start <= now, !canceled,
               attendees.count <= Self.groupLimit else { return true }
         let me = attendees.filter(\.current)
-        own.formUnion(me.compactMap(\.address))
-        guard hosted || !me.isEmpty,
+        guard host?.current == true || !me.isEmpty,
               !me.contains(where: { $0.status == .declined || $0.status == .delegated }) else { return true }
+        // Rely only on EventKit's account-owner flag and mailto URLs. An
+        // organizer need not also be listed as an attendee on their event.
+        if let host, host.current, let address = host.address { owners.insert(address) }
+        owners.formUnion(me.compactMap(\.address))
+        guard owners.count <= 256 else { return false }
         var seen = Set<String>()
         let day = formatter.string(from: start)
         for attendee in attendees {
@@ -120,6 +124,7 @@ private struct PeopleResult: Encodable {
     let revision: UInt64
     let scope: String?
     let rows: [Attendance]
+    let owners: [String]
 }
 
 // A nonisolated async function keeps synchronous EventKit enumeration off
@@ -147,8 +152,9 @@ func calendarPeople(day: String, zone: String, scope: String?, revision: UInt64)
         if let id = scope, event.calendar?.calendarIdentifier != id { return }
         guard let start = event.startDate, start >= scan.since, start <= scan.now,
               let attendees = event.attendees, attendees.count <= CalendarPeople.groupLimit else { return }
+        let host = event.organizer.flatMap { $0.isCurrentUser ? Guest($0) : nil }
         if !scan.collect(start: start, canceled: event.status == .canceled,
-                         hosted: event.organizer?.isCurrentUser == true, attendees: attendees.map(Guest.init)) {
+                         host: host, attendees: attendees.map(Guest.init)) {
             overflow = true
             stop.pointee = true
         }
@@ -156,6 +162,7 @@ func calendarPeople(day: String, zone: String, scope: String?, revision: UInt64)
     try Task.checkCancellation()
     guard !overflow, revision == calendarRevision() else { return nil }
     if let id = scope, store.calendar(withIdentifier: id) == nil { return nil }
-    return try JSONEncoder().encode(PeopleResult(revision: revision, scope: scope, rows: scan.results))
+    return try JSONEncoder().encode(PeopleResult(revision: revision, scope: scope,
+                                                 rows: scan.results, owners: scan.owners.sorted()))
 }
 #endif

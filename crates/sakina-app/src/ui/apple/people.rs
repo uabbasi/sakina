@@ -8,7 +8,10 @@ use sakina_apple::people::{Attendance, Scan, revision};
 
 enum Status {
     Reading(Scan),
-    Ready(Vec<Interaction>),
+    Ready {
+        rows: Vec<Interaction>,
+        owners: Vec<String>,
+    },
     Failed(&'static str),
 }
 
@@ -36,9 +39,18 @@ impl Session {
 
     pub(in crate::ui) fn interactions(&self, day: &str, zone: Tz) -> &[Interaction] {
         if self.people.is_some()
-            && let Some(Status::Ready(rows)) = self.current(day, zone, revision())
+            && let Some(Status::Ready { rows, .. }) = self.current(day, zone, revision())
         {
             return rows;
+        }
+        &[]
+    }
+
+    pub(in crate::ui) fn owner_addresses(&self, day: &str, zone: Tz) -> &[String] {
+        if self.people.is_some()
+            && let Some(Status::Ready { owners, .. }) = self.current(day, zone, revision())
+        {
+            return owners;
         }
         &[]
     }
@@ -47,6 +59,8 @@ impl Session {
 fn ready(s: &State) -> Option<&Day> {
     s.apple.day.as_ref().filter(|day| {
         enabled(s)
+            && s.enabled(Page::Knowledge)
+            && s.data.rhythm.calendar
             && s.data.apple_calendar
             && day.day == s.day()
             && day.scope.is_some() == s.data.apple_calendar_scoped
@@ -98,13 +112,24 @@ fn interactions(day: &str, rows: Vec<Attendance>) -> Result<Vec<Interaction>, &'
         .collect()
 }
 
-pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+fn expire(s: &mut State) -> bool {
     if s.apple.people.is_none() {
         return false;
     }
-    if ready(s).is_none() || s.apple.current(&s.day(), s.zone, revision()).is_none() {
+    if ready(s).is_none() {
+        s.apple.people = None;
+        return true;
+    }
+    if s.apple.current(&s.day(), s.zone, revision()).is_none() {
         s.apple.people = None;
         s.notice = "Calendar changed. Check invitations again to update suggestions.".into();
+        return true;
+    }
+    false
+}
+
+pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if expire(s) {
         return true;
     }
     let Some(search) = &mut s.apple.people else {
@@ -117,10 +142,15 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_millis(100));
         return false;
     };
-    search.status = match reply.and_then(|rows| interactions(&search.day, rows)) {
-        Ok(rows) => Status::Ready(rows),
-        Err(error) => Status::Failed(error),
-    };
+    search.status = reply
+        .and_then(|preview| {
+            let rows = interactions(&search.day, preview.rows)?;
+            Ok(Status::Ready {
+                rows,
+                owners: preview.owners,
+            })
+        })
+        .unwrap_or_else(Status::Failed);
     true
 }
 
@@ -140,7 +170,7 @@ pub(in crate::ui) fn people(s: &State, t: Theme) -> El {
             .child(t.button("apple-people-cancel", "Cancel", clear));
     }
     match status {
-        Some(Status::Ready(rows)) => {
+        Some(Status::Ready { rows, .. }) => {
             section = section.child(t.small(if rows.is_empty() {
                 "No eligible invitations with email addresses in the last 30 days."
             } else {
@@ -160,7 +190,7 @@ pub(in crate::ui) fn people(s: &State, t: Theme) -> El {
         }
     }
     section = section.child(t.action("apple-people", "Check 30 days of Apple Calendar", start));
-    if matches!(status, Some(Status::Ready(_))) {
+    if matches!(status, Some(Status::Ready { .. })) {
         section =
             section.child(t.button("apple-people-clear", "Clear calendar suggestions", clear));
     }
@@ -205,7 +235,10 @@ mod tests {
             zone: chrono_tz::America::Los_Angeles,
             scope: Some("chosen".into()),
             revision: 8,
-            status: Status::Ready(interactions(day, vec![attendance(day)]).unwrap()),
+            status: Status::Ready {
+                rows: interactions(day, vec![attendance(day)]).unwrap(),
+                owners: vec!["owner@example.org".into()],
+            },
         }
     }
 
@@ -241,7 +274,7 @@ mod tests {
         assert!(session.interactions(today, zone).is_empty());
         session.people = Some(sample(today));
         assert!(
-            matches!(session.current(today,zone,8), Some(Status::Ready(rows)) if rows.len() == 1)
+            matches!(session.current(today,zone,8), Some(Status::Ready{ rows, owners }) if rows.len() == 1 && owners[0] == "owner@example.org")
         );
         assert!(session.current(today, zone, 0).is_none());
         assert!(session.current(today, zone, 9).is_none());
@@ -255,6 +288,30 @@ mod tests {
         session.clear(Service::Calendar);
         assert!(session.people.is_none());
         assert!(session.interactions(today, zone).is_empty());
+        assert!(session.owner_addresses(today, zone).is_empty());
+    }
+
+    #[test]
+    fn disabling_knowledge_or_calendar_discards_only_the_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let day = s.day();
+        finish(&mut s, calendar(&day)).unwrap();
+        s.apple.people = Some(sample(&day));
+        s.data.rhythm.calendar = false;
+        assert!(ready(&s).is_none());
+        assert!(expire(&mut s));
+        s.data.rhythm.calendar = true;
+        assert!(ready(&s).is_some());
+        assert!(s.apple.people.is_none());
+        s.apple.people = Some(sample(&day));
+        s.set_plugin("knowledge", false).unwrap();
+        assert!(ready(&s).is_none());
+        assert!(expire(&mut s));
+        s.set_plugin("knowledge", true).unwrap();
+        assert!(ready(&s).is_some());
+        assert!(s.apple.people.is_none());
+        assert!(s.apple.owner_addresses(&day, s.zone).is_empty());
     }
 
     #[test]

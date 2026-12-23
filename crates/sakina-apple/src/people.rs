@@ -16,10 +16,12 @@ pub struct Attendance {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Reply {
+pub struct Preview {
     revision: u64,
     scope: Option<String>,
-    rows: Vec<Attendance>,
+    pub rows: Vec<Attendance>,
+    /// Only mailto addresses flagged as the current user by EventKit.
+    pub owners: Vec<String>,
 }
 
 /// Zero means that the previous grant has been withdrawn or is unavailable.
@@ -38,30 +40,35 @@ pub fn revision() -> u64 {
     }
 }
 
-fn decode(bytes: &[u8], scope: Option<&str>, expected: u64) -> Result<Vec<Attendance>> {
-    let reply: Reply = serde_json::from_slice(bytes).map_err(|_| FAILED)?;
+fn valid_address(address: &str) -> bool {
+    address.len() <= 254
+        && !address
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || ",;<>/?#".contains(c))
+        && address.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        })
+}
+
+fn decode(bytes: &[u8], scope: Option<&str>, expected: u64) -> Result<Preview> {
+    let reply: Preview = serde_json::from_slice(bytes).map_err(|_| FAILED)?;
     if expected == 0
         || reply.revision != expected
         || scope == Some("")
         || reply.scope.as_deref() != scope
+        || reply.owners.len() > 256
+        || reply.owners.iter().any(|addr| !valid_address(addr))
         || reply.rows.len() > 4096
         || reply.rows.iter().any(|row| {
             row.day.len() != 10
-                || row.address.len() > 254
+                || !valid_address(&row.address)
                 || row.name.len() > 200
                 || row.name.chars().any(char::is_control)
-                || row
-                    .address
-                    .chars()
-                    .any(|c| c.is_control() || c.is_whitespace() || ",;<>/?#".contains(c))
-                || !row.address.split_once('@').is_some_and(|(local, domain)| {
-                    !local.is_empty() && !domain.is_empty() && !domain.contains('@')
-                })
         })
     {
         return Err(FAILED);
     }
-    Ok(reply.rows)
+    Ok(reply)
 }
 
 pub struct Scan {
@@ -87,7 +94,7 @@ impl Scan {
         })
     }
 
-    pub fn poll(&self) -> Option<Result<Vec<Attendance>>> {
+    pub fn poll(&self) -> Option<Result<Preview>> {
         if self.started.elapsed() >= Duration::from_secs(20) || self.expected != revision() {
             return Some(Err(FAILED));
         }
@@ -104,16 +111,32 @@ mod tests {
 
     #[test]
     fn stale_changed_or_unscoped_results_fail_closed() {
-        let selected = br#"{"revision":7,"scope":"chosen","rows":[]}"#;
-        let all = br#"{"revision":7,"rows":[]}"#;
-        assert!(decode(selected, Some("chosen"), 7).unwrap().is_empty());
-        assert!(decode(all, None, 7).unwrap().is_empty());
+        let selected = br#"{"revision":7,"scope":"chosen","owners":[],"rows":[]}"#;
+        let all = br#"{"revision":7,"owners":[],"rows":[]}"#;
+        assert!(decode(selected, Some("chosen"), 7).unwrap().rows.is_empty());
+        assert!(decode(all, None, 7).unwrap().rows.is_empty());
         assert!(decode(selected, None, 7).is_err());
         assert!(decode(selected, Some("other"), 7).is_err());
         assert!(decode(all, Some("chosen"), 7).is_err());
         assert!(decode(all, None, 8).is_err());
-        assert!(decode(br#"{"revision":0,"rows":[]}"#, None, 0).is_err());
+        assert!(decode(br#"{"revision":0,"owners":[],"rows":[]}"#, None, 0).is_err());
         assert!(decode(b"{}", None, 7).is_err());
+    }
+
+    #[test]
+    fn owners_require_a_valid_preview_even_with_no_other_attendees() {
+        let read = |owners| {
+            decode(
+                &serde_json::to_vec(&json!({"revision":1,"owners":owners,"rows":[]})).unwrap(),
+                None,
+                1,
+            )
+        };
+        let me = "owner@example.org";
+        assert_eq!(read(vec![me]).unwrap().owners, [me]);
+        assert!(read(vec!["not an address"]).is_err());
+        assert!(read(vec![me; 257]).is_err());
+        assert!(decode(br#"{"revision":1,"rows":[]}"#, None, 1).is_err());
     }
 
     #[test]
@@ -121,12 +144,12 @@ mod tests {
         let row = json!({"address":"robin@example.org","name":"Robin","day":"2025-03-01"});
         let read = |rows| {
             decode(
-                &serde_json::to_vec(&json!({"revision":1,"rows":rows})).unwrap(),
+                &serde_json::to_vec(&json!({"revision":1,"owners":[],"rows":rows})).unwrap(),
                 None,
                 1,
             )
         };
-        assert_eq!(read(vec![row.clone()]).unwrap().len(), 1);
+        assert_eq!(read(vec![row.clone()]).unwrap().rows.len(), 1);
         for (field, value) in [
             ("id", "private"),
             ("title", "meeting"),
