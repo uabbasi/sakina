@@ -2,6 +2,10 @@
 
 In the native app, **Chat** uses the name you choose during setup. You can try the sample day without a sign-in, model or internet connection. Choose **What did we agree at Harbor?** and **Show first match in chat**, then **What’s next today?**. The example reads fictional data. It never runs a model or writes to AI activity.
 
+## Choose a model
+
+Start on your device, ask for a preview before every cloud request, choose **Smart routing** or pause AI. [Choosing where your assistant answers](model-routing.md) explains how to connect a model and check the destination. Smart routing uses only a standalone general question for automatic cloud requests. No personal source goes along with it.
+
 ## Find information and follow up
 
 - Type a phrase to search your allowed Markdown notes. The app shows the first matching source and line. You can read the results without a model or keep the first match in the conversation.
@@ -19,7 +23,7 @@ After installing both desktop models and their bundled runtime, enter a question
 
 ## Use your own desktop services
 
-Choose **Allow reviewed providers**, then **My models and creative tools**. The integrations below require a separately running service. They use fixed loopback addresses with no HTTP proxies or redirects. They are disabled when AI is paused or restricted to built-in on-device processing. Each request requires approval. Only use services and workflows you trust. They can keep data, contact other providers and incur charges outside Sakina. Stopping the wait cannot withdraw data a service already received.
+Choose **Ask me before each cloud request** or **Use Smart routing**, then **My models and creative tools**. The integrations below require a separately running service. They use fixed loopback addresses with no HTTP proxies or redirects. They are disabled when AI is paused or restricted to built-in on-device processing. Each request requires approval. Only use services and workflows you trust. They can keep data, contact other providers and incur charges outside Sakina. Stopping the wait cannot withdraw data a service already received.
 
 **Ollama.** Start your [Ollama server](https://docs.ollama.com/api/generate) on this computer. Type a question and enter an installed model tag in Chat. Choose **Review my question**. To compare models, enter two different tags and choose **Compare my models**. Verify the destinations and exact shared prompt. Approval sends a non-streaming request to `127.0.0.1:11434/api/generate` for each model. Sakina rejects tags containing `cloud`. Check your own server configuration for routing and retention. Do not enter an API key as a tag.
 

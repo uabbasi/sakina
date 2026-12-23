@@ -2,6 +2,7 @@
 //! destination identity, revocation checks and private, durable audit storage.
 #![forbid(unsafe_code)]
 
+pub use sakina_camel as camel;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -14,6 +15,8 @@ pub enum Route {
     LocalFirst,
     #[serde(rename = "Use my ChatGPT")]
     Subscription,
+    #[serde(rename = "Smart routing")]
+    Smart,
     Paused,
 }
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -63,11 +66,21 @@ pub enum Consent {
     Preference,
 }
 impl Route {
+    /// Old preferences never imply consent to automatically share new text.
+    pub fn policy(self) -> camel::Policy {
+        match self {
+            Self::Smart => camel::Policy::Smart,
+            Self::LocalFirst | Self::Subscription => camel::Policy::Review,
+            Self::Local => camel::Policy::Device,
+            Self::Paused => camel::Policy::Paused,
+        }
+    }
     pub fn allows_cloud(self) -> bool {
         self.permits(Consent::Reviewed)
     }
     pub fn permits(self, consent: Consent) -> bool {
-        self == Self::Subscription || self == Self::LocalFirst && consent == Consent::Reviewed
+        self == Self::Smart
+            || matches!(self, Self::LocalFirst | Self::Subscription) && consent == Consent::Reviewed
     }
 }
 impl Preferences {
@@ -97,8 +110,6 @@ impl Preferences {
     pub fn mode(self, purpose: Purpose) -> Mode {
         if self.route == Route::Paused || purpose == Purpose::Summary && !self.automatic_summaries {
             Mode::Passages
-        } else if self.route == Route::Subscription && purpose == Purpose::Question {
-            Mode::Cloud
         } else {
             Mode::Local(self.engine)
         }
@@ -142,9 +153,11 @@ pub enum Error {
     Denied,
     #[error("Keep a continuous part of the original excerpt.")]
     InvalidExcerpt,
+    #[error("Remove passwords, access codes or keys before asking a model.")]
+    Restricted,
     #[error("Activity could not be saved on this device.")]
     Activity,
-    #[error("Check the ChatGPT connection.")]
+    #[error("Check the cloud model connection.")]
     Unauthorized,
     #[error("No eligible model is available for this account.")]
     NoModel,
@@ -156,7 +169,7 @@ pub enum Error {
     TooLarge,
     #[error("The provider rejected this request.")]
     Rejected,
-    #[error("Your ChatGPT plan usage limit was reached.")]
+    #[error("The provider reported a usage limit.")]
     Limit,
     #[error("Gemini Nano is unavailable on this phone. Read the source passage below.")]
     NanoUnavailable,

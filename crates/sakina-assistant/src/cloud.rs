@@ -1,4 +1,6 @@
 use crate::*;
+use camel::{Permit, Privacy};
+use sha2::{Digest, Sha256};
 use std::io::Read;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7,7 +9,20 @@ pub struct Access {
     pub account: String,
     pub revision: u64,
 }
+impl Access {
+    /// An opaque grant for one provider and account. Never persist the account
+    /// name, API key, bearer token, prompt or response in workspace preferences.
+    pub fn binding(&self) -> String {
+        format!(
+            "{:x}",
+            Sha256::digest(format!("openai-responses/{}", self.account))
+        )
+    }
+}
 pub struct Review {
+    permit: Permit,
+    question: String,
+    excerpt: String,
     access: Access,
     consent: Consent,
     prompt: String,
@@ -19,6 +34,9 @@ pub struct Response {
 pub trait Transport {
     fn account(&self) -> &str;
     fn models(&mut self) -> Result<Response>;
+    fn selected_model(&self) -> Option<&str> {
+        None
+    }
     fn post(&mut self, body: &str) -> Result<Response>;
 }
 use serde_json::{Value, json};
@@ -34,23 +52,63 @@ impl Review {
         original: &str,
         excerpt: &str,
     ) -> Result<Self> {
-        if !access.route.permits(consent)
-            || access.account.trim().is_empty()
-            || question.trim().is_empty()
-        {
-            return Err(Error::Denied);
-        }
         if !valid_excerpt(excerpt, original) {
             return Err(Error::InvalidExcerpt);
         }
+        Self::scoped(
+            access,
+            consent,
+            question,
+            original,
+            excerpt,
+            Privacy::Personal,
+        )
+    }
+    /// Empty original and excerpt together explicitly mean a message-only
+    /// request. A trimmed passage retains the full source privacy floor.
+    pub fn scoped(
+        access: Access,
+        consent: Consent,
+        question: &str,
+        original: &str,
+        excerpt: &str,
+        provenance: Privacy,
+    ) -> Result<Self> {
+        if !access.route.permits(consent) || access.account.trim().is_empty() {
+            return Err(Error::Denied);
+        }
+        if !(original.is_empty() && excerpt.is_empty()) && !valid_excerpt(excerpt, original) {
+            return Err(Error::InvalidExcerpt);
+        }
+        let privacy = camel::classify_request(question, original, provenance);
+        let permit = Permit::issue(
+            access.route.policy(),
+            privacy,
+            consent == Consent::Reviewed,
+            access.revision,
+            &access.account,
+            question,
+            excerpt,
+        )
+        .ok_or(Error::Denied)?;
         Ok(Self {
             access,
             consent,
-            prompt: reviewed_input(question, excerpt),
+            permit,
+            question: question.into(),
+            excerpt: excerpt.into(),
+            prompt: if excerpt.is_empty() {
+                question.to_owned()
+            } else {
+                reviewed_input(question, excerpt)
+            },
         })
     }
     pub fn prompt(&self) -> &str {
         &self.prompt
+    }
+    pub fn consent(&self) -> Consent {
+        self.consent
     }
     pub fn recipient(&self) -> &str {
         &self.access.account
@@ -61,19 +119,42 @@ impl Review {
         current: impl Fn() -> Option<Access>,
         audit: impl FnMut(&Activity) -> Result<()>,
     ) -> Result<Answer> {
+        self.send_checked(transport, current, || true, audit)
+    }
+    /// Revalidate live evidence immediately before external requests. During
+    /// streaming only check the cheap revocation signal, not disk or the UI.
+    pub fn send_checked(
+        self,
+        transport: &mut impl Transport,
+        current: impl Fn() -> Option<Access>,
+        validate: impl Fn() -> bool,
+        audit: impl FnMut(&Activity) -> Result<()>,
+    ) -> Result<Answer> {
         let check = || {
-            if current().as_ref() == Some(&self.access) {
+            if current().is_some_and(|access| {
+                access == self.access
+                    && self.permit.allows(
+                        access.route.policy(),
+                        access.revision,
+                        &access.account,
+                        &self.question,
+                        &self.excerpt,
+                    )
+            }) {
                 Ok(())
             } else {
                 Err(Error::Denied)
             }
         };
         check()?;
-        if transport.account() != self.recipient() {
+        if transport.account() != self.recipient() || !validate() {
             return Err(Error::Denied);
         }
-        let models = checked(transport.models()?)?;
-        let model = catalog(models)?;
+        let model = match transport.selected_model() {
+            Some(name) if valid_model(name) => name.to_owned(),
+            Some(_) => return Err(Error::NoModel),
+            None => catalog(checked(transport.models()?)?)?,
+        };
         check()?;
         let body=json!({"model":model,"store":false,"stream":true,"input":[{"role":"user","content":self.prompt}]}).to_string();
         let mut activity = Activity::start(Purpose::Question, model.clone(), self.prompt);
@@ -81,7 +162,7 @@ impl Review {
         activity.consent = Some(self.consent);
         activity.run(audit, || {
             check()?;
-            if transport.account() != self.access.account {
+            if transport.account() != self.access.account || !validate() {
                 return Err(Error::Denied);
             }
             answer(checked(transport.post(&body)?)?, model, check)
@@ -212,14 +293,15 @@ fn answer(reader: impl Read, mut model: String, check: impl Fn() -> Result<()>) 
 
 #[cfg(feature = "https")]
 pub struct ChatGpt<'a> {
-    account: &'a str,
+    account: String,
+    model: Option<&'a str>,
     token: &'a str,
     agent: ureq::Agent,
 }
 #[cfg(feature = "https")]
 impl<'a> ChatGpt<'a> {
     /// The account and token must originate from the same authenticated session.
-    pub fn new(account: &'a str, token: &'a str) -> Result<Self> {
+    pub fn validate_session(account: &str, token: &str) -> Result<()> {
         if account.trim().is_empty()
             || token.is_empty()
             || token.starts_with("sk-")
@@ -227,6 +309,31 @@ impl<'a> ChatGpt<'a> {
         {
             return Err(Error::Unauthorized);
         }
+        Ok(())
+    }
+    pub fn new(account: &'a str, token: &'a str) -> Result<Self> {
+        Self::validate_session(account, token)?;
+        Ok(Self::client(account.into(), token, None))
+    }
+
+    /// Separately opted-in API credentials have an explicit Responses model.
+    /// Never treat an API key as an existing ChatGPT subscription.
+    pub fn api(key: &'a str, model: &'a str) -> Result<Self> {
+        let identity = Self::api_identity(key, model)?;
+        Ok(Self::client(identity, key, Some(model)))
+    }
+    pub fn api_identity(key: &str, model: &str) -> Result<String> {
+        if !key.starts_with("sk-")
+            || key.len() < 12
+            || key.len() > 2048
+            || !key.bytes().all(|b| b.is_ascii_graphic())
+            || !valid_model(model)
+        {
+            return Err(Error::Unauthorized);
+        }
+        Ok(format!("OpenAI API · {model} · {:x}", Sha256::digest(key)))
+    }
+    fn client(account: String, token: &'a str, model: Option<&'a str>) -> Self {
         let agent = ureq::Agent::config_builder()
             .https_only(true)
             .proxy(None)
@@ -235,11 +342,12 @@ impl<'a> ChatGpt<'a> {
             .timeout_global(Some(std::time::Duration::from_secs(60)))
             .build()
             .into();
-        Ok(Self {
+        Self {
             account,
             token,
             agent,
-        })
+            model,
+        }
     }
     fn response(r: ureq::http::Response<ureq::Body>) -> Response {
         Response {
@@ -252,7 +360,10 @@ impl<'a> ChatGpt<'a> {
 #[cfg(feature = "https")]
 impl Transport for ChatGpt<'_> {
     fn account(&self) -> &str {
-        self.account
+        &self.account
+    }
+    fn selected_model(&self) -> Option<&str> {
+        self.model
     }
     fn models(&mut self) -> Result<Response> {
         self.agent

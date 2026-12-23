@@ -15,6 +15,9 @@ use std::{
     time::Duration,
 };
 
+mod gate;
+mod routing;
+use ai::camel::{self, Privacy};
 mod thread;
 use thread::{Evidence, Focus, Replies, Turn};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -27,8 +30,13 @@ struct Draft {
     access: Access,
     question: String,
     original: String,
+    evidence: Option<Evidence>,
+    privacy: Privacy,
 }
 struct Work {
+    gate: Option<gate::Gate>,
+    privacy: Privacy,
+    destination: &'static str,
     active: Arc<AtomicBool>,
     result: mpsc::Receiver<ai::Result<Replies>>,
     question: String,
@@ -46,7 +54,7 @@ pub(crate) struct Session {
     work: Option<Work>,
     turns: Vec<Turn>,
     focus: Focus,
-    prior: Option<String>,
+    prior: Option<thread::Prior>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     providers: providers::Controls,
     history: Option<History>,
@@ -105,12 +113,56 @@ fn submit(
     evidence: Option<Evidence>,
     generate: impl FnOnce(&AtomicBool) -> ai::Result<Replies> + Send + 'static,
 ) -> Outcome {
-    if s.demo
-        || s.blocked
-        || s.page != Page::Ask
-        || !s.enabled(Page::Ask)
-        || s.assistant.work.is_some()
-    {
+    launch(s, tx, evidence, "On this device", None, generate)
+}
+
+fn submit_external(
+    s: &mut State,
+    tx: &mut Tx,
+    evidence: Option<Evidence>,
+    destination: &'static str,
+    validate: impl Fn(&State) -> bool + Send + 'static,
+    generate: impl FnOnce(&AtomicBool, &dyn Fn() -> bool) -> ai::Result<Replies> + Send + 'static,
+) -> Outcome {
+    let (gate, worker) = gate::Gate::pair(s, validate)?;
+    if !gate.valid(s) {
+        return Err(message(Error::Denied));
+    }
+    launch(s, tx, evidence, destination, Some(gate), move |active| {
+        generate(active, &|| worker.authorize(active))
+    })
+}
+
+pub(super) fn models_enabled(s: &State) -> bool {
+    s.data.ai.route != Route::Paused
+        && !s.demo
+        && !s.blocked
+        && s.enabled(Page::Ask)
+        && s.storage.read("workspace.json").ok().as_ref() == Some(&s.raw)
+        && sakina_modules::features::Features::load(s.storage.as_ref()).is_ok_and(|live| {
+            live.enabled(Page::Ask.key())
+                && s.features
+                    .as_ref()
+                    .is_ok_and(|view| live.revision() == view.revision())
+        })
+}
+
+fn launch(
+    s: &mut State,
+    tx: &mut Tx,
+    evidence: Option<Evidence>,
+    destination: &'static str,
+    gate: Option<gate::Gate>,
+    generate: impl FnOnce(&AtomicBool) -> ai::Result<Replies> + Send + 'static,
+) -> Outcome {
+    if !models_enabled(s) || s.page != Page::Ask || s.assistant.work.is_some() {
+        return Err(message(Error::Denied));
+    }
+    let privacy = thread::privacy_for(s, evidence.as_ref());
+    if privacy == Privacy::Restricted {
+        return Err(message(Error::Restricted));
+    }
+    if gate.is_some() && !camel::permits_cloud(s.data.ai.route.policy(), privacy, true) {
         return Err(message(Error::Denied));
     }
     let (send, result) = mpsc::channel();
@@ -124,6 +176,9 @@ fn submit(
         .map_err(message)?;
     s.body = TextEdit::default();
     s.assistant.work = Some(Work {
+        privacy,
+        destination,
+        gate,
         active,
         result,
         question: s.input.text.clone(),
@@ -138,6 +193,9 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let Some(work) = &s.assistant.work else {
         return false;
     };
+    if let Some(gate) = &work.gate {
+        gate.poll(s);
+    }
     let answer = match work.result.try_recv() {
         Ok(result) => result,
         Err(mpsc::TryRecvError::Disconnected) => Err(Error::Interrupted),
@@ -146,6 +204,13 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
             return false;
         }
     };
+    let answer = if answer.is_ok() && work.gate.as_ref().is_some_and(|g| !g.valid(s)) {
+        Err(Error::Denied)
+    } else {
+        answer
+    };
+    let privacy = work.privacy;
+    let destination = Some(work.destination);
     let question = work.question.clone();
     let evidence = work.evidence.clone();
     s.assistant.work = None;
@@ -153,6 +218,8 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         Ok(_) if s.assistant.downloading => s.notice = "Verified and installed locally.".into(),
         Ok(answers) => {
             s.assistant.append(Turn {
+                privacy,
+                destination,
                 question,
                 evidence,
                 answers,
@@ -165,13 +232,15 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     true
 }
 
-pub(super) fn current_access(route: Route) -> Option<Access> {
+pub(super) fn current_access(route: Route, revision: u64) -> Option<Access> {
     if !route.allows_cloud() {
         return None;
     }
     let account = std::env::var("SAKINA_CHATGPT_ACCOUNT").ok()?;
     if account.trim().is_empty()
         || account.len() > 128
+        || account.starts_with("OpenAI API")
+        || account.trim() != account
         || account.starts_with("sk-")
         || account.starts_with("eyJ")
         || account.chars().any(char::is_control)
@@ -181,9 +250,15 @@ pub(super) fn current_access(route: Route) -> Option<Access> {
     Some(Access {
         route,
         account,
-        revision: 0,
+        revision,
     })
 }
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
+fn privacy(s: &State) -> Privacy {
+    thread::privacy_for(s, s.assistant.focus.resolve(s).as_ref())
+}
+
+#[cfg(test)]
 fn source(s: &State) -> Option<String> {
     s.assistant.focus.resolve(s).map(|e| e.text)
 }
@@ -195,7 +270,10 @@ fn question(s: &State) -> String {
     match &s.assistant.prior {
         None => current.clone(),
         Some(previous) => {
-            format!("{current}\nPrevious exchange for context only, not evidence:\n{previous}")
+            format!(
+                "{current}\nPrevious exchange for context only, not evidence:\n{}",
+                previous.text
+            )
         }
     }
 }
@@ -234,36 +312,50 @@ fn start_review(s: &mut State) -> Outcome {
     if s.demo || s.blocked || s.page != Page::Ask {
         return Err(message(Error::Denied));
     }
-    let access = current_access(s.data.ai.route)
-        .ok_or("Connect a ChatGPT plan in the host session first.")?;
-    let original = source(s).ok_or_else(|| message(Error::Denied))?;
+    let evidence = context(s)?;
+    let privacy = thread::privacy_for(s, evidence.as_ref());
+    if !camel::permits_cloud(s.data.ai.route.policy(), privacy, true) {
+        return Err("This request must stay on this device.".into());
+    }
+    let access = routing::access(s.data.ai.route, s.data.ai_revision)
+        .ok_or("Connect a cloud model first. You can still search or use a device model.")?;
+    let original = evidence
+        .as_ref()
+        .map(|e| e.text.clone())
+        .unwrap_or_default();
     s.body = TextEdit::new(&original);
     s.assistant.draft = Some(Draft {
         access,
         question: question(s),
         original,
+        evidence,
+        privacy,
     });
     Ok(())
 }
 
 fn approve(s: &State, access: Option<Access>, displayed: &str) -> ai::Result<Review> {
     let draft = s.assistant.draft.as_ref().ok_or(Error::Denied)?;
+    let evidence = context(s).map_err(|_| Error::Denied)?;
     if s.demo
         || s.blocked
         || s.page != Page::Ask
         || question(s) != draft.question
-        || source(s).as_ref() != Some(&draft.original)
+        || evidence != draft.evidence
+        || thread::privacy_for(s, evidence.as_ref()) != draft.privacy
         || s.data.ai.route != draft.access.route
+        || s.data.ai_revision != draft.access.revision
         || access.as_ref() != Some(&draft.access)
     {
         return Err(Error::Denied);
     }
-    let review = Review::new(
+    let review = Review::scoped(
         draft.access.clone(),
         Consent::Reviewed,
         &draft.question,
         &draft.original,
         &s.body.text,
+        draft.privacy,
     )?;
     if review.prompt() != displayed {
         return Err(Error::Denied);
@@ -272,35 +364,21 @@ fn approve(s: &State, access: Option<Access>, displayed: &str) -> ai::Result<Rev
 }
 
 fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
-    let route = s.data.ai.route;
-    let review = approve(s, current_access(route), displayed).map_err(message)?;
-    let storage = s.history.clone();
-    let evidence = context(s)?;
-    if evidence.as_ref().map(|e| &e.text) != s.assistant.draft.as_ref().map(|draft| &draft.original)
-    {
-        return Err(message(Error::Denied));
-    }
-    begin(s, tx, evidence, move |active| {
-        let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").map_err(|_| Error::Unauthorized)?;
-        let account = review.recipient().to_owned();
-        let mut provider = ai::ChatGpt::new(&account, &token)?;
-        review.send(
-            &mut provider,
-            || {
-                if active.load(Ordering::Acquire) {
-                    current_access(route)
-                } else {
-                    None
-                }
-            },
-            |item| record(storage.as_ref(), item),
-        )
-    })
+    let access = routing::access(s.data.ai.route, s.data.ai_revision);
+    let review = approve(s, access, displayed).map_err(message)?;
+    let evidence = s
+        .assistant
+        .draft
+        .as_ref()
+        .ok_or_else(|| message(Error::Denied))?
+        .evidence
+        .clone();
+    routing::dispatch(s, tx, review, evidence)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
-    if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
+    if s.demo || s.data.ai.route == Route::Paused {
         return Err(message(Error::Denied));
     }
     let evidence = context(s)?;
@@ -324,7 +402,7 @@ fn local(s: &mut State, tx: &mut Tx, engine: ai::Engine) -> Outcome {
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 fn device_answer(s: &mut State, tx: &mut Tx) -> Outcome {
-    if s.demo || !matches!(s.data.ai.route, Route::Local | Route::LocalFirst) {
+    if s.demo || s.data.ai.route == Route::Paused {
         return Err(message(Error::Denied));
     }
     let evidence = context(s)?;
@@ -375,24 +453,31 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
     let mut c = t
         .card()
         .child(t.heading("Review before sending"))
-        .child(t.small(format!("ChatGPT  ·  {}", draft.access.account)))
-        .child(t.body("Keep the full excerpt or trim either end."))
-        .child(
-            text_input(&s.body, TextStyle::new(15., 450.))
-                .key("excerpt")
-                .label("Quoted excerpt")
-                .w_full()
-                .h(124.)
-                .padding(12.)
-                .fill(t.bg)
-                .color(t.ink)
-                .radius(10.)
-                .on_edit(|s: &mut State| &mut s.body),
-        );
-    if ai::valid_excerpt(&s.body.text, &draft.original) {
-        let prompt = ai::reviewed_input(&draft.question, &s.body.text);
+        .child(t.small(routing::recipient(&draft.access)));
+    if !draft.original.is_empty() {
         c = c
-            .child(t.small("Exact message to ChatGPT"))
+            .child(t.body("Keep the full excerpt or trim either end."))
+            .child(
+                text_input(&s.body, TextStyle::new(15., 450.))
+                    .key("excerpt")
+                    .label("Quoted excerpt")
+                    .w_full()
+                    .h(124.)
+                    .padding(12.)
+                    .fill(t.bg)
+                    .color(t.ink)
+                    .radius(10.)
+                    .on_edit(|s: &mut State| &mut s.body),
+            );
+    }
+    if draft.original.is_empty() || ai::valid_excerpt(&s.body.text, &draft.original) {
+        let prompt = if draft.original.is_empty() {
+            draft.question.clone()
+        } else {
+            ai::reviewed_input(&draft.question, &s.body.text)
+        };
+        c = c
+            .child(t.small("Exact message to the provider"))
             .child(t.body(&prompt))
             .child(t.small("Sakina records this message and the reply in local AI activity."))
             .child(t.action("send-once", "Send once", move |s, tx| send(s, tx, &prompt)));
@@ -435,8 +520,10 @@ fn history(s: &State, t: Theme, history: &History) -> El {
         let destination =
             if item.model.starts_with("Ollama ·") || item.model.starts_with("ComfyUI ·") {
                 "Local service"
+            } else if item.consent == Some(Consent::Preference) {
+                "Cloud · Saved preference"
             } else if item.consent.is_some() {
-                "ChatGPT"
+                "Cloud · Reviewed"
             } else if item.model.starts_with("Messenger ·") {
                 "Sent externally"
             } else if item.model.starts_with("Hermes ·") {
@@ -465,9 +552,23 @@ fn history(s: &State, t: Theme, history: &History) -> El {
     c
 }
 
+pub(super) fn smart_description(s: &State) -> String {
+    let target = routing::smart_target(s);
+    match target {
+        Some(a) => format!("Smart routing sends recognized general questions to the cloud. Sensitive requests stay on this device. {}", routing::recipient(&a)),
+        None => "Smart routing uses device models until you set up an OpenAI API model and confirm it in Chat.".into(),
+    }
+}
+
 pub(super) fn route(s: &mut State, route: Route) -> Outcome {
+    let binding = if route == Route::Smart {
+        routing::smart_target(s).map(|a| a.binding())
+    } else {
+        None
+    };
     s.update(|d, _| {
         d.ai.route = route;
+        d.smart_recipient = binding;
         Ok(())
     })?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -508,12 +609,14 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
         .child(t.heading(name))
         .child(t.small("Ask about your day, find a note or start with your own words."))
         .child(t.input(s, "What can I help with?"));
-    let searching = matches!(s.assistant.focus, Focus::Search);
+    let searching = matches!(s.assistant.focus, Focus::Search) && s.enabled(Page::Notes);
     let results = if searching {
         search(&s.input.text, &s.notes)
     } else {
         Vec::new()
     };
+    #[cfg(target_os = "android")]
+    let android_first = results.is_empty();
     #[cfg(target_os = "android")]
     let results = if searching {
         results
@@ -541,8 +644,42 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
             )
             .child(t.small("Sample data only. No model calls or activity saved."));
     }
+    let label = if !s.demo && !s.blocked && typed && s.data.ai.route != Route::Paused {
+        let selected = results.first().map(|first| {
+            let notes = &s.notes[..];
+            #[cfg(target_os = "android")]
+            let notes = if android_first {
+                s.android_folder.notes()
+            } else {
+                notes
+            };
+            let floor = notes
+                .iter()
+                .find(|note| note.path == first.path)
+                .map(|note| camel::agent::note_privacy(&note.path, &note.body))
+                .unwrap_or(Privacy::Restricted);
+            #[cfg(target_os = "android")]
+            if android_first {
+                return floor.max(Privacy::Sensitive);
+            }
+            floor
+        });
+        let label = routing::preview(s, selected);
+        if s.data.ai.route == Route::Smart {
+            c = c.child(routing::controls(s, t, selected.is_some(), label));
+        } else if label == Privacy::Restricted {
+            c = c.child(t.small(message(Error::Restricted)));
+        } else if label == Privacy::Sensitive {
+            c = c.child(t.small("This request stays on this device."));
+        }
+        label
+    } else {
+        Privacy::Personal
+    };
     c = c.child(thread::tools(s, t, !results.is_empty()));
-    let can_ask = typed && (!searching || !results.is_empty());
+    let can_ask = typed
+        && label != Privacy::Restricted
+        && (!matches!(s.assistant.focus, Focus::Search) || !results.is_empty());
     if !s.demo && !s.blocked {
         let selected = s.data.ai.route;
         let mut controls = t.card();
@@ -554,7 +691,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
             };
             controls = controls.child(t.small(notice));
             #[cfg(any(target_os = "macos", target_os = "linux"))]
-            if can_ask && selected != Route::Subscription {
+            if can_ask {
                 controls = controls.child(
                     row()
                         .gap(8.)
@@ -565,7 +702,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 );
             }
             #[cfg(target_os = "android")]
-            if can_ask && selected != Route::Subscription {
+            if can_ask {
                 controls = controls.child(t.action(
                     "nano-answer",
                     "Ask Gemini Nano on this phone",
@@ -573,7 +710,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 ));
             }
             #[cfg(any(target_os = "macos", target_os = "ios"))]
-            if can_ask && selected != Route::Subscription {
+            if can_ask {
                 controls = controls.child(t.action(
                     "apple-answer",
                     "Ask Apple Intelligence",
@@ -581,7 +718,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 ));
             }
             #[cfg(any(target_os = "macos", target_os = "linux"))]
-            if selected != Route::Subscription {
+            {
                 controls = providers::tools(s, t, controls, can_ask);
                 for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")]
                 {
@@ -611,16 +748,30 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 }
             }
             if selected.allows_cloud() {
-                if can_ask && s.assistant.focus.use_passage() {
+                if can_ask && label <= Privacy::Personal {
                     controls =
-                        controls.child(t.button("review", "Review for ChatGPT", start_review));
+                        controls.child(t.button("review", "Review for the cloud", start_review));
                 }
                 controls = controls
                     .child(t.button("local-only", "Keep on device", |s| route(s, Route::Local)));
-            } else {
-                controls = controls.child(t.button("opt-in", "Allow reviewed providers", |s| {
-                    route(s, Route::LocalFirst)
+            }
+            if !matches!(selected, Route::LocalFirst | Route::Subscription) {
+                controls =
+                    controls.child(t.button("opt-in", "Ask me before each cloud request", |s| {
+                        route(s, Route::LocalFirst)
+                    }));
+            }
+            controls = controls.child(t.small(smart_description(s)));
+            let target = routing::smart_target(s);
+            if selected != Route::Smart || target.as_ref().is_some_and(|a| !routing::bound(s, a)) {
+                controls = controls.child(t.button("smart", "Use Smart routing", move |s| {
+                    if target != routing::smart_target(s) {
+                        return Err(message(Error::Denied));
+                    }
+                    route(s, Route::Smart)
                 }));
+            } else {
+                controls = controls.child(t.small("Smart routing is on."));
             }
             controls =
                 controls.child(t.button("pause-ai", "Pause AI", |s| route(s, Route::Paused)));
@@ -682,6 +833,8 @@ mod tests {
             access: access.clone(),
             question: s.input.text.clone(),
             original: source(&s).unwrap(),
+            evidence: context(&s).unwrap(),
+            privacy: privacy(&s),
         });
         let visible = ai::reviewed_input("Harbor", "at noon.");
         assert!(approve(&s, Some(access.clone()), &visible).is_ok());
@@ -691,6 +844,18 @@ mod tests {
         assert!(approve(&s, Some(access), &visible).is_err());
         s.navigate(Page::Today);
         assert!(s.assistant.draft.is_none());
+    }
+
+    #[test]
+    fn stale_ask_window_respects_pause_even_without_a_source() {
+        let dir = tempdir().unwrap();
+        let mut first = State::open(dir.path()).unwrap();
+        first.navigate(Page::Ask);
+        first.assistant.focus = Focus::Message;
+        assert!(models_enabled(&first));
+        let mut other = State::open(dir.path()).unwrap();
+        route(&mut other, Route::Paused).unwrap();
+        assert!(!models_enabled(&first));
     }
 
     #[test]

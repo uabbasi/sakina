@@ -6,6 +6,7 @@
 //! authority to select a policy, grant consent or name a destination.
 #![forbid(unsafe_code)]
 
+pub mod agent;
 mod classify;
 pub use classify::classify;
 

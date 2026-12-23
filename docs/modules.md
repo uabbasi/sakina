@@ -1,5 +1,7 @@
 # Publish a Sakina module
 
+For a native integration that reads personal context or calls a model, follow the [model routing rules](model-routing.md#how-native-integrations-preserve-privacy). Installing a module does not grant access to a model.
+
 Use a local module to add cards to Today. Use a compiled adapter to bring a new data source into Sakina. Use a storage provider to change where application documents live. These are separate extension points. For the meaning of a record, see the [personal information model](ontology.md).
 
 The lifecycle draws on Home Assistant's [integration manifests](https://developers.home-assistant.io/docs/creating_integration_manifest/) and [configuration entries](https://developers.home-assistant.io/docs/config_entries_index/). A module declares its capabilities. The host owns setup, grants, enablement and rendering. Each Sakina workspace keeps its own installation state.
