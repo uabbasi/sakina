@@ -18,6 +18,16 @@ const DATABASE: &str = "workspace.json";
 
 pub struct Folder(Dir);
 
+struct WriteLock(std::fs::File);
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        // A child may hold a duplicate descriptor between fork and exec.
+        // Closing just our descriptor would leave the writer lock in place.
+        let _ = self.0.unlock();
+    }
+}
+
 #[derive(Debug)]
 pub struct Document {
     pub path: String,
@@ -195,18 +205,7 @@ impl Folder {
         self.replace_checked(name, old, new, protect, || Ok(()))
     }
 
-    fn replace_checked(
-        &self,
-        name: &str,
-        old: Option<&[u8]>,
-        new: &[u8],
-        protect: impl FnOnce(&cap_std::fs::File) -> io::Result<()>,
-        preflight: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
-        check(name)?;
-        if new.len() > limit(name) {
-            return Err(invalid());
-        }
+    fn write_lock(&self) -> io::Result<WriteLock> {
         let lock = self
             .0
             .open_with(
@@ -225,6 +224,22 @@ impl Folder {
             ),
             std::fs::TryLockError::Error(error) => error,
         })?;
+        Ok(WriteLock(lock))
+    }
+
+    fn replace_checked(
+        &self,
+        name: &str,
+        old: Option<&[u8]>,
+        new: &[u8],
+        protect: impl FnOnce(&cap_std::fs::File) -> io::Result<()>,
+        preflight: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        check(name)?;
+        if new.len() > limit(name) {
+            return Err(invalid());
+        }
+        let _lock = self.write_lock()?;
         if self.read(name)?.as_deref() != old {
             return Err(conflict());
         }

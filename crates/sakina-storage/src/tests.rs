@@ -106,6 +106,23 @@ fn storage_contract_matches_across_backends() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn inherited_descriptor_does_not_extend_the_writer_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = Folder::open(root.path()).unwrap();
+    let owner = folder.write_lock().unwrap();
+    // A descriptor inherited across fork shares the open file description.
+    let inherited = owner.0.try_clone().unwrap();
+    assert_eq!(
+        folder.replace(TASKS, None, b"busy").unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    drop(owner);
+    folder.replace(TASKS, None, b"next").unwrap();
+    drop(inherited);
+}
+
 #[test]
 fn busy_vault_returns_without_waiting_for_another_window() {
     let root = tempfile::tempdir().unwrap();
