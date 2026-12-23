@@ -78,6 +78,7 @@ fn reauthorization_keeps_distinct_registrations_with_the_same_email() {
 fn interrupted_sign_in_resumes_the_issued_id_without_changing_the_selected_profile() {
     let a = empty();
     let old = add(&a, "oaiapp_A");
+    let before = a.snapshot().unwrap().revision;
     let result = a.connect(
         true,
         || true,
@@ -87,9 +88,11 @@ fn interrupted_sign_in_resumes_the_issued_id_without_changing_the_selected_profi
         },
     );
     assert_eq!(result, Err(Error::Unavailable));
+    assert_eq!(a.revision(), before);
     let next = Accounts::load(a.vault.clone()).unwrap();
     let state = next.snapshot().unwrap();
     assert_eq!(state.profiles.len(), 1);
+    assert!(next.current(&old.id, before));
     assert_eq!(state.selected, Some(old.id));
     assert!(
         next.connect(
@@ -102,8 +105,12 @@ fn interrupted_sign_in_resumes_the_issued_id_without_changing_the_selected_profi
         )
         .unwrap()
     );
+    assert_eq!(next.revision(), before + 1);
+    assert_eq!(a.revision(), before);
     let state = next.snapshot().unwrap();
     assert_eq!(state.profiles.len(), 2);
+    assert_eq!(state.revision, a.snapshot().unwrap().revision);
+    assert_eq!(state.revision, a.revision());
     let cancelled = next.connect(
         true,
         || false,
@@ -114,6 +121,44 @@ fn interrupted_sign_in_resumes_the_issued_id_without_changing_the_selected_profi
     );
     assert_eq!(cancelled, Err(Error::Cancelled));
     assert!(next.snapshot().unwrap() == state);
+}
+
+#[test]
+fn concurrent_new_sign_ins_cannot_overwrite_an_issued_id() {
+    let a = empty();
+    let first = add(&a, "oaiapp_A");
+    let b = Accounts::load(a.vault.clone()).unwrap();
+    let result = b.connect(
+        true,
+        || true,
+        |_, _, issued| {
+            let interrupted = a.connect(
+                true,
+                || true,
+                |_, _, save| {
+                    save("oaiapp_B")?;
+                    Err(Error::Unavailable)
+                },
+            );
+            assert_eq!(interrupted, Err(Error::Unavailable));
+            issued("oaiapp_C")?;
+            Ok(registration(&b, "oaiapp_C"))
+        },
+    );
+    assert_eq!(result, Err(Error::Reconnect));
+    let state = b.snapshot().unwrap();
+    assert_eq!(state.selected, Some(first.id));
+    assert!(
+        b.connect(
+            true,
+            || true,
+            |_, pending, _| {
+                assert_eq!(pending, Some("oaiapp_B"));
+                Ok(registration(&b, "oaiapp_B"))
+            },
+        )
+        .unwrap()
+    );
 }
 
 #[test]
@@ -222,6 +267,7 @@ fn expiration_refreshes_and_terminal_errors_clear_tokens() {
             }
         });
         assert_eq!(result, Err(Error::Reconnect));
+        assert_eq!(a.revision(), state.revision + 1);
         let next = a.snapshot().unwrap();
         assert!(next.revision > state.revision);
         assert_eq!(next.profiles[0].signed_in, lost_scope);

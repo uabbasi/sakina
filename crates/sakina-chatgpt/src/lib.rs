@@ -164,6 +164,11 @@ impl Accounts {
         accounts.snapshot()?;
         Ok(accounts)
     }
+    /// Last revision observed by this handle and its clones, without reloading.
+    /// Compare it to a subsequent snapshot to detect changes in another window.
+    pub fn revision(&self) -> u64 {
+        self.observed.load(Ordering::Acquire)
+    }
     pub fn snapshot(&self) -> Result<Snapshot> {
         self.vault.transaction(|book, _| {
             self.observed.store(book.revision, Ordering::Release);
@@ -179,7 +184,7 @@ impl Accounts {
     // new account. Check and save inside the same cross-process transaction.
     fn update<T>(&self, edit: impl FnOnce(&mut Book) -> Result<T>) -> Result<T> {
         self.vault.transaction(|mut book, save| {
-            if book.revision != self.observed.load(Ordering::Acquire) {
+            if book.revision != self.revision() {
                 return Err(Error::Reconnect);
             }
             let value = edit(&mut book)?;
@@ -229,31 +234,34 @@ impl Accounts {
         } else {
             None
         };
-        let mut revision = book.revision;
-        if self.observed.load(Ordering::Acquire) != revision {
+        let revision = book.revision;
+        if self.revision() != revision {
             return Err(Error::Reconnect);
         }
         let reg = authorize(prev, pending, &mut |issued| {
             if prev.is_some() || pending == Some(issued) {
                 return Ok(());
             }
-            self.update(|book| {
+            // Saving the issued ID lets an interrupted sign-in resume. It
+            // changes no active grant, so preserve its revision and check
+            // the pending slot separately for a competing sign-in.
+            self.vault.transaction(|mut book, save| {
                 if !active() {
                     return Err(Error::Cancelled);
                 }
-                if book.revision != revision
-                    || book
-                        .accounts
-                        .iter()
-                        .any(|a| a.registration.client_id == issued)
+                if book.revision != revision || book.pending.as_deref() != pending {
+                    return Err(Error::Reconnect);
+                }
+                if book
+                    .accounts
+                    .iter()
+                    .any(|a| a.registration.client_id == issued)
                 {
                     return Err(Error::WrongAccount);
                 }
                 book.pending = Some(issued.into());
-                Ok(())
-            })?;
-            revision += 1;
-            Ok(())
+                save(&book)
+            })
         })?;
         self.update(|book| {
             if !active() {
@@ -323,6 +331,7 @@ impl Accounts {
             }
             save(&book)?;
             if !permitted {
+                self.observed.store(book.revision, Ordering::Release);
                 return Err(Error::Reconnect);
             }
             Ok(token)
