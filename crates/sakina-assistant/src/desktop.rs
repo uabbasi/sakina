@@ -179,7 +179,7 @@ impl Job {
     ) -> Result<Answer> {
         // Local services can themselves forward prompts. They never participate
         // in automatic summaries or the on-device-only policy.
-        if !matches!(route, Route::LocalFirst | Route::Smart)
+        if !route.allows_cloud()
             || !permits_cloud(route.policy(), classify(&self.prompt), true)
             || !active()
         {
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_local_service_cannot_bypass_policy_or_cancellation() {
-        for route in [Route::Paused, Route::Subscription, Route::Local] {
+        for route in [Route::Paused, Route::Local] {
             let result = Job::ollama("tiny:1b", "q").unwrap().execute(
                 route,
                 || true,
@@ -403,7 +403,7 @@ mod tests {
         let result = Job::ollama("tiny:1b", "q")
             .unwrap()
             .execute(
-                Route::LocalFirst,
+                Route::Subscription,
                 || true,
                 || true,
                 |a| {

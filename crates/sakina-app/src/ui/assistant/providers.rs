@@ -47,10 +47,7 @@ fn pair(first: ai::Result<Answer>, second: ai::Result<Answer>) -> ai::Result<Rep
 }
 
 fn compare(s: &mut State, tx: &mut Tx) -> Outcome {
-    if !matches!(
-        s.data.ai.route,
-        Route::Local | Route::LocalFirst | Route::Smart
-    ) {
+    if s.data.ai.route == Route::Paused {
         return Err(message(Error::Denied));
     }
     let evidence = context(s)?;
@@ -75,7 +72,17 @@ fn compare(s: &mut State, tx: &mut Tx) -> Outcome {
 }
 
 fn jobs(s: &State, choice: Choice) -> Outcome<(Vec<Job>, Option<Evidence>)> {
-    if !matches!(s.data.ai.route, Route::LocalFirst | Route::Smart)
+    prepare_jobs(s, choice, |format| {
+        std::env::var_os(format.variable()).map(Into::into)
+    })
+}
+
+fn prepare_jobs(
+    s: &State,
+    choice: Choice,
+    workflow: impl FnOnce(Format) -> Option<std::path::PathBuf>,
+) -> Outcome<(Vec<Job>, Option<Evidence>)> {
+    if !s.data.ai.route.allows_cloud()
         || s.demo
         || s.blocked
         || !s.enabled(Page::Ask)
@@ -98,18 +105,22 @@ fn jobs(s: &State, choice: Choice) -> Outcome<(Vec<Job>, Option<Evidence>)> {
         return Err(message(Error::Denied));
     }
     if let Choice::Create(format) = choice {
-        let path = std::env::var_os(format.variable()).ok_or_else(|| {
+        let path = workflow(format).ok_or_else(|| {
             format!(
                 "Set {} to your trusted ComfyUI API workflow and restart Sakina.",
                 format.variable()
             )
         })?;
-        let job = Job::creative(format, std::path::Path::new(&path), &s.input.text)
-            .map_err(|error| match error {
-                Error::Denied => message(error),
-                _ => "Check the workflow file and its single {{prompt}} input. Type a short description.".into(),
-            })?;
-        return Ok((vec![job], None));
+        let job = Job::creative(format, &path, &s.input.text).map_err(|error| match error {
+            Error::Denied => message(error),
+            _ => {
+                "Check the workflow file and its single {{prompt}} input. Type a short description."
+                    .into()
+            }
+        })?;
+        // Keep evidence for local revalidation and follow-up privacy only.
+        // The workflow receives just the description typed in this turn.
+        return Ok((vec![job], evidence));
     }
     let prompt = if let Some(source) = &evidence {
         ai::reviewed_input(&question(s), &source.text)
@@ -236,7 +247,7 @@ pub(super) fn tools(s: &State, t: Theme, mut controls: El, can_ask: bool) -> El 
     if !s.assistant.providers.open {
         return controls;
     }
-    if !matches!(s.data.ai.route, Route::LocalFirst | Route::Smart) {
+    if !s.data.ai.route.allows_cloud() {
         return controls
             .child(t.small("Choose Smart or allow reviewed providers to use Ollama and ComfyUI."));
     }
@@ -349,6 +360,37 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("Harbor.md"), "Harbor timetable").unwrap();
         denied(&s);
+    }
+
+    #[test]
+    fn creative_keeps_the_pin_for_revalidation_without_sending_it() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Ask);
+        s.data.ai.route = Route::Subscription;
+        let path = s.vault().join("Harbor.md");
+        std::fs::write(&path, "Harbor · Bring maps").unwrap();
+        s.input = TextEdit::new("Harbor");
+        let pin = context(&s).unwrap().unwrap();
+        s.assistant.focus = Focus::Pinned(pin.clone());
+        s.assistant.prior = Some(thread::Prior {
+            text: "Previous conversation".into(),
+            privacy: Privacy::Personal,
+        });
+        s.input = TextEdit::new("Paint a sailboat");
+        let workflow = dir.path().join("image.json");
+        std::fs::write(&workflow, r#"{"42":{"inputs":{"text":"{{prompt}}"}}}"#).unwrap();
+        let prepare =
+            |s: &State| prepare_jobs(s, Choice::Create(Format::Image), |_| Some(workflow.clone()));
+        let (jobs, evidence) = prepare(&s).unwrap();
+        assert!(evidence.as_ref() == Some(&pin));
+        assert_eq!(
+            thread::privacy_for(&s, evidence.as_ref()),
+            Privacy::Personal
+        );
+        assert_eq!(jobs[0].prompt(), "Paint a sailboat");
+        std::fs::write(path, "Harbor · See map updates").unwrap();
+        assert!(prepare(&s).is_err());
     }
 
     #[test]

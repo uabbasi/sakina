@@ -44,7 +44,7 @@ fn access(s: &State) -> Option<Access> {
     }
     let access = assistant::current_access(s.data.ai.route, s.data.ai_revision)?;
     let token = std::env::var("SAKINA_CHATGPT_PLAN_TOKEN").ok()?;
-    ai::ChatGpt::new(&access.account, &token).ok()?;
+    ai::ChatGpt::validate_session(&access.account, &token).ok()?;
     Some(access)
 }
 fn source(s: &State, q: &str) -> Option<planner::Passage> {
