@@ -49,6 +49,7 @@ pub(super) fn tabs(session: &Session, t: Theme) -> El {
         s.knowledge.show(Pane::Add);
         Ok(())
     }))
+    .child(writing::create(t))
 }
 
 // Never use a name, path or source identifier as a Rune key.
@@ -214,7 +215,8 @@ pub(super) fn notebook(s: &Session, t: Theme, split: bool) -> El {
             .child(list.w(244.))
             .child(details.w(0.).min_w(0.).grow(1.))
     } else {
-        col().w_full().gap(12.).child(list).child(details)
+        // Following a link should land on its content even in a narrow window.
+        col().w_full().gap(12.).child(details).child(list)
     }
 }
 
@@ -228,6 +230,9 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
             t.small(format!("Also known as {}", note.aliases.join(", ")))
                 .wrap_anywhere(),
         );
+    }
+    if s.graph.current_source(&note.path).is_some() {
+        card = card.child(writing::actions(t, note));
     }
     let body = note.body.trim();
     let prose = body
@@ -267,11 +272,62 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
     }
     card = card.child(tabs);
     match s.pane {
-        Pane::Note => card.child(t.body(body).wrap_anywhere().selectable(true)),
+        Pane::Note => {
+            linked(s, t, note, card).child(t.body(prose).wrap_anywhere().selectable(true))
+        }
         Pane::Mentions => mentions(s, t, note, card),
         Pane::Timeline => timeline(s, t, note, card),
-        _ => connections(s, t, note, card),
+        _ => linked(s, t, note, connections(s, t, note, card)),
     }
+}
+
+// Surface both directions beside the text without labelling mentions as
+// relationships. Prioritize people and dated notes over the owner's page.
+fn linked(s: &Session, t: Theme, note: &Note, card: El) -> El {
+    let mut captions = std::collections::HashMap::new();
+    for m in &s.graph.mentions {
+        let (id, caption) = if m.from == note.id {
+            (&m.to, "In this note")
+        } else if m.to == note.id {
+            (&m.from, "Links here")
+        } else {
+            continue;
+        };
+        if *id != note.id {
+            captions.entry(id).or_insert(caption);
+        }
+    }
+    if captions.is_empty() {
+        return card;
+    }
+    let mut direct: Vec<_> = s
+        .graph
+        .notes
+        .iter()
+        .filter_map(|n| captions.get(&n.id).map(|caption| (n, *caption)))
+        .collect();
+    direct.sort_by_key(|(n, _)| (n.owner, !n.person, std::cmp::Reverse(&n.date)));
+    let mut links = col()
+        .w_full()
+        .gap(5.)
+        .max_h(156.)
+        .scroll(ScrollSpec::default());
+    for (i, (other, caption)) in direct.into_iter().enumerate() {
+        let id = other.id.clone();
+        links = links.child(item(
+            t,
+            format!("knowledge-follow-{i}"),
+            other.name.clone(),
+            format!("{caption}   ·   {}", other.path),
+            false,
+            move |session| {
+                session.select(&id)?;
+                session.show(Pane::Note);
+                Ok(())
+            },
+        ));
+    }
+    card.child(links)
 }
 
 fn connections(s: &Session, t: Theme, note: &Note, mut card: El) -> El {

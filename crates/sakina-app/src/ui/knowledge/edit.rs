@@ -2,6 +2,13 @@ use super::*;
 use sakina_graph::Suggestion;
 
 impl Session {
+    pub(super) fn invalidate_preview(&mut self) {
+        if self.pane == Pane::Write {
+            self.draft = None;
+        } else {
+            self.cancel_edit();
+        }
+    }
     pub(super) fn preview(&mut self, change: Change) -> Outcome {
         self.folder.as_ref().ok_or(GONE)?.verify()?;
         let preview = self.graph.preview(&change)?;
@@ -29,7 +36,7 @@ impl Session {
     }
     fn apply(&mut self) -> Outcome {
         let draft = self.draft.take().ok_or("Review your changes again.")?;
-        if matches!(draft.change, Change::Start { .. }) {
+        if matches!(draft.change, Change::Start { .. } | Change::AddToDay { .. }) {
             return Err("Review this day in setup.".into());
         }
         self.folder.as_ref().ok_or(GONE)?.verify()?;
@@ -59,7 +66,17 @@ impl Session {
                     .find(|n| Some(&n.path) == selected_path.as_ref())
                     .map(|n| n.id.clone());
             }
-            Change::Start { .. } => unreachable!("only setup can start a day"),
+            Change::EditNote { id, .. } => {
+                self.select(&id)?;
+                self.show(Pane::Note);
+            }
+            Change::AddNote { title, .. } => {
+                self.select(&format!("Notes/{title}.md"))?;
+                self.show(Pane::Note);
+            }
+            Change::Start { .. } | Change::AddToDay { .. } => {
+                unreachable!("review the day in setup")
+            }
             Change::Init { .. } => {
                 self.selected = self
                     .graph
@@ -74,6 +91,22 @@ impl Session {
 }
 
 pub(super) fn save(s: &mut State) -> Outcome {
+    if s.page != Page::Knowledge || !s.enabled(Page::Knowledge) || s.blocked {
+        return Err("Open your graph and review this change again.".into());
+    }
+    if let Some(folder) = &s.knowledge.folder
+        && folder.example.is_none()
+    {
+        if s.demo
+            || s.scripted
+            || s.storage.read("workspace.json").ok().as_ref() != Some(&s.raw)
+            || !sakina_modules::features::Features::load(s.storage.as_ref())
+                .is_ok_and(|f| f.enabled(Page::Knowledge.key()))
+        {
+            return Err("Reopen your workspace before saving.".into());
+        }
+        separate_from_workspace(s, &folder.path)?;
+    }
     if s.knowledge
         .draft
         .as_ref()
@@ -104,7 +137,7 @@ pub(super) fn save(s: &mut State) -> Outcome {
             Ok(())
         }
         Err(error) => {
-            s.knowledge.cancel_edit();
+            s.knowledge.invalidate_preview();
             refresh(s);
             Err(format!(
                 "Check the latest notes before trying again. {error}"
@@ -114,17 +147,34 @@ pub(super) fn save(s: &mut State) -> Outcome {
 }
 
 pub(super) fn confirm(t: Theme, draft: &Draft) -> El {
+    let digest = draft.preview.digest.clone();
     t.card()
         .child(t.heading("Review changes"))
         .child(
-            t.body(&draft.preview.summary)
-                .wrap_anywhere()
-                .selectable(true),
+            col()
+                .w_full()
+                .max_h(325.)
+                .scroll(ScrollSpec::default())
+                .child(
+                    t.body(&draft.preview.summary)
+                        .wrap_anywhere()
+                        .selectable(true),
+                ),
         )
         .child(
             row()
                 .gap(8.)
-                .child(t.button("knowledge-save", "Save changes", save))
+                .child(t.button("knowledge-save", "Save changes", move |s| {
+                    if !s
+                        .knowledge
+                        .draft
+                        .as_ref()
+                        .is_some_and(|d| d.preview.digest == digest)
+                    {
+                        return Err("Review the current change first.".into());
+                    }
+                    save(s)
+                }))
                 .child(t.button("knowledge-cancel", "Cancel", |s| {
                     s.knowledge.draft = None;
                     Ok(())

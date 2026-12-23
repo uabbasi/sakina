@@ -17,6 +17,7 @@ pub(super) use contacts::contact_entry;
 mod edit;
 #[cfg(test)]
 mod tests;
+mod writing;
 
 const SEPARATE: &str = "Choose a separate folder outside Sakina’s app data and Notes folder.";
 const GONE: &str = "The graph folder has moved or is unavailable. Choose it again.";
@@ -71,6 +72,7 @@ enum Pane {
     Initialize,
     Connect,
     EditReview,
+    Write,
     Contacts,
 }
 
@@ -91,6 +93,7 @@ pub(crate) struct Session {
     pane: Pane,
     search: TextEdit,
     input: TextEdit,
+    writing: writing::Editor,
     draft: Option<Draft>,
 }
 
@@ -139,7 +142,9 @@ impl Session {
         self.starter = Default::default();
         self.draft = None;
         self.input = TextEdit::default();
+        self.writing = Default::default();
         self.pane = match self.pane {
+            Pane::Write => Pane::Note,
             Pane::EditReview => Pane::Review,
             Pane::Add | Pane::Initialize | Pane::Connect => Pane::Profile,
             other => other,
@@ -284,7 +289,7 @@ pub(crate) fn refresh(s: &mut State) {
                     .is_ok_and(|p| p.digest == draft.preview.digest)
             });
             if changed_during_edit || stale_preview {
-                session.cancel_edit();
+                session.invalidate_preview();
                 s.notice = "The folder changed. Review the latest notes before saving.".into();
             }
             session.replace(graph);
@@ -342,17 +347,19 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         .grow(1.)
         .child(title(t))
         .child(t.small(label).wrap_anywhere());
-    let actions = row()
+    let mut actions = row()
         .gap(8.)
         .child(t.button("knowledge-refresh", "Refresh", |s| {
             refresh(s);
             Ok(())
-        }))
-        .child(t.button("knowledge-close", "Close", |s| {
+        }));
+    if session.pane != Pane::Write {
+        actions = actions.child(t.button("knowledge-close", "Close", |s| {
             s.assistant = Default::default();
             s.knowledge = Session::default();
             Ok(())
         }));
+    }
     let header = if width >= 940. {
         row().center_y()
     } else {
@@ -377,6 +384,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 }));
         }
         return page.child(edit::confirm(t, draft));
+    }
+    if session.pane == Pane::Write {
+        return page.child(writing::editor(session, t));
     }
     if matches!(
         session.pane,

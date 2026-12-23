@@ -98,6 +98,20 @@ pub enum Change {
         date: String,
         items: Vec<Starter>,
     },
+    /// Add reviewed people to an existing day without changing prior entries.
+    AddToDay {
+        date: String,
+        items: Vec<Starter>,
+    },
+    AddNote {
+        title: String,
+        body: String,
+    },
+    /// Only the visible Markdown is writable. Properties and identity stay in place.
+    EditNote {
+        id: String,
+        body: String,
+    },
     Init {
         name: String,
         sample: bool,
@@ -136,6 +150,13 @@ pub enum Starter {
     Contact {
         name: String,
         source: ContactSource,
+    },
+    /// Counts are distinct local days per source. Days can overlap across sources.
+    Frequent {
+        name: String,
+        apple_days: u8,
+        google_days: u8,
+        mail_days: u8,
     },
     Intention {
         text: String,

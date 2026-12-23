@@ -28,10 +28,25 @@ impl Starter {
     /// for conflicts between choices and with notes already in the folder.
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::Contact { name, .. } => {
+            Self::Contact { name, .. } | Self::Frequent { name, .. } => {
                 let name = Graph::plain_name(line(name)?)?;
                 if fold(name).ends_with(".md") {
                     return Err("Choose a name without a Markdown extension.".into());
+                }
+                if let Self::Frequent {
+                    apple_days,
+                    google_days,
+                    mail_days,
+                    ..
+                } = self
+                {
+                    if !name.chars().any(char::is_alphabetic) || Uuid::parse_str(name).is_ok() {
+                        return Err("Choose a person with a display name.".into());
+                    }
+                    let highest = apple_days.max(google_days).max(mail_days);
+                    if !(1..=30).contains(highest) {
+                        return Err("Check the activity days for the last 30 days.".into());
+                    }
                 }
             }
             Self::Event { title, when, .. } => {
@@ -56,6 +71,27 @@ impl Starter {
     }
 }
 
+fn evidence(through: NaiveDate, apple: u8, google: u8, mail: u8) -> Result<String> {
+    let start = through
+        .checked_sub_days(chrono::Days::new(29))
+        .ok_or("Choose a valid date.")?;
+    let mut text = format!("Sampled activity over 30 calendar days · {start} through {through}\n");
+    for (source, count) in [
+        ("Apple Calendar invitations", apple),
+        ("Google Calendar invitations", google),
+        ("Gmail sent directly to this person", mail),
+    ] {
+        if count > 0 {
+            let unit = if count == 1 { "day" } else { "days" };
+            text.push_str(&format!("\n- {source} · {count} {unit}"));
+        }
+    }
+    if apple > 0 || google > 0 {
+        text.push_str("\n\nEach source counts distinct days. Days may overlap. Invitations don’t confirm attendance.");
+    }
+    Ok(text)
+}
+
 fn event_name(date: &str, when: &str, title: &str) -> String {
     let slot = when.replace(':', ".");
     // Preserve the original title in the event. Use a shorter, portable
@@ -70,12 +106,11 @@ fn event_name(date: &str, when: &str, title: &str) -> String {
 }
 
 impl Graph {
-    pub(super) fn start(&self, date: &str, items: &[Starter]) -> Result<Plan> {
-        if !NaiveDate::parse_from_str(date, "%Y-%m-%d")
-            .is_ok_and(|d| d.to_string() == date && date.len() == 10)
-        {
-            return Err("Choose a day such as 2026-12-23.".into());
-        }
+    pub(super) fn start(&self, date: &str, items: &[Starter], extend: bool) -> Result<Plan> {
+        let through = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .ok()
+            .filter(|d| d.to_string() == date && date.len() == 10)
+            .ok_or("Choose a day such as 2026-12-23.")?;
         if !(1..=MAX_STARTERS).contains(&items.len()) {
             return Err(format!(
                 "Choose between 1 and {MAX_STARTERS} things to remember."
@@ -87,7 +122,8 @@ impl Graph {
             names.insert(fold(&n.name));
             names.extend(n.aliases.iter().map(|a| fold(a)));
         }
-        if !names.insert(fold(date)) {
+        let day_path = format!("Days/{date}.md");
+        if !extend && !names.insert(fold(date)) {
             return Err("A note already uses this date. Open your day to continue.".into());
         }
         let mut additions = Files::new();
@@ -102,23 +138,38 @@ impl Graph {
             (owner.path.clone(), wiki(self, owner)?)
         };
         names.insert("me".into());
-        let mut targets = BTreeSet::from([owner_path]);
+        let mut targets = BTreeSet::new();
+        if !extend {
+            targets.insert(owner_path.clone());
+        }
         let mut calendar = vec![];
         let mut people = vec![];
         let mut intentions = vec![];
         for item in items {
             item.validate()?;
+            if extend && !matches!(item, Starter::Contact { .. } | Starter::Frequent { .. }) {
+                return Err("Choose people to add to the existing day.".into());
+            }
             let (path, body) = match item {
-                Starter::Contact { name, source } => {
+                Starter::Contact { name, .. } | Starter::Frequent { name, .. } => {
                     let name = name.trim();
                     if !names.insert(fold(name)) {
                         return Err(COLLISION.into());
                     }
                     people.push(format!("- [[{name}]]"));
-                    (
-                        format!("People/{name}.md"),
-                        format!("# {name}\n\nFrom {} · Confirmed by you", source.label()),
-                    )
+                    let detail = match item {
+                        Starter::Contact { source, .. } => {
+                            format!("From {} · Confirmed by you", source.label())
+                        }
+                        Starter::Frequent {
+                            apple_days,
+                            google_days,
+                            mail_days,
+                            ..
+                        } => evidence(through, *apple_days, *google_days, *mail_days)?,
+                        _ => unreachable!(),
+                    };
+                    (format!("People/{name}.md"), format!("# {name}\n\n{detail}"))
                 }
                 Starter::Event {
                     title,
@@ -163,20 +214,49 @@ impl Graph {
             targets.insert(path.clone());
             additions.insert(path, body);
         }
-        let mut body = format!("# {date}\n\n{owner_link}");
-        for (section, lines) in [
-            ("What matters today", intentions),
-            ("On my calendar", calendar),
-            ("People", people),
-        ] {
-            if !lines.is_empty() {
-                body.push_str(&format!("\n\n## {section}\n\n{}", lines.join("\n")));
-            }
-        }
-        let day_path = format!("Days/{date}.md");
-        additions.insert(day_path.clone(), body);
         let mut files = self.files.clone();
         let mut summary = String::new();
+        if extend {
+            let (day, raw) = self
+                .current_source(&day_path)
+                .ok_or("Open the current day note first.")?;
+            let owner = self.lookup(&owner_path)?;
+            if day.date.as_deref() != Some(date)
+                || !self
+                    .mentions
+                    .iter()
+                    .any(|m| m.from == day.id && m.to == owner.id)
+            {
+                return Err("Choose a day already linked to your own note.".into());
+            }
+            let (_, before, footer) = markdown::parts(raw);
+            let nl = newline(raw);
+            let head = before.lines().rev().find(|l| l.starts_with('#'));
+            let section = if head == Some("## People") {
+                String::new()
+            } else {
+                format!("## People{nl}{nl}")
+            };
+            let rows = format!("{section}{}", people.join(nl));
+            let prefix = &raw[..raw.len() - footer.len()];
+            files.insert(
+                day_path.clone(),
+                format!("{prefix}{}{rows}{nl}{nl}{footer}", separate(prefix, nl)),
+            );
+            summary.push_str(&format!("Add to {day_path}\n\n{rows}\n\n"));
+        } else {
+            let mut body = format!("# {date}\n\n{owner_link}");
+            for (section, lines) in [
+                ("What matters today", intentions),
+                ("On my calendar", calendar),
+                ("People", people),
+            ] {
+                if !lines.is_empty() {
+                    body.push_str(&format!("\n\n## {section}\n\n{}", lines.join("\n")));
+                }
+            }
+            additions.insert(day_path.clone(), body);
+        }
         for (path, body) in additions {
             summary.push_str(&format!("Create {path}\n\n{body}\n\n"));
             files.insert(path.clone(), identify(&body, &uuid(), path == "Me.md"));
@@ -187,14 +267,14 @@ impl Graph {
         // Adding even one filename can activate a previously dangling
         // relationship, or change what an existing short link means.
         let day = graph.lookup(&day_path)?;
-        let actual = graph
-            .mentions
-            .iter()
-            .filter(|m| m.from == day.id)
-            .map(|m| graph.lookup(&m.to).map(|n| n.path.clone()))
-            .collect::<Result<BTreeSet<_>>>()?;
-        if actual != targets
-            || graph.mentions.len() != self.mentions.len() + targets.len()
+        let mut existing = vec![];
+        for m in &graph.mentions {
+            if m.from != day.id || !targets.remove(&graph.lookup(&m.to)?.path) {
+                existing.push(m);
+            }
+        }
+        if !targets.is_empty()
+            || !existing.into_iter().eq(&self.mentions)
             || graph.issues != self.issues
             || graph.connections != self.connections
             || graph.suggestions != self.suggestions
