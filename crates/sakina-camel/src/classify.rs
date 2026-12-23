@@ -24,7 +24,8 @@ static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
 
 static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:^|[^a-z0-9])(?:health(?:care)?|medical|doctors?|patients?|dentists?|physicians?|hospital|clinic|diagnos\w*|",
+        r"(?:^|[^a-z0-9])(?:private|sensitive|confidential|journals?|diar(?:y|ies)|",
+        r"health(?:care)?|medical|doctors?|patients?|dentists?|physicians?|hospital|clinic|diagnos\w*|",
         r"therap\w*|psychiatr\w*|psycholog\w*|counsel\w*|mental|anxi\w*|depress\w*|stress\w*|",
         r"symptom\w*|medication\w*|medicines?|prescriptions?|doses?|allerg\w*|disease\w*|",
         r"blood|glucose|diabet\w*|heart|bpm|insulin|lab results?|sleep|mood|weight|bmi|",
@@ -35,7 +36,7 @@ static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| {
         r"financ\w*|money|salary|salaries|income|paycheck|payroll|pension|savings?|",
         r"spend\w*|spent|afford|budget\w*|retir\w*|net worth|invest\w*|portfolio|stocks?|",
         r"bank\w*|checking account|balances?|mortgage\w*|credit|debit|loans?|debts?|",
-        r"tax(?:es|able)?|401\s*\(?k|ira|passport|driver[’']?s licen[sc]e)\b|[$€£¥]\s*\d"
+        r"tax(?:es|able)?|401\s*\(?k|ira|passport|driver[’']?s licen[sc]e)(?:\b|_)|[$€£¥]\s*\d"
     )).unwrap()
 });
 

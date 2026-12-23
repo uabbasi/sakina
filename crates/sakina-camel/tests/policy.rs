@@ -91,6 +91,25 @@ fn arbitrary_text_or_an_attached_suffix_never_qualifies_for_automatic_release() 
 }
 
 #[test]
+fn privacy_markers_in_note_paths_or_text_require_local_processing() {
+    for text in [
+        "Private/Plan.md",
+        "notes/review_CONFIDENTIAL.md",
+        r"Notes\Sensitive\2026.md",
+        "Journal_2026/Notes.md",
+        "Monthly Diaries/July.md",
+        "ＪＯＵＲＮＡＬＳ/today.md",
+        "My diary entry.",
+        "---\nprivacy: private\n---\nFriday at noon.",
+    ] {
+        assert_eq!(classify(text), Sensitive, "{text}");
+        assert!(!permits_cloud(Policy::Review, classify(text), true));
+    }
+    assert_eq!(classify("Private/api_key.txt"), Restricted);
+    assert_eq!(classify("journalism.md"), Personal);
+}
+
+#[test]
 fn classify_the_content_even_when_the_sender_is_trusted() {
     for text in [
         "My daughter has an appointment",
