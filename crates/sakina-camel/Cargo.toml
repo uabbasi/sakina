@@ -1,0 +1,12 @@
+[package]
+name = "sakina-camel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+regex = "1"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+serde_json = "1"
