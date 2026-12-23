@@ -6,11 +6,19 @@ For a copy you can keep, copy the entire [example folder](example/Me.md) to a lo
 
 ## Begin with today
 
-On Mac or Linux, choose **Review my day and people** during [setup](../onboarding.md). Pick up to 12 things from today’s focus, calendar events and the contacts currently previewed. Apple previews are available on Mac. You can start without connecting anything by saving a focus. Sakina offers up to 50 events per calendar source and the current contacts preview. Timed events start today. All-day events come from today’s preview.
+On Mac or Linux, choose **Review my day and people** during [setup](../onboarding.md). Pick up to 12 things from today’s focus, calendar events and the people currently previewed. Apple previews are available on Mac. You can start without connecting anything by saving a focus. Sakina offers up to 50 events per calendar source and the current contacts preview. Timed events start today. All-day events come from today’s preview.
 
 Choose an empty folder or a graph with a single clear owner. Review the Markdown before saving. In an empty folder Sakina creates `Me.md`. Your assistant’s name stays separate. The note `Days/YYYY-MM-DD.md` links to you, selected event notes and selected people. It includes your focus only if you chose it. Contact notes contain the name and source. You can add a relationship later. Nothing in this step needs a model.
 
-These are independent copies. Changing the original or disconnecting a source leaves your saved Markdown in place. Existing files stay intact. If a name conflicts, choose fewer items or use a different folder. An existing day opens for reading. The graph folder is available for this session. To take your data elsewhere, keep the whole folder with its subfolders and your separate Notes folder.
+These are independent copies. Changing the original or disconnecting a source leaves your saved Markdown in place. If today’s note already exists, you can open it or add people to it. You can confirm a link to a matching person without changing their note. If two people have the same name, give them distinct names before saving. The graph folder is available for this session. To take your data elsewhere, keep the whole folder with its subfolders and your separate Notes folder.
+
+## People you see often
+
+After a [check you start](../onboarding.md#make-your-first-day), Sakina looks for an address on at least two different days in the last 30 local dates, including today. It counts a date once even if there were ten emails or the same invitation appeared in two calendars. More active days come first. For ties it favors people in both mail and calendar, then recent activity. Invitations do not prove attendance. Use this as a way to find people you recognize. You decide which relationships belong in your notes.
+
+The preview can miss someone who uses several addresses. A shared address can represent several people. You can use a name from a contact preview, choose your own, or leave the person out. New notes for these suggestions contain the chosen name, date range, sources and day counts. Different sources can cover the same dates. [What each check can read](../privacy.md#people-in-your-last-30-days)
+
+Open **Explore my day** and choose a name. Try **Add a line** or **Edit note**, review the change and save. Follow the incoming link back to your day. Use **New note** to start another page. If you edit a file in Obsidian during review, refresh and check the new version before saving.
 
 ## Start your own
 

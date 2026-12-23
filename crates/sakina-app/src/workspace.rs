@@ -412,6 +412,7 @@ impl State {
             return Err("Scripted scenes are isolated.".into());
         }
         let exiting_sample = self.demo;
+        let previous_look = self.onboarding.look();
         *self = if self.blocked || (self.demo && self.resume.is_none()) {
             Self::launch_personal(&self.root)?
         } else {
@@ -423,6 +424,9 @@ impl State {
         };
         if exiting_sample {
             crate::ui::onboarding::first_run(self);
+            if crate::ui::onboarding::can_join(self) {
+                self.onboarding.show_look(previous_look)
+            }
         }
         Ok(())
     }
@@ -715,6 +719,8 @@ impl State {
             ..Task::new("recap", "Send the Harbor workshop recap")
         });
         s.notes.push(Note{path:"Harbor workshop.md".into(),body:"# Harbor workshop\n\nWe agreed to print twelve handouts. Each table will mark a route on its map before we compare routes.\n\nOpen question: Who will lead the first exercise?".into(),modified:s.now});
+        s.onboarding.show_look(self.onboarding.look());
+        crate::ui::look::sample(&mut s, self.onboarding.look());
         s.refresh().expect("valid example");
         *self = s;
     }

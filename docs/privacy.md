@@ -8,6 +8,16 @@ Measurement starts only if you join on the first welcome screen. For eight days 
 
 You can review and export a report in Settings. Ordinary builds have no study server. In a pilot build with a named server, you can separately allow sharing this session or send one reviewed report. The server can see your network address and when a report arrives. You can stop sharing or stop and clear your local report. Copies already sent, in transit or exported are outside the app’s control. [Read how the study works](first-week.md).
 
+## People in your last 30 days
+
+You start each check. The native preview compares addresses and dates on this device. It can use names in the contacts you already previewed. No model receives the results during discovery.
+
+- **Apple Calendar on Mac** checks invitations in the calendar selection you authorized. Large calendars can exceed the check limit. Choose a smaller set and try again.
+- **Google Calendar** checks up to 200 events on your primary calendar. Both calendars skip invitations with more than 12 participants.
+- **Gmail** checks your account address and up to 40 Sent headers for direct recipients. It may check older headers for dates. It skips groups of more than five direct recipients. This check requests neither subject nor message text. The separate inbox preview has its own scope.
+
+These checks leave Apple Mail and Messages history alone. The address matches and activity strips stay in memory. Only the people you review and save become part of your Markdown graph. Those suggestions save a name, sources and aggregate day counts with a date range. They omit addresses, individual message dates, invitations and provider IDs. Other items such as a calendar event have separate selections. Anyone with access to the folder can read the notes. A cloud drive can sync them.
+
 ## Native Rune preview
 
 [Choose where your assistant answers](model-routing.md) describes the controls in the Rune preview. Device processing is the default. Older cloud settings require a fresh review for each request. Only an explicit Smart routing choice can authorize a general question without another preview. Personal source material always requires review or stays local. The app blocks recognized credentials from model requests.

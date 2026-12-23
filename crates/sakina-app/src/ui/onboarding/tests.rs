@@ -298,6 +298,7 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
 fn a_draft_stays_in_setup_until_saved_or_explicitly_discarded() {
     let app = tempdir().unwrap();
     let mut rt = start(app.path(), 393.);
+    tap(&mut rt, "welcome-next");
     tap(&mut rt, "welcome-moment");
     tap(&mut rt, "moment-input");
     rt.key(KeyEvent::from(Key::Text("Keep me".into())));
@@ -308,4 +309,66 @@ fn a_draft_stays_in_setup_until_saved_or_explicitly_discarded() {
     tap(&mut rt, "moment-cancel");
     assert!(rt.find("moment-continue").is_some());
     assert!(rt.state.fresh_notes().unwrap().is_empty());
+}
+
+#[test]
+fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
+    for width in [360., 760., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        assert!(rt.find("welcome-moment").is_none());
+        assert_eq!(rt.state.onboarding.look(), Look::Still);
+        tap(&mut rt, "look-Pace");
+        assert_eq!(rt.state.onboarding.look(), Look::Pace);
+        assert!(!dir.path().join(KEY).exists());
+        tap(&mut rt, "welcome-example");
+        assert_eq!(rt.state.plan.next.as_ref().unwrap().title, "Launch review");
+        assert!(rt.state.demo);
+        tap(&mut rt, "personal");
+        assert_eq!(rt.state.onboarding.look(), Look::Pace);
+        assert!(rt.state.tasks.is_empty());
+        tap(&mut rt, "look-Folio");
+        tap(&mut rt, "welcome-example");
+        assert_eq!(rt.state.plan.next.as_ref().unwrap().title, "Biology lab");
+        rt.frame(0.25);
+        tap(&mut rt, "week-3");
+        assert_eq!(rt.state.onboarding.week_day, 3);
+        tap(&mut rt, "personal");
+        assert_eq!(rt.state.onboarding.week_day, 0);
+        assert!(!dir.path().join(KEY).exists());
+        tap(&mut rt, "welcome-next");
+        let mut rt = start(dir.path(), width);
+        assert_eq!(rt.state.onboarding.look(), Look::Folio);
+        tap(&mut rt, "welcome-skip");
+        assert_eq!(rt.state.page, Page::Today);
+        tap(&mut rt, "nav-settings");
+        tap(&mut rt, "looks");
+        tap(&mut rt, "look-Still");
+        assert_eq!(
+            State::open(dir.path()).unwrap().onboarding.look(),
+            Look::Still
+        );
+        assert!(rt.take_url_requests().is_empty());
+    }
+}
+
+#[test]
+fn old_setup_prefs_survive_a_look_change_and_stale_windows_cannot_overwrite_it() {
+    let dir = tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(KEY),
+        br#"{"name":"Echo","step":"Connect","complete":true}"#,
+    )
+    .unwrap();
+    let mut a = State::open(dir.path()).unwrap();
+    let mut b = State::open(dir.path()).unwrap();
+    assert_eq!(a.onboarding.look(), Look::Still);
+    a.navigate(Page::Settings);
+    b.navigate(Page::Settings);
+    choose(&mut a, Look::Folio).unwrap();
+    assert!(choose(&mut b, Look::Pace).is_err());
+    let reloaded = State::open(dir.path()).unwrap();
+    assert_eq!(reloaded.onboarding.name(), "Echo");
+    assert!(reloaded.onboarding.profile.complete);
+    assert_eq!(reloaded.onboarding.look(), Look::Folio);
 }

@@ -111,6 +111,11 @@ fn event_name(date: &str, when: &str, title: &str) -> String {
 }
 
 impl Graph {
+    /// Compare proposed names with the same Unicode rules used for graph links.
+    pub fn name_key(name: &str) -> String {
+        fold(name)
+    }
+
     /// Even a protected or ambiguous note reserves its name. Never treat a
     /// failed lookup as permission to create a second person with that name.
     pub fn name_taken(&self, name: &str) -> bool {

@@ -29,6 +29,8 @@ enum Step {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    #[serde(default)]
+    look: Look,
     name: String,
     step: Step,
     complete: bool,
@@ -37,6 +39,12 @@ struct Profile {
 #[derive(Default)]
 pub(crate) struct Session {
     profile: Profile,
+    pub(super) week_day: u64,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(super) preview_people: bool,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(super) selected_person: usize,
+    pub(super) choosing: bool,
     original: Option<Vec<u8>>,
     damaged: bool,
     pub(super) selection: Option<uuid::Uuid>,
@@ -73,9 +81,15 @@ impl Session {
             ..Self::default()
         }
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(super) fn damaged(&self) -> bool {
         self.damaged
+    }
+    pub(crate) fn look(&self) -> Look {
+        self.profile.look
+    }
+    pub(crate) fn show_look(&mut self, look: Look) {
+        self.profile.look = look;
+        self.week_day = 0;
     }
     pub(crate) fn name(&self) -> &str {
         if self.profile.name.is_empty() {
@@ -85,6 +99,11 @@ impl Session {
         }
     }
     pub(crate) fn leave(&mut self) {
+        self.choosing = false;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            self.selected_person = 0;
+        }
         self.selection = None;
         self.import = None;
     }
@@ -103,9 +122,51 @@ pub(crate) fn first_run(s: &mut State) {
     }
 }
 
-pub(crate) fn scene(s: &mut State) {
+fn demo(s: &mut State, look: Look, welcome: bool) {
+    s.onboarding.show_look(look);
     s.example();
-    s.page = Page::Welcome;
+    if welcome {
+        s.page = Page::Welcome;
+    }
+}
+pub(crate) fn scene(s: &mut State) {
+    demo(s, Look::Still, true)
+}
+pub(crate) fn pace(s: &mut State) {
+    demo(s, Look::Pace, true)
+}
+pub(crate) fn folio(s: &mut State) {
+    demo(s, Look::Folio, true)
+}
+pub(crate) fn launch_day(s: &mut State) {
+    demo(s, Look::Pace, false)
+}
+pub(crate) fn campus(s: &mut State) {
+    demo(s, Look::Folio, false)
+}
+
+pub(super) fn choose(s: &mut State, look: Look) -> Outcome {
+    if s.demo || s.blocked || s.scripted || s.onboarding.damaged || s.onboarding.look() == look {
+        return Ok(());
+    }
+    match s.page {
+        Page::Welcome if s.onboarding.profile.step == Step::Name => {
+            // Just preview. No setup file until the user continues.
+            s.measure(Milestone::LookPreview);
+        }
+        Page::Settings => {
+            let mut profile = s.onboarding.profile.clone();
+            profile.look = look;
+            let raw = serde_json::to_vec(&profile).map_err(message)?;
+            s.storage
+                .replace(KEY, s.onboarding.original.as_deref(), &raw)
+                .map_err(|_| "Setup changed. Reload before choosing a look.")?;
+            s.onboarding.original = Some(raw);
+        }
+        _ => return Err("Choose a look in Settings.".into()),
+    }
+    s.onboarding.show_look(look);
+    Ok(())
 }
 
 fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
@@ -190,7 +251,7 @@ pub(super) fn revisit(s: &State, t: Theme) -> El {
         }))
 }
 
-pub(super) fn can_join(s: &State) -> bool {
+pub(crate) fn can_join(s: &State) -> bool {
     s.page == Page::Welcome
         && s.onboarding.profile.step == Step::Name
         && !s.onboarding.damaged
@@ -198,45 +259,22 @@ pub(super) fn can_join(s: &State) -> bool {
 }
 
 fn start(s: &State, t: Theme, compact: bool) -> El {
-    let greeting = match s.display(s.now, "%H").parse::<u8>().unwrap_or(12) {
-        5..=11 => "Good morning",
-        12..=16 => "Good afternoon",
-        _ => "Good evening",
-    };
-    let mut body = col().w_full().gap(12.)
-        .child(el().w_full().h(if compact {94.} else {145.}).radius(18.)
-               .pixels_fit(if s.data.light {&LIGHT} else {&DARK},SurfaceFit::Fill))
-        .child(labelled(greeting,if compact{26.}else{32.},620.,t.ink).w_full().wrap())
-        .child(t.body("What would make today a little easier? Start with one thought, or let’s look at your day together."));
-    if s.enabled(Page::Notes) && s.vault_ready() && !s.demo {
-        body = body.child(next(t, "welcome-moment", "Start with one thing", Step::Moment).w_full());
-    }
-    let body = body
-        .child(
-            t.card()
-                .child(t.heading("What would you like to call your assistant?"))
-                .child(t.input(s, "Name · optional"))
-                .child(t.small("Your data stays yours. You choose what I can see."))
-                .child(
-                    next(
-                        t,
-                        "welcome-next",
-                        "Connect my calendar and more",
-                        Step::Connect,
-                    )
-                    .w_full(),
-                ),
-        )
-        .child(t.button("welcome-example", "Try an example day", |s| {
-            s.example();
-            Ok(())
-        }))
-        .child(t.small("No sign-in required. The example uses fictional notes and events."));
-    if !s.demo && !s.scripted && can_join(s) {
-        body.child(pilot::invite(s, t))
-    } else {
-        body
-    }
+    let connect = row()
+        .w_full()
+        .key("welcome-next")
+        .role("button")
+        .label("Continue to connections")
+        .center()
+        .focusable(true)
+        .press(t.ink.alpha(0.25))
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            s.notice.clear();
+            if let Err(err) = go(s, Step::Connect) {
+                s.notice = err
+            }
+        });
+    look::welcome(s, t, compact, connect)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -287,6 +325,18 @@ fn connect(s: &State, t: Theme) -> El {
     let mut body=col().w_full().gap(12.)
         .child(t.heading(format!("What can {} help with?",if s.onboarding.profile.name.is_empty(){"your assistant"}else{s.onboarding.name()})))
         .child(t.small("Start with a calendar or choose just the things you use. You can always come back from Settings."));
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if knowledge::start::available(s) {
+        body = body.child(next_stage(s, t));
+    }
+    if s.enabled(Page::Notes) && s.vault_ready() && !s.demo {
+        body = body.child(next(
+            t,
+            "welcome-moment",
+            "Start with a local note",
+            Step::Moment,
+        ));
+    }
     if s.enabled(Page::Sources) {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
@@ -363,6 +413,10 @@ fn connect(s: &State, t: Theme) -> El {
             "Choose how to handle to-dos",
             Step::Tasks,
         ));
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if knowledge::start::available(s) {
+        return body.child(next(t, "welcome-ready", "Continue", Step::Ready));
     }
     body.child(next_stage(s, t))
 }
@@ -481,12 +535,23 @@ fn ready(s: &State, t: Theme) -> El {
             event.title
         )));
     }
+    if s.enabled(Page::Today) && t.look != Look::Still {
+        card = card.child(t.button(
+            "welcome-today",
+            if t.look == Look::Folio {
+                "Open my planner"
+            } else {
+                "Open Today"
+            },
+            |s| finish(s, Page::Today),
+        ));
+    }
     if s.enabled(Page::Ask) {
         card = card
             .child(model_choice(s, t))
             .child(t.button("welcome-chat", "Open Chat", |s| finish(s, Page::Ask)));
     }
-    if s.enabled(Page::Today) {
+    if s.enabled(Page::Today) && t.look == Look::Still {
         card = card.child(t.button("welcome-today", "Open Today", |s| finish(s, Page::Today)));
     }
     card.child(t.button("welcome-settings", "Open Settings", |s| {
@@ -494,7 +559,7 @@ fn ready(s: &State, t: Theme) -> El {
     }))
 }
 
-pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
+pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let step = s.onboarding.profile.step;
     let mut header = row()
         .w_full()
@@ -519,7 +584,9 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
                 "Finish"
             },
             |s| {
-                let dest = if s.enabled(Page::Ask) {
+                let dest = if s.onboarding.look() != Look::Still && s.enabled(Page::Today) {
+                    Page::Today
+                } else if s.enabled(Page::Ask) {
                     Page::Ask
                 } else if s.enabled(Page::Today) {
                     Page::Today
@@ -537,7 +604,14 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
             },
         ));
     }
-    let mut body = col().w_full().max_w(680.).gap(16.);
+    let mut body = col()
+        .w_full()
+        .max_w(if step == Step::Name && !compact {
+            1010.
+        } else {
+            680.
+        })
+        .gap(16.);
     if step != Step::Name {
         body = body.child(pilot::stop_sharing(s, t));
     }
@@ -552,8 +626,28 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
         ));
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if matches!(step, Step::Apple | Step::Google) && knowledge::start::available(s) {
-        body = body.child(next_stage(s, t));
+    if matches!(step, Step::Apple | Step::Google)
+        && s.enabled(Page::Knowledge)
+        && s.enabled(Page::Sources)
+    {
+        let people = familiar::people(s);
+        if !people.is_empty() {
+            body = body
+                .child(familiar::highlights(s, &people, t))
+                .child(next_stage(s, t));
+        } else if familiar::has_activity(s) {
+            body = body.child(t.body("No repeat addresses stood out in these 30 days. You can still add a contact or start with a note."));
+        }
+        #[cfg(target_os = "macos")]
+        if step == Step::Apple && s.data.rhythm.calendar {
+            body = body.child(apple::people(s, t));
+        }
+        if step == Step::Google {
+            body = body.child(google::people(s, t));
+        }
+        if people.is_empty() && knowledge::start::available(s) {
+            body = body.child(next_stage(s, t));
+        }
     }
     body = body.child(match step {
         Step::Moment if composing => moment::welcome(s, t),
@@ -618,7 +712,11 @@ pub(super) fn view(s: &State, t: Theme, compact: bool) -> El {
                 .grow(1.)
                 .min_h(0.)
                 .items_center()
-                .pt(12.)
+                .pt(if step == Step::Name && !compact {
+                    ((height - 620.) * 0.4).max(12.)
+                } else {
+                    12.
+                })
                 .pb(36.)
                 .child(body),
         )

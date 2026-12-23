@@ -230,6 +230,9 @@ fn open(s: &mut State, path: PathBuf) -> Outcome {
     let starter = std::mem::take(&mut s.knowledge.starter);
     s.knowledge.attach(folder, graph);
     s.knowledge.starter = starter;
+    if onboarding::building(s) {
+        start::attached(s);
+    }
     if reviewing {
         s.knowledge.show(Pane::Contacts);
     }

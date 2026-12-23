@@ -19,13 +19,17 @@ pub(crate) mod coach;
 pub(crate) mod daybook;
 #[cfg(any(target_os = "android", test))]
 mod drive;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod familiar;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod knowledge;
+pub(crate) mod look;
 pub(crate) mod modules;
 pub(crate) mod moment;
+use look::Look;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
@@ -57,6 +61,7 @@ static LIGHT: LazyLock<Pixels> = LazyLock::new(|| {
 
 #[derive(Clone, Copy)]
 struct Theme {
+    look: Look,
     bg: Color,
     card: Color,
     ink: Color,
@@ -78,6 +83,7 @@ impl Theme {
         }
         .map(Color::srgb);
         Self {
+            look: Look::Still,
             bg,
             card,
             ink,
@@ -92,12 +98,12 @@ impl Theme {
             .w_full()
             .padding(18.)
             .gap(12.)
-            .radius(16.)
+            .radius(self.look.rounding())
             .fill(self.card)
             .border(1., self.line)
     }
     fn heading(self, label: impl Into<String>) -> El {
-        labelled(label, 19., 600., self.ink).wrap().w_full()
+        self.look.heading(label, self.ink)
     }
     fn body(self, label: impl Into<String>) -> El {
         labelled(label, 15., 450., self.ink).wrap().w_full()
@@ -142,8 +148,9 @@ impl Theme {
             .center()
             .px(13.)
             .min_h(42.)
-            .radius(10.)
+            .radius(self.look.rounding() * 0.7)
             .fill(self.tint)
+            .hover(self.accent.alpha(0.14))
             .press(self.accent.alpha(0.22))
             .child(labelled(name, 14., 600., self.accent))
             .on_press(move |s: &mut State, tx: &mut Tx| {
@@ -195,7 +202,7 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Settings, "Settings"),
 ];
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = Theme::new(s.data.light);
+    let t = s.onboarding.look().theme(s.data.light);
     let compact = cx.window_size().0 < 760.;
     let [top, right, bottom, left] = cx.safe_area();
     let mut root = col()
@@ -237,7 +244,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     if s.page == Page::Welcome {
-        return root.child(onboarding::view(s, t, compact));
+        return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
     let pages = plugins::pages(s);
     let nav = |&(page, name): &(Page, &str)| {
@@ -381,6 +388,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(layout)
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if s.demo && s.onboarding.preview_people {
+        return familiar::example(s, t);
+    }
     let rhythm = &s.data.rhythm;
     let open_tasks = s
         .tasks
@@ -423,7 +434,12 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 .radius(16.)
                 .pixels_fit(if s.data.light { &LIGHT } else { &DARK }, SurfaceFit::Fill),
         );
-    let mut plan = t.card().child(t.heading("Day plan"));
+    let hero = look::today(s, t, compact, hero, open);
+    let mut plan = t.card().child(t.heading(match t.look {
+        Look::Still => "Day plan",
+        Look::Pace => "Next move",
+        Look::Folio => "Study plan",
+    }));
     for (i, step) in s.plan.accepted.iter().enumerate() {
         let task = step.task.clone();
         plan = plan
@@ -594,13 +610,18 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             })
         }));
     }
+    let (first, second) = if t.look == Look::Folio {
+        (agenda, plan)
+    } else {
+        (plan, agenda)
+    };
     let layout = if compact {
-        col().gap(14.).child(plan).child(agenda).child(list)
+        col().gap(14.).child(first).child(second).child(list)
     } else {
         row()
             .gap(16.)
-            .child(col().grow(1.).w(0.).gap(16.).child(plan).child(list))
-            .child(col().grow(1.).w(0.).child(agenda))
+            .child(col().grow(1.).w(0.).gap(16.).child(first).child(list))
+            .child(col().grow(1.).w(0.).child(second))
     };
     let day = col()
         .w_full()
@@ -608,8 +629,16 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         .child(hero)
         .child(moment::today(s, t));
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let day = if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged()
-    {
+    let day = if s.demo && s.enabled(Page::Knowledge) {
+        day.child(
+            t.button("sample-people", "Explore the people in this sample", |s| {
+                if s.demo {
+                    s.onboarding.preview_people = true;
+                }
+                Ok(())
+            }),
+        )
+    } else if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged() {
         day.child(t.button("today-graph", "Review today in my graph", onboarding::build))
     } else {
         day
@@ -762,25 +791,43 @@ fn notes_folder(s: &State, t: Theme) -> El {
 }
 
 fn settings(s: &State, t: Theme) -> El {
+    let mut actions = row().w_full().gap(8.).child(t.button(
+        "appearance",
+        if t.look.light(s.data.light) {
+            "Use dark theme"
+        } else {
+            "Use light theme"
+        },
+        |s| {
+            s.update(|d, _| {
+                d.light = !d.light;
+                Ok(())
+            })
+        },
+    ));
+    if !s.demo && !s.onboarding.damaged() {
+        actions = actions.child(t.button(
+            "looks",
+            if s.onboarding.choosing {
+                "Done"
+            } else {
+                "Change look"
+            },
+            |s| {
+                s.onboarding.choosing = !s.onboarding.choosing;
+                Ok(())
+            },
+        ));
+    }
     let mut c = col()
         .gap(14.)
         .w_full()
         .child(t.heading("Settings"))
-        .child(t.button(
-            "appearance",
-            if s.data.light {
-                "Use dark theme"
-            } else {
-                "Use light theme"
-            },
-            |s| {
-                s.update(|d, _| {
-                    d.light = !d.light;
-                    Ok(())
-                })
-            },
-        ))
-        .child(t.small(format!("Time zone  ·  {}", s.zone)));
+        .child(actions);
+    if s.onboarding.choosing {
+        c = c.child(col().w_full().max_w(520.).child(look::switcher(t)));
+    }
+    c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
     if !s.demo {
         c = c.child(onboarding::revisit(s, t));
     }

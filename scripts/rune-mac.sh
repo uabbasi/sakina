@@ -36,7 +36,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSContactsUsageDescription</key><string>Choose a contact to review its name, organization and email before saving anything.</string>
-<key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan and meeting preparation.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan, meeting preparation and, when you ask, suggestions from recent invitations.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Sakina uses the reminders you choose for your task list.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
