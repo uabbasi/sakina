@@ -2,16 +2,19 @@
 
 Open the **Rune preview** on a Mac for the full setup. From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
-1. Give your assistant a name, leave it blank, or choose **Try an example day** for fictional data. You can skip setup. Sakina saves your name and progress locally in `welcome.json`.
+1. [Pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. Name your assistant if you like. Continue or skip setup to keep your choice. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
 4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
 
 ## Make your first day
 
-Choose **Start with one thing** on Welcome. Write a plan, a feeling or someone on your mind, then choose **Save to Notes**. Today brings it back with **How did it go?**. Your focus and check-in are separate, editable Markdown notes. Tomorrow you can reuse the previous focus or begin again.
+From Welcome, continue to connections. You can start either way.
 
-On Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar or contact. Choose **Include** for each item you want to keep. Choose a separate local folder, then **Preview my notes → Save my Personal Knowledge Graph → Explore my day**. You can come back through **Today → Review today in my graph** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
+- **See who keeps coming up.** Connect a calendar. On Mac, choose **Check 30 days of Apple Calendar**. With a Google connection on Mac or Linux, choose **Find people with Google**. You can include Gmail Sent by allowing Gmail metadata in Advanced. Tap a name to compare invitations and outgoing messages over time. You can [review how the suggestions work](personal-knowledge-graph/README.md#people-you-see-often).
+- **Start with a local note.** Write a plan, a feeling or someone on your mind, then choose **Save to Notes**. Today brings it back with **How did it go?**. Your focus and check-in are separate, editable Markdown notes. Tomorrow you can reuse the previous focus or begin again.
+
+On Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar, contact or group of people. Include a suggested group or pick individual items. Choose a name for an address if needed. Choose a separate local folder, then **Preview my notes → Save my Personal Knowledge Graph → Explore my day**. You can come back through **Today → Review today in my graph** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
 
 The optional [first-week study](first-week.md) starts only if you join on the first welcome screen. You can use every feature without joining.
 

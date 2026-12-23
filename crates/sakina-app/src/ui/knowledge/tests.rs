@@ -368,3 +368,178 @@ fn fictional_graph_does_not_enter_a_personal_conversation() {
     assert!(!s.demo);
     assert!(s.knowledge.search_for_chat("Harbor").is_none());
 }
+
+fn type_into(rt: &mut Runtime<State>, key: &str, text: &str) {
+    tap(rt, key);
+    rt.key(KeyEvent::from(Key::Text(text.into())));
+    rt.frame(0.02);
+}
+
+fn first_day(s: &mut State) {
+    let c = Change::Start {
+        date: "2026-12-23".into(),
+        items: vec![sakina_graph::Starter::Frequent {
+            name: "Morgan Lee".into(),
+            apple_days: 3,
+            google_days: 0,
+            mail_days: 4,
+        }],
+    };
+    let g = &s.knowledge.graph;
+    let updated = g.apply(&c, &g.preview(&c).unwrap().digest).unwrap();
+    s.knowledge.replace(updated);
+    s.knowledge.select("2026-12-23").unwrap();
+    s.knowledge.show(Pane::Note);
+}
+
+#[test]
+fn a_day_opens_a_person_and_back_again_then_saves_a_reviewed_line() {
+    let (_app, folder, mut s) = setup();
+    first_day(&mut s);
+    let path = folder.path().join("People/Morgan Lee.md");
+    let original = fs::read_to_string(&path).unwrap();
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-follow-0");
+    let person = rt.state.knowledge.current().unwrap().clone();
+    assert_eq!(person.name, "Morgan Lee");
+    assert!(rt.state.knowledge.pane == Pane::Note);
+    tap(&mut rt, "knowledge-follow-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "2026-12-23");
+    tap(&mut rt, "knowledge-follow-0");
+    tap(&mut rt, "knowledge-jot");
+    type_into(&mut rt, "knowledge-body", "Enjoys jazz.");
+    tap(&mut rt, "knowledge-preview");
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    tap(&mut rt, "knowledge-cancel");
+    assert_eq!(rt.state.knowledge.input.text, "Enjoys jazz.");
+    tap(&mut rt, "knowledge-preview");
+    tap(&mut rt, "knowledge-save");
+    let saved = Graph::open(folder.path()).unwrap();
+    let note = saved.lookup(&person.id).unwrap();
+    assert!(note.body.contains("Enjoys jazz.") && note.body.contains("Apple Calendar invitations"));
+    assert!(saved.connections.is_empty() && saved.issues.is_empty());
+    assert_eq!(rt.state.knowledge.current().unwrap(), note);
+    tap(&mut rt, "knowledge-write");
+    assert!(!rt.state.knowledge.input.text.contains("sakina-id"));
+    rt.state.knowledge.input = TextEdit::new(
+        rt.state
+            .knowledge
+            .input
+            .text
+            .replace("jazz.", "**jazz** and poetry."),
+    );
+    rt.invalidate();
+    rt.frame(0.02);
+    tap(&mut rt, "knowledge-preview");
+    tap(&mut rt, "knowledge-save");
+    let edited = Graph::open(folder.path()).unwrap();
+    assert!(
+        edited
+            .lookup(&person.id)
+            .unwrap()
+            .body
+            .contains("**jazz** and poetry.")
+    );
+    assert!(rt.state.fresh_notes().unwrap().is_empty());
+}
+
+#[test]
+fn new_markdown_note_lives_in_the_graph_and_has_followable_links() {
+    let (_app, folder, mut s) = setup();
+    first_day(&mut s);
+    let path = folder.path().join("Notes/Music.md");
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-new-note");
+    type_into(&mut rt, "knowledge-title", "Music");
+    type_into(&mut rt, "knowledge-body", "I called [[Morgan Lee]].");
+    tap(&mut rt, "knowledge-preview");
+    assert!(!path.exists());
+    tap(&mut rt, "knowledge-save");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Music");
+    assert!(
+        fs::read_to_string(path)
+            .unwrap()
+            .contains("I called [[Morgan Lee]].")
+    );
+    tap(&mut rt, "knowledge-follow-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Morgan Lee");
+}
+
+#[test]
+fn stale_notebook_drafts_remain_copyable_and_cannot_overwrite_a_newer_edit() {
+    for timing in 0..3 {
+        let (_app, folder, mut s) = setup();
+        first_day(&mut s);
+        let mut rt = runtime(s);
+        tap(&mut rt, "knowledge-jot");
+        type_into(&mut rt, "knowledge-body", "A thought to keep.");
+        if timing != 0 {
+            tap(&mut rt, "knowledge-preview");
+        }
+        let path = folder.path().join("Days/2026-12-23.md");
+        let other = fs::read_to_string(&path)
+            .unwrap()
+            .replace("[[Me]]", "[[Me]]\n\nA manual change.");
+        fs::write(&path, &other).unwrap();
+        if timing == 2 {
+            tap(&mut rt, "knowledge-save");
+        } else {
+            tap(&mut rt, "knowledge-refresh");
+        }
+        assert_eq!(rt.state.knowledge.input.text, "A thought to keep.");
+        assert!(rt.find("knowledge-preview").is_none());
+        assert!(rt.find("knowledge-save").is_none());
+        assert_eq!(fs::read_to_string(&path).unwrap(), other);
+        tap(&mut rt, "knowledge-back");
+        assert!(
+            rt.state
+                .knowledge
+                .current()
+                .unwrap()
+                .body
+                .contains("A manual change.")
+        );
+    }
+}
+
+#[test]
+fn narrow_window_opens_linked_people_above_the_note_list() {
+    let (_app, _folder, mut s) = setup();
+    first_day(&mut s);
+    let mut rt = Runtime::new(s, view, (393., 820.), Env::new(true, 1.));
+    rt.frame(0.);
+    for (key, expected) in [
+        ("knowledge-follow-0", "Morgan Lee"),
+        ("knowledge-follow-0", "2026-12-23"),
+        ("knowledge-jot", "2026-12-23"),
+    ] {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("Missing {key}"));
+        assert!(
+            (0.0..393.).contains(&x) && (0.0..820.).contains(&y),
+            "{key} at ({x}, {y})"
+        );
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.02);
+        assert_eq!(rt.state.knowledge.current().unwrap().name, expected);
+    }
+    assert!(rt.find("knowledge-body").is_some());
+}
+
+#[test]
+fn disabling_the_graph_after_preview_blocks_a_save() {
+    let (app, folder, mut s) = setup();
+    first_day(&mut s);
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-jot");
+    type_into(&mut rt, "knowledge-body", "This is private");
+    tap(&mut rt, "knowledge-preview");
+    State::open(app.path())
+        .unwrap()
+        .set_plugin("knowledge", false)
+        .unwrap();
+    tap(&mut rt, "knowledge-save");
+    assert!(!rt.state.notice.is_empty());
+    let day = fs::read_to_string(folder.path().join("Days/2026-12-23.md")).unwrap();
+    assert!(!day.contains("This is private"));
+}

@@ -10,7 +10,12 @@ pub fn run(root: &Path, mut change: Change, confirm: Option<&str>) -> Result<Out
     let graph = Graph::open(&root)?;
     let command = match &mut change {
         Change::Init { .. } => "init",
-        Change::Start { .. } => return Err("Review your first day in Sakina setup.".into()),
+        Change::Start { .. } | Change::AddToDay { .. } => {
+            return Err("Review this day in Sakina setup.".into());
+        }
+        Change::EditNote { .. } | Change::AddNote { .. } => {
+            return Err("Review this note in the app.".into());
+        }
         Change::AddContact { .. } => return Err("Review contacts in the app.".into()),
         Change::AddPerson { .. } => "add-person",
         Change::Link { from, to, .. } => {

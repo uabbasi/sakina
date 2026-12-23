@@ -97,3 +97,40 @@ fn contact_match_results_are_bounded_and_cannot_include_emails() {
         .is_err()
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn calendar_attendee_filters_with_synthetic_swift_values_only() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x86_64"
+    };
+    let mut swift = Command::new("xcrun")
+        .args([
+            "swift",
+            "-swift-version",
+            "5",
+            "-target",
+            &format!("{arch}-apple-macosx14.0"),
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let source = concat!(
+        include_str!("../src/People.swift"),
+        "\n",
+        include_str!("people.swift")
+    );
+    swift
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    assert!(swift.wait().unwrap().success());
+}

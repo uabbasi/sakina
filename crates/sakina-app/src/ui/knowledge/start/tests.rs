@@ -23,6 +23,7 @@ fn first_thought_to_linked_day_without_an_account_or_study() {
         s.input = TextEdit::new("Sunny");
         let mut rt = Runtime::new(s, crate::ui::view, (width, 820.), Env::new(true, 1.));
         rt.frame(0.);
+        tap(&mut rt, "welcome-next");
         tap(&mut rt, "welcome-moment");
         tap(&mut rt, "moment-input");
         rt.key(KeyEvent::from(Key::Text("Walk to the library".into())));
@@ -202,4 +203,116 @@ fn opening_the_graph_cannot_discard_a_check_in_draft() {
             .any(|n| n.body.contains("Went round the park"))
     );
     assert!(rt.find("today-graph").is_some());
+}
+
+#[test]
+fn fictional_discovery_to_real_links_never_touches_personal_files() {
+    for width in [393., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        assert!(sample_day(&mut s).is_err());
+        assert!(familiar::example_people(&s).is_empty());
+        let before = fs::read_dir(dir.path()).unwrap().count();
+        s.example();
+        let mut rt = Runtime::new(s, crate::ui::view, (width, 820.), Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "sample-people");
+        tap(&mut rt, "recent-2");
+        assert_eq!(rt.state.onboarding.selected_person, 2);
+        tap(&mut rt, "sample-look");
+        let s = &rt.state;
+        assert_eq!(s.page, Page::Knowledge, "{}", s.notice);
+        let day = s.knowledge.current().unwrap();
+        let person = s.knowledge.graph.lookup("Jamie Lee").unwrap();
+        assert!(s.knowledge.graph.timeline(&person.id).contains(&day));
+        assert!(person.body.contains("Gmail"));
+        assert!(!person.body.contains('@'));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), before);
+        assert!(rt.take_url_requests().is_empty());
+    }
+}
+
+#[test]
+fn attaching_an_existing_day_keeps_custom_names_but_requires_fresh_identity_review() {
+    let (_app, folder, mut s, digest) = prepared();
+    let old_preview = s.knowledge.starter.preview.clone();
+    save(&mut s, &digest).unwrap();
+    fs::create_dir_all(folder.path().join("People")).unwrap();
+    fs::write(folder.path().join("People/Alex.md"), "# Alex\n").unwrap();
+    let sample = tempdir().unwrap();
+    let mut demo = State::open(sample.path()).unwrap();
+    demo.example();
+    let person = familiar::example_people(&demo).remove(0);
+    let names = vec![(person.clone(), "Alex".to_owned())];
+    let row = frequent(person, &names);
+    s.knowledge = Session::default();
+    s.knowledge.starter = Selection {
+        picked: vec![
+            Row {
+                key: s.day(),
+                item: Starter::Intention {
+                    text: "A second plan".into(),
+                },
+                person: None,
+            },
+            row.clone(),
+        ],
+        names,
+        links: vec![(row.clone(), "path:People/Alex.md".into())],
+        preview: old_preview,
+        ..Default::default()
+    };
+    open(&mut s, folder.path().to_owned()).unwrap();
+    let pick = &s.knowledge.starter;
+    let graph = &s.knowledge.graph;
+    assert!(pick.preview.is_none() && pick.links.is_empty() && pick.adding);
+    assert!(pick.picked == vec![row.clone()]);
+    assert_eq!(pick.names[0].1, "Alex");
+    assert!(shortlist(graph, &pick.picked).is_empty());
+    assert!(matches!(
+        chosen(graph, pick, row.clone()).unwrap(),
+        Starter::Frequent { .. }
+    ));
+    let id = graph.matching_person("Alex").unwrap().id.clone();
+    s.knowledge.starter.links.push((row.clone(), id.clone()));
+    assert!(
+        matches!(chosen(graph, &s.knowledge.starter, row).unwrap(), Starter::Existing { id: selected } if selected == id)
+    );
+}
+
+#[test]
+fn visually_identical_names_need_review_even_with_different_unicode_encodings() {
+    let (_app, _folder, s, _digest) = prepared();
+    let sample = tempdir().unwrap();
+    let mut demo = State::open(sample.path()).unwrap();
+    demo.example();
+    let rows = familiar::example_people(&demo)
+        .into_iter()
+        .zip(["José", "JOSE\u{0301}", "Sam"])
+        .map(|(person, name)| frequent(person.clone(), &[(person, name.to_owned())]))
+        .collect::<Vec<_>>();
+    assert_eq!(repeated_names(&rows).len(), 1);
+    let choices = shortlist(&s.knowledge.graph, &rows);
+    assert_eq!(choices.len(), 1);
+    assert_eq!(person_name(&choices[0]), Some("Sam"));
+}
+
+#[test]
+fn renaming_keeps_the_selection_but_requires_a_new_match() {
+    let sample = tempdir().unwrap();
+    let mut demo = State::open(sample.path()).unwrap();
+    demo.example();
+    let people = familiar::example_people(&demo);
+    let mut pick = Selection::default();
+    rename(&mut pick, &people[0], "Jamie".to_owned()).unwrap();
+    assert!(pick.picked.is_empty());
+    let row = frequent(people[0].clone(), &pick.names);
+    pick.picked.push(row.clone());
+    pick.links.push((row.clone(), "some-id".into()));
+    assert!(rename(&mut pick, &people[0], "".to_owned()).is_err());
+    assert!(pick.picked[0] == row && pick.links.len() == 1);
+    rename(&mut pick, &people[0], "Jamie Lee".to_owned()).unwrap();
+    assert!(pick.links.is_empty());
+    assert_eq!(person_name(&pick.picked[0]), Some("Jamie Lee"));
+    assert!(pick.picked[0] == frequent(people[0].clone(), &pick.names));
 }

@@ -15,6 +15,7 @@ fn output(args: &[&str]) -> String {
 
 fn main() {
     println!("cargo:rerun-if-changed=src/Bridge.swift");
+    println!("cargo:rerun-if-changed=src/People.swift");
     println!("cargo:rerun-if-changed=src/Contacts.swift");
     println!("cargo:rerun-if-changed=src/Bookmarks.swift");
     println!("cargo:rerun-if-changed=src/Timer.swift");
@@ -57,6 +58,7 @@ fn main() {
             "-module-name",
             "SakinaApple",
             "src/Bridge.swift",
+            "src/People.swift",
             "src/Contacts.swift",
             "src/Bookmarks.swift",
             "src/Timer.swift",

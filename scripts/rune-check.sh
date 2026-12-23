@@ -21,3 +21,7 @@ test -s "$output/Welcome.png"
 cargo run --quiet --locked -p sakina-cli -- --example check
 cargo run --quiet --locked -p sakina-app -- --scene knowledge --snap "$output/Knowledge.png"
 test -s "$output/Knowledge.png"
+for scene in pace folio launch-day campus people; do
+    cargo run --quiet --locked -p sakina-app -- --scene "$scene" --snap "$output/$scene.png"
+    test -s "$output/$scene.png"
+done

@@ -182,6 +182,14 @@ fn inspect(raw: &str) -> Layout {
     layout
 }
 
+/// Preserve all bytes outside the visible body when editing a note.
+pub(super) fn parts(raw: &str) -> (&str, &str, &str) {
+    let layout = inspect(raw);
+    let (prefix, text) = raw.split_at(layout.properties_end);
+    let (body, suffix) = text.split_at(layout.footer.saturating_sub(layout.properties_end));
+    (prefix, body, suffix)
+}
+
 pub(super) fn insertion(raw: &str) -> Result<(usize, bool)> {
     let layout = inspect(raw);
     match layout.headers.as_slice() {

@@ -34,7 +34,7 @@ LIMIT = 8192
 MAX_FILES = 2048
 FIELDS = {"version", "pilot_id", "revision", "through_seconds", "through_days",
           "returned_day_1", "returned_day_7", "last", "steps"}
-ACTIONS = ("welcome", "quick_start", "connect", "source_review", "source_ready", "graph_review",
+ACTIONS = ("welcome", "look_preview", "sample_opened", "quick_start", "connect", "source_review", "source_ready", "graph_review",
            "graph_preview", "graph_saved", "graph_opened", "ready", "setup_complete",
            "first_use", "follow_up", "retry", "skip")
 USEFUL = {"first_use", "follow_up", "graph_saved"}
@@ -141,7 +141,7 @@ def milestone(reports, seconds):
         if mature:
             counts.update(events)
         if seconds == 30:
-            hit = "first_use" in events
+            hit = bool(events & {"look_preview", "sample_opened", "connect"})
         elif seconds == 300:
             hit = "setup_complete" in events and bool(events & {"graph_saved", "first_use"})
         else:

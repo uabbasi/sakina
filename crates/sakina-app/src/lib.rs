@@ -58,8 +58,14 @@ pub fn start() {
         scenes: &[
             ("example", State::example),
             ("welcome", ui::onboarding::scene),
+            ("pace", ui::onboarding::pace),
+            ("folio", ui::onboarding::folio),
+            ("launch-day", ui::onboarding::launch_day),
+            ("campus", ui::onboarding::campus),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             ("knowledge", ui::knowledge::scene),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            ("people", ui::familiar::scene),
         ],
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })

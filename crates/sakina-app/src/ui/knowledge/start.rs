@@ -12,14 +12,20 @@ struct Row {
     // Only for detecting changed cards and stale provider previews in memory.
     key: String,
     item: Starter,
+    person: Option<Box<familiar::Person>>,
 }
 
 #[derive(Default)]
 pub(super) struct Selection {
     picked: Vec<Row>,
+    links: Vec<(Row, String)>,
     page: usize,
     preview: Option<(Change, GraphPreview)>,
     saved: Option<String>,
+    adding: bool,
+    names: Vec<(familiar::Person, String)>,
+    naming: Option<familiar::Person>,
+    input: TextEdit,
 }
 
 fn enabled(s: &State) -> bool {
@@ -53,6 +59,7 @@ fn calendar(
         };
         rows.push(Row {
             key: format!("{}:{}", event.id, event.start),
+            person: None,
             item: Starter::Event {
                 title: event.title.clone(),
                 when,
@@ -62,11 +69,35 @@ fn calendar(
     }
 }
 
+fn frequent(person: familiar::Person, names: &[(familiar::Person, String)]) -> Row {
+    let [apple_days, google_days, mail_days] = person.counts();
+    let name = names
+        .iter()
+        .find(|(p, _)| p == &person)
+        .map_or(&person.name, |(_, n)| n)
+        .clone();
+    Row {
+        key: person.address.clone(),
+        item: Starter::Frequent {
+            name,
+            apple_days,
+            google_days,
+            mail_days,
+        },
+        person: Some(Box::new(person)),
+    }
+}
+
 fn candidates(s: &State, fresh: bool) -> Vec<Row> {
     let mut rows = vec![];
     if !enabled(s) {
         return rows;
     }
+    rows.extend(
+        familiar::people(s)
+            .into_iter()
+            .map(|p| frequent(p, &s.knowledge.starter.names)),
+    );
     if let Some(text) = if fresh {
         moment::fresh_focus(s)
     } else {
@@ -74,6 +105,7 @@ fn candidates(s: &State, fresh: bool) -> Vec<Row> {
     } {
         rows.push(Row {
             key: s.day(),
+            person: None,
             item: Starter::Intention { text },
         });
     }
@@ -94,9 +126,31 @@ fn candidates(s: &State, fresh: bool) -> Vec<Row> {
                 CalendarSource::Google,
             );
         }
-        rows.extend(contacts::starters(s).map(|(key, item)| Row { key, item }));
+        rows.extend(contacts::starters(s).map(|(key, item)| Row {
+            key,
+            item,
+            person: None,
+        }));
+    }
+    if day_note(s).is_some() {
+        rows.retain(|r| matches!(r.item, Starter::Frequent { .. } | Starter::Contact { .. }));
     }
     rows
+}
+
+// A person match belongs to the reviewed files, even when another folder
+// contains an identical path. Keep the user's labels, never their old consent.
+pub(super) fn attached(s: &mut State) {
+    let existing = day_note(s).is_some();
+    let pick = &mut s.knowledge.starter;
+    pick.preview = None;
+    pick.links.clear();
+    pick.saved = None;
+    pick.page = 0;
+    if existing {
+        pick.picked.retain(|r| person_name(r).is_some());
+    }
+    pick.adding = existing && !pick.picked.is_empty();
 }
 
 fn day_note(s: &State) -> Option<&Note> {
@@ -109,7 +163,7 @@ pub(in crate::ui) fn available(s: &State) -> bool {
         && (day_note(s).is_some()
             || candidates(s, false)
                 .iter()
-                .any(|r| r.item.validate().is_ok()))
+                .any(|r| r.person.is_some() || r.item.validate().is_ok()))
 }
 
 fn current(s: &State) -> Outcome {
@@ -142,12 +196,52 @@ fn toggle(s: &mut State, row: &Row) -> Outcome {
     selection.preview = None;
     if let Some(i) = selection.picked.iter().position(|r| r == row) {
         selection.picked.remove(i);
+        selection.links.retain(|(candidate, _)| candidate != row);
     } else if selection.picked.len() < MAX_STARTERS {
         selection.picked.push(row.clone());
     } else {
         return Err(format!("Choose up to {MAX_STARTERS} things to begin."));
     }
     Ok(())
+}
+
+fn person_name(row: &Row) -> Option<&str> {
+    match &row.item {
+        Starter::Contact { name, .. } | Starter::Frequent { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+fn confirm_link(s: &mut State, row: &Row, id: &str) -> Outcome {
+    current(s)?;
+    let Some(note) = person_name(row).and_then(|name| s.knowledge.graph.matching_person(name))
+    else {
+        return Err(CHANGED.into());
+    };
+    if note.id != id || !candidates(s, true).contains(row) {
+        return Err(CHANGED.into());
+    }
+    if !s.knowledge.starter.picked.contains(row) {
+        toggle(s, row)?;
+    }
+    let pick = &mut s.knowledge.starter;
+    pick.preview = None;
+    pick.links.retain(|(choice, _)| choice != row);
+    pick.links.push((row.clone(), id.to_owned()));
+    Ok(())
+}
+
+fn chosen(graph: &Graph, pick: &Selection, row: Row) -> Outcome<Starter> {
+    let Some((_, id)) = pick.links.iter().find(|(r, _)| r == &row) else {
+        return Ok(row.item);
+    };
+    if person_name(&row)
+        .and_then(|name| graph.matching_person(name))
+        .is_none_or(|n| &n.id != id)
+    {
+        return Err(CHANGED.into());
+    }
+    Ok(Starter::Existing { id: id.clone() })
 }
 
 fn selected(s: &State) -> Outcome<Change> {
@@ -168,14 +262,21 @@ fn selected(s: &State) -> Outcome<Change> {
     let items = rows
         .into_iter()
         .filter(|r| picked.contains(r))
-        .map(|r| r.item)
-        .collect::<Vec<_>>();
+        .map(|r| chosen(&s.knowledge.graph, &s.knowledge.starter, r))
+        .collect::<Outcome<Vec<_>>>()?;
     if items.len() != picked.len() {
         return Err(CHANGED.into());
     }
-    Ok(Change::Start {
-        date: s.day(),
-        items,
+    Ok(if day_note(s).is_some() {
+        Change::AddToDay {
+            date: s.day(),
+            items,
+        }
+    } else {
+        Change::Start {
+            date: s.day(),
+            items,
+        }
     })
 }
 
@@ -196,6 +297,7 @@ fn save(s: &mut State, digest: &str) -> Outcome {
     let graph = s.knowledge.graph.apply(&change, digest).inspect_err(|_| {
         // An external editor may have changed a file since the preview.
         super::refresh(s);
+        attached(s);
     })?;
     s.knowledge.replace(graph);
     s.knowledge.starter = Selection {
@@ -241,9 +343,9 @@ fn folder(s: &State, t: Theme) -> El {
             .child(
                 t.button("start-change-folder", "Choose a different folder", |s| {
                     s.assistant.leave();
-                    let picked = std::mem::take(&mut s.knowledge.starter.picked);
+                    let selection = std::mem::take(&mut s.knowledge.starter);
                     s.knowledge = Session::default();
-                    s.knowledge.starter.picked = picked;
+                    s.knowledge.starter = selection;
                     Ok(())
                 }),
             );
@@ -272,9 +374,96 @@ fn description(item: &Starter) -> (String, &'static str) {
             when,
             source,
         } => (format!("{when}  ·  {title}"), source.label()),
+        Starter::Frequent { name, .. } => (name.clone(), "Recent activity"),
+        Starter::Existing { .. } => ("Linked person".into(), "Your graph"),
         Starter::Contact { name, source } => (name.clone(), source.label()),
         Starter::Intention { text } => (text.clone(), "Your focus"),
     }
+}
+
+fn repeated_names(rows: &[Row]) -> Vec<&str> {
+    let mut seen = std::collections::BTreeSet::new();
+    rows.iter()
+        .filter_map(person_name)
+        .filter(|name| !seen.insert(Graph::name_key(name)))
+        .collect()
+}
+
+fn shortlist(graph: &Graph, rows: &[Row]) -> Vec<Row> {
+    let mut counts = std::collections::BTreeMap::new();
+    for row in rows.iter().filter(|r| r.person.is_some()) {
+        if let Some(name) = person_name(row) {
+            *counts.entry(Graph::name_key(name)).or_insert(0) += 1;
+        }
+    }
+    rows.iter()
+        .filter(|r| {
+            r.person.is_some()
+                && r.item.validate().is_ok()
+                && person_name(r).is_some_and(|name| {
+                    counts.get(&Graph::name_key(name)) == Some(&1) && !graph.name_taken(name)
+                })
+        })
+        .take(3)
+        .cloned()
+        .collect()
+}
+
+fn rename(pick: &mut Selection, target: &familiar::Person, name: String) -> Outcome {
+    let change = (target.clone(), name);
+    let renamed = frequent(target.clone(), std::slice::from_ref(&change));
+    renamed.item.validate()?;
+    if let Some(row) = pick
+        .picked
+        .iter_mut()
+        .find(|r| r.person.as_deref() == Some(target))
+    {
+        *row = renamed;
+    }
+    pick.links
+        .retain(|(r, _)| r.person.as_deref() != Some(target));
+    pick.names.retain(|(p, _)| p != target);
+    pick.names.push(change);
+    pick.preview = None;
+    Ok(())
+}
+
+fn name_card(s: &State, person: &familiar::Person, t: Theme) -> El {
+    let target = person.clone();
+    t.card()
+        .child(t.heading("What do you call this person?"))
+        .child(t.small(&person.address).wrap_anywhere())
+        .child(
+            text_input(&s.knowledge.starter.input, TextStyle::new(16., 450.))
+                .w_full()
+                .h(48.)
+                .px(12.)
+                .radius(8.)
+                .color(t.ink)
+                .fill(t.bg)
+                .key("start-name-input")
+                .label("Name for the note")
+                .on_edit(|s: &mut State| &mut s.knowledge.starter.input),
+        )
+        .child(t.button("start-name-done", "Use this name", move |s| {
+            current(s)?;
+            if !familiar::people(s).contains(&target) {
+                return Err(CHANGED.into());
+            }
+            let pick = &mut s.knowledge.starter;
+            if pick.naming.as_ref() != Some(&target) {
+                return Err(CHANGED.into());
+            }
+            rename(pick, &target, pick.input.text.trim().to_owned())?;
+            pick.naming = None;
+            pick.input = TextEdit::default();
+            Ok(())
+        }))
+        .child(t.button("start-name-cancel", "Cancel", |s| {
+            s.knowledge.starter.naming = None;
+            s.knowledge.starter.input = TextEdit::default();
+            Ok(())
+        }))
 }
 
 pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
@@ -282,7 +471,10 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
     if !enabled(s) {
         return body.child(t.body("Close the example graph to use your own notes."));
     }
-    if let Some(note) = day_note(s) {
+    if let Some(note) = day_note(s)
+        && !s.knowledge.starter.adding
+        && s.knowledge.starter.picked.is_empty()
+    {
         let created = s.knowledge.starter.saved.as_ref() == Some(&note.id);
         let mut card = t
             .card()
@@ -311,6 +503,13 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
             card=card.child(t.small("A note for this date already exists. You can open it or choose a different folder."));
         }
         body = body.child(card.child(t.button("start-read", "Explore my day", read_day)));
+        if !candidates(s, false).is_empty() {
+            body = body.child(t.button("start-more", "Add people to this day", |s| {
+                s.knowledge.starter.adding = true;
+                s.knowledge.starter.saved = None;
+                Ok(())
+            }));
+        }
         return if created {
             body
         } else {
@@ -319,8 +518,14 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
     }
     let rows = candidates(s, false);
     let pick = &s.knowledge.starter;
-    if pick.picked.iter().any(|r| !rows.contains(r)) {
+    if pick.picked.iter().any(|r| !rows.contains(r))
+        || pick
+            .naming
+            .as_ref()
+            .is_some_and(|person| !rows.iter().any(|r| r.person.as_deref() == Some(person)))
+    {
         return body
+            .child(t.body("This selection no longer matches your day or folder. If today's note already exists you can add people to it."))
             .child(t.body(CHANGED))
             .child(t.button("start-reset", "Review again", reset));
     }
@@ -335,7 +540,7 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
         return body
             .child(t.heading("Here’s what I’ll remember"))
             .child(
-                t.small(format!("New Markdown files in {path}"))
+                t.small(format!("Markdown changes in {path}"))
                     .wrap_anywhere(),
             )
             .child(t.card().child(t.body(&plan.summary).wrap_anywhere()))
@@ -349,14 +554,98 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
                 Ok(())
             }));
     }
-    body=body.child(t.heading("What should I remember about today?"))
-        .child(t.body("I’ll connect your choices in a note for today. Contact names stay separate. You decide what each person means to you."))
-        .child(t.small(format!("{} selected  ·  Choose up to {MAX_STARTERS}. Nothing goes to an AI.",pick.picked.len())));
+    if let Some(person) = &pick.naming {
+        return name_card(s, person, t);
+    }
+    let count = rows.iter().filter(|r| r.person.is_some()).count();
+    body = body.child(t.heading(if count > 0 {
+        "People in your last 30 days"
+    } else {
+        "A page for today"
+    }));
+    if day_note(s).is_some() {
+        body = body.child(t.small("Today’s note already exists. You can add people here. Your other entries stay as written."));
+    }
+    if count > 0 {
+        let subject = if count == 1 {
+            "address appeared"
+        } else {
+            "addresses appeared"
+        };
+        body = body.child(t.body(format!(
+            "{count} {subject} on at least two different days. Each new person’s note gets a name, sources and day counts."
+        )));
+    } else {
+        body=body.child(t.body("I’ll connect your choices in a note for today. You decide what each person means to you."));
+    }
+    body = body.child(t.small(format!(
+        "{} selected  ·  Choose up to {MAX_STARTERS}. Nothing goes to an AI.",
+        pick.picked.len()
+    )));
+    if pick.picked.is_empty() {
+        let choices = shortlist(&s.knowledge.graph, &rows);
+        if choices.len() >= 2 {
+            body = body
+                .child(t.small("Suggested group").wrap_anywhere())
+                .child(
+                    t.body(
+                        choices
+                            .iter()
+                            .filter_map(|r| {
+                                if let Starter::Frequent { name, .. } = &r.item {
+                                    Some(name.as_str())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    )
+                    .wrap_anywhere(),
+                )
+                .child(t.button(
+                    "start-top",
+                    format!("Include these {} people", choices.len()),
+                    move |s| {
+                        current(s)?;
+                        if choices != shortlist(&s.knowledge.graph, &candidates(s, true)) {
+                            return Err(CHANGED.into());
+                        }
+                        s.knowledge.starter.picked = choices.clone();
+                        Ok(())
+                    },
+                ));
+        }
+    }
     if rows.is_empty() {
         return body.child(t.body("No current previews. Go back to connect a calendar, preview contacts or write one thing for today."));
     }
     if !pick.picked.is_empty() {
-        if s.knowledge.folder.is_some() {
+        let collisions = pick
+            .picked
+            .iter()
+            .filter(|row| !pick.links.iter().any(|(r, _)| r == *row))
+            .filter_map(person_name)
+            .filter(|name| s.knowledge.graph.name_taken(name))
+            .collect::<Vec<_>>();
+        let repeated = repeated_names(&pick.picked);
+        if !repeated.is_empty() {
+            body = body.child(
+                t.small(format!(
+                    "You selected {} more than once. Remove a duplicate or choose a different name for one person.",
+                    repeated.join(", ")
+                ))
+                .wrap_anywhere(),
+            );
+        } else if !collisions.is_empty() {
+            body = body.child(
+                t.small(format!(
+                    "Review these names below before saving · {}",
+                    collisions.join(", ")
+                ))
+                .wrap_anywhere(),
+            );
+        } else if s.knowledge.folder.is_some() {
             body =
                 body.child(t.button("start-preview", "Preview my notes", |s| failed(s, preview)));
         }
@@ -389,15 +678,72 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
     }
     for (i, row) in rows.into_iter().enumerate().skip(from).take(PAGE) {
         let (name, source) = description(&row.item);
-        let mut line = t
-            .card()
-            .key(format!("starter-{i}"))
-            .child(t.small(source))
-            .child(t.body(name).wrap_anywhere());
+        let mut line = t.card().key(format!("starter-{i}"));
+        if let Some(person) = row.person.as_deref() {
+            if !name.is_empty() {
+                line = line.child(t.heading(name).wrap_anywhere());
+            }
+            let target = person.clone();
+            line = line
+                .child(t.small(&person.address).wrap_anywhere())
+                .child(person.strip(t))
+                .child(t.body(person.evidence()))
+                .child(
+                    t.button(format!("start-name-{i}"), "Choose a name", move |s| {
+                        current(s)?;
+                        if !familiar::people(s).contains(&target) {
+                            return Err(CHANGED.into());
+                        }
+                        let selection = &mut s.knowledge.starter;
+                        selection.input = TextEdit::default();
+                        selection.naming = Some(target.clone());
+                        Ok(())
+                    }),
+                );
+        } else {
+            line = line
+                .child(t.small(source))
+                .child(t.body(name).wrap_anywhere());
+        }
         if let Err(e) = row.item.validate() {
-            line = line.child(t.small(e));
+            line = line.child(t.small(if row.person.is_some() {
+                "Choose a name before including this person."
+            } else {
+                &e
+            }));
         } else {
             let selected = pick.picked.contains(&row);
+            if let Some(name) = person_name(&row)
+                && s.knowledge.graph.name_taken(name)
+            {
+                let linked = pick.links.iter().any(|(r, _)| r == &row);
+                if let Some(note) = s.knowledge.graph.matching_person(name) {
+                    let already = day_note(s).is_some_and(|day| {
+                        s.knowledge
+                            .graph
+                            .mentions
+                            .iter()
+                            .any(|m| m.from == day.id && m.to == note.id)
+                    });
+                    if already {
+                        line = line.child(t.small("This name already has a link on today’s page."));
+                    } else if linked {
+                        line = line
+                            .child(t.small("You chose the existing note. It will stay unchanged."));
+                    } else {
+                        let id = note.id.clone();
+                        let candidate = row.clone();
+                        line=line.child(t.small(format!("Is this the same person as {}? Linking keeps the existing note unchanged.",note.path)).wrap_anywhere())
+                            .child(t.button(format!("start-link-{i}"),"Yes, link to this note",move|s|confirm_link(s,&candidate,&id)));
+                    }
+                } else {
+                    line=line.child(t.small("This name is taken or ambiguous. Use a different name to make a separate note."));
+                }
+                if !selected {
+                    body = body.child(line);
+                    continue;
+                }
+            }
             line = line.child(t.button(
                 format!("start-pick-{i}"),
                 if selected {
@@ -411,6 +757,43 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
         body = body.child(line);
     }
     body
+}
+
+pub(in crate::ui) fn sample_day(s: &mut State) -> Outcome {
+    if !s.demo
+        || !s.enabled(Page::Knowledge)
+        || s.knowledge
+            .folder
+            .as_ref()
+            .is_some_and(|f| f.example.is_none())
+    {
+        return Err("Open the sample day first.".into());
+    }
+    if s.knowledge.folder.is_none() {
+        super::example(s)?;
+    }
+    if day_note(s).is_none() {
+        let mut items = familiar::example_people(s)
+            .into_iter()
+            .map(|p| frequent(p, &[]).item)
+            .collect::<Vec<_>>();
+        let mut events = vec![];
+        calendar(&mut events, s, &s.data.events, CalendarSource::Apple);
+        items.extend(events.into_iter().map(|row| row.item));
+        let change = Change::Start {
+            date: s.day(),
+            items,
+        };
+        let plan = s.knowledge.graph.preview(&change)?;
+        let graph = s.knowledge.graph.apply(&change, &plan.digest)?;
+        s.knowledge.replace(graph);
+    }
+    let id = day_note(s).ok_or(CHANGED)?.id.clone();
+    s.onboarding.preview_people = false;
+    s.navigate(Page::Knowledge);
+    s.knowledge.select(&id)?;
+    s.knowledge.show(Pane::Note);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -162,4 +162,6 @@ fn sample_and_blocked_workspaces_cannot_start_connections() {
     let t = Theme::new(false);
     let _ = connections(&s, t);
     let _ = settings(&s, t);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let _ = people(&s, t);
 }

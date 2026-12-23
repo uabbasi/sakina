@@ -6,10 +6,12 @@ Can someone get something useful done before granting access, see their day come
 
 | Time after joining | What someone can do | Evidence in the report |
 | --- | --- | --- |
-| 30 seconds | Save one thought. See it in their own words, with a small question tied to the time or the next event. | A first useful action, including saving a focus. |
-| 5 minutes | Finish setup and use Sakina. A calendar or an account is optional. On Mac and Linux, review today's events, a focus and people together. | Setup complete plus a useful action or a graph save. |
+| 30 seconds | [Try another look](looks.md), open a sample or go straight to setup. | At least one of `look_preview`, `sample_opened` or `connect`. The study omits the chosen look. |
+| 5 minutes | Finish setup and use Sakina. A calendar or an account is optional. On Mac and Linux, discover a familiar name, see why it came up and follow it from today’s note. | Setup complete plus a useful action or a graph save. |
 | 15 minutes | Return to the thought with **How did it go?** or open the new day in the Personal Knowledge Graph and follow a link. | A saved follow-up or a saved graph followed by opening its day. Opening the day gives no evidence that someone followed a link. |
 | Tomorrow and next week | Bring yesterday’s focus forward, make a fresh plan, or check in again. | Another useful action in the day 1 or day 7 window among people with one in their first day. |
+
+Time starts at study consent. A person can explore before joining. The 30-second measure captures early exploration. The five-minute measure includes other useful actions, so look separately at graph reviews, saves and opens. In moderated sessions, ask which look someone wanted to explore and whether they could explain a suggestion, follow a name and edit a note. Keep the contents private. Keep reports from older builds with the previous 30-second goal separate.
 
 Each window has its own measure. To understand the sequence, look at the actions and their first time ranges too. Someone can discover the graph after skipping the journal.
 

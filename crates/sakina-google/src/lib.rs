@@ -5,6 +5,7 @@ mod reads;
 #[cfg(any(target_os = "macos", test))]
 mod saved;
 use oauth2::{CsrfToken, PkceCodeChallenge, PkceCodeVerifier};
+pub use reads::people::{EVENT_LIMIT, Interaction, MAIL_LIMIT, People, PeopleSources};
 pub use reads::{Contact, ContactPage, Event, Reader, Row};
 #[cfg(target_os = "macos")]
 pub use saved::Keychain;

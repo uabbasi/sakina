@@ -98,6 +98,20 @@ pub enum Change {
         date: String,
         items: Vec<Starter>,
     },
+    /// Add reviewed people to an existing day without changing prior entries.
+    AddToDay {
+        date: String,
+        items: Vec<Starter>,
+    },
+    AddNote {
+        title: String,
+        body: String,
+    },
+    /// Only the visible Markdown is writable. Properties and identity stay in place.
+    EditNote {
+        id: String,
+        body: String,
+    },
     Init {
         name: String,
         sample: bool,
@@ -128,6 +142,10 @@ pub const MAX_STARTERS: usize = 12;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Starter {
+    /// An explicitly selected local person. This never imports provider evidence.
+    Existing {
+        id: String,
+    },
     Event {
         title: String,
         when: String,
@@ -136,6 +154,13 @@ pub enum Starter {
     Contact {
         name: String,
         source: ContactSource,
+    },
+    /// Counts are distinct local days per source. Days can overlap across sources.
+    Frequent {
+        name: String,
+        apple_days: u8,
+        google_days: u8,
+        mail_days: u8,
     },
     Intention {
         text: String,
@@ -227,6 +252,11 @@ mod tests;
 
 fn fold(s: &str) -> String {
     s.trim().nfc().collect::<String>().to_lowercase()
+}
+fn claims_name(note: &Note, folded: &str) -> bool {
+    fold(stem(&note.path)) == folded
+        || fold(&note.name) == folded
+        || note.aliases.iter().any(|a| fold(a) == folded)
 }
 fn stem(path: &str) -> &str {
     path.rsplit('/')

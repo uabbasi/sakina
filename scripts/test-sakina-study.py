@@ -70,6 +70,17 @@ class Pilot(unittest.TestCase):
         for data in reports:
             self.assertNotIn(data["pilot_id"], json.dumps(result))
 
+    def test_first_window_measures_exploration_without_requiring_personal_content(self):
+        reports = []
+        for action in ("look_preview", "sample_opened", "connect", "first_use", "skip"):
+            report = sample(0, 30)
+            mark(report, action, "15s")
+            reports.append(study.parse(payload(report)))
+        window = study.analyze(reports)["milestones"]["30s"]
+        self.assertEqual(window["observed_hits"], 3)
+        self.assertEqual(window["known_misses"], 2)
+        self.assertEqual(window["observed_actions"]["first_use"], 1)
+
     def test_day_one_and_day_seven_exclude_immature_windows(self):
         day_one = sample(2, 900)
         mark(day_one, "first_use", "under_24h", count=2)
@@ -89,7 +100,7 @@ class Pilot(unittest.TestCase):
 
     def test_early_hits_are_observed_without_changing_full_window_statistics(self):
         hit = sample()
-        for event in ("first_use", "source_review", "setup_complete", "follow_up"):
+        for event in ("look_preview", "first_use", "source_review", "setup_complete", "follow_up"):
             mark(hit, event, "15s")
         self.assertEqual(study.parse(payload(hit)), hit)
         result = study.analyze([hit, sample(), sample(0, 900)])
@@ -123,7 +134,7 @@ class Pilot(unittest.TestCase):
         completed_then_skipped = sample()
         mark(completed_then_skipped, "setup_complete")
         mark(completed_then_skipped, "skip")
-        mark(completed_then_skipped, "first_use")
+        mark(completed_then_skipped, "sample_opened")
         completed = sample()
         mark(completed, "setup_complete")
         incomplete = sample()

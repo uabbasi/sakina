@@ -20,6 +20,8 @@ type Result<T> = std::result::Result<T, String>;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Event {
     Welcome,
+    LookPreview,
+    SampleOpened,
     QuickStart,
     Connect,
     SourceReview,
