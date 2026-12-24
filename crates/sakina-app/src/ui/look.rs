@@ -439,17 +439,24 @@ fn week(s: &State, t: Theme) -> El {
         }
     }
     let day = date + chrono::Days::new(selected);
-    let mut panel = col().w_full().gap(9.).child(strip).child(t.small(format!(
-        "Due {}  ·  {}",
-        day.format("%A"),
-        if due.is_empty() {
-            "No deadlines".to_string()
-        } else {
-            due.len().to_string()
+    let weekday = day.format("%A");
+    let summary = match due.len() {
+        0 => format!("Nothing due {weekday}"),
+        1 => format!("1 task due {weekday}"),
+        n => format!("{n} tasks due {weekday}"),
+    };
+    let mut panel = col().w_full().gap(9.).child(strip).child(t.small(summary));
+    // The tour puts the suggested task immediately below this strip.
+    let already_shown = s.demo
+        && due.len() == 1
+        && s.plan
+            .step
+            .as_ref()
+            .is_some_and(|step| step.task.title == due[0]);
+    if !already_shown {
+        for task in due {
+            panel = panel.child(t.body(task).wrap_anywhere());
         }
-    )));
-    for task in due {
-        panel = panel.child(t.body(task).wrap_anywhere());
     }
     panel
 }

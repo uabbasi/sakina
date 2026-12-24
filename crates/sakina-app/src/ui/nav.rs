@@ -112,16 +112,56 @@ fn link(t: Theme, key: &str, name: &'static str, action: fn(&mut State) -> Outco
         })
 }
 
+pub(super) fn exit_sample(s: &mut State) -> Outcome {
+    if !s.demo {
+        return Ok(());
+    }
+    if s.scripted {
+        // A scripted walkthrough can loop, but can never open personal storage.
+        s.example();
+        s.page = Page::Welcome;
+        return Ok(());
+    }
+    reload(s)
+}
+
+pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
+    let links = pages.iter().map(|&(page, name)| {
+        let selected = page == current(s);
+        let color = if selected { t.accent } else { t.quiet };
+        row()
+            .key(format!("nav-{}", page.key()))
+            .role("button")
+            .label(name)
+            .focusable(true)
+            .w_full()
+            .min_h(44.)
+            .gap(12.)
+            .px(12.)
+            .center_y()
+            .radius(10.)
+            .fill(if selected { t.tint } else { t.bg })
+            .hover(t.tint)
+            .child(icon(glyph(page), 20.).color(color))
+            .child(
+                labelled(name, 15., if selected { 650. } else { 480. }, color)
+                    .w(0.)
+                    .grow(1.)
+                    .wrap(),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
+    });
+    col()
+        .w(216.)
+        .pl(18.)
+        .pt(20.)
+        .gap(4.)
+        .scroll(ScrollSpec::default())
+        .children(links)
+}
+
 pub(super) fn header(s: &State, t: Theme) -> El {
-    let wordmark = text("Sakina")
-        .font(
-            TextStyle::new(23., 550.)
-                .family(rune::Family::Named(
-                    "Iowan Old Style, Georgia, Liberation Serif, DejaVu Serif",
-                ))
-                .tracking(-0.65),
-        )
-        .color(t.ink);
+    let wordmark = t.look.display("Sakina", 24., t.ink).w(112.);
     let mut header = row().w_full().px(18.).h(48.).center_y().justify_between();
     if s.demo {
         header = header.child(col().child(wordmark).child(labelled(
@@ -130,12 +170,10 @@ pub(super) fn header(s: &State, t: Theme) -> El {
             480.,
             t.quiet,
         )));
-        if !s.scripted {
-            header = header.child(link(t, "personal", EXIT, reload));
-        }
+        header = header.child(link(t, "personal", EXIT, exit_sample));
     } else {
         header = header.child(wordmark);
-        if s.page == Page::Today || (s.page == Page::Settings && !s.enabled(Page::Today)) {
+        if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
             header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
         }
     }
@@ -295,11 +333,19 @@ pub(super) fn current(s: &State) -> Page {
 fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
+    s.more_open = false;
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if page == Page::Today {
         s.onboarding.preview_people = false;
+    } else if page == Page::Knowledge
+        && s.demo
+        && s.page == Page::Today
+        && s.onboarding.preview_people
+    {
+        // The Graph tab and the guided action should open the same sample.
+        s.notice = knowledge::start::sample_day(s).err().unwrap_or_default();
+        return;
     }
-    s.more_open = false;
     if s.page != page {
         s.tick();
         s.navigate(page);

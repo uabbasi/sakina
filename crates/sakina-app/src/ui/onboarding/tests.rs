@@ -78,6 +78,25 @@ fn the_tour_and_setup_are_visible_before_typing_or_connecting() {
 }
 
 #[test]
+fn opening_the_tour_cannot_discard_an_unsaved_thought() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 393.);
+    tap(&mut rt, "welcome-skip");
+    tap(&mut rt, "nav-today");
+    assert!(rt.find("example").is_some());
+    tap(&mut rt, "moment-start");
+    tap(&mut rt, "moment-input");
+    rt.key(KeyEvent::from(Key::Text("Keep this line".into())));
+    rt.frame(0.02);
+    assert!(rt.find("example").is_none());
+    assert!(take_tour(&mut rt.state).is_err());
+    assert!(!rt.state.demo && rt.state.moment.has_draft());
+    tap(&mut rt, "moment-cancel");
+    tap(&mut rt, "example");
+    assert!(rt.state.demo);
+}
+
+#[test]
 fn settings_also_opens_the_tour_without_changing_the_profile() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 360.);
@@ -87,7 +106,7 @@ fn settings_also_opens_the_tour_without_changing_the_profile() {
         tap(&mut rt, "nav-more");
     }
     tap(&mut rt, "nav-settings");
-    tap(&mut rt, "settings-tour");
+    tap(&mut rt, "example");
     assert!(rt.state.demo);
     assert_eq!(std::fs::read(dir.path().join(KEY)).unwrap(), profile);
     assert!(rt.take_url_requests().is_empty());

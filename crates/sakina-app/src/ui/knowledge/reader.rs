@@ -299,7 +299,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     if editable && !showed_actions {
         page = page.child(writing::actions(t, note));
     }
-    if folder.example.is_some() {
+    if folder.example.is_some() && !s.demo {
         page = page.child(t.small("Changes stay in this example."));
     }
     let mut footer = row().w_full().center_y().justify_between().child(to(
@@ -537,7 +537,7 @@ fn activity(t: Theme, prose: &str) -> Option<(El, &str)> {
         "Each source counts distinct days. Days may overlap. Invitations don’t confirm attendance.";
     let after = if let Some(rest) = after.strip_prefix(footer) {
         activity = activity.child(
-            t.small("Sampled days can overlap. An invitation doesn’t mean you met.")
+            t.small("The same day can appear in more than one row. Invitations don’t confirm attendance.")
                 .pt(6.),
         );
         rest

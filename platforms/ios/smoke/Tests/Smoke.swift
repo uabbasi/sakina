@@ -21,6 +21,17 @@ final class Smoke: XCTestCase {
         button.tap()
     }
 
+    @MainActor func testTourReachesEditablePerson() {
+        let app = launchExample()
+        for key in ["sample-people", "sample-look", "knowledge-follow-0", "knowledge-jot"] {
+            let action = app.buttons[key]
+            XCTAssertTrue(action.waitForExistence(timeout: 3))
+            if !action.isHittable { app.swipeUp() }
+            action.tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["knowledge-body"].waitForExistence(timeout: 3))
+    }
+
     @MainActor func testPlanAndDismiss() {
         let app = launchExample()
         app.buttons["accept"].tap()

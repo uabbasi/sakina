@@ -260,6 +260,9 @@ pub(crate) fn resume_name(s: &mut State, look: Look, draft: String) {
 }
 
 pub(super) fn take_tour(s: &mut State) -> Outcome {
+    if s.moment.has_draft() || s.preview.is_some() || s.upgrade_draft.is_some() {
+        return Err("Finish or discard the current draft before opening the sample.".into());
+    }
     s.measure(Milestone::SampleOpened);
     s.example();
     Ok(())
@@ -267,7 +270,7 @@ pub(super) fn take_tour(s: &mut State) -> Outcome {
 
 pub(super) fn revisit(s: &State, t: Theme) -> El {
     let card = t.card().child(t.heading(s.onboarding.name()));
-    let tour = t.button("settings-tour", nav::EXAMPLE, take_tour);
+    let tour = t.button("example", nav::EXAMPLE, take_tour);
     if s.onboarding.damaged {
         return card.child(tour).child(t.small("Couldn’t read welcome.json. Check the file before changing setup. Your connections are still available below."));
     }
@@ -623,11 +626,11 @@ fn ready(s: &State, t: Theme) -> El {
 
 pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let step = s.onboarding.profile.step;
-    let mut header = row().w_full().center_y().justify_between().child(
-        text("Sakina")
-            .font(TextStyle::new(26., 660.).tracking(-0.9))
-            .color(t.ink),
-    );
+    let mut header = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(t.look.display("Sakina", 26., t.ink).w(104.));
     let composing = step == Step::Moment && s.moment.has_draft();
     if step != Step::Name && !composing {
         let prev = match step {

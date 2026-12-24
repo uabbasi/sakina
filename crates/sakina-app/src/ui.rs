@@ -266,62 +266,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             col().w_full().min_h(0.).grow(1.),
         )
     } else {
-        let nav = |&(page, name): &(Page, &str)| {
-            let selected = page == nav::current(s);
-            row()
-                .key(format!("nav-{}", page.key()))
-                .role("button")
-                .label(name)
-                .focusable(true)
-                .h(44.)
-                .px(14.)
-                .center_y()
-                .radius(10.)
-                .fill(if selected { t.tint } else { t.bg })
-                .on_press(move |s: &mut State| {
-                    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-                    if page == Page::Today {
-                        s.onboarding.preview_people = false;
-                    }
-                    s.tick();
-                    s.navigate(page)
-                })
-                .child(labelled(
-                    name,
-                    15.,
-                    if selected { 650. } else { 480. },
-                    if selected { t.accent } else { t.quiet },
-                ))
-                .w_full()
-        };
-        let mut header = row()
-            .center_y()
-            .justify_between()
-            .px(pad)
-            .w_full()
-            .h(52.)
-            .child(labelled("Sakina", 25., 650., t.ink));
-        if s.scripted {
-            header = header.gap(12.).child(t.small("Example"));
-        } else if s.demo {
-            header = header.child(t.button("personal", nav::EXIT, reload));
-        } else if s.page == Page::Today || (s.page == Page::Settings && !s.enabled(Page::Today)) {
-            header = header.child(t.button("example", nav::EXAMPLE, onboarding::take_tour));
-        }
-        root = root.child(header);
+        root = root.child(nav::header(s, t).px(30.).h(54.));
         (
-            row().w_full().grow(1.).min_h(0.).child(
-                col()
-                    .w(194.)
-                    .pl(18.)
-                    .pt(24.)
-                    .gap(4.)
-                    .children(pages.iter().map(nav)),
-            ),
+            row()
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .child(nav::sidebar(s, t, &pages)),
             col().min_w(0.).grow(1.).h_full(),
         )
     };
-    let scroll = if nav::current(s) != s.page {
+    // Import review replaces Settings. Give it a fresh scroll position even
+    // when the file picker was opened far down the settings list.
+    let scroll = if s.page == Page::Settings && s.upgrade_draft.is_some() {
+        "scroll-upgrade-review".to_owned()
+    } else if nav::current(s) != s.page {
         "scroll-sample-people".to_owned()
     } else {
         format!("scroll-{:?}", s.page)
@@ -333,17 +292,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(pad)
         .pt(if compact { 8. } else { 18. })
         .pb(42.);
-    let show_example_day = s.demo && !compact;
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    let show_example_day = show_example_day && s.page != Page::Knowledge;
-    if show_example_day {
-        content = content.child(labelled(
-            "EXAMPLE DAY   /   Changes stay in this example",
-            12.,
-            600.,
-            t.accent,
-        ));
-    }
     if !s.notice.is_empty() {
         content = content.child(t.body(&s.notice));
     }
@@ -383,6 +331,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Sources => sources::sources(s, t),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
+            Page::Settings if s.upgrade_draft.is_some() => upgrade::upgrade(s, t),
             Page::Settings => settings(s, t),
         };
         content = content.child(page);

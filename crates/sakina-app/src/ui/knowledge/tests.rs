@@ -603,5 +603,10 @@ fn scripted_jamie_note_returns_to_the_correct_day_then_back_to_the_tour() {
     assert_eq!(rt.state.page, Page::Today);
     assert!(rt.state.demo && rt.state.onboarding.preview_people);
     assert!(rt.find("sample-look").is_some());
+    tap(&mut rt, "nav-knowledge");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, rt.state.day());
+    tap(&mut rt, "personal");
+    assert!(rt.state.demo && rt.state.scripted && rt.state.knowledge.folder.is_none());
+    assert_eq!(rt.state.page, Page::Welcome);
     assert!(rt.take_url_requests().is_empty());
 }
