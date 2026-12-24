@@ -2089,6 +2089,7 @@ dependencies = [
  "jni",
  "libc",
  "mailparse",
+ "pulldown-cmark",
  "rune",
  "sakina-android-transfer",
  "sakina-apple",

@@ -29,6 +29,7 @@ pub(crate) mod google;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod knowledge;
 pub(crate) mod look;
+pub(crate) mod markdown;
 pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;

@@ -610,3 +610,31 @@ fn scripted_jamie_note_returns_to_the_correct_day_then_back_to_the_tour() {
     assert_eq!(rt.state.page, Page::Welcome);
     assert!(rt.take_url_requests().is_empty());
 }
+
+#[test]
+fn native_markdown_links_and_tasks_respect_graph_resolution_and_review() {
+    for width in [393., 1120.] {
+        let (_app, folder, mut s) = setup();
+        let path = folder.path().join("Me.md");
+        let source = "---\ntags: [home]\n---\n# Alex\n\n- [ ] **Call** [[Sam|Sammy]]\n";
+        fs::write(&path, source).unwrap();
+        fs::write(folder.path().join("Sam.md"), "# Sam\n\nFirst aid class").unwrap();
+        refresh(&mut s);
+        s.knowledge.show(Pane::Note);
+        let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "md-link-0");
+        assert_eq!(rt.state.knowledge.current().unwrap().name, "Sam");
+        tap(&mut rt, "knowledge-previous");
+        assert_eq!(rt.state.knowledge.current().unwrap().name, "Alex");
+        tap(&mut rt, "md-task-2");
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        assert!(rt.state.knowledge.draft.is_some());
+        tap(&mut rt, "knowledge-save");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            source.replace("[ ]", "[x]")
+        );
+        assert!(rt.take_url_requests().is_empty());
+    }
+}

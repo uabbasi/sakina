@@ -211,7 +211,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
                         .child(t.small("Note text only. The complete file is unavailable here."));
                     &note.body
                 };
-                page.child(t.body(source).wrap_anywhere().selectable(true))
+                page.child(source_view(t, source))
             }
         };
     }
@@ -268,7 +268,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
             && let Some((evidence, rest)) = activity(t, prose)
         {
             if !rest.is_empty() {
-                page = page.child(paragraph(t, rest));
+                page = page.child(article(g, t, note, rest));
             } else if tour && note.name == "Jamie Lee" {
                 page = page.child(t.body("What would you like to remember about Jamie?"));
             }
@@ -278,7 +278,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
             }
             page = page.child(evidence);
         } else if !prose.is_empty() {
-            page = page.child(paragraph(t, prose));
+            page = page.child(article(g, t, note, prose));
         }
         if !links.is_empty() {
             let mut related = section(t, "Linked notes");
@@ -333,13 +333,82 @@ fn day_title(n: &Note) -> String {
         .unwrap_or_else(|| n.name.clone())
 }
 
-fn paragraph(t: Theme, words: &str) -> El {
-    text(words.to_string())
-        .font(TextStyle::new(16., 430.).lh(23.))
+pub(super) fn source_view(t: Theme, source: &str) -> El {
+    text(source.to_owned())
+        .font(TextStyle::new(14., 430.).mono().lh(21.))
         .color(t.ink)
         .w_full()
         .wrap_anywhere()
         .selectable(true)
+}
+
+// A displayed article is a suffix of the editable body. Keep task line
+// numbers relative to that body, even after omitting a title or activity.
+pub(super) fn article(g: &Session, t: Theme, note: &Note, prose: &str) -> El {
+    let offset = g
+        .graph
+        .editable_body(&note.id)
+        .ok()
+        .and_then(|body| body.trim_end().strip_suffix(prose.trim_end()))
+        .map(|prefix| prefix.matches('\n').count());
+    let body = markdown::document(
+        t,
+        prose,
+        markdown::Actions {
+            line_offset: offset.unwrap_or(0),
+            toggle: offset.map(|_| toggle_task as _),
+            follow: Some(follow_link),
+        },
+    );
+    if prose.contains('[')
+        && let (done, total @ 1..) = markdown::progress(prose)
+    {
+        return col()
+            .w_full()
+            .gap(6.)
+            .child(t.small(format!("{done} of {total} done")))
+            .child(body);
+    }
+    body
+}
+
+fn toggle_task(s: &mut State, line: usize) -> Outcome {
+    let g = &mut s.knowledge;
+    let id = g.current().ok_or(GONE)?.id.clone();
+    let body = markdown::toggled(g.graph.editable_body(&id)?, line).ok_or(GONE)?;
+    writing::edit_task(g, &id, &body)
+}
+
+// Match only destinations already resolved by the graph for this note.
+// A display alias, external URI or unresolved path never becomes a file read.
+pub(super) fn follow_link(s: &mut State, target: &str) -> Outcome {
+    let g = &mut s.knowledge;
+    let note = g.current().ok_or(GONE)?;
+    let target = target.to_lowercase();
+    let target = target.strip_suffix(".md").unwrap_or(&target);
+    let mut matching = g.graph.notes.iter().filter(|n| {
+        let path = n.path.to_lowercase();
+        let path = path.strip_suffix(".md").unwrap_or(&path);
+        path == target || (!target.contains('/') && path.rsplit('/').next() == Some(target))
+    });
+    let Some(dest) = matching.next() else {
+        return Err("No matching note in this folder.".into());
+    };
+    if matching.next().is_some()
+        || !(g
+            .graph
+            .mentions
+            .iter()
+            .any(|m| m.from == note.id && m.to == dest.id)
+            || g.graph
+                .connections
+                .iter()
+                .any(|c| c.from == note.id && c.to == dest.id))
+    {
+        return Err("Check this link in the original note.".into());
+    }
+    let id = dest.id.clone();
+    g.follow(&id)
 }
 
 fn section(t: Theme, title: &str) -> El {
@@ -470,7 +539,7 @@ impl Day<'_> {
         let mut body = col().w_full().gap(20.);
         let prose = self.prose.join("\n");
         if !prose.trim().is_empty() {
-            body = body.child(paragraph(t, prose.trim()));
+            body = body.child(markdown::render(t, prose.trim()));
         }
         if !self.people.is_empty() {
             let mut people = section(t, "People");

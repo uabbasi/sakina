@@ -1,0 +1,105 @@
+use super::*;
+use rune::{Env, Runtime};
+
+#[test]
+fn a_task_changes_one_byte_even_with_indent_unicode_and_mixed_newlines() {
+    let source = "# 🌙\r\n\r\n- [X]  thé  \n  - [ ] one\r\n    - [ ] two\r\n";
+    assert_eq!(progress(source), (1, 3));
+    assert_eq!(toggled(source, 2), Some(source.replace("[X]", "[ ]")));
+    assert_eq!(toggled(source, 3), Some(source.replacen("[ ]", "[x]", 1)));
+    assert_eq!(
+        toggled(source, 4),
+        Some(source.replace("[ ] two", "[x] two"))
+    );
+    assert_eq!(toggled("1. [ ] hello", 0).as_deref(), Some("1. [x] hello"));
+    assert_eq!(
+        toggled("> * [x] hello", 0).as_deref(),
+        Some("> * [ ] hello")
+    );
+    assert_eq!(
+        toggled("-   [ ] hello", 0).as_deref(),
+        Some("-   [x] hello")
+    );
+    assert!(toggled(source, usize::MAX).is_none());
+}
+
+#[test]
+fn examples_in_code_metadata_and_plain_text_are_never_actions() {
+    let source = "---\n- [ ] property\n---\n\n```md\n- [ ] sample\n```\n\n`- [ ] example`\n\n    * [ ] code\n\n- [ ]busy\n\n[ ] nope";
+    assert_eq!(progress(source), (0, 0));
+    for n in 0..source.lines().count() {
+        assert_eq!(toggled(source, n), None, "line {n}");
+    }
+}
+
+fn preview(s: &State, _: &mut Cx<State>) -> El {
+    notes(
+        Theme::new(false),
+        &s.body.text,
+        Some(|s, i| {
+            s.body = TextEdit::new(toggled(&s.body.text, i).unwrap());
+            Ok(())
+        }),
+        |s, name| {
+            s.input = TextEdit::new(name);
+            Ok(())
+        },
+    )
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.05);
+}
+
+#[test]
+fn phone_taps_change_tasks_and_follow_only_local_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = State::open(dir.path()).unwrap();
+    let source = "# Tonight\n\n- [ ] **Pack** a *picnic* for [[People/Ari#Gear|Ari]]\n- [X] Check `weather`\n\n> ~~Stay~~ Go!\n\n1. First\n2. Next\n\n| Day | Place |\n| :--- | :--- |\n| Sun | Hill |\n\n```\n- [ ] example\n```\n\n[web](https://example.com) ![photo](https://example.com/image) [[../outside]] [[file:///private]] [[/wrong]]";
+    state.body = TextEdit::new(source);
+    let mut rt = Runtime::new(state, preview, (320., 800.), Env::new(true, 1.));
+    rt.frame(0.);
+    let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    for expected in [
+        "Tonight",
+        "Pack a picnic for Ari",
+        "Check weather",
+        "Stay Go!",
+        "1.",
+        "Next",
+        "Place",
+        "Hill",
+        "- [ ] example",
+    ] {
+        assert!(
+            labels.iter().any(|v| v == expected),
+            "{expected} in {labels:?}"
+        );
+    }
+    assert!(rt.find("md-link-1").is_none());
+    assert!(rt.find("md-task-14").is_none());
+    tap(&mut rt, "md-link-0");
+    assert_eq!(rt.state.input.text, "People/Ari");
+    tap(&mut rt, "md-task-2");
+    assert_eq!(rt.state.body.text, source.replacen("[ ]", "[x]", 1));
+    tap(&mut rt, "md-task-2");
+    assert_eq!(rt.state.body.text, source);
+    assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
+fn preview_has_no_activatable_controls_even_for_valid_syntax() {
+    let mut rt = Runtime::new(
+        (),
+        |_, _| render(Theme::new(true), "- [ ] [[Example]]"),
+        (320., 640.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    assert!(rt.find("md-task-0").is_none());
+    assert!(rt.find("md-link-0").is_none());
+    assert!(rt.take_url_requests().is_empty());
+}
