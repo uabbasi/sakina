@@ -2,17 +2,23 @@
 
 Your life is personal. Keep your AI that way.
 
-Sakina brings a private personal assistant and the Daybook journal to Mac, iPhone and Android. Open Today to see your next commitment, make a plan, and get ready for a meeting. Ask a question about a note to see the passage behind the answer. On Mac, try the fictional example day before connecting anything. Daybook tracks fasting, weight, moods, activities and goals on the device.
+Sakina brings a private personal assistant and the Daybook journal to Mac, iPhone and Android. Open Today to see your next commitment, make a plan, and get ready for a meeting. Ask a question about a note to see the passage behind the answer. Daybook tracks fasting, weight, moods, activities and goals on the device.
 
 Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
 
+## [Take a tour](docs/walkthrough.md)
+
+[![Follow a sample day from a calendar opening to a familiar face and a linked note](docs/looks/tour.png)](docs/walkthrough.md)
+
+[Step through the phone screens here](docs/walkthrough.md), or choose **Take a tour** in the current Rune preview on iPhone, Mac or Linux. Look for it on the welcome screen, in Today or in Settings. The tour uses fictional data and requires no account. Earlier downloads don’t include it.
+
 ## Start on iPhone
 
-[Build the Rune preview](platforms/ios/README.md) and try a sample day. Use **Explore the people in this sample** to see where invitations, email and Messages overlap. [Find familiar people and start your own Markdown graph](docs/apple-activity.md) with a calendar, a few email files or a sender list from Shortcuts.
+[Build the Rune preview](platforms/ios/README.md) and try a sample day. Use **See familiar faces** to see where invitations, email and Messages overlap. [Find familiar people and start your own Markdown graph](docs/apple-activity.md) with a calendar, a few email files or a sender list from Shortcuts.
 
 ## Try the new setup on Mac
 
-Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try Still, Pace or Folio](docs/looks.md). Explore a quiet day, plan a launch or look through a campus week. In any sample, choose **Explore the people in this sample → Explore the linked notes**. You can try all of this without an account.
+Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try Still, Pace or Folio](docs/looks.md). Explore a quiet day, plan a launch or look through a campus week. In any sample, choose **See familiar faces → Open the linked notes**. You can try all of this without an account.
 
 For your own day, connect Apple Calendar or use your own Google Desktop client in Advanced. Check recent invitations or sent mail to see who keeps coming up. **Review my day and people** lets you save only what you choose to your [Personal Knowledge Graph](docs/personal-knowledge-graph/README.md) in plain Markdown. You can also start with a local note. [Try the optional first-week study](docs/first-week.md).
 
