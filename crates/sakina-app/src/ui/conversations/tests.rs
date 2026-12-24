@@ -285,3 +285,39 @@ fn phone_sender_list_to_named_graph_with_no_identifiers_or_model() {
     }
     assert!(rt.take_url_requests().is_empty());
 }
+
+#[test]
+fn rechecking_a_source_drops_old_activity_before_an_error() {
+    let root = tempdir().unwrap();
+    let mut rt = open(root.path());
+    let day = rt.state.day().parse().unwrap();
+    begin(
+        &mut rt.state,
+        &mut Tx::default(),
+        Source::Letters,
+        move |_| {
+            Ok(Sample {
+                channel: Channel::Mail,
+                rows: vec![Interaction {
+                    day,
+                    address: "one@example.org".into(),
+                    name: String::new(),
+                    sent: false,
+                }],
+                owners: vec![],
+                detail: String::new(),
+            })
+        },
+    )
+    .unwrap();
+    check(&mut rt);
+    assert_eq!(samples(&rt.state).count(), 1);
+    begin(&mut rt.state, &mut Tx::default(), Source::Letters, |_| {
+        Err("Read failed".into())
+    })
+    .unwrap();
+    assert_eq!(samples(&rt.state).count(), 0);
+    check(&mut rt);
+    assert_eq!(rt.state.conversations.error.as_deref(), Some("Read failed"));
+    assert_eq!(samples(&rt.state).count(), 0);
+}
