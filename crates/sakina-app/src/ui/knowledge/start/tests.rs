@@ -217,6 +217,8 @@ fn fictional_discovery_to_real_links_never_touches_personal_files() {
         let mut rt = Runtime::new(s, crate::ui::view, (width, 820.), Env::new(true, 1.));
         rt.frame(0.);
         tap(&mut rt, "sample-people");
+        rt.wheel(width * 0.55, 480., -290.);
+        rt.frame(0.15);
         tap(&mut rt, "recent-2");
         assert_eq!(rt.state.onboarding.selected_person, 2);
         tap(&mut rt, "sample-look");

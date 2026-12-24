@@ -193,12 +193,16 @@ pub(super) fn tour(s: &State, t: Theme) -> El {
         }))
 }
 
-fn daily(s: &mut State) -> Outcome {
+fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
     let title = daily_title(s);
     if let Some(i) = local(s, &format!("{title}.md")) {
         open(s, i)
     } else {
-        compose(s, &title, "## Priorities\n\n- [ ] \n\n## Notes\n\n")
+        const FIRST: &str = "## Priorities\n\n- [ ] ";
+        compose(s, &title, &format!("{FIRST}\n\n## Notes\n\n"))?;
+        s.body.set_caret(FIRST.len());
+        tx.focus("body", true);
+        Ok(())
     }
 }
 
@@ -212,14 +216,19 @@ pub(super) fn today(s: &State, t: Theme) -> El {
     let mut line = row()
         .w_full()
         .gap(8.)
-        .child(t.button("today-note", label, daily))
+        .child(t.action("today-note", label, daily))
         .child(t.button("today-blank", "New note", |s| compose(s, "", "")));
     if let Some(note) = index.and_then(|i| s.notes.get(i)) {
         line = col()
             .w_full()
             .gap(8.)
             .child(line)
-            .child(meter(t, &note.body));
+            .child(meter(t, &note.body))
+            .child(markdown::priorities(t, &note.body, |s, line| {
+                let i = local(s, &format!("{}.md", daily_title(s)))
+                    .ok_or("Open today’s note first.")?;
+                toggle_note(s, i, line)
+            }));
     }
     line
 }
@@ -255,7 +264,7 @@ fn library(s: &State, t: Theme) -> El {
             row()
                 .w_full()
                 .gap(8.)
-                .child(t.button("daily-note", "Daily note", daily))
+                .child(t.action("daily-note", "Daily note", daily))
                 .child(t.button("list-note", "Checklist", |s| compose(s, "", "- [ ] ")))
                 .child(t.button("notes-refresh", "Refresh", |s| {
                     if !s.demo {
@@ -325,7 +334,7 @@ fn library(s: &State, t: Theme) -> El {
 }
 
 pub(super) fn page(s: &State, t: Theme) -> El {
-    let mut page = col().w_full().max_w(760.).gap(16.);
+    let mut page = col().instant_changes().w_full().max_w(860.).gap(16.);
     if let Some(draft) = &s.notebook.draft {
         let mut heading = row()
             .w_full()
@@ -380,6 +389,13 @@ pub(super) fn page(s: &State, t: Theme) -> El {
             writable.then_some(toggle),
             follow,
         ))
+}
+
+pub(crate) fn scene(s: &mut State) {
+    s.example();
+    if let Err(err) = open(s, 0).and_then(|_| edit(s)) {
+        s.notice = err;
+    }
 }
 
 #[cfg(test)]
@@ -453,10 +469,14 @@ mod tests {
         rt.frame(0.);
         tap(&mut rt, "today-note");
         assert!(rt.state.notebook.editing());
-        rt.state.body = TextEdit::new("- [ ] Walk");
-        rt.invalidate();
+        assert_eq!(rt.state.body.focus, "## Priorities\n\n- [ ] ".len());
+        rt.key(Key::Text("Walk".into()).into());
+        rt.frame(0.05);
+        assert!(rt.state.body.text.contains("- [ ] Walk"));
         tap(&mut rt, "create");
         tap(&mut rt, "nav-today");
+        tap(&mut rt, "md-task-4");
+        assert!(rt.state.notes[0].body.contains("[x] Walk"));
         tap(&mut rt, "today-note");
         tap(&mut rt, "edit-note");
         let path = rt
@@ -472,6 +492,23 @@ mod tests {
         assert_eq!(rt.state.page, Page::Notes);
         assert_eq!(rt.state.body.text, "Unpublished");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "External change");
+    }
+
+    #[test]
+    fn new_drafts_cannot_write_to_a_folder_switched_in_another_window() {
+        let root = tempdir().unwrap();
+        let other_folder = tempdir().unwrap();
+        let mut writer = State::open(root.path()).unwrap();
+        let previous = writer.vault();
+        compose(&mut writer, "Draft", "My work").unwrap();
+        let mut second = State::open(root.path()).unwrap();
+        second
+            .switch_folder(Some(other_folder.path().to_path_buf()))
+            .unwrap();
+        assert!(save(&mut writer).is_err());
+        assert_eq!(writer.body.text, "My work");
+        assert!(!previous.join("Draft.md").exists());
+        assert!(!other_folder.path().join("Draft.md").exists());
     }
 
     #[test]

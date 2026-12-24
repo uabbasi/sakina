@@ -660,16 +660,16 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     let typed = !s.input.text.trim().is_empty();
     if search_only(s) {
         let mut local = col().w_full().gap(14.).child(t.heading("Search")).child(
-            t.input(s, "Find a word or phrase in your notes").on_submit(
-                |s: &mut State, tx: &mut Tx| {
+            t.input(s, "Find a word or phrase in your notes")
+                .single_line()
+                .on_submit(|s: &mut State, tx: &mut Tx| {
                     tx.blur();
                     if search_only(s)
                         && let Some((index, _)) = note_matches(s).first()
                     {
                         open_note(s, *index);
                     }
-                },
-            ),
+                }),
         );
         if typed && results.is_empty() {
             local = local.child(t.small("No matching notes. Try another word."));

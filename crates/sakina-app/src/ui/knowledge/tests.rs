@@ -604,7 +604,9 @@ fn scripted_jamie_note_returns_to_the_correct_day_then_back_to_the_tour() {
     assert!(rt.state.demo && rt.state.onboarding.preview_people);
     assert!(rt.find("sample-look").is_some());
     tap(&mut rt, "nav-knowledge");
-    assert_eq!(rt.state.knowledge.current().unwrap().name, rt.state.day());
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Jamie Lee");
+    tap(&mut rt, "tour-checklist");
+    assert!(rt.find("sample-look").is_some());
     tap(&mut rt, "personal");
     assert!(rt.state.demo && rt.state.scripted && rt.state.knowledge.folder.is_none());
     assert_eq!(rt.state.page, Page::Welcome);
@@ -637,4 +639,30 @@ fn native_markdown_links_and_tasks_respect_graph_resolution_and_review() {
         );
         assert!(rt.take_url_requests().is_empty());
     }
+}
+
+#[test]
+fn tab_changes_and_unavailable_folders_cannot_discard_the_draft() {
+    let (_app, folder, mut s) = setup();
+    first_day(&mut s);
+    let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-new-note");
+    type_into(&mut rt, "knowledge-title", "A draft");
+    type_into(&mut rt, "knowledge-body", "Keep this text");
+    tap(&mut rt, "nav-today");
+    assert_eq!(rt.state.page, Page::Knowledge);
+    tap(&mut rt, "knowledge-preview");
+    tap(&mut rt, "nav-notes");
+    assert_eq!(rt.state.page, Page::Knowledge);
+    assert!(rt.state.knowledge.draft.is_some());
+    let elsewhere = tempdir().unwrap();
+    fs::rename(folder.path(), elsewhere.path().join("old")).unwrap();
+    tap(&mut rt, "knowledge-refresh");
+    assert!(rt.state.knowledge.folder.is_none());
+    assert!(rt.state.knowledge.graph.notes.is_empty());
+    assert!(rt.find("knowledge-save").is_none());
+    assert_eq!(rt.state.knowledge.input.text, "# A draft\n\nKeep this text");
+    tap(&mut rt, "knowledge-back");
+    tap(&mut rt, "nav-today");
+    assert_eq!(rt.state.page, Page::Today);
 }

@@ -306,6 +306,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
         controls = controls
             .child(
                 t.input(s, "Assistant name · optional")
+                    .single_line()
                     .on_submit(onboarding::submit_name),
             )
             .child(connect.fill(t.card));
@@ -352,8 +353,31 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
     }
 }
 
+pub(super) fn sample_tip(look: Look) -> &'static str {
+    match look {
+        Look::Still => {
+            "**The old lifeboat station** · Take the steps past the pier. Jamie says the dunes block the lights and the beach faces east."
+        }
+        Look::Pace => {
+            "**A link, no password.** Jamie tried signing up on the train. Switching apps to find a code lost the whole form."
+        }
+        Look::Folio => {
+            "**Draw it from memory.** Jamie folds the page over, sketches the food web, then checks each missing arrow in a different color."
+        }
+    }
+}
+
 pub(crate) fn sample(s: &mut State, look: Look) {
-    if !s.demo || look == Look::Still {
+    if !s.demo {
+        return;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    s.notes.push(sakina_planner::Note {
+        path: "Jamie Lee.md".into(),
+        body: format!("# Jamie Lee\n\n{}", sample_tip(look)),
+        modified: s.now,
+    });
+    if look == Look::Still {
         return;
     }
     let (meeting, task, later, extra, detail) = match look {

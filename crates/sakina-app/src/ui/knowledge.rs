@@ -145,6 +145,10 @@ impl Session {
         }
         Ok(())
     }
+    pub(super) fn writing_note(&self) -> bool {
+        self.pane == Pane::Write
+    }
+
     pub(crate) fn cancel_edit(&mut self) {
         self.starter = Default::default();
         self.draft = None;
@@ -335,7 +339,17 @@ pub(crate) fn refresh(s: &mut State) {
         }
         Err(err) => {
             s.assistant = Default::default();
+            // Release the old folder, graph, and any pending change. Only
+            // the unsaved text stays available for manual recovery.
+            let recovery = s
+                .knowledge
+                .writing_note()
+                .then(|| writing::recover(&mut s.knowledge));
             s.knowledge = Session::default();
+            if let Some(input) = recovery {
+                s.knowledge.pane = Pane::Write;
+                s.knowledge.input = input;
+            }
             s.notice = err;
         }
     }
@@ -409,6 +423,17 @@ fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> E
 pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     let session = &s.knowledge;
     let Some(folder) = &session.folder else {
+        if session.writing_note() {
+            return t
+                .card()
+                .child(t.heading("Unsaved note"))
+                .child(t.body("The folder is unavailable. Copy your draft before closing it."))
+                .child(reader::source_view(t, &session.input.text))
+                .child(t.button("knowledge-back", "Discard draft", |s| {
+                    s.knowledge.cancel_edit();
+                    Ok(())
+                }));
+        }
         return welcome(s, t);
     };
     let compact = width < 760. || reader::on_tour(s);

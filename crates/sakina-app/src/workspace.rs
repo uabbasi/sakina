@@ -210,6 +210,7 @@ pub struct State {
     pub opened_prep: Option<String>,
     pub input: TextEdit,
     pub body: TextEdit,
+    pub(crate) markdown_editor: crate::ui::markdown_editor::Tools,
     pub notice: String,
     pub preview: Option<Preview>,
     pub demo: bool,
@@ -342,6 +343,7 @@ impl State {
                 .unwrap_or(Tz::UTC),
             input: TextEdit::default(),
             body: TextEdit::default(),
+            markdown_editor: Default::default(),
             notice: String::new(),
             preview: None,
             demo: false,
@@ -1028,17 +1030,29 @@ impl State {
         self.measure(crate::study::Event::FirstUse);
         Ok(())
     }
-    pub(crate) fn write_note(&mut self, title: &str, body: &str) -> Outcome {
+    fn current_notes_folder(&self) -> Outcome<&dyn Vault> {
         unlocked()?;
         if self.blocked || self.demo || self.scripted || !self.enabled(Page::Notes) {
             return Err("Open your notes before saving.".into());
         }
+        if self.storage.read(FILE).map_err(message)? != self.raw
+            || !Features::load(self.storage.as_ref()).is_ok_and(|f| f.enabled(Page::Notes.key()))
+        {
+            return Err("Your settings changed. Copy your draft and reload the folder.".into());
+        }
         self.vault_io
-            .as_ref()
-            .ok_or("Choose a notes folder first.")?
+            .as_deref()
+            .ok_or_else(|| "Choose a notes folder first.".into())
+    }
+
+    pub(crate) fn write_note(&mut self, title: &str, body: &str) -> Outcome {
+        self.current_notes_folder()?
             .create_note(title, body)
             .map_err(message)?;
-        self.load_vault()
+        self.notes = self
+            .fresh_notes()
+            .map_err(|e| format!("Saved. Couldn’t refresh the list. {e}"))?;
+        Ok(())
     }
 
     pub(crate) fn replace_note(&mut self, old: &Note, body: String) -> Outcome {
@@ -1051,17 +1065,7 @@ impl State {
             .position(|n| n == old)
             .ok_or("This note changed. Copy your draft and reload the folder.")?;
         if !self.demo {
-            unlocked()?;
-            if self.scripted
-                || self.storage.read(FILE).map_err(message)? != self.raw
-                || !Features::load(self.storage.as_ref())
-                    .is_ok_and(|f| f.enabled(Page::Notes.key()))
-            {
-                return Err("Your settings changed. Copy your draft and reload the folder.".into());
-            }
-            self.vault_io
-                .as_ref()
-                .ok_or("Choose a notes folder first.")?
+            self.current_notes_folder()?
                 .edit_note(&old.path, &old.body, &body)
                 .map_err(message)?;
         }

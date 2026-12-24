@@ -340,8 +340,8 @@ fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
     s.more_open = false;
-    if s.page == Page::Notes && s.notebook.editing() && page != Page::Notes {
-        s.notice = "Save or cancel your note before leaving.".into();
+    if s.page != page && has_draft(s) {
+        s.notice = "Save or discard your draft before leaving.".into();
         return;
     }
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -353,7 +353,7 @@ fn select(s: &mut State, tx: &mut Tx, page: Page) {
         && s.onboarding.preview_people
     {
         // The Graph tab and the guided action should open the same sample.
-        s.notice = knowledge::start::sample_day(s).err().unwrap_or_default();
+        s.notice = knowledge::start::sample_person(s).err().unwrap_or_default();
         return;
     }
     if s.page != page {

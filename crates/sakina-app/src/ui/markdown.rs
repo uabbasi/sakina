@@ -177,7 +177,7 @@ impl Block {
                     };
                     s.notice = follow(s, target).err().unwrap_or_default();
                     if s.notice.is_empty() {
-                        tx.scroll_to_instant(format!("scroll-{:?}", s.page), 0., 0.);
+                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
                     }
                 });
         }
@@ -212,6 +212,42 @@ impl Block {
         }
         line.child(content.w(0.).min_w(0.).grow(1.))
     }
+}
+
+/// Show only the first three list items from today's note. Keep the
+/// original line numbers so tapping uses the same checked write as Notes.
+pub(super) fn priorities(t: Theme, source: &str, toggle: Toggle) -> El {
+    let mut items = col().w_full();
+    let mut shown = 0;
+    let mut line = 0;
+    let mut cursor = 0;
+    for (event, range) in parser(source).into_offset_iter() {
+        if let Event::TaskListMarker(done) = event {
+            line += source[cursor..range.start].matches('\n').count();
+            cursor = range.start;
+            let title = source[range.end..]
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim();
+            if title.is_empty() {
+                continue;
+            }
+            let title = title.chars().take(160).collect::<String>();
+            items = items.child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .child(checkbox(t, line, done, Some(toggle), &title))
+                    .child(render(t, &title).w(0.).grow(1.).min_w(0.)),
+            );
+            shown += 1;
+            if shown == 3 {
+                break;
+            }
+        }
+    }
+    items
 }
 
 fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &str) -> El {

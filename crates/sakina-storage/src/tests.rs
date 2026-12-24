@@ -241,6 +241,15 @@ fn markdown_edits_require_exact_visible_source_in_the_selected_folder() {
     let source = "# Lab\r\n- [ ] Pack\r\n";
     sub.replace("Lab.md", None, source.as_bytes()).unwrap();
     let next = source.replace("[ ]", "[x]");
+    let guard = folder.write_lock().unwrap();
+    assert_eq!(
+        vault
+            .edit_note("School/Lab.md", source, &next)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::WouldBlock
+    );
+    drop(guard);
     vault.edit_note("School/Lab.md", source, &next).unwrap();
     assert!(vault.edit_note("School/Lab.md", source, "stale").is_err());
     assert_eq!(vault.notes().unwrap()[0].body, next);

@@ -30,6 +30,7 @@ pub(crate) mod google;
 pub(crate) mod knowledge;
 pub(crate) mod look;
 pub(crate) mod markdown;
+pub(crate) mod markdown_editor;
 pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;
@@ -206,6 +207,25 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Knowledge, "Knowledge graph"),
     (Page::Settings, "Settings"),
 ];
+pub(crate) fn has_draft(s: &State) -> bool {
+    let writing = (s.page == Page::Notes && s.notebook.editing()) || s.moment.has_draft();
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    let writing = writing || (s.page == Page::Knowledge && s.knowledge.writing_note());
+    writing
+}
+
+fn scroll_key(s: &State) -> String {
+    if s.page == Page::Settings && s.upgrade_draft.is_some() {
+        "scroll-upgrade-review".to_owned()
+    } else if s.page == Page::Notes {
+        format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
+    } else if nav::current(s) != s.page {
+        "scroll-sample-people".to_owned()
+    } else {
+        format!("scroll-{:?}", s.page)
+    }
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = s.onboarding.look().theme(s.data.light);
     let (width, height) = cx.window_size();
@@ -280,15 +300,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     // Import review replaces Settings. Give it a fresh scroll position even
     // when the file picker was opened far down the settings list.
-    let scroll = if s.page == Page::Settings && s.upgrade_draft.is_some() {
-        "scroll-upgrade-review".to_owned()
-    } else if s.page == Page::Notes {
-        format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
-    } else if nav::current(s) != s.page {
-        "scroll-sample-people".to_owned()
-    } else {
-        format!("scroll-{:?}", s.page)
-    };
+    let scroll = scroll_key(s);
     let mut content = content
         .key(scroll)
         .scroll(ScrollSpec::default())
@@ -383,7 +395,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     } else {
         t.card().child(t.heading(plan_title))
     };
-    plan = plan.key(format!(
+    plan = plan.instant_changes().key(format!(
         "day-plan-{}-{}-{}",
         s.plan.accepted.len(),
         s.data.choices.dismissed.len(),
@@ -556,7 +568,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                             .wrap_anywhere(),
                     );
                 }
-                agenda = agenda.child(t.body(p.text).wrap_anywhere());
+                agenda = agenda.child(markdown::render(t, &p.text));
             }
             agenda = agenda.child(t.button("hide-prep", "Dismiss prep", move |s| {
                 s.update(|d, _| {
@@ -611,7 +623,15 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         (hero, Some(plan))
     };
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
-    let plan = Some(plan);
+    let plan = Some(if s.demo && s.enabled(Page::Notes) {
+        plan.child(t.button("sample-list", "Open checklist", |s| {
+            s.navigate(Page::Notes);
+            s.selected = Some(0);
+            Ok(())
+        }))
+    } else {
+        plan
+    });
     let (first, second) = match plan {
         None => (agenda, None),
         Some(plan) if t.look == Look::Folio => (agenda, Some(plan)),
@@ -648,7 +668,13 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
 fn tasks(s: &State, t: Theme) -> El {
     let mut c = col().w_full().gap(14.).child(t.heading("Tasks")).child(
         t.card()
-            .child(t.input(s, "Task title or add “due YYYY-MM-DD”"))
+            .child(
+                t.input(s, "Task title or add “due YYYY-MM-DD”")
+                    .single_line()
+                    .on_submit(|s: &mut State, _| {
+                        s.notice = s.edit_task(None).err().unwrap_or_default();
+                    }),
+            )
             .child(t.button("capture", "Add task", |s| s.edit_task(None))),
     );
     if s.tasks_unavailable {

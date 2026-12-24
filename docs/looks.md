@@ -4,7 +4,7 @@ In the [native preview](onboarding.md), tap a look and choose [Take a tour](walk
 
 ## Still
 
-A quiet view of the day. Choose **Take a tour** to see your next commitment and the time around it.
+Choose **Take a tour**. There’s a meteor shower tonight. Fit a packing list into the 25 minutes before the train leaves, then find the spot Jamie recommended.
 
 ![Still opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
 
@@ -26,8 +26,8 @@ Choose **Take a tour**. Pick a date to see what’s due. Look for time to prepar
 
 ## Follow a name
 
-On iPhone, Mac or Linux, choose **See familiar faces**. Pick a name to compare calendar invitations, sent mail and [Messages activity](apple-activity.md). Jamie appears on 11 different days. Four of those dates include both invitations and sent mail. On two dates you and Jamie both sent messages.
+On iPhone, Mac or Linux, open the checklist in your tour and scroll down to **Familiar faces**. Pick a name to compare calendar invitations, sent mail and [Messages activity](apple-activity.md). Jamie appears on 11 different days. Four of those dates include both invitations and sent mail. On two dates you and Jamie both sent messages.
 
-![A 30-day view of three fictional people with four rows of activity for Jamie](looks/people.jpg)
+![A biology lab checklist with a link to Jamie and a view of recent contacts](looks/people.jpg)
 
-Choose **Open the linked notes**. Follow a name from the day, try **Add a line**, then follow the link back. Changes stay in the sample. To keep your own [Personal Knowledge Graph](personal-knowledge-graph/README.md), leave the example and [connect a source or start with a local note](onboarding.md#make-your-first-day).
+Tap **Jamie Lee** in the checklist to read a tip. Try **Add a line**, then follow the date back to your day. Changes stay in the sample. To keep your own [Personal Knowledge Graph](personal-knowledge-graph/README.md), leave the example and [connect a source or start with a local note](onboarding.md#make-your-first-day).

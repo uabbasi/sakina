@@ -220,7 +220,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     let date = day(note);
     let links = browse::links(g, note);
     let is_first_day = tour && note.path == format!("Days/{}.md", s.day());
-    if is_first_day {
+    if is_first_day || (tour && note.name == "Jamie Lee") {
         page = page.child(familiar::progress(t, 3));
     }
     let title = t
@@ -254,11 +254,13 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
         );
     }
     if is_first_day && links.iter().any(|(n, _)| n.name == "Jamie Lee") {
-        page = page.child(t.body("Open Jamie Lee’s note to see what connects you."));
+        page = page.child(t.body("Your calendar and notes for the day, together."));
     }
     let prose = browse::prose(note);
     let editable = g.graph.current_source(&note.path).is_some();
     let mut showed_actions = false;
+    let mut finish = (tour && note.person && !note.owner)
+        .then(|| go(t, "knowledge-finish", "Finish tour  →", nav::exit_sample));
     if date.is_some()
         && let Some(entry) = daily(prose, &links)
     {
@@ -275,6 +277,15 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
             if editable {
                 page = page.child(writing::actions(t, note));
                 showed_actions = true;
+            }
+            if let Some(done) = finish.take() {
+                page = page.child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .child(go(t, "tour-checklist", "‹  My list", return_to_tour))
+                        .child(done),
+                );
             }
             page = page.child(evidence);
         } else if !prose.is_empty() {
@@ -302,20 +313,17 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     if folder.example.is_some() && !s.demo {
         page = page.child(t.small("Changes stay in this example."));
     }
-    let mut footer = row().w_full().center_y().justify_between().child(to(
-        t,
-        "knowledge-connections",
-        "Note details",
-        Pane::Connections,
-    ));
-    if tour && note.person && !note.owner {
-        footer = footer.child(go(
+    let footer = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(to(
             t,
-            "knowledge-finish",
-            "Finish tour  →",
-            nav::exit_sample,
-        ));
-    }
+            "knowledge-connections",
+            "Note details",
+            Pane::Connections,
+        ))
+        .children(finish);
     page.child(line(t)).child(footer)
 }
 

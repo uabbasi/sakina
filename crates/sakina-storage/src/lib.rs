@@ -513,6 +513,10 @@ impl Vault for Folder {
         Folder::create_note(self, title, body)
     }
     fn edit_note(&self, path: &str, expected: &str, new: &str) -> io::Result<()> {
+        // All growth competes for one vault-wide limit. For a nested edit
+        // take the root lock first, then the leaf lock in replace_checked.
+        // A top-level edit already takes the root lock in replace_checked.
+        let _root = path.contains('/').then(|| self.write_lock()).transpose()?;
         // Validate against the same bounded view used by the reader. In
         // particular, task files, private folders and aliases aren't writable.
         let mut found = false;

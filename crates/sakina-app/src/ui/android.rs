@@ -122,7 +122,7 @@ pub(crate) fn open(s: &mut State, url: &str) {
             Some(level)
         }
     };
-    if !s.input.text.is_empty() || !s.body.text.is_empty() {
+    if has_draft(s) || !s.input.text.is_empty() || !s.body.text.is_empty() {
         s.notice = "Finish the current draft before opening a widget.".into();
         return;
     }
