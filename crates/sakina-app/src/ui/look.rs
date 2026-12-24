@@ -105,17 +105,33 @@ impl Look {
 }
 
 pub(super) fn switcher(t: Theme) -> El {
-    let mut bar = row()
-        .w_full()
-        .padding(4.)
-        .gap(3.)
-        .radius(t.look.rounding())
-        .fill(t.card)
-        .border(1., t.line);
+    looks(t, false)
+}
+
+fn looks(t: Theme, welcome: bool) -> El {
+    let mut bar = if welcome {
+        row().w_full().gap(4.)
+    } else {
+        row()
+            .w_full()
+            .padding(4.)
+            .gap(3.)
+            .radius(t.look.rounding())
+            .fill(t.card)
+            .border(1., t.line)
+    };
     for look in [Look::Still, Look::Pace, Look::Folio] {
         let active = t.look == look;
         let ink = if active { t.accent } else { t.quiet };
         let label = look.label();
+        let swatch = if welcome {
+            el().w(24.)
+                .h(24.)
+                .radius(12.)
+                .pixels_fit(look.plate(), SurfaceFit::Fill)
+        } else {
+            el().w(9.).h(9.).radius(5.).fill(look.color())
+        };
         bar = bar.child(
             row()
                 .w(0.)
@@ -131,11 +147,21 @@ pub(super) fn switcher(t: Theme) -> El {
                 })
                 .role("button")
                 .focusable(true)
-                .radius(t.look.rounding() * 0.72)
-                .fill(if active { t.tint } else { t.card })
+                .radius(if welcome {
+                    22.
+                } else {
+                    t.look.rounding() * 0.72
+                })
+                .fill(if active {
+                    t.tint
+                } else if welcome {
+                    t.bg
+                } else {
+                    t.card
+                })
                 .hover(t.accent.alpha(0.13))
                 .press(t.accent.alpha(0.2))
-                .child(el().w(9.).h(9.).radius(5.).fill(look.color()))
+                .child(swatch)
                 .child(labelled(label, 15., if active { 690. } else { 510. }, ink))
                 .on_press(move |s: &mut State, _: &mut Tx| {
                     if let Err(e) = onboarding::choose(s, look) {
@@ -147,124 +173,173 @@ pub(super) fn switcher(t: Theme) -> El {
     bar
 }
 
-pub(super) fn welcome(s: &State, t: Theme, compact: bool, connect: El) -> El {
+pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: El) -> El {
     let look = t.look;
-    let (title, intro, detail, try_label) = match look {
+    let (title, intro, detail) = match look {
         Look::Still => (
-            "Room to breathe.",
+            "Room to\nbreathe.",
             "Your day, at a glance.",
-            "See your plans and the people in them. Keep a quiet place for the rest.",
-            "Explore a sample day",
+            if cfg!(any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "linux"
+            )) {
+                "See how a sample day connects your plans, notes and the people you meet."
+            } else {
+                "See how your assistant brings plans and notes together in a sample day."
+            },
         ),
         Look::Pace => (
-            "MAKE A MOVE.",
-            "What’s next?",
-            "Pick a priority, find a gap between calls and put a block on your plan.",
-            "Try a launch day",
+            "MAKE A\nMOVE.",
+            "Ready for launch?",
+            "Try a sample launch day. Find time between calls for your next big task.",
         ),
         Look::Folio => (
             "The week ahead.",
             "Your study planner",
-            "Keep classes, deadlines and study sessions on the same page. You can use it without AI.",
-            "Try a campus week",
+            "Explore a sample week on campus. Fit study time around labs and deadlines.",
         ),
     };
-    let mut panel = col()
-        .gap(if compact { 12. } else { 18. })
-        .w_full()
-        .child(t.small("Choose a look · Change it anytime"))
-        .child(switcher(t));
-    let art = el()
+    let art_h = if compact {
+        // Leave room for the tour above the fold. Opening the name field adds
+        // one 46-point control and its 7-point gap below the preview.
+        let reserve = 365. + if s.onboarding.naming { 53. } else { 0. };
+        (height - reserve).min(height * 0.46).clamp(225., 420.)
+    } else {
+        (height * 0.68).clamp(415., 560.)
+    };
+    let paper = look == Look::Folio;
+    let shade = if paper {
+        Color::srgb(0xfff5dc)
+    } else {
+        Color::srgb(0x0d1320)
+    };
+    let art = col()
+        .key("welcome-art")
         .pixels_fit(look.plate(), SurfaceFit::Fill)
-        .radius(look.rounding());
-    if compact {
-        panel = panel.child(art.clone().w_full().h(145.));
+        .surface_anchor(rune::Align::Center, rune::Align::Start)
+        .radius(look.rounding() * 1.32)
+        .h(art_h)
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .linear_gradient(
+                    std::f32::consts::PI,
+                    [(0., shade.alpha(0.48)), (0.55, shade.alpha(0.))],
+                )
+                .radius(look.rounding() * 1.32)
+                .padding(if compact { 22. } else { 30. })
+                .child(look.display(
+                    title,
+                    if paper {
+                        (art_h * 0.11).clamp(31., 39.)
+                    } else {
+                        (art_h * 0.115).clamp(34., 53.)
+                    },
+                    Color::srgb(if paper { 0x194635 } else { 0xfffcf7 }),
+                )),
+        );
+    let gap = if compact && height < 710. {
+        12.
+    } else if compact {
+        19.
+    } else {
+        24.
+    };
+    let mut panel = col().w_full().gap(gap);
+    let mut copy = col().w_full().gap(10.);
+    if !compact {
+        copy = copy.child(look.display(intro, 33., t.ink).align(rune::Align::Center));
     }
-    let accent = match look {
-        Look::Still => 0xabe9d8,
-        Look::Pace => 0xff7642,
-        Look::Folio => 0x214f40,
-    };
-    let ink = if look == Look::Folio {
-        0xfffcf0
-    } else {
-        0x12151b
-    };
-    let button = connect
-        .fill(Color::srgb(accent))
-        .radius(look.rounding() * 0.74)
-        .min_h(50.)
-        .child(labelled(
-            match look {
-                Look::Still => "Connect a calendar",
-                Look::Pace => "Set up my day",
-                Look::Folio => "Set up my planner",
-            },
-            16.,
-            640.,
-            Color::srgb(ink),
-        ));
-    let example = t
-        .button("welcome-example", try_label, |s| {
-            s.measure(crate::study::Event::SampleOpened);
-            s.example();
-            Ok(())
-        })
-        .w_full()
-        .min_h(46.)
-        .radius(look.rounding() * 0.74);
-    let controls = col().gap(9.).w_full().child(button).child(example);
-    panel = panel
-        .child(
-            col()
-                .w_full()
-                .gap(7.)
-                .child(look.display(intro, if compact { 29. } else { 35. }, t.ink))
-                .child(t.body(detail)),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(7.)
-                .child(t.small("Name your assistant, if you like"))
-                .child(t.input(s, "Name · optional")),
-        )
-        .child(controls)
-        .child(t.small("Samples use fictional data. You decide what to connect."));
-    let mut body = if compact {
-        panel
-    } else {
-        let poster = art
-            .w(0.)
-            .grow(1.12)
-            .h(484.)
-            .padding(30.)
-            .child(look.display(
-                title,
-                if look == Look::Pace { 42. } else { 38. },
-                Color::srgb(if look == Look::Folio {
-                    0x214f40
+    copy = copy.child(
+        text(detail)
+            .font(
+                TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
+                    23.
                 } else {
-                    0xfffcf7
+                    26.
                 }),
-            ));
-        row()
+            )
+            .color(t.quiet)
             .w_full()
-            .gap(36.)
-            .center_y()
-            .child(poster)
-            .child(panel.w(0.).min_w(318.).grow(1.))
-    };
-    if !s.demo && !s.scripted && onboarding::can_join(s) {
-        body = col().w_full().items_center().gap(22.).child(body).child(
-            col()
+            .wrap()
+            .align(rune::Align::Center),
+    );
+    let tour = row()
+        .w_full()
+        .key("welcome-example")
+        .role("button")
+        .label(nav::EXAMPLE)
+        .center()
+        .gap(12.)
+        .focusable(true)
+        .fill(t.accent)
+        .radius(look.rounding())
+        .h(55.)
+        .hover(t.ink.alpha(0.12))
+        .press(t.ink.alpha(0.22))
+        .child(labelled(nav::EXAMPLE, 17., 670., t.bg))
+        .child(labelled("→", 21., 580., t.bg))
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            s.notice.clear();
+            if let Err(error) = onboarding::take_tour(s) {
+                s.notice = error;
+            }
+        });
+    let connect = connect
+        .h(46.)
+        .px(14.)
+        .radius(look.rounding())
+        .hover(t.tint)
+        .child(labelled("Get started", 15., 620., t.ink));
+    let mut controls = col().w_full().gap(7.).child(tour);
+    if s.onboarding.naming {
+        controls = controls
+            .child(t.input(s, "Assistant name · optional"))
+            .child(connect);
+    } else {
+        controls = controls.child(
+            row()
                 .w_full()
-                .max_w(500.)
-                .items_center()
-                .child(pilot::invite(s, t)),
+                .center()
+                .gap(5.)
+                .child(connect.w(0.).grow(1.))
+                .child(el().w(1.).h(18.).fill(t.line))
+                .child(
+                    t.action("welcome-name", "Name your assistant", |s, tx| {
+                        s.onboarding.naming = true;
+                        tx.focus("input", tx.by_keys());
+                        Ok(())
+                    })
+                    .fill(t.bg)
+                    .min_h(46.)
+                    .px(4.)
+                    .w(0.)
+                    .grow(1.3),
+                ),
         );
     }
-    body
+    panel = panel.child(looks(t, true)).child(copy).child(controls);
+    if !s.demo && !s.scripted && onboarding::can_join(s) {
+        panel = panel.child(
+            col()
+                .w_full()
+                .items_center()
+                .child(pilot::invite(s, t).fill(t.bg)),
+        );
+    }
+    if compact {
+        col().w_full().gap(gap).child(art.w_full()).child(panel)
+    } else {
+        row()
+            .w_full()
+            .gap(44.)
+            .center_y()
+            .child(art.w(0.).grow(1.32))
+            .child(panel.w(0.).min_w(318.).grow(1.))
+    }
 }
 
 pub(crate) fn sample(s: &mut State, look: Look) {
