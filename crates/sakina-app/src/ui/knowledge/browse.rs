@@ -234,15 +234,7 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
     if s.graph.current_source(&note.path).is_some() {
         card = card.child(writing::actions(t, note));
     }
-    let body = note.body.trim();
-    let prose = body
-        .split_once('\n')
-        .filter(|(first, _)| {
-            first
-                .strip_prefix("# ")
-                .is_some_and(|h| h.trim() == note.name)
-        })
-        .map_or(body, |(_, text)| text.trim());
+    let prose = prose(note);
     if s.pane != Pane::Note && !prose.starts_with('#') && !prose.is_empty() {
         let excerpt = prose
             .lines()
@@ -281,9 +273,22 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
     }
 }
 
+pub(super) fn prose(note: &Note) -> &str {
+    let body = note.body.trim();
+    body.lines()
+        .next()
+        .and_then(|first| {
+            first
+                .strip_prefix("# ")
+                .filter(|h| h.trim() == note.name)
+                .map(|_| body[first.len()..].trim())
+        })
+        .unwrap_or(body)
+}
+
 // Surface both directions beside the text without labelling mentions as
 // relationships. Prioritize people and dated notes over the owner's page.
-fn linked(s: &Session, t: Theme, note: &Note, card: El) -> El {
+pub(super) fn links<'a>(s: &'a Session, note: &Note) -> Vec<(&'a Note, &'static str)> {
     let mut captions = std::collections::HashMap::new();
     for m in &s.graph.mentions {
         let (id, caption) = if m.from == note.id {
@@ -294,19 +299,34 @@ fn linked(s: &Session, t: Theme, note: &Note, card: El) -> El {
             continue;
         };
         if *id != note.id {
-            captions.entry(id).or_insert(caption);
+            captions.entry(id).or_insert((caption, m.line));
         }
     }
     if captions.is_empty() {
-        return card;
+        return vec![];
     }
     let mut direct: Vec<_> = s
         .graph
         .notes
         .iter()
-        .filter_map(|n| captions.get(&n.id).map(|caption| (n, *caption)))
+        .filter_map(|n| captions.get(&n.id).map(|(caption, _)| (n, *caption)))
         .collect();
-    direct.sort_by_key(|(n, _)| (n.owner, !n.person, std::cmp::Reverse(&n.date)));
+    direct.sort_by_key(|(n, _)| {
+        (
+            n.owner,
+            !n.person,
+            std::cmp::Reverse(&n.date),
+            captions[&n.id].1,
+        )
+    });
+    direct
+}
+
+fn linked(s: &Session, t: Theme, note: &Note, card: El) -> El {
+    let direct = links(s, note);
+    if direct.is_empty() {
+        return card;
+    }
     let mut links = col()
         .w_full()
         .gap(5.)
@@ -330,7 +350,7 @@ fn linked(s: &Session, t: Theme, note: &Note, card: El) -> El {
     card.child(links)
 }
 
-fn connections(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
+pub(super) fn connections(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
     let links = s.graph.related(&note.id);
     if links.is_empty() {
         card = card.child(t.small("No connections in this note yet."));
@@ -356,7 +376,7 @@ fn connections(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
     }))
 }
 
-fn mentions(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
+pub(super) fn mentions(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
     card = card
         .child(t.small("A mention is a link in the text. It doesn’t establish a relationship."));
     let mut any = false;
@@ -391,7 +411,7 @@ fn mentions(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
     }
 }
 
-fn timeline(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
+pub(super) fn timeline(s: &Session, t: Theme, note: &Note, mut card: El) -> El {
     let timeline = s.graph.timeline(&note.id);
     if timeline.is_empty() {
         return card.child(t.small("No dated notes to show."));

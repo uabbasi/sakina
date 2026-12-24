@@ -92,11 +92,16 @@ pub(super) fn actions(t: Theme, note: &Note) -> El {
         ("knowledge-write", "Edit note", false),
     ] {
         let id = note.id.clone();
-        actions = actions.child(t.action(key, label, move |s, tx| {
+        let button = t.action(key, label, move |s, tx| {
             begin(&mut s.knowledge, &id, append)?;
             tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
             Ok(())
-        }));
+        });
+        actions = actions.child(if append {
+            button.min_h(46.).px(20.)
+        } else {
+            button.min_h(46.).fill(t.bg.alpha(0.))
+        });
     }
     actions
 }
