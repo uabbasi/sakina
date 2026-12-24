@@ -5,8 +5,14 @@ final class Upgrade: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "__REHEARSAL_ID__")
         app.launch()
-        XCTAssertTrue(app.buttons["nav-settings"].waitForExistence(timeout: 10))
-        app.buttons["nav-settings"].tap()
+        func visit(_ section: String) {
+            XCTAssertTrue(app.buttons["nav-today"].waitForExistence(timeout: 10))
+            let button = app.buttons["nav-" + section]
+            if !button.exists { app.buttons["nav-more"].tap() }
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+        }
+        visit("settings")
         func reach(_ name: String) {
             let button = app.buttons[name]
             for _ in 0..<14 {
@@ -18,13 +24,12 @@ final class Upgrade: XCTestCase {
         }
         reach("upgrade-apple")
         reach("upgrade-confirm")
-        XCTAssertTrue(app.buttons["nav-tasks"].exists)
+        visit("tasks")
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["nav-tasks"].waitForExistence(timeout: 10))
-        app.buttons["nav-tasks"].tap()
+        visit("tasks")
         XCTAssertTrue(app.buttons["toggle-0"].waitForExistence(timeout: 5))
-        app.buttons["nav-notes"].tap()
+        visit("notes")
         XCTAssertTrue(app.buttons["note-0"].waitForExistence(timeout: 5))
         app.terminate()
     }

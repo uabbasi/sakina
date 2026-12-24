@@ -1,5 +1,7 @@
 # Sakina Rune on iPhone and iPad
 
+[Walk through the phone screens](../../docs/walkthrough.md). In the app, choose **Take a tour** on the welcome screen or in Today. You can also open **More → Settings**.
+
 On an Apple silicon Mac with Xcode and the workspace Rust toolchain, run from the repository root.
 
 ```sh

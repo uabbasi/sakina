@@ -19,15 +19,112 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
+fn the_tour_and_setup_are_visible_before_typing_or_connecting() {
+    for (width, height, top, bottom) in [
+        (360., 640., 24., 24.),
+        (393., 852., 59., 34.),
+        (760., 640., 0., 0.),
+        (1120., 780., 0., 0.),
+    ] {
+        let dir = tempdir().unwrap();
+        let mut state = State::open(dir.path()).unwrap();
+        first_run(&mut state);
+        let mut rt = Runtime::new(
+            state,
+            super::super::view,
+            (width, height),
+            Env::new(false, 1.),
+        );
+        rt.set_safe_area([top, 0., bottom, 0.]);
+        rt.frame(0.);
+        for look in [Look::Still, Look::Pace, Look::Folio] {
+            tap(&mut rt, &format!("look-{}", look.label()));
+            assert_eq!(rt.state.onboarding.look(), look);
+            assert!(rt.find("input").is_none());
+            let elements = rt.elements();
+            let element = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                    .unwrap()
+            };
+            assert!(element("welcome-art").rect[3] >= height * 0.35);
+            let tour = element("welcome-example");
+            assert_eq!(tour.label.as_deref(), Some(nav::EXAMPLE));
+            assert!(tour.rect[1] + tour.rect[3] <= element("welcome-next").rect[1]);
+            for key in [
+                "welcome-example",
+                "welcome-next",
+                "welcome-name",
+                "welcome-skip",
+            ] {
+                let control = element(key);
+                let [x, y, w, h] = control.rect;
+                assert!(control.focusable && !control.disabled);
+                assert!(
+                    x >= 0. && x + w <= width && y >= top && y + h <= height - bottom && h >= 44.,
+                    "{key} at {:?} on {width} by {height}",
+                    control.rect
+                );
+            }
+        }
+        assert!(rt.find("pilot-about").is_some());
+        assert!(!dir.path().join(KEY).exists());
+        tap(&mut rt, "welcome-example");
+        assert!(rt.state.demo);
+        assert!(rt.take_url_requests().is_empty());
+        assert!(!dir.path().join(KEY).exists());
+    }
+}
+
+#[test]
+fn opening_the_tour_cannot_discard_an_unsaved_thought() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 393.);
+    tap(&mut rt, "welcome-skip");
+    tap(&mut rt, "nav-today");
+    assert!(rt.find("example").is_some());
+    tap(&mut rt, "moment-start");
+    tap(&mut rt, "moment-input");
+    rt.key(KeyEvent::from(Key::Text("Keep this line".into())));
+    rt.frame(0.02);
+    assert!(rt.find("example").is_none());
+    assert!(take_tour(&mut rt.state).is_err());
+    assert!(!rt.state.demo && rt.state.moment.has_draft());
+    tap(&mut rt, "moment-cancel");
+    tap(&mut rt, "example");
+    assert!(rt.state.demo);
+}
+
+#[test]
+fn settings_also_opens_the_tour_without_changing_the_profile() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "welcome-skip");
+    let profile = std::fs::read(dir.path().join(KEY)).unwrap();
+    if rt.find("nav-more").is_some() {
+        tap(&mut rt, "nav-more");
+    }
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "example");
+    assert!(rt.state.demo);
+    assert_eq!(std::fs::read(dir.path().join(KEY)).unwrap(), profile);
+    assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
 fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
     for width in [393., 1120.] {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.page, Page::Welcome);
         assert!(!dir.path().join(KEY).exists());
-        tap(&mut rt, "input");
+        tap(&mut rt, "welcome-name");
+        rt.frame(0.02);
+        assert!(rt.state.input.focused);
         rt.key(KeyEvent::from(Key::Text("  Sol ".into())));
         rt.frame(0.02);
+        assert_eq!(rt.state.input.text, "  Sol ");
         tap(&mut rt, "welcome-next");
         assert_eq!(rt.state.onboarding.name(), "Sol");
         assert_eq!(rt.state.onboarding.profile.step, Step::Connect);
@@ -37,6 +134,9 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         assert_eq!(rt.state.page, Page::Ask);
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.page, Page::Today);
+        if rt.find("nav-more").is_some() {
+            tap(&mut rt, "nav-more");
+        }
         tap(&mut rt, "nav-settings");
         tap(&mut rt, "welcome-revisit");
         assert_eq!(rt.state.input.text, "Sol");
@@ -341,6 +441,9 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
         tap(&mut rt, "welcome-skip");
         assert_eq!(rt.state.page, Page::Today);
+        if rt.find("nav-more").is_some() {
+            tap(&mut rt, "nav-more");
+        }
         tap(&mut rt, "nav-settings");
         tap(&mut rt, "looks");
         tap(&mut rt, "look-Still");

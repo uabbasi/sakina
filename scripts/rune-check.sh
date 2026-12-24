@@ -25,5 +25,7 @@ for scene in pace folio launch-day campus people; do
     cargo run --quiet --locked -p sakina-app -- --scene "$scene" --snap "$output/$scene.png"
     test -s "$output/$scene.png"
 done
-cargo run --quiet --locked -p sakina-app -- --scene people --size 393x852 --snap "$output/phone-people.png"
-test -s "$output/phone-people.png"
+for scene in folio campus people tour-day tour-person; do
+    cargo run --quiet --locked -p sakina-app -- --scene "$scene" --size 393x852 --snap "$output/phone-$scene.png"
+    test -s "$output/phone-$scene.png"
+done

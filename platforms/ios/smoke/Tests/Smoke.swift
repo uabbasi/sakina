@@ -10,6 +10,28 @@ final class Smoke: XCTestCase {
         return app
     }
 
+    @MainActor private func visit(_ section: String, in app: XCUIApplication) {
+        let button = app.buttons["nav-" + section]
+        if !button.exists {
+            XCTAssertTrue(app.buttons["nav-more"].waitForExistence(timeout: 3))
+            app.buttons["nav-more"].tap()
+        }
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        if !button.isHittable { app.swipeUp() }
+        button.tap()
+    }
+
+    @MainActor func testTourReachesEditablePerson() {
+        let app = launchExample()
+        for key in ["sample-people", "sample-look", "knowledge-follow-0", "knowledge-jot"] {
+            let action = app.buttons[key]
+            XCTAssertTrue(action.waitForExistence(timeout: 3))
+            if !action.isHittable { app.swipeUp() }
+            action.tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["knowledge-body"].waitForExistence(timeout: 3))
+    }
+
     @MainActor func testPlanAndDismiss() {
         let app = launchExample()
         app.buttons["accept"].tap()
@@ -21,17 +43,17 @@ final class Smoke: XCTestCase {
 
     @MainActor func testTaskAndNote() {
         let app = launchExample()
-        app.buttons["nav-tasks"].tap()
+        visit("tasks", in: app)
         app.buttons["toggle-0"].tap()
         XCTAssertEqual(app.buttons["toggle-0"].label, "Reopen")
-        app.buttons["nav-notes"].tap()
+        visit("notes", in: app)
         app.buttons["note-0"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Harbor'")).firstMatch.waitForExistence(timeout: 3))
     }
 
     @MainActor func testKeyboardCaptureAndResume() {
         let app = launchExample()
-        app.buttons["nav-tasks"].tap()
+        visit("tasks", in: app)
         let field = app.descendants(matching: .any)["input"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         field.tap()
@@ -47,7 +69,7 @@ final class Smoke: XCTestCase {
 
     @MainActor func testDaybookCancelAndUndo() {
         let app = launchExample()
-        app.buttons["nav-daybook"].tap()
+        visit("daybook", in: app)
         if app.buttons["start-fast"].exists { app.buttons["start-fast"].tap() }
         app.buttons["end-fast"].tap()
         app.buttons["keep-fast"].tap()
@@ -59,14 +81,18 @@ final class Smoke: XCTestCase {
 
     @MainActor func testAllSectionsAndRotation() {
         let app = launchExample()
-        for section in ["ask", "daybook", "finance", "sources", "settings", "today"] {
-            app.buttons["nav-" + section].tap()
+        if app.buttons["nav-more"].exists {
+            app.buttons["nav-more"].tap()
+            app.buttons["nav-close"].tap()
+            XCTAssertTrue(app.buttons["accept"].exists)
+        }
+        for section in ["ask", "knowledge", "daybook", "finance", "sources", "settings", "today"] {
+            visit(section, in: app)
             XCTAssertTrue(app.buttons["personal"].exists)
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.buttons["nav-finance"].waitForExistence(timeout: 3))
-        app.buttons["nav-finance"].tap()
+        visit("finance", in: app)
         XCTAssertTrue(app.staticTexts["Example finances"].waitForExistence(timeout: 3))
     }
 }

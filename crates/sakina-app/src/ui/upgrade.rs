@@ -369,9 +369,11 @@ mod tests {
             let mut state = State::open(dir.path()).unwrap();
             state.navigate(Page::Settings);
             preview(&mut state, Source::Android, TRANSFER).unwrap();
-            let mut rt = Runtime::new(state, view, (1024., 1500.), Env::new(false, 1.));
+            let mut rt = Runtime::new(state, view, (393., 852.), Env::new(false, 1.));
+            rt.set_safe_area([59., 0., 34., 0.]);
             rt.frame(0.);
             let (x, y) = rt.find(key).unwrap();
+            assert!((59. ..762.).contains(&y) && x < 393., "{key} at ({x}, {y})");
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             rt.frame(0.02);

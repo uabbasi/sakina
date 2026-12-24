@@ -549,3 +549,64 @@ fn disabling_the_graph_after_preview_blocks_a_save() {
     let day = fs::read_to_string(folder.path().join("Days/2026-12-23.md")).unwrap();
     assert!(!day.contains("This is private"));
 }
+
+#[test]
+fn phone_reader_keeps_the_day_after_a_save_and_can_reopen_the_source() {
+    let (_app, folder, mut s) = setup();
+    first_day(&mut s);
+    let mut rt = Runtime::new(s, view, (375., 812.), Env::new(true, 1.));
+    rt.frame(0.);
+    assert!(rt.find("knowledge-tour").is_none());
+    tap(&mut rt, "knowledge-follow-0");
+    let id = rt.state.knowledge.current().unwrap().id.clone();
+    tap(&mut rt, "knowledge-jot");
+    type_into(&mut rt, "knowledge-body", "Bring seeds for the garden.");
+    tap(&mut rt, "knowledge-preview");
+    tap(&mut rt, "knowledge-save");
+    let graph = Graph::open(folder.path()).unwrap();
+    let note = graph.lookup(&id).unwrap();
+    assert!(note.body.ends_with("Bring seeds for the garden."));
+    assert!(rt.find("knowledge-finish").is_none());
+    tap(&mut rt, "knowledge-previous");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "2026-12-23");
+    assert!(rt.find("knowledge-previous").is_none());
+    tap(&mut rt, "knowledge-browse");
+    tap(&mut rt, "knowledge-people");
+    type_into(&mut rt, "knowledge-search", "Morgan");
+    tap(&mut rt, "knowledge-note-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().id, id);
+    tap(&mut rt, "knowledge-connections");
+    assert!(rt.state.knowledge.pane == Pane::Connections);
+    rt.frame(0.15);
+    tap(&mut rt, "knowledge-note");
+    assert!(rt.state.knowledge.pane == Pane::Markdown);
+    tap(&mut rt, "knowledge-return");
+    assert_eq!(rt.state.knowledge.current().unwrap(), note);
+}
+
+#[test]
+fn scripted_jamie_note_returns_to_the_correct_day_then_back_to_the_tour() {
+    let app = tempdir().unwrap();
+    let mut s = State::open(app.path()).unwrap();
+    s.scripted = true;
+    tour_person(&mut s);
+    assert_eq!(s.knowledge.current().unwrap().name, "Jamie Lee");
+    let mut rt = Runtime::new(s, view, (320., 640.), Env::new(true, 1.));
+    rt.frame(0.);
+    let (x, y) = rt.find("knowledge-jot").unwrap();
+    assert!((0.0..320.).contains(&x) && (0.0..640.).contains(&y));
+    assert!(rt.find("knowledge-finish").is_some());
+    tap(&mut rt, "knowledge-previous");
+    let day = rt.state.knowledge.current().unwrap();
+    assert_eq!(day.name, rt.state.day());
+    tap(&mut rt, "knowledge-tour");
+    assert_eq!(rt.state.page, Page::Today);
+    assert!(rt.state.demo && rt.state.onboarding.preview_people);
+    assert!(rt.find("sample-look").is_some());
+    tap(&mut rt, "nav-knowledge");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, rt.state.day());
+    tap(&mut rt, "personal");
+    assert!(rt.state.demo && rt.state.scripted && rt.state.knowledge.folder.is_none());
+    assert_eq!(rt.state.page, Page::Welcome);
+    assert!(rt.take_url_requests().is_empty());
+}

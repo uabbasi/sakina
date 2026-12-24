@@ -16,6 +16,7 @@ mod contacts;
 pub(super) mod start;
 pub(super) use contacts::contact_entry;
 mod edit;
+mod reader;
 #[cfg(test)]
 mod tests;
 mod writing;
@@ -75,6 +76,9 @@ enum Pane {
     EditReview,
     Write,
     Contacts,
+    Browse,
+    Connections,
+    Markdown,
 }
 
 struct Draft {
@@ -90,6 +94,7 @@ pub(crate) struct Session {
     graph: Graph,
     all_notes: bool,
     selected: Option<String>,
+    trail: Vec<String>,
     question: Option<String>,
     pane: Pane,
     search: TextEdit,
@@ -158,6 +163,9 @@ impl Session {
     }
     fn select(&mut self, id: &str) -> Outcome {
         let note = self.graph.lookup(id)?;
+        if self.selected.as_ref() != Some(&note.id) {
+            self.trail.clear();
+        }
         self.selected = Some(note.id.clone());
         self.all_notes |= !note.person && !note.owner;
         self.search = TextEdit::default();
@@ -175,6 +183,7 @@ impl Session {
     fn replace(&mut self, graph: Graph) {
         self.graph = graph;
         if self.current().is_none() {
+            self.trail.clear();
             self.selected = self
                 .graph
                 .notes
@@ -269,6 +278,31 @@ pub(crate) fn scene(s: &mut State) {
     }
 }
 
+pub(crate) fn tour_day(s: &mut State) {
+    familiar::scene(s);
+    if let Err(err) = start::sample_day(s) {
+        s.notice = err;
+    }
+}
+
+pub(crate) fn tour_person(s: &mut State) {
+    tour_day(s);
+    if s.notice.is_empty()
+        && let Err(err) = s.knowledge.follow("Jamie Lee")
+    {
+        s.notice = err;
+    }
+}
+
+fn return_to_tour(s: &mut State) -> Outcome {
+    if !s.demo || !s.enabled(Page::Today) {
+        return Err("Open the example first.".into());
+    }
+    s.navigate(Page::Today);
+    s.onboarding.preview_people = true;
+    Ok(())
+}
+
 pub(crate) fn refresh(s: &mut State) {
     let Some(folder) = &s.knowledge.folder else {
         return;
@@ -336,11 +370,7 @@ fn title(t: Theme) -> El {
         .w_full()
 }
 
-pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
-    let session = &s.knowledge;
-    let Some(folder) = &session.folder else {
-        return welcome(s, t);
-    };
+fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> El {
     let label = if folder.example.is_some() {
         "Fictional example   ·   Closing discards changes".to_string()
     } else {
@@ -365,7 +395,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             Ok(())
         }));
     }
-    let header = if width >= 940. {
+    if width >= 940. {
         row().center_y()
     } else {
         col()
@@ -373,8 +403,45 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     .gap(10.)
     .w_full()
     .child(header)
-    .child(actions);
-    let mut page = col().w_full().gap(15.).child(header);
+    .child(actions)
+}
+
+pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
+    let session = &s.knowledge;
+    let Some(folder) = &session.folder else {
+        return welcome(s, t);
+    };
+    let compact = width < 760. || reader::on_tour(s);
+    let mut page = col().w_full().gap(15.);
+    if compact {
+        if session.draft.is_none()
+            && !matches!(
+                session.pane,
+                Pane::Write | Pane::Initialize | Pane::Add | Pane::Connect | Pane::EditReview
+            )
+        {
+            return reader::page(s, t, folder);
+        }
+        page = page.max_w(650.).child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .child(labelled(
+                    if folder.example.is_some() {
+                        "Example only"
+                    } else {
+                        "Your notes"
+                    },
+                    14.,
+                    500.,
+                    t.quiet,
+                ))
+                .child(reader::refresh_button(t)),
+        );
+    } else {
+        page = page.child(desktop_header(t, session, folder, width));
+    }
     if let Some(draft) = &session.draft {
         if draft
             .contact

@@ -1,0 +1,377 @@
+//! Compact navigation keeps the current page and draft intact while More is open.
+use super::*;
+use rune::{Icon, icon, rule};
+
+const HAS_GRAPH: bool = cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "linux"
+));
+pub(super) const EXAMPLE: &str = if HAS_GRAPH {
+    "Take a tour"
+} else {
+    "Try sample day"
+};
+pub(super) const EXIT: &str = if HAS_GRAPH {
+    "Exit tour"
+} else {
+    "Exit sample"
+};
+type Item = (Page, &'static str);
+
+macro_rules! symbol {
+    ($name:ident, $body:literal) => {
+        static $name: Icon = Icon {
+            name: concat!("sakina-", stringify!($name)),
+            view: 24.,
+            body: concat!(
+                r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#,
+                $body,
+                "</g>"
+            ),
+        };
+    };
+}
+
+symbol!(
+    TODAY,
+    r#"<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
+);
+symbol!(
+    CHAT,
+    r#"<path d="M5.2 17.1C3.6 15.6 2.5 13.8 2.5 11.5a9.5 8.5 0 1 1 7 8.2L4 21zM8 10h8m-8 4h5"/>"#
+);
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+symbol!(
+    GRAPH,
+    r#"<circle cx="6" cy="6" r="2.5"/><circle cx="19" cy="6" r="2"/><circle cx="13" cy="13" r="3"/><circle cx="5" cy="19" r="2"/><path d="M8 8l3 3m4-0.5 2.5-3m-7 7.5-4 3"/>"#
+);
+symbol!(
+    DAYBOOK,
+    r#"<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 3v18m4-14h4m-4 4h3"/>"#
+);
+symbol!(
+    TASKS,
+    r#"<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>"#
+);
+symbol!(
+    NOTES,
+    r#"<path d="M19 13v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h5m-2 7 9-9a2.1 2.1 0 0 1 3 3l-9 9-4 1z"/>"#
+);
+symbol!(
+    FINANCE,
+    r#"<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>"#
+);
+symbol!(
+    SOURCES,
+    r#"<path d="M10 14l4-4m-6 1-2 2a4.2 4.2 0 1 0 6 6l2-2m2-4 2-2a4.2 4.2 0 1 0-6-6l-2 2"/>"#
+);
+symbol!(
+    SETTINGS,
+    r#"<circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/><path d="M3 7h2.5M11 7h10M3 17h10m5.5 0H21"/>"#
+);
+symbol!(
+    MORE,
+    r#"<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>"#
+);
+symbol!(NEXT, r#"<path d="M9 5l7 7-7 7"/>"#);
+
+fn glyph(page: Page) -> &'static Icon {
+    match page {
+        Page::Today => &TODAY,
+        Page::Ask => &CHAT,
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        Page::Knowledge => &GRAPH,
+        Page::Daybook => &DAYBOOK,
+        Page::Tasks => &TASKS,
+        Page::Notes => &NOTES,
+        Page::Finance => &FINANCE,
+        Page::Sources => &SOURCES,
+        Page::Settings => &SETTINGS,
+        Page::Welcome => unreachable!(),
+    }
+}
+
+fn link(t: Theme, key: &str, name: &'static str, action: fn(&mut State) -> Outcome) -> El {
+    row()
+        .key(key.to_owned())
+        .label(name)
+        .role("button")
+        .focusable(true)
+        .h(44.)
+        .min_w(44.)
+        .center()
+        .press_scale(0.96)
+        .child(labelled(name, 14., 600., t.accent))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            tx.instant();
+            if let Err(error) = action(s) {
+                s.notice = error;
+            }
+        })
+}
+
+pub(super) fn exit_sample(s: &mut State) -> Outcome {
+    if !s.demo {
+        return Ok(());
+    }
+    if s.scripted {
+        // A scripted walkthrough can loop, but can never open personal storage.
+        s.example();
+        s.page = Page::Welcome;
+        return Ok(());
+    }
+    reload(s)
+}
+
+pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
+    let links = pages.iter().map(|&(page, name)| {
+        let selected = page == current(s);
+        let color = if selected { t.accent } else { t.quiet };
+        row()
+            .key(format!("nav-{}", page.key()))
+            .role("button")
+            .label(name)
+            .focusable(true)
+            .w_full()
+            .min_h(44.)
+            .gap(12.)
+            .px(12.)
+            .center_y()
+            .radius(10.)
+            .fill(if selected { t.tint } else { t.bg })
+            .hover(t.tint)
+            .child(icon(glyph(page), 20.).color(color))
+            .child(
+                labelled(name, 15., if selected { 650. } else { 480. }, color)
+                    .w(0.)
+                    .grow(1.)
+                    .wrap(),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
+    });
+    col()
+        .w(216.)
+        .pl(18.)
+        .pt(20.)
+        .gap(4.)
+        .scroll(ScrollSpec::default())
+        .children(links)
+}
+
+pub(super) fn header(s: &State, t: Theme) -> El {
+    let wordmark = t.look.display("Sakina", 24., t.ink).w(112.);
+    let mut header = row().w_full().px(18.).h(48.).center_y().justify_between();
+    if s.demo {
+        header = header.child(col().child(wordmark).child(labelled(
+            "Changes stay in this sample",
+            11.,
+            480.,
+            t.quiet,
+        )));
+        header = header.child(link(t, "personal", EXIT, exit_sample));
+    } else {
+        header = header.child(wordmark);
+        if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
+            header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
+        }
+    }
+    header
+}
+
+pub(super) struct Tabs {
+    primary: Vec<Item>,
+    more: Vec<Item>,
+}
+
+impl Tabs {
+    pub(super) fn new(pages: &[Item]) -> Self {
+        let mut primary = pages.to_vec();
+        primary.sort_by_key(|(page, _)| match page {
+            Page::Today => 0,
+            Page::Ask => 1,
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            Page::Knowledge => 2,
+            Page::Daybook => 3,
+            _ => 4,
+        });
+        let more = if primary.len() > 5 {
+            primary.split_off(4)
+        } else {
+            vec![]
+        };
+        Self { primary, more }
+    }
+
+    pub(super) fn open(&self, s: &State) -> bool {
+        !self.more.is_empty() && s.more_open
+    }
+
+    pub(super) fn bar(&self, s: &State, t: Theme) -> El {
+        let open = self.open(s);
+        let mut bar = row()
+            .key("tabs")
+            .w_full()
+            .h(56.)
+            .px(4.)
+            .border_sides([0.5, 0., 0., 0.], t.line);
+        for &(page, name) in &self.primary {
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            let name = if page == Page::Knowledge {
+                "Graph"
+            } else {
+                name
+            };
+            bar = bar.child(tab(t, Some(page), name, !open && current(s) == page));
+        }
+        if !self.more.is_empty() {
+            bar = bar.child(tab(
+                t,
+                None,
+                "More",
+                open || self.more.iter().any(|(p, _)| *p == s.page),
+            ));
+        }
+        bar
+    }
+
+    pub(super) fn menu(&self, s: &State, t: Theme) -> El {
+        let mut list = col()
+            .key("nav-menu")
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .px(18.)
+            .pt(6.)
+            .pb(18.)
+            .scroll(ScrollSpec::default())
+            .on_escape(|s: &mut State, tx| {
+                tx.instant();
+                s.more_open = false;
+            })
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(labelled("More", 27., 640., t.ink))
+                    .child(link(t, "nav-close", "Close", |s| {
+                        s.more_open = false;
+                        Ok(())
+                    })),
+            );
+        for &(page, name) in &self.more {
+            let active = page == s.page;
+            list = list.child(rule(0.5, t.line).w_full()).child(
+                row()
+                    .key(format!("nav-{}", page.key()))
+                    .role("button")
+                    .label(name)
+                    .focusable(true)
+                    .w_full()
+                    .h(56.)
+                    .center_y()
+                    .gap(14.)
+                    .press(t.tint)
+                    .child(icon(glyph(page), 22.).color(t.accent))
+                    .child(
+                        labelled(
+                            name,
+                            17.,
+                            if active { 650. } else { 480. },
+                            if active { t.accent } else { t.ink },
+                        )
+                        .grow(1.),
+                    )
+                    .child(icon(&NEXT, 16.).color(t.quiet))
+                    .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page)),
+            );
+        }
+        list
+    }
+}
+
+fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
+    let ink = if active { t.accent } else { t.quiet };
+    col()
+        .key(format!("nav-{}", page.map_or("more", Page::key)))
+        .role("button")
+        .label(if active {
+            format!("{name}, selected")
+        } else {
+            name.into()
+        })
+        .focusable(true)
+        .w(0.)
+        .grow(1.)
+        .h_full()
+        .center()
+        .gap(3.)
+        .press_scale(0.94)
+        .child(icon(page.map_or(&MORE, glyph), 23.).color(ink))
+        .child(labelled(name, 11., if active { 720. } else { 500. }, ink))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            if let Some(page) = page {
+                select(s, tx, page);
+            } else {
+                tx.blur();
+                tx.instant();
+                s.more_open = !s.more_open;
+            }
+        })
+}
+
+pub(super) fn current(s: &State) -> Page {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    if s.demo && s.page == Page::Today && s.onboarding.preview_people {
+        return Page::Knowledge;
+    }
+    s.page
+}
+
+fn select(s: &mut State, tx: &mut Tx, page: Page) {
+    tx.blur();
+    tx.instant();
+    s.more_open = false;
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    if page == Page::Today {
+        s.onboarding.preview_people = false;
+    } else if page == Page::Knowledge
+        && s.demo
+        && s.page == Page::Today
+        && s.onboarding.preview_people
+    {
+        // The Graph tab and the guided action should open the same sample.
+        s.notice = knowledge::start::sample_day(s).err().unwrap_or_default();
+        return;
+    }
+    if s.page != page {
+        s.tick();
+        s.navigate(page);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabs_fill_a_missing_graph_slot_and_do_not_hide_a_single_page_behind_more() {
+        let mut pages = PAGES.to_vec();
+        pages.retain(|(page, _)| page.key() != "knowledge");
+        let tabs = Tabs::new(&pages);
+        assert_eq!(
+            tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
+            [Page::Today, Page::Ask, Page::Daybook, Page::Tasks]
+        );
+        assert_eq!(tabs.more.last().unwrap().0, Page::Settings);
+        pages.retain(|(page, _)| !matches!(page, Page::Finance | Page::Notes | Page::Sources));
+        let tabs = Tabs::new(&pages);
+        assert!(tabs.more.is_empty());
+        assert_eq!(tabs.primary.last().unwrap().0, Page::Settings);
+        let only_settings = Tabs::new(&[(Page::Settings, "Settings")]);
+        assert_eq!(only_settings.primary, [(Page::Settings, "Settings")]);
+        assert!(only_settings.more.is_empty());
+    }
+}

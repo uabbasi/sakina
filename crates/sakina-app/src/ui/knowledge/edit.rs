@@ -130,6 +130,13 @@ pub(super) fn save(s: &mut State) -> Outcome {
         Ok(()) => {
             s.notice = if later {
                 "Still in Review."
+            } else if s
+                .knowledge
+                .folder
+                .as_ref()
+                .is_some_and(|f| f.example.is_some())
+            {
+                "Saved in this example."
             } else {
                 "Saved to this folder."
             }

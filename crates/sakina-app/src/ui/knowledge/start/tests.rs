@@ -317,3 +317,41 @@ fn renaming_keeps_the_selection_but_requires_a_new_match() {
     assert_eq!(person_name(&pick.picked[0]), Some("Jamie Lee"));
     assert!(pick.picked[0] == frequent(people[0].clone(), &pick.names));
 }
+
+#[test]
+fn welcome_to_edited_person_and_back_needs_no_account_or_personal_graph() {
+    for (width, height) in [(393., 852.), (1120., 780.)] {
+        let app = tempdir().unwrap();
+        let mut s = State::open(app.path()).unwrap();
+        onboarding::first_run(&mut s);
+        let before = fs::read_dir(app.path()).unwrap().count();
+        let mut rt = Runtime::new(s, crate::ui::view, (width, height), Env::new(true, 2.));
+        if width < 760. {
+            rt.set_safe_area([59., 0., 34., 0.]);
+        }
+        rt.frame(0.);
+        tap(&mut rt, "look-Folio");
+        tap(&mut rt, "welcome-example");
+        assert!(rt.state.demo);
+        assert_eq!(rt.state.plan.next.as_ref().unwrap().title, "Biology lab");
+        tap(&mut rt, "sample-people");
+        tap(&mut rt, "sample-look");
+        tap(&mut rt, "knowledge-follow-0");
+        assert_eq!(rt.state.knowledge.current().unwrap().name, "Jamie Lee");
+        tap(&mut rt, "knowledge-jot");
+        tap(&mut rt, "knowledge-body");
+        let line = "Bring the field guide to lab.";
+        rt.key(KeyEvent::from(Key::Text(line.into())));
+        rt.frame(0.02);
+        tap(&mut rt, "knowledge-preview");
+        assert!(!rt.state.knowledge.current().unwrap().body.contains(line));
+        tap(&mut rt, "knowledge-save");
+        assert!(rt.state.knowledge.current().unwrap().body.contains(line));
+        tap(&mut rt, "knowledge-finish");
+        assert_eq!(rt.state.page, Page::Welcome);
+        assert!(!rt.state.demo);
+        assert!(rt.state.knowledge.folder.is_none());
+        assert_eq!(fs::read_dir(app.path()).unwrap().count(), before);
+        assert!(rt.take_url_requests().is_empty());
+    }
+}

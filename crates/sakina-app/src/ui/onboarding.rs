@@ -46,6 +46,7 @@ pub(crate) struct Session {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) selected_person: usize,
     pub(super) choosing: bool,
+    pub(super) naming: bool,
     original: Option<Vec<u8>>,
     damaged: bool,
     pub(super) selection: Option<uuid::Uuid>,
@@ -101,6 +102,7 @@ impl Session {
     }
     pub(crate) fn leave(&mut self) {
         self.choosing = false;
+        self.naming = false;
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         {
             self.selected_person = 0;
@@ -119,6 +121,9 @@ pub(crate) fn first_run(s: &mut State) {
     {
         s.page = Page::Welcome;
         measure_step(s, s.onboarding.profile.step);
+        if s.onboarding.profile.step == Step::Name {
+            s.onboarding.naming = !s.onboarding.profile.name.is_empty();
+        }
         s.input = TextEdit::new(s.onboarding.profile.name.clone());
     }
 }
@@ -196,6 +201,7 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     }
     s.source_draft = None;
     s.input = if step == Step::Name {
+        s.onboarding.naming = !s.onboarding.profile.name.is_empty();
         TextEdit::new(s.onboarding.profile.name.clone())
     } else {
         TextEdit::default()
@@ -239,18 +245,41 @@ pub(super) fn finish(s: &mut State, page: Page) -> Outcome {
 fn next(t: Theme, key: &str, label: &str, step: Step) -> El {
     t.button(key, label, move |s| go(s, step))
 }
+
+// Only in-memory welcome controls travel across the sample. Keep the profile
+// and its revision from the freshly reopened personal workspace.
+pub(crate) fn resume_name(s: &mut State, look: Look, draft: String) {
+    if s.blocked || s.demo || s.onboarding.damaged || s.features.is_err() {
+        return;
+    }
+    s.navigate(Page::Welcome);
+    s.onboarding.profile.step = Step::Name;
+    s.onboarding.show_look(look);
+    s.onboarding.naming = !draft.is_empty() || !s.onboarding.profile.name.is_empty();
+    s.input = TextEdit::new(draft);
+}
+
+pub(super) fn take_tour(s: &mut State) -> Outcome {
+    if s.moment.has_draft() || s.preview.is_some() || s.upgrade_draft.is_some() {
+        return Err("Finish or discard the current draft before opening the sample.".into());
+    }
+    s.measure(Milestone::SampleOpened);
+    s.example();
+    Ok(())
+}
+
 pub(super) fn revisit(s: &State, t: Theme) -> El {
     let card = t.card().child(t.heading(s.onboarding.name()));
+    let tour = t.button("example", nav::EXAMPLE, take_tour);
     if s.onboarding.damaged {
-        return card.child(t.small("Couldn’t read welcome.json. Check the file before changing setup. Your connections are still available below."));
+        return card.child(tour).child(t.small("Couldn’t read welcome.json. Check the file before changing setup. Your connections are still available below."));
     }
+    let edit = t.button("welcome-revisit", "Revisit welcome", |s| {
+        resume_name(s, s.onboarding.look(), s.onboarding.profile.name.clone());
+        Ok(())
+    });
     card.child(t.small("Rename your assistant or choose what it can see."))
-        .child(t.button("welcome-revisit", "Revisit welcome", |s| {
-            s.navigate(Page::Welcome);
-            s.onboarding.profile.step = Step::Name;
-            s.input = TextEdit::new(s.onboarding.profile.name.clone());
-            Ok(())
-        }))
+        .child(row().w_full().gap(8.).child(tour).child(edit))
         .child(t.button("welcome-manage", "Manage connections", |s| {
             s.navigate(Page::Welcome);
             s.onboarding.profile.step = Step::Connect;
@@ -265,12 +294,12 @@ pub(crate) fn can_join(s: &State) -> bool {
         && s.onboarding.original.is_none()
 }
 
-fn start(s: &State, t: Theme, compact: bool) -> El {
+fn start(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let connect = row()
         .w_full()
         .key("welcome-next")
         .role("button")
-        .label("Continue to connections")
+        .label("Get started")
         .center()
         .focusable(true)
         .press(t.ink.alpha(0.25))
@@ -281,7 +310,7 @@ fn start(s: &State, t: Theme, compact: bool) -> El {
                 s.notice = err
             }
         });
-    look::welcome(s, t, compact, connect)
+    look::welcome(s, t, compact, height, connect)
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -601,7 +630,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         .w_full()
         .center_y()
         .justify_between()
-        .child(labelled("Sakina", 25., 650., t.ink));
+        .child(t.look.display("Sakina", 26., t.ink).w(104.));
     let composing = step == Step::Moment && s.moment.has_draft();
     if step != Step::Name && !composing {
         let prev = match step {
@@ -612,7 +641,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         header = header.child(next(t, "welcome-back", "Back", prev));
     }
     if step != Step::Ready && !composing {
-        header = header.child(t.button(
+        let skip = t.button(
             "welcome-skip",
             if step == Step::Name {
                 "Skip setup"
@@ -638,14 +667,19 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                     finish(s, dest)
                 }
             },
-        ));
+        );
+        header = header.child(if step == Step::Name {
+            skip.fill(t.bg).min_h(44.)
+        } else {
+            skip
+        });
     }
     let mut body = col()
         .w_full()
-        .max_w(if step == Step::Name && !compact {
-            1010.
-        } else {
-            680.
+        .max_w(match (step, compact) {
+            (Step::Name, false) => 1010.,
+            (Step::Name, true) => 490.,
+            _ => 680.,
         })
         .gap(16.);
     if step != Step::Name {
@@ -717,7 +751,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             .card()
             .child(t.body("This step isn’t available here. You can keep going."))
             .child(next(t, "welcome-ready", "Continue", Step::Ready)),
-        Step::Name => start(s, t, compact),
+        Step::Name => start(s, t, compact, height),
         Step::Connect => connect(s, t),
         Step::Notes if s.enabled(Page::Notes) => files::page(s, t),
         Step::Tasks => tasks(s, t),
@@ -754,7 +788,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 .min_h(0.)
                 .items_center()
                 .pt(if step == Step::Name && !compact {
-                    ((height - 620.) * 0.4).max(12.)
+                    ((height - 650.) * 0.36).max(12.)
                 } else {
                     12.
                 })

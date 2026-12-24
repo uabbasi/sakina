@@ -70,6 +70,10 @@ pub fn start() {
             ("knowledge", ui::knowledge::scene),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             ("people", ui::familiar::scene),
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            ("tour-day", ui::knowledge::tour_day),
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            ("tour-person", ui::knowledge::tour_person),
         ],
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })
