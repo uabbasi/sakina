@@ -409,83 +409,172 @@ impl Person {
     }
 }
 
+// The tour uses the very same people and linked notes as the sample workspace.
+// A visible step and a single next action keep the path through them discoverable.
+pub(super) fn progress(t: Theme, step: usize) -> El {
+    let mut marks = row().gap(5.).center_y();
+    for i in 1..=3 {
+        marks = marks.child(el().w(24.).h(4.).radius(2.).fill(if i <= step {
+            t.accent
+        } else {
+            t.line
+        }));
+    }
+    row()
+        .w_full()
+        .gap(14.)
+        .center_y()
+        .child(marks)
+        .child(labelled(format!("Tour   {step} of 3"), 13., 600., t.accent))
+}
+
+fn advance(t: Theme, key: &str, title: &str, action: fn(&mut State) -> Outcome) -> El {
+    row()
+        .w_full()
+        .key(key.to_owned())
+        .label(title.to_owned())
+        .role("button")
+        .focusable(true)
+        .min_h(52.)
+        .px(20.)
+        .gap(12.)
+        .center_y()
+        .radius(t.look.rounding())
+        .fill(t.accent)
+        .hover(t.ink)
+        .press(t.accent.alpha(0.8))
+        .child(labelled(title, 16., 620., t.bg).w(0.).grow(1.).wrap())
+        .child(labelled("→", 22., 500., t.bg))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            s.notice.clear();
+            if let Err(err) = action(s) {
+                s.notice = err;
+            }
+        })
+}
+
+pub(super) fn begin(t: Theme, hero: El, plan: El, compact: bool) -> El {
+    let next = advance(t, "sample-people", "See familiar faces", |s| {
+        if s.demo && s.enabled(Page::Knowledge) {
+            s.onboarding.preview_people = true;
+        }
+        Ok(())
+    });
+    let caption =
+        t.body("Jamie appears in your calendar, mail and messages. How often do you cross paths?");
+    let guide = col().w_full().gap(12.).child(caption).child(next);
+    let detail = if compact {
+        col().w_full().gap(18.).child(plan).child(guide)
+    } else {
+        row()
+            .w_full()
+            .gap(32.)
+            .center_y()
+            .child(plan.w(0.).grow(1.))
+            .child(guide.w(0.).grow(0.8))
+    };
+    col()
+        .w_full()
+        .gap(18.)
+        .child(progress(t, 1))
+        .child(hero)
+        .child(detail)
+}
+
 fn timeline(bits: u32, label: &str, t: Theme, accent: Color) -> El {
     let mut track = row()
         .w_full()
         .center_y()
-        .h(19.)
-        .gap(3.)
-        .child(labelled(label, 12., 540., t.quiet).w(67.));
+        .h(18.)
+        .gap(2.)
+        .child(labelled(label, 12., 530., t.quiet).w(85.));
     for i in (0..30).rev() {
-        let color = if bits & (1 << i) != 0 { accent } else { t.line };
-        track = track.child(el().w(0.).grow(1.).h(18.).radius(2.).fill(color));
+        let hit = bits & (1 << i) != 0;
+        track = track.child(
+            el().w(0.)
+                .grow(1.)
+                .h(if hit { 16. } else { 5. })
+                .radius(3.)
+                .fill(if hit { accent } else { t.line }),
+        );
     }
-    track
+    track.child(
+        labelled(bits.count_ones().to_string(), 13., 620., t.ink)
+            .w(23.)
+            .pl(4.)
+            .center(),
+    )
+}
+
+pub(super) fn avatar(t: Theme, name: &str, i: usize, size: f32) -> El {
+    let initials = if name.is_empty() {
+        "?".into()
+    } else {
+        name.split_whitespace()
+            .take(2)
+            .filter_map(|n| n.chars().next())
+            .collect::<String>()
+            .to_uppercase()
+    };
+    let (bg, ink) = match i {
+        0 => (t.accent, t.bg),
+        1 => (Color::srgb(0xf3d8bd), Color::srgb(0x754426)),
+        _ => (Color::srgb(0xdddff5), Color::srgb(0x434974)),
+    };
+    row()
+        .w(size)
+        .h(size)
+        .center()
+        .radius(size / 2.)
+        .fill(bg)
+        .child(labelled(initials, size * 0.36, 620., ink))
 }
 
 pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
-    let people = people.iter().take(3).collect::<Vec<_>>();
-    let mut card = t
-        .card()
-        .key("recent-people")
-        .child(t.heading("Who keeps coming up?"));
+    let people = &people[..people.len().min(3)];
+    let mut panel = col().key("recent-people").w_full().gap(14.).child(
+        col()
+            .w_full()
+            .gap(5.)
+            .child(t.look.display("Familiar faces", 32., t.ink))
+            .child(t.small("Pick a name to explore the last 30 days.")),
+    );
     let Some(top) = people
         .get(s.onboarding.selected_person)
         .or_else(|| people.first())
     else {
-        return card.child(t.body("Some addresses appear on several days. Give them a name before adding them to your graph."));
+        return t.body("Some addresses appear on several days. Give them a name before adding them to your graph.");
     };
-    let mut list = col().gap(4.).w_full();
+    let mut list = col().gap(3.).w_full();
     for (i, person) in people.iter().enumerate() {
         let active = person.address == top.address;
-        let initials = if person.name.is_empty() {
-            "?".into()
-        } else {
-            person
-                .name
-                .split_whitespace()
-                .take(2)
-                .filter_map(|n| n.chars().next())
-                .collect::<String>()
-                .to_uppercase()
-        };
-        let badge = row()
-            .w(30.)
-            .h(30.)
-            .center()
-            .radius(15.)
-            .fill(if active { t.accent } else { t.line })
-            .child(labelled(
-                initials,
-                12.,
-                640.,
-                if active { t.bg } else { t.ink },
-            ));
         list = list.child(
             row()
                 .key(format!("recent-{i}"))
                 .role("button")
                 .focusable(true)
                 .label(format!(
-                    "See activity for {}, {} distinct days",
+                    "See activity for {}, {} distinct days{}",
                     person.display(),
-                    person.days()
+                    person.days(),
+                    if active { ", selected" } else { "" }
                 ))
                 .w_full()
-                .min_h(46.)
+                .min_h(56.)
                 .center_y()
-                .px(9.)
-                .gap(10.)
-                .radius(t.look.rounding() * 0.66)
-                .fill(if active { t.tint } else { t.card })
+                .px(10.)
+                .gap(12.)
+                .radius(t.look.rounding())
+                .fill(if active { t.tint } else { t.bg })
                 .hover(t.line)
                 .press(t.accent.alpha(0.16))
-                .child(badge)
+                .child(avatar(t, &person.name, i, 40.))
                 .child(
                     labelled(
                         person.display(),
-                        15.,
-                        if active { 650. } else { 490. },
+                        16.,
+                        if active { 640. } else { 480. },
                         t.ink,
                     )
                     .w(0.)
@@ -495,8 +584,8 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
                 .child(labelled(
                     format!("{} days", person.days()),
                     14.,
-                    600.,
-                    t.accent,
+                    570.,
+                    if active { t.accent } else { t.quiet },
                 ))
                 .on_press(move |s: &mut State, _: &mut Tx| s.onboarding.selected_person = i),
         );
@@ -506,63 +595,51 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
     let overlap = (top.invites() & sent).count_ones();
     let who = top.display();
     let mutual = (top.seen[5] & top.seen[6]).count_ones();
+    let days = |n| format!("{n} {}", if n == 1 { "day" } else { "days" });
     let insight = if mutual > 0 {
-        format!("You and {who} both sent messages on {mutual} of the last 30 days.")
+        format!("You and {who} exchanged messages on {}.", days(mutual))
     } else if overlap > 0 {
         format!(
-            "{who} appears in both your sent mail and calendar on {overlap} of the last 30 days."
+            "Sent mail and invitations for {who} overlap on {}.",
+            days(overlap)
         )
     } else if top.messages() != 0 || top.seen[4] != 0 {
-        format!(
-            "{who} appears on {} distinct days. {}",
-            top.days(),
-            if top.name.is_empty() {
-                "Choose a name before saving."
-            } else {
-                "Review the activity below."
-            }
-        )
+        format!("{who} appears on {}.", days(top.days()))
     } else if top.both() {
-        format!(
-            "{who} appears on invitations and in sent mail on {} separate days, with no overlap.",
-            top.days()
-        )
+        format!("Invitations and emails to {who} fell on different days.")
     } else if invites > 0 {
-        format!("You and {who} were invited to events on {invites} of the last 30 days.")
+        format!("You and {who} shared invitations on {}.", days(invites))
     } else {
-        format!(
-            "You emailed {who} on {} of the last 30 days.",
-            sent.count_ones()
-        )
+        format!("You emailed {who} on {}.", days(sent.count_ones()))
     };
-    card = card.child(list).child(t.body(insight).wrap_anywhere());
-    let mut chart = col().w_full().gap(5.);
-    if invites > 0 {
-        chart = chart.child(timeline(top.invites(), "Invites", t, t.accent));
-    }
-    if sent > 0 {
-        chart = chart.child(timeline(sent, "Sent mail", t, t.quiet));
-    }
-    for (label, bits) in [
-        ("Mail in", top.seen[4]),
-        ("Msgs out", top.seen[5]),
-        ("Msgs in", top.seen[6]),
+    let mut chart = col().w_full().gap(6.);
+    for (label, bits, color) in [
+        ("Invitations", top.invites(), t.accent),
+        ("Sent mail", sent, t.quiet),
+        ("Mail received", top.seen[4], t.quiet),
+        ("Texts sent", top.seen[5], t.accent),
+        ("Texts received", top.seen[6], t.accent),
     ] {
         if bits != 0 {
-            chart = chart.child(timeline(bits, label, t, t.accent));
+            chart = chart.child(timeline(bits, label, t, color));
         }
     }
-    card.child(
+    let detail = t.card().child(t.body(insight).wrap_anywhere()).child(
         chart.child(
             row()
                 .w_full()
-                .pl(70.)
+                .pl(87.)
+                .pr(25.)
                 .justify_between()
-                .child(labelled("29 days ago", 12., 500., t.quiet))
-                .child(labelled("Today", 12., 500., t.quiet)),
+                .child(labelled("29 days ago", 12., 470., t.quiet))
+                .child(labelled("Today", 12., 470., t.quiet)),
         ),
-    )
-    .child(t.small("Each date counts once. Invitations don’t confirm attendance."))
+    );
+    panel = panel.child(list).child(detail);
+    if invites > 0 {
+        panel = panel.child(t.small("An invitation doesn’t mean you attended."));
+    }
+    panel
 }
 
 // The isolated example uses the same day counting and graph writer as a
@@ -636,22 +713,35 @@ pub(super) fn example_people(s: &State) -> Vec<Person> {
 }
 
 pub(super) fn example(s: &State, t: Theme) -> El {
-    col()
-        .w_full()
-        .max_w(740.)
-        .gap(14.)
-        .child(t.heading("Your Personal Knowledge Graph"))
-        .child(highlights(s, &example_people(s), t))
-        .child(t.button(
-            "sample-look",
-            "Explore the linked notes",
-            knowledge::start::sample_day,
-        ))
-        .child(t.small("Try opening a name and adding a line. Changes stay in this example."))
-        .child(t.button("sample-back", "Back to the day", |s| {
+    let back = t
+        .button("sample-back", "Back to Today", |s| {
             s.onboarding.preview_people = false;
             Ok(())
-        }))
+        })
+        .fill(t.bg)
+        .min_h(44.);
+    let next = advance(
+        t,
+        "sample-look",
+        "Open the linked notes",
+        knowledge::start::sample_day,
+    );
+    col().w_full().items_center().child(
+        col()
+            .w_full()
+            .max_w(560.)
+            .gap(16.)
+            .child(progress(t, 2))
+            .child(highlights(s, &example_people(s), t))
+            .child(
+                col()
+                    .w_full()
+                    .items_center()
+                    .gap(4.)
+                    .child(next)
+                    .child(back),
+            ),
+    )
 }
 pub(crate) fn scene(s: &mut State) {
     s.onboarding.show_look(Look::Folio);

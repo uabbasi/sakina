@@ -64,7 +64,7 @@ impl Look {
         }
     }
 
-    fn display(self, words: impl Into<String>, size: f32, ink: Color) -> El {
+    pub(super) fn display(self, words: impl Into<String>, size: f32, ink: Color) -> El {
         let style = match self {
             Self::Still => TextStyle::new(size, 520.).tracking(-size * 0.035),
             Self::Pace => TextStyle::new(size, 850.)
@@ -379,10 +379,43 @@ fn week(s: &State, t: Theme) -> El {
     panel
 }
 
-pub(super) fn today(s: &State, t: Theme, compact: bool, still: El, open: usize) -> El {
+pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
     let date = s.display(s.now, "%A, %B %-d");
     match t.look {
-        Look::Still => still,
+        Look::Still => {
+            let rhythm = &s.data.rhythm;
+            let detail = if !s.brief_ready() {
+                format!(
+                    "Morning brief at {:02}:{:02}",
+                    rhythm.brief_minute / 60,
+                    rhythm.brief_minute % 60
+                )
+            } else if !rhythm.tasks {
+                "Tasks hidden".into()
+            } else {
+                format!(
+                    "{open} open {}   ·   {} due today",
+                    if open == 1 { "task" } else { "tasks" },
+                    s.plan.due.len()
+                )
+            };
+            col()
+                .w_full()
+                .gap(14.)
+                .child(
+                    el().w_full()
+                        .h(if compact { 162. } else { 182. })
+                        .radius(t.look.rounding())
+                        .pixels_fit(if s.data.light { &LIGHT } else { &DARK }, SurfaceFit::Fill),
+                )
+                .child(
+                    col()
+                        .w_full()
+                        .gap(6.)
+                        .child(t.look.display(date, if compact { 28. } else { 36. }, t.ink))
+                        .child(t.small(detail)),
+                )
+        }
         Look::Pace => {
             let mut panel = col()
                 .w_full()
@@ -404,14 +437,19 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, still: El, open: usize) 
                     t.accent,
                 ));
             }
-            if let Some(next) = s.plan.next.as_ref().filter(|_| s.data.rhythm.calendar) {
+            if let Some(next) = s
+                .plan
+                .next
+                .as_ref()
+                .filter(|_| s.data.rhythm.calendar && !s.demo)
+            {
                 panel = panel.child(
                     t.body(format!("{}   {}", s.time(next.start), next.title))
                         .wrap_anywhere(),
                 );
             }
             let art = el()
-                .h(if compact { 96. } else { 186. })
+                .h(if compact { 138. } else { 186. })
                 .radius(6.)
                 .pixels_fit(&PACE, SurfaceFit::Fill);
             if compact {
@@ -439,8 +477,8 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, still: El, open: usize) 
                             ),
                         )
                         .child(
-                            el().w(if compact { 112. } else { 246. })
-                                .h(if compact { 83. } else { 117. })
+                            el().w(if compact { 132. } else { 246. })
+                                .h(if compact { 108. } else { 117. })
                                 .radius(10.)
                                 .pixels_fit(&FOLIO, SurfaceFit::Fill),
                         ),

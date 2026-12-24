@@ -404,44 +404,27 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     let open_tasks = open_tasks.chain(s.apple.selected_reminders().map(|r| &r.title));
     let open_tasks: Vec<_> = open_tasks.filter(|_| rhythm.tasks).collect();
     let open = open_tasks.len();
-    let hero = col()
-        .w_full()
-        .gap(8.)
-        .child(t.small(s.display(s.now, "%A, %B %-d")))
-        .child(labelled(
-            "Your day",
-            if compact { 31. } else { 38. },
-            600.,
-            t.ink,
-        ))
-        .child(t.small(if s.brief_ready() {
-            if rhythm.tasks {
-                format!(
-                    "Morning brief   ·   {open} open tasks   /   {} due today",
-                    s.plan.due.len()
-                )
-            } else {
-                "Morning brief   ·   Tasks hidden".into()
-            }
-        } else {
-            format!(
-                "Morning brief at {:02}:{:02}",
-                rhythm.brief_minute / 60,
-                rhythm.brief_minute % 60
-            )
-        }))
-        .child(
-            el().w_full()
-                .h(if compact { 100. } else { 156. })
-                .radius(16.)
-                .pixels_fit(if s.data.light { &LIGHT } else { &DARK }, SurfaceFit::Fill),
-        );
-    let hero = look::today(s, t, compact, hero, open);
-    let mut plan = t.card().child(t.heading(match t.look {
+    let hero = look::today(s, t, compact, open);
+    let plan_title = match t.look {
         Look::Still => "Day plan",
         Look::Pace => "Next move",
         Look::Folio => "Study plan",
-    }));
+    };
+    let mut plan = if s.demo
+        && let Some(next) = s
+            .plan
+            .next
+            .as_ref()
+            .filter(|_| rhythm.calendar && s.plan.step.is_some())
+    {
+        let minutes = (next.start - s.now) / 60_000;
+        t.card().child(
+            t.look
+                .display(format!("{minutes} min until {}", next.title), 23., t.ink),
+        )
+    } else {
+        t.card().child(t.heading(plan_title))
+    };
     for (i, step) in s.plan.accepted.iter().enumerate() {
         let task = step.task.clone();
         plan = plan
@@ -457,38 +440,41 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             );
     }
     if let Some(step) = &s.plan.step {
-        plan = plan
-            .child(t.body(&step.task.title))
-            .child(labelled(
-                format!("{} – {}", s.time(step.start), s.time(step.end)),
-                16.,
-                600.,
-                t.accent,
-            ))
-            .child(t.small(&step.reason))
-            .child(
-                row()
-                    .gap(8.)
-                    .child(t.button("accept", "Add to plan", |s| {
-                        let step = s.plan.step.clone().ok_or("Suggestion expired")?;
-                        s.update(|d, now| {
-                            if step.start >= now && d.choices.add(&step) {
-                                Ok(())
-                            } else {
-                                Err("Refresh to check availability.".into())
-                            }
-                        })?;
-                        s.measure(crate::study::Event::FirstUse);
-                        Ok(())
-                    }))
-                    .child(t.button("dismiss", "Dismiss", |s| {
+        plan = plan.child(t.body(&step.task.title)).child(labelled(
+            format!("{} – {}", s.time(step.start), s.time(step.end)),
+            16.,
+            600.,
+            t.accent,
+        ));
+        if !s.demo {
+            plan = plan.child(t.small(&step.reason));
+        }
+        plan = plan.child(
+            row()
+                .gap(8.)
+                .child(t.button("accept", "Add to plan", |s| {
+                    let step = s.plan.step.clone().ok_or("Suggestion expired")?;
+                    s.update(|d, now| {
+                        if step.start >= now && d.choices.add(&step) {
+                            Ok(())
+                        } else {
+                            Err("Refresh to check availability.".into())
+                        }
+                    })?;
+                    s.measure(crate::study::Event::FirstUse);
+                    Ok(())
+                }))
+                .child(
+                    t.button("dismiss", "Dismiss", |s| {
                         let task = s.plan.step.clone().ok_or("Suggestion expired")?.task;
                         s.update(|d, _| {
                             d.choices.dismiss(&task);
                             Ok(())
                         })
-                    })),
-            );
+                    })
+                    .fill(t.card),
+                ),
+        );
     } else if s.plan.accepted.is_empty() {
         plan = plan.child(
             t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
@@ -548,12 +534,19 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             })
         }));
     }
-    let mut agenda = t.card().child(t.heading("Next on your calendar"));
+    let mut agenda = t.card().child(t.heading("Up next"));
     if let Some(event) = &s.plan.next {
-        agenda = agenda
-            .child(labelled(s.time(event.start), 18., 600., t.accent))
-            .child(t.body(&event.title))
-            .child(t.small(&event.source));
+        agenda = agenda.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(12.)
+                .child(labelled(s.time(event.start), 16., 600., t.accent))
+                .child(t.body(&event.title).w(0.).grow(1.).wrap_anywhere()),
+        );
+        if !s.demo {
+            agenda = agenda.child(t.small(&event.source).wrap_anywhere());
+        }
         let id = event.id.clone();
         let show = plugins::prep_enabled(s)
             && !s.data.hidden_prep.contains(&id)
@@ -565,9 +558,13 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 .into_iter()
                 .take(2)
             {
-                agenda = agenda
-                    .child(t.small(format!("{}  ·  Line {}", p.path, p.line)))
-                    .child(t.body(p.text));
+                if !s.demo {
+                    agenda = agenda.child(
+                        t.small(format!("{}  ·  Line {}", p.path, p.line))
+                            .wrap_anywhere(),
+                    );
+                }
+                agenda = agenda.child(t.body(p.text).wrap_anywhere());
             }
             agenda = agenda.child(t.button("hide-prep", "Dismiss prep", move |s| {
                 s.update(|d, _| {
@@ -612,39 +609,40 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             })
         }));
     }
-    let (first, second) = if t.look == Look::Folio {
-        (agenda, plan)
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    let (hero, plan) = if s.demo && s.enabled(Page::Knowledge) {
+        (familiar::begin(t, hero, plan, compact), None)
     } else {
-        (plan, agenda)
+        (hero, Some(plan))
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    let plan = Some(plan);
+    let (first, second) = match plan {
+        None => (agenda, None),
+        Some(plan) if t.look == Look::Folio => (agenda, Some(plan)),
+        Some(plan) => (plan, Some(agenda)),
     };
     let layout = if compact {
-        col().gap(14.).child(first).child(second).child(list)
+        col().gap(14.).child(first).children(second).child(list)
     } else {
+        let (left, right) = if let Some(second) = second {
+            (col().w_full().gap(16.).child(first).child(list), second)
+        } else {
+            (first, list)
+        };
         row()
             .gap(16.)
-            .child(col().grow(1.).w(0.).gap(16.).child(first).child(list))
-            .child(col().grow(1.).w(0.).child(second))
+            .child(left.w(0.).grow(1.))
+            .child(right.w(0.).grow(1.))
     };
-    let day = col()
-        .w_full()
-        .gap(18.)
-        .child(hero)
-        .child(moment::today(s, t));
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    let day = if s.demo && s.enabled(Page::Knowledge) {
-        day.child(
-            t.button("sample-people", "Explore the people in this sample", |s| {
-                if s.demo {
-                    s.onboarding.preview_people = true;
-                }
-                Ok(())
-            }),
-        )
-    } else if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged() {
-        day.child(t.button("today-graph", "Review today in my graph", onboarding::build))
-    } else {
-        day
-    };
+    let mut day = col().w_full().gap(22.).child(hero);
+    if !s.demo {
+        day = day.child(moment::today(s, t));
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged() {
+            day = day.child(t.button("today-graph", "Review today in my graph", onboarding::build));
+        }
+    }
     day.child(layout.w_full())
         .child(modules::today(s, t))
         .child(sources::today(s, t))
