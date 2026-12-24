@@ -19,6 +19,7 @@ pub enum Read {
     Lists,
     Reminders(String),
     Contacts(String),
+    Match(Vec<String>),
     Contact { id: String, revision: u64 },
     Phone { id: String, revision: u64 },
 }
@@ -41,6 +42,38 @@ pub struct ContactName {
 pub struct Matches {
     pub revision: u64,
     pub names: Vec<ContactName>,
+}
+
+pub const MAX_HANDLES: usize = 30;
+
+/// One group per requested handle. Two distinct names flag a conflict for
+/// review. No address, number, card identifier or unrelated field comes back.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Matched {
+    pub revision: u64,
+    pub names: Vec<Vec<String>>,
+}
+
+fn valid_handles(handles: &[String]) -> bool {
+    (1..=MAX_HANDLES).contains(&handles.len())
+        && handles.iter().enumerate().all(|(index, handle)| {
+            if handle.len() > 254 || handles[..index].contains(handle) {
+                return false;
+            }
+            if let Some((local, domain)) = handle.split_once('@') {
+                !local.is_empty()
+                    && !domain.is_empty()
+                    && !domain.contains('@')
+                    && handle
+                        .bytes()
+                        .all(|b| b.is_ascii_graphic() && !b.is_ascii_uppercase())
+                    && !handle.contains(['<', '>', ',', ';', '[', ']'])
+            } else {
+                let digits = handle.strip_prefix('+').unwrap_or(handle);
+                (7..=15).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+            }
+        })
 }
 
 #[derive(Deserialize)]
@@ -112,6 +145,7 @@ pub enum Records {
     Calendar(Day),
     Calendars(Vec<ReminderList>),
     Matches(Matches),
+    Matched(Matched),
     Contact(Contact),
     Phone(SelectedPhone),
     Lists(Vec<ReminderList>),
@@ -132,7 +166,9 @@ impl Read {
         match self {
             Self::Calendar | Self::Calendars | Self::CalendarOnly(_) => Service::Calendar,
             Self::Lists | Self::Reminders(_) => Service::Reminders,
-            Self::Contacts(_) | Self::Contact { .. } | Self::Phone { .. } => Service::Contacts,
+            Self::Contacts(_) | Self::Match(_) | Self::Contact { .. } | Self::Phone { .. } => {
+                Service::Contacts
+            }
         }
     }
     pub fn decode(&self, bytes: &[u8]) -> Result<Records> {
@@ -155,6 +191,21 @@ impl Read {
                         .names
                         .iter()
                         .all(|n| !n.id.is_empty() && !n.name.trim().is_empty())
+            }
+            (Self::Match(handles), Records::Matched(result)) => {
+                valid_handles(handles)
+                    && result.revision != 0
+                    && result.names.len() == handles.len()
+                    && result.names.iter().all(|group| {
+                        group.len() <= 2
+                            && group.iter().all(|name| {
+                                name.len() <= 160
+                                    && name.chars().any(char::is_alphabetic)
+                                    && name.chars().filter(|c| c.is_numeric()).count() < 7
+                                    && !name.chars().any(char::is_control)
+                                    && !name.contains('@')
+                            })
+                    })
             }
             (Self::Contact { id, revision }, Records::Contact(card)) => {
                 !id.is_empty()
@@ -192,6 +243,9 @@ impl Read {
                     return Err("Enter a contact name of up to 120 characters.");
                 }
                 json!({"kind":"contacts","name":name,"promptAllowed":prompt})
+            }
+            Self::Match(handles) if valid_handles(handles) => {
+                json!({"kind":"match","handles":handles,"promptAllowed":prompt})
             }
             Self::Contact { id, revision } if !id.is_empty() && *revision > 0 => {
                 json!({"kind":"contact","list":id,"revision":revision})
@@ -240,6 +294,7 @@ fn only_an_explicit_first_read_can_prompt() {
         Read::Calendars,
         Read::Lists,
         Read::Contacts("A".into()),
+        Read::Match(vec!["a@example.org".into(), "+12025550123".into()]),
     ] {
         assert_eq!(request.input(true).unwrap()["promptAllowed"], true);
         assert_eq!(request.input(false).unwrap()["promptAllowed"], false);
@@ -350,4 +405,23 @@ fn a_worker_cannot_approve_access_to_protected_data() {
     })
     .join()
     .unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn noncanonical_or_excessive_match_requests_fail_before_prompt() {
+    for handles in [
+        vec![],
+        vec!["".into()],
+        vec!["202-555-0199".into()],
+        vec!["+123".into()],
+        vec!["+1234567890123456".into()],
+        vec!["a@b@example.org".into()],
+        vec!["other name@example.org".into()],
+        vec!["*".into()],
+        vec!["a@example.org".into(), "a@example.org".into()],
+        (0..31).map(|i| format!("a{i}@example.org")).collect(),
+    ] {
+        assert!(Read::Match(handles).input(true).is_err());
+    }
 }

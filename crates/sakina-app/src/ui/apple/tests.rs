@@ -163,6 +163,8 @@ fn sample_and_blocked_workspaces_cannot_start_connections() {
     let _ = connections(&s, t);
     let _ = settings(&s, t);
     let _ = people(&s, t);
+    let _ = match_names(&s, t, vec!["sample@example.org".into()]);
+    assert_eq!(s.apple.matched_names().count(), 0);
 }
 
 #[test]

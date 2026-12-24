@@ -100,7 +100,7 @@ fn contact_match_results_are_bounded_and_cannot_include_emails() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn calendar_attendee_filters_with_synthetic_swift_values_only() {
+fn calendar_and_contact_filters_with_synthetic_swift_values_only() {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -124,7 +124,11 @@ fn calendar_attendee_filters_with_synthetic_swift_values_only() {
     let source = concat!(
         include_str!("../src/People.swift"),
         "\n",
-        include_str!("people.swift")
+        include_str!("../src/Contacts.swift"),
+        "\n",
+        include_str!("people.swift"),
+        "\n",
+        include_str!("contacts.swift")
     );
     swift
         .stdin
@@ -178,5 +182,38 @@ fn phone_is_an_explicit_read_of_one_current_card() {
     for malformed in ["no digits", "123\n456", &"1".repeat(97)] {
         let record = serde_json::json!({"phone":{"id":"robin","revision":7,"number":malformed}});
         assert!(read.decode(&serde_json::to_vec(&record).unwrap()).is_err());
+    }
+}
+
+#[test]
+fn handle_queries_accept_only_name_groups_in_exact_request_order() {
+    let request = Read::Match(vec![
+        "ada@example.org".into(),
+        "+12025550123".into(),
+        "2025550199".into(),
+    ]);
+    assert!(request.service() == Service::Contacts);
+    let payload = br#"{"matched":{"revision":7,"names":[["Ada"],["Jo","Lee"],[]]}}"#;
+    let Records::Matched(result) = request.decode(payload).unwrap() else {
+        panic!()
+    };
+    assert_eq!(result.revision, 7);
+    assert_eq!(result.names[0], ["Ada"]);
+    assert_eq!(result.names[1], ["Jo", "Lee"]);
+    assert!(result.names[2].is_empty());
+    assert!(Read::Contacts("Ada".into()).decode(payload).is_err());
+    for malformed in [
+        r#"{"revision":0,"names":[[],[],[]]}"#,
+        r#"{"revision":1,"names":[[],[]]}"#,
+        r#"{"revision":1,"names":[[],[],[],[]]}"#,
+        r#"{"revision":1,"names":[[],[],[]],"email":"a@example.org"}"#,
+        r#"{"revision":1,"names":[["Ada","Jo","Lee"],[],[]]}"#,
+        r#"{"revision":1,"names":[["a@example.org"],[],[]]}"#,
+        r#"{"revision":1,"names":[["\n"],[],[]]}"#,
+        r#"{"revision":1,"names":[["2025550100"],[],[]]}"#,
+        r#"{"revision":1,"names":[["Ada (202) 555 0100"],[],[]]}"#,
+    ] {
+        let bad = format!(r#"{{"matched":{malformed}}}"#);
+        assert!(request.decode(bad.as_bytes()).is_err());
     }
 }

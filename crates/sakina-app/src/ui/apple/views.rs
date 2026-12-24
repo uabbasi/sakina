@@ -16,6 +16,8 @@ pub(in crate::ui) fn connections(s: &State, t: Theme) -> El {
             .child(t.button("apple-cancel", "Cancel", move |s| {
                 if s.apple.reading_phone() {
                     s.apple.forget_phone();
+                } else if s.apple.matching() {
+                    s.apple.forget_names();
                 } else {
                     s.apple.clear(service);
                 }
@@ -217,7 +219,7 @@ fn contacts(s: &State, t: Theme) -> El {
                 );
         }
     }
-    if s.apple.matches.is_some() || s.apple.contact.is_some() {
+    if s.apple.matches.is_some() || s.apple.contact.is_some() || s.apple.labels.is_some() {
         section = section.child(t.button("apple-contacts-off", "Disconnect Contacts", |s| {
             disconnect(s, Service::Contacts)
         }));

@@ -5,6 +5,7 @@
     allow(dead_code)
 )]
 
+mod matching;
 mod people;
 mod views;
 use super::*;
@@ -14,6 +15,7 @@ use sakina_apple::{
 use sakina_planner::{Event, Task};
 use std::time::Duration;
 
+pub(super) use matching::match_names;
 pub(super) use people::people;
 pub(super) use views::{connections, settings};
 
@@ -29,6 +31,7 @@ pub(crate) struct Session {
     reminders: Vec<Reminder>,
     search: TextEdit,
     matches: Option<Matches>,
+    labels: Option<matching::Labels>,
     contact: Option<Contact>,
     job: Option<Job>,
 }
@@ -142,6 +145,7 @@ impl Session {
             }
             Service::Contacts => {
                 self.matches = None;
+                self.labels = None;
                 self.contact = None;
                 self.search = Default::default();
             }
@@ -158,6 +162,11 @@ impl Session {
             Records::Lists(lists) => self.lists = Some(lists),
             Records::Reminders(rows) => self.reminders = rows,
             Records::Matches(rows) => self.matches = Some(rows),
+            Records::Matched(result) => {
+                if let Some(labels) = self.labels.as_mut() {
+                    labels.result = Some(result);
+                }
+            }
             Records::Phone(phone) => {
                 if let Some(card) = self.contact.as_mut()
                     && card.id == phone.id
@@ -258,6 +267,13 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
             s.apple.matches = None;
             s.apple.contact = None;
         }
+        Read::Match(handles) => {
+            let labels = matching::approve(s, handles)?;
+            s.apple.job = Some(read.start().map_err(message)?);
+            s.apple.labels = Some(labels);
+            tx.wake_after(Duration::from_millis(100));
+            return Ok(());
+        }
         Read::Phone { .. } if !s.enabled(Page::Knowledge) => {
             return Err("Turn on Knowledge graph to match a phone number.".into());
         }
@@ -328,6 +344,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             || s.apple.lists.is_some()
             || s.apple.contact.is_some()
             || s.apple.matches.is_some()
+            || s.apple.labels.is_some()
             || !s.apple.search.text.is_empty();
         if active {
             s.apple = Session::default();
@@ -336,9 +353,11 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         return active;
     }
     let mut changed = !s.enabled(Page::Knowledge) && s.apple.forget_phone();
+    changed |= matching::expire(s);
     if let Some(job) = &s.apple.job {
         if let Some(result) = job.poll() {
             let service = job.source().service();
+            let matching = matches!(job.source(), Read::Match(_));
             let permitted = job.source().permitted();
             s.apple.job = None;
             let result = if permitted {
@@ -352,7 +371,12 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 if s.page == Page::Welcome {
                     s.measure(crate::study::Event::Retry);
                 }
-                invalidate(s, service, error);
+                if matching {
+                    s.apple.labels = None;
+                    s.notice = error;
+                } else {
+                    invalidate(s, service, error);
+                }
             }
             changed = true;
         } else {
