@@ -142,7 +142,10 @@ fn all_phone_sections_are_reachable_without_gestures() {
     let mut rt = Runtime::new(s, view, (375., 812.), Env::new(false, 2.));
     rt.frame(0.);
     for (key, page) in [
+        ("nav-tasks", Page::Tasks),
         ("nav-notes", Page::Notes),
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        ("nav-knowledge", Page::Knowledge),
         ("nav-ask", Page::Ask),
         ("nav-daybook", Page::Daybook),
         ("nav-finance", Page::Finance),
@@ -150,6 +153,9 @@ fn all_phone_sections_are_reachable_without_gestures() {
         ("nav-settings", Page::Settings),
         ("nav-today", Page::Today),
     ] {
+        if rt.find(key).is_none() {
+            tap(&mut rt, "nav-more");
+        }
         let (x, y) = rt.find(key).unwrap();
         assert!(
             (0.0..375.).contains(&x) && y < 812.,
@@ -325,7 +331,15 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());
         assert!(rt.find("nav-today").is_some());
-        assert!(rt.find("nav-settings").is_some());
+        if rt.find("nav-more").is_some() {
+            tap(&mut rt, "nav-more");
+            assert!(rt.find("nav-notes").is_none());
+            assert!(rt.find("nav-ask").is_none());
+            assert!(rt.find("nav-settings").is_some());
+            tap(&mut rt, "nav-close");
+        } else {
+            assert!(rt.find("nav-settings").is_some());
+        }
         let mut other = State::open(dir.path()).unwrap();
         other.set_plugin("sources", false).unwrap();
         tap(&mut rt, "plugin-notes");
@@ -337,4 +351,115 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         assert!(rt.find("nav-ask").is_some());
         assert!(rt.find("nav-today").is_none());
     }
+}
+
+#[test]
+fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
+    for (width, height, keyboard) in [(320., 568., 224.), (393., 852., 323.), (430., 932., 324.)] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Notes);
+        s.input = rune::TextEdit::new("Trip");
+        s.body = rune::TextEdit::new("Bring extra maps");
+        let mut rt = Runtime::new(s, view, (width, height), Env::new(false, 2.));
+        rt.set_safe_area([44., 0., 34., 0.]);
+        rt.frame(0.);
+        for inset in [0., keyboard] {
+            rt.set_keyboard_inset(inset);
+            rt.frame(0.4);
+            let bottom = height - inset.max(34.);
+            let mut previous = -40.;
+            for key in [
+                "nav-today",
+                "nav-ask",
+                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+                "nav-knowledge",
+                "nav-daybook",
+                "nav-more",
+            ] {
+                let (x, y) = rt.find(key).unwrap();
+                assert!(x - previous >= 44. && x <= width - 22., "{key} x={x}");
+                assert!(
+                    (bottom - 32. ..=bottom - 24.).contains(&y),
+                    "{key} y={y} bottom={bottom}"
+                );
+                previous = x;
+            }
+        }
+        rt.set_keyboard_inset(0.);
+        rt.frame(0.4);
+        for key in ["nav-close", "nav-more", "nav-notes", "escape"] {
+            tap(&mut rt, "nav-more");
+            assert!(rt.state.more_open);
+            assert!(rt.find("nav-menu").is_some());
+            assert!(rt.find("input").is_none());
+            if key == "escape" {
+                rt.key(KeyEvent::from(Key::Escape));
+                rt.frame(0.02);
+            } else {
+                tap(&mut rt, key);
+            }
+            assert!(!rt.state.more_open);
+            assert_eq!(rt.state.page, Page::Notes);
+            assert_eq!(rt.state.input.text, "Trip");
+            assert_eq!(rt.state.body.text, "Bring extra maps");
+        }
+        tap(&mut rt, "nav-more");
+        tap(&mut rt, "nav-daybook");
+        assert_eq!(rt.state.page, Page::Daybook);
+        assert!(!rt.state.more_open);
+    }
+}
+
+#[test]
+fn sample_name_and_look_return_to_welcome_without_saving_the_draft() {
+    for revisit in [false, true] {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("welcome.json");
+        if revisit {
+            std::fs::write(
+                &file,
+                r#"{"name":"Saved","step":"Connect","complete":true}"#,
+            )
+            .unwrap();
+        }
+        let original = std::fs::read(&file).ok();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Welcome);
+        s.onboarding.show_look(ui::look::Look::Folio);
+        s.input = rune::TextEdit::new("New name");
+        s.example();
+        assert!(s.demo && s.input.text.is_empty());
+        s.input = rune::TextEdit::new("Separate example");
+        let mut rt = Runtime::new(s, view, (320., 568.), Env::new(true, 2.));
+        rt.frame(0.);
+        let (x, y) = rt.find("personal").unwrap();
+        assert!((220. ..320.).contains(&x) && y < 50.);
+        tap(&mut rt, "personal");
+        assert_eq!(rt.state.page, Page::Welcome);
+        assert_eq!(rt.state.input.text, "New name");
+        assert_eq!(rt.state.onboarding.look(), ui::look::Look::Folio);
+        assert!(!rt.state.demo);
+        assert_eq!(std::fs::read(&file).ok(), original);
+        let reopened = State::open(dir.path()).unwrap();
+        assert_eq!(
+            reopened.onboarding.name(),
+            if revisit { "Saved" } else { "Your assistant" }
+        );
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[test]
+fn today_returns_from_the_graph_preview_to_its_own_scroll_view() {
+    let dir = tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    ui::familiar::scene(&mut s);
+    let mut rt = Runtime::new(s, view, (393., 852.), Env::new(false, 2.));
+    rt.frame(0.);
+    assert!(rt.find("scroll-sample-people").is_some());
+    assert!(rt.find("scroll-Today").is_none());
+    tap(&mut rt, "nav-today");
+    assert!(rt.find("scroll-Today").is_some());
+    assert!(rt.find("scroll-sample-people").is_none());
 }

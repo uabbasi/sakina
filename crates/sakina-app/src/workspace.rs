@@ -203,6 +203,7 @@ pub struct State {
     pub notes: Vec<Note>,
     pub plan: Plan,
     pub page: Page,
+    pub more_open: bool,
     pub finance_view: crate::ui::finance::View,
     pub confirm_fast: Option<i64>,
     pub undo_fast: Option<sakina_daybook::Fast>,
@@ -223,6 +224,8 @@ pub struct State {
     pub storage: Arc<dyn Storage>,
     pub history: Arc<dyn Storage>,
     resume: Option<Arc<dyn Storage>>,
+    // Personal draft held apart from every sample control and file.
+    welcome_draft: Option<String>,
     vault_provider: Arc<dyn VaultProvider>,
     vault_io: Option<Box<dyn Vault>>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -310,6 +313,7 @@ impl State {
             storage: Arc::new(Memory::default()),
             history: Arc::new(Memory::default()),
             resume: None,
+            welcome_draft: None,
             vault_provider: Arc::new(LocalNotes),
             vault_io: None,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -325,6 +329,7 @@ impl State {
             notes: vec![],
             plan: Plan::default(),
             page: Page::Today,
+            more_open: false,
             finance_view: Default::default(),
             confirm_fast: None,
             undo_fast: None,
@@ -417,6 +422,7 @@ impl State {
         }
         let exiting_sample = self.demo;
         let previous_look = self.onboarding.look();
+        let welcome_draft = self.welcome_draft.clone();
         *self = if self.blocked || (self.demo && self.resume.is_none()) {
             Self::launch_personal(&self.root)?
         } else {
@@ -428,7 +434,9 @@ impl State {
         };
         if exiting_sample {
             crate::ui::onboarding::first_run(self);
-            if crate::ui::onboarding::can_join(self) {
+            if let Some(draft) = welcome_draft {
+                crate::ui::onboarding::resume_name(self, previous_look, draft);
+            } else if crate::ui::onboarding::can_join(self) {
                 self.onboarding.show_look(previous_look)
             }
         }
@@ -694,8 +702,12 @@ impl State {
         s.vault_provider = self.vault_provider.clone();
         if self.demo {
             s.resume = self.resume.clone();
+            s.welcome_draft = self.welcome_draft.clone();
         } else if !self.blocked {
             s.resume = Some(self.storage.clone());
+            if self.page == Page::Welcome {
+                s.welcome_draft = Some(self.input.text.clone());
+            }
         }
         s.demo = true;
         s.data.finance = crate::ui::finance::example();
@@ -1041,6 +1053,7 @@ impl State {
         Ok(())
     }
     pub fn navigate(&mut self, page: Page) {
+        self.more_open = false;
         #[cfg(any(target_os = "ios", target_os = "android"))]
         self.paired.dismiss_review();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

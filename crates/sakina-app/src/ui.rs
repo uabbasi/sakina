@@ -31,6 +31,7 @@ pub(crate) mod knowledge;
 pub(crate) mod look;
 pub(crate) mod modules;
 pub(crate) mod moment;
+mod nav;
 use look::Look;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -205,7 +206,9 @@ const PAGES: &[(Page, &str)] = &[
 ];
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = s.onboarding.look().theme(s.data.light);
-    let compact = cx.window_size().0 < 760.;
+    let (width, height) = cx.window_size();
+    let compact =
+        width < 760. || (cfg!(any(target_os = "ios", target_os = "android")) && height < 500.);
     let [top, right, bottom, left] = cx.safe_area();
     let mut root = col()
         .w_full()
@@ -249,70 +252,63 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
     let pages = plugins::pages(s);
-    let nav = |&(page, name): &(Page, &str)| {
-        let key = page.key();
-        let selected = page == s.page;
-        let button = row()
-            .key(format!("nav-{key}"))
-            .role("button")
-            .label(name)
-            .focusable(true)
-            .h(44.)
-            .px(14.)
-            .center_y()
-            .radius(10.)
-            .fill(if selected { t.tint } else { t.bg })
-            .on_press(move |s: &mut State| {
-                s.tick();
-                s.navigate(page)
-            })
-            .child(labelled(
-                match page {
-                    Page::Ask if compact => "Chat",
-                    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-                    Page::Knowledge if compact => "Graph",
-                    _ => name,
-                },
-                if compact { 13. } else { 15. },
-                if selected { 650. } else { 480. },
-                if selected { t.accent } else { t.quiet },
-            ));
-        if compact {
-            button.w(0.).grow(1.).px(2.).center()
-        } else {
-            button.w_full()
+    let tabs = compact.then(|| nav::Tabs::new(&pages));
+    let (mut layout, content) = if let Some(tabs) = &tabs {
+        root = root
+            .pt(top + 2.)
+            .pb(bottom.max(cx.keyboard_inset()).max(4.))
+            .child(nav::header(s, t));
+        if tabs.open(s) {
+            return root.child(tabs.menu(s, t)).child(tabs.bar(s, t));
         }
-    };
-    let mut header = row()
-        .center_y()
-        .justify_between()
-        .px(pad)
-        .w_full()
-        .h(52.)
-        .child(labelled("Sakina", 25., 650., t.ink));
-    if s.scripted {
-        header = header.gap(12.).child(t.small("Example"));
-    } else if s.demo {
-        header = header.child(t.button("personal", "Exit example", reload));
-    } else if s.page == Page::Today || (s.page == Page::Settings && !s.enabled(Page::Today)) {
-        header = header.child(t.button("example", "Try example day", |s| {
-            s.example();
-            Ok(())
-        }));
-    }
-    root = root.child(header);
-    let (mut layout, content) = if compact {
         (
-            col().w_full().grow(1.).min_h(0.).child(
-                col().key("tabs").w_full().px(10.).children(
-                    pages
-                        .chunks(pages.len().div_ceil(2))
-                        .map(|pages| row().w_full().h(44.).children(pages.iter().map(nav))),
-                ),
-            ),
+            col().w_full().grow(1.).min_h(0.),
             col().w_full().min_h(0.).grow(1.),
         )
     } else {
+        let nav = |&(page, name): &(Page, &str)| {
+            let selected = page == nav::current(s);
+            row()
+                .key(format!("nav-{}", page.key()))
+                .role("button")
+                .label(name)
+                .focusable(true)
+                .h(44.)
+                .px(14.)
+                .center_y()
+                .radius(10.)
+                .fill(if selected { t.tint } else { t.bg })
+                .on_press(move |s: &mut State| {
+                    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+                    if page == Page::Today {
+                        s.onboarding.preview_people = false;
+                    }
+                    s.tick();
+                    s.navigate(page)
+                })
+                .child(labelled(
+                    name,
+                    15.,
+                    if selected { 650. } else { 480. },
+                    if selected { t.accent } else { t.quiet },
+                ))
+                .w_full()
+        };
+        let mut header = row()
+            .center_y()
+            .justify_between()
+            .px(pad)
+            .w_full()
+            .h(52.)
+            .child(labelled("Sakina", 25., 650., t.ink));
+        if s.scripted {
+            header = header.gap(12.).child(t.small("Example"));
+        } else if s.demo {
+            header = header.child(t.button("personal", nav::EXIT, reload));
+        } else if s.page == Page::Today || (s.page == Page::Settings && !s.enabled(Page::Today)) {
+            header = header.child(t.button("example", nav::EXAMPLE, onboarding::take_tour));
+        }
+        root = root.child(header);
         (
             row().w_full().grow(1.).min_h(0.).child(
                 col()
@@ -325,14 +321,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             col().min_w(0.).grow(1.).h_full(),
         )
     };
+    let scroll = if nav::current(s) != s.page {
+        "scroll-sample-people".to_owned()
+    } else {
+        format!("scroll-{:?}", s.page)
+    };
     let mut content = content
-        .key(format!("scroll-{:?}", s.page))
+        .key(scroll)
         .scroll(ScrollSpec::default())
         .gap(16.)
         .px(pad)
-        .pt(18.)
+        .pt(if compact { 8. } else { 18. })
         .pb(42.);
-    let show_example_day = s.demo;
+    let show_example_day = s.demo && !compact;
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     let show_example_day = show_example_day && s.page != Page::Knowledge;
     if show_example_day {
@@ -387,7 +388,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         content = content.child(page);
     }
     layout = layout.child(content);
-    root.child(layout)
+    root = root.child(layout);
+    if let Some(tabs) = tabs {
+        root = root.child(tabs.bar(s, t));
+    }
+    root
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
