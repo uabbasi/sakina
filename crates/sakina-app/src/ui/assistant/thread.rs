@@ -694,19 +694,19 @@ mod tests {
         s.example();
         s.navigate(Page::Ask);
         assert!(
-            Origin::Notes("Harbor".into())
+            Origin::Notes("Jamie".into())
                 .read(&s)
                 .unwrap()
                 .text
-                .contains("Harbor")
+                .contains("Jamie")
         );
         let today = Origin::Today.read(&s).unwrap();
-        assert!(today.text.contains("Harbor workshop"));
-        assert!(today.text.contains("handouts"));
+        assert!(today.text.contains("Coast train"));
+        assert!(today.text.contains("meteor shower"));
         s.data.rhythm.calendar = false;
         let text = Origin::Today.read(&s).unwrap().text;
         assert!(!text.contains("Example calendar"));
-        assert!(text.contains("handouts"));
+        assert!(text.contains("meteor shower"));
         s.data.rhythm.tasks = false;
         assert!(Origin::Today.read(&s).is_none());
         assert!(s.history.read(HISTORY).unwrap().is_none());

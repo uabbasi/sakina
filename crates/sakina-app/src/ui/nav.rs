@@ -334,6 +334,10 @@ fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
     s.more_open = false;
+    if s.page == Page::Notes && s.notebook.editing() && page != Page::Notes {
+        s.notice = "Save or cancel your note before leaving.".into();
+        return;
+    }
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if page == Page::Today {
         s.onboarding.preview_people = false;

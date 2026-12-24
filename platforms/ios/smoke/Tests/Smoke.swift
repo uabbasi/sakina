@@ -23,7 +23,7 @@ final class Smoke: XCTestCase {
 
     @MainActor func testTourReachesEditablePerson() {
         let app = launchExample()
-        for key in ["sample-people", "sample-look", "knowledge-follow-0", "knowledge-jot"] {
+        for key in ["sample-people", "sample-look", "knowledge-jot"] {
             let action = app.buttons[key]
             XCTAssertTrue(action.waitForExistence(timeout: 3))
             if !action.isHittable { app.swipeUp() }
@@ -48,7 +48,7 @@ final class Smoke: XCTestCase {
         XCTAssertEqual(app.buttons["toggle-0"].label, "Reopen")
         visit("notes", in: app)
         app.buttons["note-0"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Harbor'")).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Coast train'")).firstMatch.waitForExistence(timeout: 3))
     }
 
     @MainActor func testKeyboardCaptureAndResume() {

@@ -222,8 +222,10 @@ fn fictional_discovery_to_real_links_never_touches_personal_files() {
         tap(&mut rt, "sample-look");
         let s = &rt.state;
         assert_eq!(s.page, Page::Knowledge, "{}", s.notice);
-        let day = s.knowledge.current().unwrap();
-        let person = s.knowledge.graph.lookup("Jamie Lee").unwrap();
+        let day = day_note(s).unwrap();
+        let person = s.knowledge.current().unwrap();
+        assert_eq!(person.name, "Jamie Lee");
+        assert!(person.body.contains("lifeboat"));
         assert!(s.knowledge.graph.timeline(&person.id).contains(&day));
         assert!(person.body.contains("Gmail"));
         assert!(person.body.contains("Messages · sent · 3 days"));
@@ -335,9 +337,24 @@ fn welcome_to_edited_person_and_back_needs_no_account_or_personal_graph() {
         assert!(rt.state.demo);
         assert_eq!(rt.state.plan.next.as_ref().unwrap().title, "Biology lab");
         tap(&mut rt, "sample-people");
+        tap(&mut rt, "md-task-5");
+        tap(&mut rt, "md-task-6");
+        assert!(rt.find("sample-ready").is_some());
+        assert!(
+            rt.state.notes[0]
+                .body
+                .contains("- [x] Pack my lab notebook")
+        );
         tap(&mut rt, "sample-look");
-        tap(&mut rt, "knowledge-follow-0");
         assert_eq!(rt.state.knowledge.current().unwrap().name, "Jamie Lee");
+        assert!(
+            rt.state
+                .knowledge
+                .current()
+                .unwrap()
+                .body
+                .contains("food web")
+        );
         tap(&mut rt, "knowledge-jot");
         tap(&mut rt, "knowledge-body");
         let line = "Bring the field guide to lab.";

@@ -353,14 +353,14 @@ pub(crate) fn sample(s: &mut State, look: Look) {
             "Ship the invite page",
             "Call two beta testers",
             "Send the launch recap",
-            "Choose one audience for the first release. Review the invitation and test the signup together.",
+            "Launch review · [[Jamie Lee]] is bringing our first customer.\n\n- [x] Publish the landing page\n- [ ] Test the signup on mobile\n- [ ] Send the first invite",
         ),
         Look::Folio => (
             "Biology lab",
-            "Pack lab notebook",
+            "Pack my field kit",
             "Review organic chemistry",
             "Submit the lab report",
-            "Bring a notebook and the reading on ecosystems. Compare field observations in groups of three.",
+            "Biology lab · Meet [[Jamie Lee]] at the **greenhouse**.\n\n- [x] Print the field guide\n- [ ] Pack my lab notebook\n- [ ] Label the sample jars",
         ),
     };
     let event = &mut s.data.events[0];
@@ -372,7 +372,7 @@ pub(crate) fn sample(s: &mut State, look: Look) {
         ..sakina_planner::Task::new("finish", extra)
     });
     s.notes[0].path = format!("{meeting}.md");
-    s.notes[0].body = format!("# {meeting}\n\n{detail}");
+    s.notes[0].body = format!("# {meeting}\n\n{detail}\n");
 }
 
 fn week(s: &State, t: Theme) -> El {
@@ -494,8 +494,24 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                     col()
                         .w_full()
                         .gap(6.)
-                        .child(t.look.display(date, if compact { 28. } else { 36. }, t.ink))
-                        .child(t.small(detail)),
+                        .child(
+                            t.look
+                                .display(
+                                    if s.demo {
+                                        "Catch the meteor shower".into()
+                                    } else {
+                                        date
+                                    },
+                                    if compact { 28. } else { 36. },
+                                    t.ink,
+                                )
+                                .wrap(),
+                        )
+                        .child(t.small(if s.demo {
+                            "Tonight  ·  A train to the coast with Jamie".into()
+                        } else {
+                            detail
+                        })),
                 )
         }
         Look::Pace => {

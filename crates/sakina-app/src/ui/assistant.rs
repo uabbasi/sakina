@@ -663,12 +663,10 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     }
     if s.demo {
         c = c
-            .child(
-                t.button("sample-question", "What did we agree at Harbor?", |s| {
-                    s.input = TextEdit::new("Harbor");
-                    Ok(())
-                }),
-            )
+            .child(t.button("sample-question", "Find Jamie’s note", |s| {
+                s.input = TextEdit::new("Jamie");
+                Ok(())
+            }))
             .child(t.small("Sample data only. No model calls or activity saved."));
     }
     let label = if !s.demo && !s.blocked && typed && s.data.ai.route != Route::Paused {

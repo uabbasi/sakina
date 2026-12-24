@@ -455,14 +455,27 @@ fn advance(t: Theme, key: &str, title: &str, action: fn(&mut State) -> Outcome) 
 }
 
 pub(super) fn begin(t: Theme, hero: El, plan: El, compact: bool) -> El {
-    let next = advance(t, "sample-people", "See familiar faces", |s| {
+    let (hint, action) = match t.look {
+        Look::Still => (
+            "Jamie found a stretch of beach away from the city lights. Can you get packed before the train leaves?",
+            "Pack for tonight",
+        ),
+        Look::Pace => (
+            "Your first customer is on the next call. Can they sign up from their phone?",
+            "Run the launch checklist",
+        ),
+        Look::Folio => (
+            "Your group is collecting pond samples today. You have time to get ready before lab.",
+            "Check my field kit",
+        ),
+    };
+    let next = advance(t, "sample-people", action, |s| {
         if s.demo && s.enabled(Page::Knowledge) {
             s.onboarding.preview_people = true;
         }
         Ok(())
     });
-    let caption =
-        t.body("Jamie appears in your calendar, mail and messages. How often do you cross paths?");
+    let caption = t.body(hint);
     let guide = col().w_full().gap(12.).child(caption).child(next);
     let detail = if compact {
         col().w_full().gap(18.).child(plan).child(guide)
@@ -720,28 +733,44 @@ pub(super) fn example(s: &State, t: Theme) -> El {
         })
         .fill(t.bg)
         .min_h(44.);
-    let next = advance(
-        t,
-        "sample-look",
-        "Open the linked notes",
-        knowledge::start::sample_day,
-    );
-    col().w_full().items_center().child(
-        col()
-            .w_full()
-            .max_w(560.)
-            .gap(16.)
-            .child(progress(t, 2))
-            .child(highlights(s, &example_people(s), t))
-            .child(
-                col()
-                    .w_full()
-                    .items_center()
-                    .gap(4.)
-                    .child(next)
-                    .child(back),
-            ),
-    )
+    let (question, ready) = match t.look {
+        Look::Still => (
+            "Where’s Jamie’s secret spot?",
+            "All packed. See you on platform 4.",
+        ),
+        Look::Pace => (
+            "What did our customer ask for?",
+            "Ready for the first demo.",
+        ),
+        Look::Folio => (
+            "What was Jamie’s revision trick?",
+            "Field kit ready. Time for lab.",
+        ),
+    };
+    let done = s.notes.first().is_some_and(|n| {
+        let (complete, total) = markdown::progress(&n.body);
+        complete == total && total > 0
+    });
+    let next = advance(t, "sample-look", question, knowledge::start::sample_person);
+    let sheet = col()
+        .w_full()
+        .max_w(560.)
+        .gap(14.)
+        .child(progress(t, 2))
+        .child(notes::tour(s, t))
+        .child(if done {
+            labelled(ready, 16., 620., t.accent)
+                .key("sample-ready")
+                .w_full()
+                .wrap()
+        } else {
+            t.small("Check off an item or edit the list. It’s a Markdown note.")
+        })
+        .child(next)
+        .child(back)
+        .child(el().w_full().h(1.).fill(t.line))
+        .child(highlights(s, &example_people(s), t));
+    col().w_full().items_center().child(sheet)
 }
 pub(crate) fn scene(s: &mut State) {
     s.onboarding.show_look(Look::Folio);

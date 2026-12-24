@@ -218,6 +218,7 @@ pub struct State {
     pub drill: Vec<String>,
     pub month: Option<String>,
     pub selected: Option<usize>,
+    pub(crate) notebook: crate::ui::notes::Session,
     pub activities: Vec<String>,
     pub mood: String,
     pub root: PathBuf,
@@ -349,6 +350,7 @@ impl State {
             drill: vec![],
             month: None,
             selected: None,
+            notebook: Default::default(),
             activities: vec![],
             mood: String::new(),
             blocked: false,
@@ -712,14 +714,19 @@ impl State {
         s.demo = true;
         s.data.finance = crate::ui::finance::example();
         s.zone = Tz::America__Los_Angeles;
-        s.now = DateTime::parse_from_rfc3339("2026-11-23T09:35:00-08:00")
+        let time = if self.onboarding.look() == crate::ui::look::Look::Still {
+            "2026-11-23T16:35:00-08:00"
+        } else {
+            "2026-11-23T09:35:00-08:00"
+        };
+        s.now = DateTime::parse_from_rfc3339(time)
             .unwrap()
             .timestamp_millis();
         s.data.covered_day = Some(s.day());
         let start = s.now + 25 * 60000;
         s.data.events.push(Event {
-            id: "workshop".into(),
-            title: "Harbor workshop".into(),
+            id: "train".into(),
+            title: "Coast train".into(),
             source: "Example calendar".into(),
             start,
             end: Some(start + 3600000),
@@ -728,13 +735,17 @@ impl State {
         });
         s.tasks.push(Task {
             due: Some(start),
-            ..Task::new("handouts", "Print the Harbor workshop handouts")
+            ..Task::new("pack", "Pack for the meteor shower")
         });
         s.tasks.push(Task {
             due: Some(start + 30 * 3600000),
-            ..Task::new("recap", "Send the Harbor workshop recap")
+            ..Task::new("photos", "Send Jamie the photos")
         });
-        s.notes.push(Note{path:"Harbor workshop.md".into(),body:"# Harbor workshop\n\nWe agreed to print twelve handouts. Each table will mark a route on its map before we compare routes.\n\nOpen question: Who will lead the first exercise?".into(),modified:s.now});
+        s.notes.push(Note {
+            path: "Coast train.md".into(),
+            body: "# A night under the stars\n\nCoast train · Platform **4**. Meet [[Jamie Lee]] by the clock.\n\n- [x] Train tickets\n- [ ] Fill the thermos\n- [ ] Pack a blanket\n".into(),
+            modified: s.now,
+        });
         s.onboarding.show_look(self.onboarding.look());
         crate::ui::look::sample(&mut s, self.onboarding.look());
         s.refresh().expect("valid example");
@@ -1030,20 +1041,51 @@ impl State {
         self.load_vault()
     }
 
+    pub(crate) fn replace_note(&mut self, old: &Note, body: String) -> Outcome {
+        if self.blocked || !self.enabled(Page::Notes) {
+            return Err("Open Notes before saving.".into());
+        }
+        let index = self
+            .notes
+            .iter()
+            .position(|n| n == old)
+            .ok_or("This note changed. Copy your draft and reload the folder.")?;
+        if !self.demo {
+            unlocked()?;
+            if self.scripted
+                || self.storage.read(FILE).map_err(message)? != self.raw
+                || !Features::load(self.storage.as_ref())
+                    .is_ok_and(|f| f.enabled(Page::Notes.key()))
+            {
+                return Err("Your settings changed. Copy your draft and reload the folder.".into());
+            }
+            self.vault_io
+                .as_ref()
+                .ok_or("Choose a notes folder first.")?
+                .edit_note(&old.path, &old.body, &body)
+                .map_err(message)?;
+        }
+        self.notes[index].body = body;
+        self.notes[index].modified = self.now;
+        self.measure(crate::study::Event::FirstUse);
+        Ok(())
+    }
+
     pub fn create_note(&mut self) -> Outcome {
         let title = self.input.text.trim();
         if title.is_empty() {
             return Err("Name the note first.".into());
         }
         if self.demo {
-            self.notes.insert(
-                0,
-                Note {
-                    path: format!("{title}.md"),
-                    body: self.body.text.clone(),
-                    modified: self.now,
-                },
-            );
+            let path = format!("{title}.md");
+            if self.notes.iter().any(|n| n.path == path) {
+                return Err("Choose another title. That note already exists.".into());
+            }
+            self.notes.push(Note {
+                path,
+                body: format!("# {title}\n\n{}\n", self.body.text),
+                modified: self.now,
+            });
         } else {
             let title = title.to_owned();
             self.write_note(&title, &self.body.text.clone())?;
@@ -1087,6 +1129,8 @@ impl State {
         self.body = TextEdit::default();
         self.preview = None;
         self.selected = None;
+        self.notebook = Default::default();
+        self.markdown_editor.reset();
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if page == Page::Knowledge {
             crate::ui::knowledge::refresh(self);
