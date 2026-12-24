@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub mod people;
 
 #[derive(Clone)]
@@ -16,6 +16,7 @@ pub enum Read {
     Reminders(String),
     Contacts(String),
     Contact { id: String, revision: u64 },
+    Phone { id: String, revision: u64 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,17 +40,33 @@ pub struct Matches {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Contact {
     pub revision: u64,
     pub id: String,
     pub name: String,
     pub email: Option<String>,
     pub organization: Option<String>,
+    /// Set only by an explicit matching request for this selected card.
+    #[serde(skip)]
+    pub phone: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectedPhone {
+    pub id: String,
+    pub revision: u64,
+    pub number: Option<String>,
 }
 
 /// Returns zero when the host has no access. A changed revision invalidates
 /// even a previously selected card, including edits to iOS limited access.
 pub fn contacts_revision() -> u64 {
+    #[cfg(target_os = "ios")]
+    if !protected_data_available() {
+        return 0;
+    }
     host::contacts_revision()
 }
 
@@ -92,6 +109,7 @@ pub enum Records {
     Calendars(Vec<ReminderList>),
     Matches(Matches),
     Contact(Contact),
+    Phone(SelectedPhone),
     Lists(Vec<ReminderList>),
     Reminders(Vec<Reminder>),
 }
@@ -110,7 +128,7 @@ impl Read {
         match self {
             Self::Calendar | Self::Calendars | Self::CalendarOnly(_) => Service::Calendar,
             Self::Lists | Self::Reminders(_) => Service::Reminders,
-            Self::Contacts(_) | Self::Contact { .. } => Service::Contacts,
+            Self::Contacts(_) | Self::Contact { .. } | Self::Phone { .. } => Service::Contacts,
         }
     }
     pub fn decode(&self, bytes: &[u8]) -> Result<Records> {
@@ -141,6 +159,17 @@ impl Read {
                     && *revision == card.revision
                     && !card.name.trim().is_empty()
             }
+            (Self::Phone { id, revision }, Records::Phone(phone)) => {
+                !id.is_empty()
+                    && *id == phone.id
+                    && *revision != 0
+                    && *revision == phone.revision
+                    && phone.number.as_deref().is_none_or(|number| {
+                        number.len() <= 96
+                            && number.bytes().any(|b| b.is_ascii_digit())
+                            && !number.chars().any(char::is_control)
+                    })
+            }
             _ => false,
         };
         valid.then_some(records).ok_or(READ_FAILED)
@@ -163,6 +192,9 @@ impl Read {
             Self::Contact { id, revision } if !id.is_empty() && *revision > 0 => {
                 json!({"kind":"contact","list":id,"revision":revision})
             }
+            Self::Phone { id, revision } if !id.is_empty() && *revision > 0 => {
+                json!({"kind":"phone","list":id,"revision":revision})
+            }
             _ => return Err("Choose an item from the current list."),
         })
     }
@@ -173,6 +205,10 @@ impl Read {
         Self::Calendar.launch(false)
     }
     fn launch(self, prompt: bool) -> Result<Job> {
+        #[cfg(target_os = "ios")]
+        if !protected_data_available() {
+            return Err(UNAVAILABLE);
+        }
         let request = host::Request::new(self.input(prompt)?)?;
         Ok(Job {
             read: self,
@@ -180,6 +216,10 @@ impl Read {
         })
     }
     pub fn permitted(&self) -> bool {
+        #[cfg(target_os = "ios")]
+        if !protected_data_available() {
+            return false;
+        }
         match self.service() {
             Service::Calendar => host::allowed(true),
             Service::Reminders => host::allowed(false),
@@ -202,6 +242,10 @@ fn only_an_explicit_first_read_can_prompt() {
     }
     for request in [
         Read::Contact {
+            id: "a".into(),
+            revision: 1,
+        },
+        Read::Phone {
             id: "a".into(),
             revision: 1,
         },
@@ -294,5 +338,12 @@ pub fn protected_data_available() -> bool {
 #[cfg(all(test, target_os = "ios"))]
 #[test]
 fn a_worker_cannot_approve_access_to_protected_data() {
-    assert!(!std::thread::spawn(protected_data_available).join().unwrap());
+    std::thread::spawn(|| {
+        assert!(!protected_data_available());
+        assert!(!Read::Calendar.permitted());
+        assert_eq!(people::revision(), 0);
+        assert_eq!(contacts_revision(), 0);
+    })
+    .join()
+    .unwrap();
 }

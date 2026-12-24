@@ -73,3 +73,12 @@ precondition(boundary.collect(start: now, canceled: false, host: robin, attendee
 precondition(boundary.results.isEmpty)
 precondition(boundary.collect(start: now, canceled: false, host: me, attendees: [me] + Array(twelve.prefix(11))))
 precondition(boundary.results.count == 11)
+
+let changed = Notification.Name("test.calendar.changed")
+let calendarVersion = AppleStoreRevision(changed)
+let contactVersion = AppleStoreRevision(Notification.Name("test.contacts.changed"))
+let previousCalendar = calendarVersion.current()
+let previousContacts = contactVersion.current()
+NotificationCenter.default.post(name: changed, object: nil)
+precondition(calendarVersion.current() != previousCalendar)
+precondition(contactVersion.current() == previousContacts)

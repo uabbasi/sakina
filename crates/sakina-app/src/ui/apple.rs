@@ -5,7 +5,6 @@
     allow(dead_code)
 )]
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod people;
 mod views;
 use super::*;
@@ -15,7 +14,6 @@ use sakina_apple::{
 use sakina_planner::{Event, Task};
 use std::time::Duration;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(super) use people::people;
 pub(super) use views::{connections, settings};
 
@@ -23,7 +21,6 @@ pub(super) use views::{connections, settings};
 pub(crate) struct Session {
     calendars: Option<Vec<ReminderList>>,
     day: Option<Day>,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     people: Option<people::Search>,
     // Stop after a failure or a cancellation. Never loop on permission denial.
     paused: bool,
@@ -52,7 +49,7 @@ impl Session {
             .filter(|c| c.revision == contacts_revision())
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub(super) fn graph_events(&self, today: &str) -> Vec<Event> {
         if self.day.is_none() || self.loading(Service::Calendar) || !Read::Calendar.permitted() {
             return vec![];
@@ -111,10 +108,21 @@ impl Session {
     // The opt-in is only for the current snapshot, including its exact scope.
     fn replace_day(&mut self, day: Option<Day>) {
         self.day = day;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            self.people = None;
+        self.people = None;
+    }
+
+    fn reading_phone(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| matches!(job.source(), Read::Phone { .. }))
+    }
+
+    fn forget_phone(&mut self) -> bool {
+        let pending = self.reading_phone();
+        if pending {
+            self.job = None;
         }
+        self.contact.as_mut().and_then(|c| c.phone.take()).is_some() || pending
     }
 
     fn clear(&mut self, service: Service) {
@@ -150,6 +158,14 @@ impl Session {
             Records::Lists(lists) => self.lists = Some(lists),
             Records::Reminders(rows) => self.reminders = rows,
             Records::Matches(rows) => self.matches = Some(rows),
+            Records::Phone(phone) => {
+                if let Some(card) = self.contact.as_mut()
+                    && card.id == phone.id
+                    && card.revision == phone.revision
+                {
+                    card.phone = phone.number;
+                }
+            }
             Records::Contact(card) => {
                 self.matches = None;
                 self.contact = Some(card);
@@ -165,6 +181,13 @@ impl Session {
             }
             Read::Reminders(id) if !listed(&self.lists, id) => {
                 Err("Choose a current Reminders list.".into())
+            }
+            Read::Phone { id, revision }
+                if !self.contact().is_some_and(|card| {
+                    card.id == *id && card.revision == *revision && card.phone.is_none()
+                }) =>
+            {
+                Err("Select the current card again to match its number.".into())
             }
             Read::Contact { id, revision }
                 if !self.matches.as_ref().is_some_and(|m| {
@@ -195,6 +218,10 @@ fn listed(rows: &Option<Vec<ReminderList>>, id: &str) -> bool {
 }
 
 fn enabled(s: &State) -> bool {
+    #[cfg(target_os = "ios")]
+    if !sakina_apple::protected_data_available() {
+        return false;
+    }
     !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Sources)
 }
 
@@ -231,7 +258,10 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
             s.apple.matches = None;
             s.apple.contact = None;
         }
-        Read::Contact { .. } => {}
+        Read::Phone { .. } if !s.enabled(Page::Knowledge) => {
+            return Err("Turn on Knowledge graph to match a phone number.".into());
+        }
+        Read::Contact { .. } | Read::Phone { .. } => {}
     }
     s.apple.job = Some(read.start().map_err(message)?);
     tx.wake_after(Duration::from_millis(100));
@@ -253,6 +283,11 @@ fn disconnect(s: &mut State, service: Service) -> Outcome {
 }
 
 fn finish(s: &mut State, records: Records) -> Outcome {
+    if let Records::Phone(phone) = &records
+        && phone.number.is_none()
+    {
+        s.notice = "This contact has no phone number.".into();
+    }
     if let Records::Calendar(day) = &records {
         if day.day != s.day() {
             return Err("Your day changed. Refresh Calendar.".into());
@@ -300,7 +335,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         }
         return active;
     }
-    let mut changed = false;
+    let mut changed = !s.enabled(Page::Knowledge) && s.apple.forget_phone();
     if let Some(job) = &s.apple.job {
         if let Some(result) = job.poll() {
             let service = job.source().service();
@@ -354,10 +389,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        changed |= people::poll(s, tx);
-    }
+    changed |= people::poll(s, tx);
     if s.apple.wants_resume(&s.data, &s.day()) {
         // No automatic request can ask for OS access, even if access changes
         // between this check and the EventKit request.

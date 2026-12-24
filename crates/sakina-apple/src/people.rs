@@ -26,7 +26,11 @@ pub struct Preview {
 
 /// Zero means that the previous grant has been withdrawn or is unavailable.
 pub fn revision() -> u64 {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_os = "ios")]
+    if !super::protected_data_available() {
+        return 0;
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         unsafe extern "C" {
             fn sakina_calendar_revision() -> u64;
@@ -34,7 +38,7 @@ pub fn revision() -> u64 {
         // SAFETY: No pointers cross the boundary, only the change counter.
         unsafe { sakina_calendar_revision() }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     {
         0
     }

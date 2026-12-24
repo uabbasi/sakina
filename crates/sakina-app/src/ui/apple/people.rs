@@ -68,9 +68,12 @@ fn ready(s: &State) -> Option<&Day> {
     })
 }
 
-fn start(s: &mut State, tx: &mut Tx) -> Outcome {
+fn start(s: &mut State, tx: &mut Tx, approved: &Option<String>, expected: u64) -> Outcome {
     let calendar = ready(s).ok_or("Refresh Apple Calendar to check invitations.")?;
     let revision = revision();
+    if &calendar.scope != approved || revision == 0 || revision != expected {
+        return Err("Calendar changed. Check your selection and try again.".into());
+    }
     if matches!(
         s.apple.current(&calendar.day, s.zone, revision),
         Some(Status::Reading(_))
@@ -166,7 +169,7 @@ pub(in crate::ui) fn people(s: &State, t: Theme) -> El {
     let mut section = col().w_full().gap(8.);
     if matches!(status, Some(Status::Reading(_))) {
         return section
-            .child(t.small("Checking Apple Calendar invitations on this Mac…"))
+            .child(t.small("Checking Apple Calendar invitations on this device…"))
             .child(t.button("apple-people-cancel", "Cancel", clear));
     }
     match status {
@@ -185,11 +188,16 @@ pub(in crate::ui) fn people(s: &State, t: Theme) -> El {
                 "all your Apple calendars"
             };
             section = section.child(t.small(format!(
-                "Find people you see often. Check names, email addresses and dates on small invitations from {scope}. Suggestions stay on this Mac until you choose whom to save."
+                "Find people you see often. Check names, email addresses and dates on small invitations from {scope}. Suggestions stay on this device until you choose whom to save."
             )));
         }
     }
-    section = section.child(t.action("apple-people", "Check 30 days of Apple Calendar", start));
+    let approved = calendar.scope.clone();
+    section = section.child(t.action(
+        "apple-people",
+        "Check 30 days of Apple Calendar",
+        move |s, tx| start(s, tx, &approved, revision),
+    ));
     if matches!(status, Some(Status::Ready { .. })) {
         section =
             section.child(t.button("apple-people-clear", "Clear calendar suggestions", clear));
@@ -334,6 +342,7 @@ mod tests {
             name: "Lee".into(),
             revision: 1,
             email: None,
+            phone: None,
             organization: None,
         }));
         let file = dir.path().join("workspace.json");

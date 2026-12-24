@@ -28,33 +28,7 @@ private struct Card: Encodable {
 
 // Apple's status may remain .limited while the person changes which cards
 // are visible. Invalidate results on any store change, including an edit.
-private final class ContactRevision {
-    private let lock = NSLock()
-    private var value: UInt64 = 1
-    private var observation: NSObjectProtocol?
-
-    init() {
-        observation = NotificationCenter.default.addObserver(
-            forName: .CNContactStoreDidChange, object: nil, queue: nil
-        ) { [weak self] _ in
-            self?.increment()
-        }
-    }
-
-    func current() -> UInt64 {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-
-    private func increment() {
-        lock.lock()
-        value &+= 1
-        lock.unlock()
-    }
-}
-
-private let changes = ContactRevision()
+private let changes = AppleStoreRevision(.CNContactStoreDidChange)
 
 @_cdecl("sakina_contacts_revision")
 public func contactsRevision() -> UInt64 {
@@ -103,4 +77,24 @@ func contactResults(name: String?, id: String?, expected: UInt64?, prompt: Bool)
                     email: email?.isEmpty == false ? email : nil,
                     organization: organization.isEmpty ? nil : organization)
     return try encoder.encode(["contact": card])
+}
+
+// Phone matching is a separate opt-in on the already selected card. Never
+// read numbers from name search, email preview or the rest of the directory.
+private struct SelectedPhone: Encodable {
+    let id: String
+    let revision: UInt64
+    let number: String?
+}
+
+func selectedPhone(id: String, revision: UInt64) async throws -> Data? {
+    try Task.checkCancellation()
+    guard !id.isEmpty, revision != 0, contactsRevision() == revision else { return nil }
+    let keys: [CNKeyDescriptor] = [CNContactIdentifierKey as CNKeyDescriptor, CNContactPhoneNumbersKey as CNKeyDescriptor]
+    let card = try CNContactStore().unifiedContact(withIdentifier: id, keysToFetch: keys)
+    try Task.checkCancellation()
+    guard card.identifier == id, contactsRevision() == revision else { return nil }
+    let number = card.phoneNumbers.first?.value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let result = SelectedPhone(id: id, revision: revision, number: number?.isEmpty == false ? number : nil)
+    return try JSONEncoder().encode(["phone": result])
 }

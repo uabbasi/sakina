@@ -134,3 +134,49 @@ fn calendar_attendee_filters_with_synthetic_swift_values_only() {
         .unwrap();
     assert!(swift.wait().unwrap().success());
 }
+
+#[test]
+fn phone_is_an_explicit_read_of_one_current_card() {
+    let request = |id: &str, revision| Read::Phone {
+        id: id.into(),
+        revision,
+    };
+    let details = Read::Contact {
+        id: "robin".into(),
+        revision: 7,
+    };
+    let search = Read::Contacts("Robin".into());
+    let phone = br#"{"phone":{"id":"robin","revision":7,"number":"+1 202 555 0123"}}"#;
+    assert!(details.decode(phone).is_err());
+    assert!(search.decode(phone).is_err());
+    assert!(search.decode(br#"{"matches":{"revision":7,"names":[{"id":"robin","name":"Robin","phone":"123"}]}}"#).is_err());
+    assert!(
+        details
+            .decode(br#"{"contact":{"id":"robin","name":"Robin","revision":7,"phone":"123"}}"#)
+            .is_err()
+    );
+    assert!(request("other", 7).decode(phone).is_err());
+    assert!(request("robin", 8).decode(phone).is_err());
+    assert!(request("", 7).start().is_err());
+    assert!(request("robin", 0).start().is_err());
+    let read = request("robin", 7);
+    let Records::Phone(value) = read.decode(phone).unwrap() else {
+        panic!()
+    };
+    assert_eq!(value.number.as_deref(), Some("+1 202 555 0123"));
+    let Records::Phone(empty) = read
+        .decode(br#"{"phone":{"id":"robin","revision":7}}"#)
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(empty.number.is_none());
+    assert!(
+        read.decode(br#"{"phone":{"id":"robin","revision":7,"email":"x@example.org"}}"#)
+            .is_err()
+    );
+    for malformed in ["no digits", "123\n456", &"1".repeat(97)] {
+        let record = serde_json::json!({"phone":{"id":"robin","revision":7,"number":malformed}});
+        assert!(read.decode(&serde_json::to_vec(&record).unwrap()).is_err());
+    }
+}
