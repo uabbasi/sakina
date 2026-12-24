@@ -57,6 +57,7 @@ fn the_tour_and_setup_are_visible_before_typing_or_connecting() {
                 "welcome-next",
                 "welcome-name",
                 "welcome-skip",
+                "welcome-without-ai",
             ] {
                 let control = element(key);
                 let [x, y, w, h] = control.rect;
@@ -474,4 +475,132 @@ fn old_setup_prefs_survive_a_look_change_and_stale_windows_cannot_overwrite_it()
     assert_eq!(reloaded.onboarding.name(), "Echo");
     assert!(reloaded.onboarding.profile.complete);
     assert_eq!(reloaded.onboarding.look(), Look::Folio);
+}
+
+#[test]
+fn return_names_the_assistant_and_advances_once() {
+    for width in [360., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        tap(&mut rt, "welcome-name");
+        rt.frame(0.02);
+        rt.key(Key::Text("  Río  ".into()).into());
+        rt.key(Key::Enter.into());
+        rt.frame(0.02);
+        assert_eq!(rt.state.onboarding.name(), "Río");
+        assert_eq!(rt.state.onboarding.profile.step, Step::Connect);
+        assert!(!rt.state.input.focused);
+        assert_eq!(start(dir.path(), width).state.onboarding.name(), "Río");
+        assert!(rt.take_url_requests().is_empty());
+    }
+}
+
+#[test]
+fn return_keeps_an_invalid_name_editable_and_allows_a_retry() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 393.);
+    tap(&mut rt, "welcome-name");
+    rt.frame(0.02);
+    rt.key(Key::Text("a".repeat(33)).into());
+    rt.key(Key::Enter.into());
+    rt.frame(0.02);
+    assert!(rt.state.notice.contains("32"));
+    assert!(rt.state.input.focused);
+    assert_eq!(rt.state.input.text.len(), 33);
+    assert!(!dir.path().join(KEY).exists());
+    rt.key(Key::Backspace.into());
+    rt.key(Key::Enter.into());
+    rt.frame(0.02);
+    assert!(rt.state.notice.is_empty());
+    assert_eq!(rt.state.onboarding.name(), "a".repeat(32));
+}
+
+#[test]
+fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
+    use sakina_assistant::Route;
+    for width in [360., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        tap(&mut rt, "look-Folio");
+        tap(&mut rt, "welcome-without-ai");
+        assert_eq!(rt.state.page, Page::Today, "{}", rt.state.notice);
+        assert_eq!(rt.state.data.ai.route, Route::Paused);
+        assert!(!assistant::models_enabled(&rt.state));
+        assert!(rt.take_url_requests().is_empty());
+        rt.state
+            .write_note("Orchard", "Bring the orchard keys")
+            .unwrap();
+        let mut rt = start(dir.path(), width);
+        assert_eq!(rt.state.page, Page::Today);
+        assert_eq!(rt.state.onboarding.look(), Look::Folio);
+        assert!(rt.state.onboarding.profile.name.is_empty());
+        assert_eq!(rt.state.data.ai.route, Route::Paused);
+        assert!(plugins::pages(&rt.state).contains(&(Page::Ask, "Search")));
+        tap(&mut rt, "nav-ask");
+        tap(&mut rt, "chat-today");
+        assert!(rt.find("local-lookup").is_some(), "{}", rt.state.notice);
+        tap(&mut rt, "input");
+        rt.key(Key::Text("orchard".into()).into());
+        rt.frame(0.02);
+        for key in [
+            "chatgpt-connect",
+            "opt-in",
+            "smart",
+            "qwen",
+            "gemma",
+            "review",
+            "resume-ai",
+        ] {
+            assert!(rt.find(key).is_none(), "unexpected {key}");
+        }
+        assert!(rt.find("local-lookup").is_none());
+        if width < 760. {
+            tap(&mut rt, "source-0");
+        } else {
+            rt.key(Key::Enter.into());
+            rt.frame(0.02);
+        }
+        assert_eq!(rt.state.page, Page::Notes);
+        assert_eq!(rt.state.selected, Some(0));
+        assert!(rt.take_url_requests().is_empty());
+        assert!(rt.state.history.read("ai-history.json").unwrap().is_none());
+        if rt.find("nav-more").is_some() {
+            tap(&mut rt, "nav-more");
+        }
+        tap(&mut rt, "nav-settings");
+        tap(&mut rt, "resume-ai");
+        assert_eq!(start(dir.path(), width).state.data.ai.route, Route::Local);
+        assert!(rt.take_url_requests().is_empty());
+    }
+}
+
+#[test]
+fn without_ai_cannot_bypass_a_stale_workspace_revision() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 393.);
+    let mut other = State::open(dir.path()).unwrap();
+    assistant::route(&mut other, sakina_assistant::Route::LocalFirst).unwrap();
+    tap(&mut rt, "welcome-without-ai");
+    assert_eq!(rt.state.page, Page::Welcome);
+    assert!(!rt.state.notice.is_empty());
+    assert!(!dir.path().join(KEY).exists());
+    assert_eq!(
+        State::open(dir.path()).unwrap().data.ai.route,
+        sakina_assistant::Route::LocalFirst
+    );
+}
+
+#[test]
+fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 1120.);
+    rt.state.set_plugin("today", false).unwrap();
+    tap(&mut rt, "welcome-without-ai");
+    assert_eq!(rt.state.page, Page::Notes);
+    tap(&mut rt, "nav-settings");
+    tap(&mut rt, "welcome-manage");
+    tap(&mut rt, "welcome-skip");
+    assert_eq!(rt.state.page, Page::Notes);
+    assert_eq!(rt.state.data.ai.route, Route::Paused);
+    assert!(rt.take_url_requests().is_empty());
 }

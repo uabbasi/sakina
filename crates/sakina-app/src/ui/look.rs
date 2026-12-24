@@ -178,33 +178,25 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
     let (title, intro, detail) = match look {
         Look::Still => (
             "Room to\nbreathe.",
-            "Your day, at a glance.",
-            if cfg!(any(
-                target_os = "macos",
-                target_os = "ios",
-                target_os = "linux"
-            )) {
-                "See how a sample day connects your plans, notes and the people you meet."
-            } else {
-                "See how your assistant brings plans and notes together in a sample day."
-            },
+            "A night under the stars.",
+            "Pack for a meteor shower with Jamie. The train leaves in 25 minutes.",
         ),
         Look::Pace => (
             "MAKE A\nMOVE.",
             "Ready for launch?",
-            "Try a sample launch day. Find time between calls for your next big task.",
+            "Launch review in 25 minutes. What can you finish before the call?",
         ),
         Look::Folio => (
             "The week ahead.",
             "Your study planner",
-            "Explore a sample week on campus. Fit study time around labs and deadlines.",
+            "Biology lab in 25 minutes. Pack your kit and find Jamie’s study tip.",
         ),
     };
     let art_h = if compact {
         // Leave room for the tour above the fold. Opening the name field adds
         // one 46-point control and its 7-point gap below the preview.
-        let reserve = 365. + if s.onboarding.naming { 53. } else { 0. };
-        (height - reserve).min(height * 0.46).clamp(225., 420.)
+        let reserve = 418. + if s.onboarding.naming { 53. } else { 0. };
+        (height - reserve).min(height * 0.42).clamp(225., 420.)
     } else {
         (height * 0.68).clamp(415., 560.)
     };
@@ -288,17 +280,35 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
                 s.notice = error;
             }
         });
+    let action = if s.onboarding.naming {
+        "Save and continue"
+    } else {
+        "Get started"
+    };
     let connect = connect
+        .label(action)
         .h(46.)
         .px(14.)
         .radius(look.rounding())
         .hover(t.tint)
-        .child(labelled("Get started", 15., 620., t.ink));
-    let mut controls = col().w_full().gap(7.).child(tour);
+        .child(labelled(action, 15., 620., t.ink));
+    let mut controls = col().w_full().gap(7.).child(tour).child(
+        t.button(
+            "welcome-without-ai",
+            "Use without AI",
+            onboarding::without_ai,
+        )
+        .w_full()
+        .min_h(46.)
+        .radius(look.rounding()),
+    );
     if s.onboarding.naming {
         controls = controls
-            .child(t.input(s, "Assistant name · optional"))
-            .child(connect);
+            .child(
+                t.input(s, "Assistant name · optional")
+                    .on_submit(onboarding::submit_name),
+            )
+            .child(connect.fill(t.card));
     } else {
         controls = controls.child(
             row()

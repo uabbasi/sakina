@@ -6,6 +6,13 @@ pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
         .iter()
         .copied()
         .filter(|(page, _)| s.enabled(*page))
+        .map(|(page, name)| {
+            if page == Page::Ask && assistant::search_only(s) {
+                (page, "Search")
+            } else {
+                (page, name)
+            }
+        })
         .collect()
 }
 

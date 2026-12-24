@@ -323,7 +323,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Ask => {
                 let page = assistant::ask(s, t, s.onboarding.name());
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
-                let page = if s.demo {
+                let page = if s.demo || assistant::search_only(s) {
                     page
                 } else {
                     col().gap(14.).w_full().child(page).child(coach::room(s, t))

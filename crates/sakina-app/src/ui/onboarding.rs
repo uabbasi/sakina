@@ -2,6 +2,7 @@
 //! Only the user's display name for the assistant and progress go in this file.
 use super::*;
 use crate::study::Event as Milestone;
+use sakina_assistant::Route;
 use sakina_storage::Storage;
 use serde::{Deserialize, Serialize};
 
@@ -269,7 +270,25 @@ pub(super) fn take_tour(s: &mut State) -> Outcome {
 }
 
 pub(super) fn revisit(s: &State, t: Theme) -> El {
-    let card = t.card().child(t.heading(s.onboarding.name()));
+    let paused = assistant::search_only(s);
+    let mut card = t.card().child(t.heading(if paused {
+        "Using Sakina without AI"
+    } else {
+        s.onboarding.name()
+    }));
+    if s.enabled(Page::Ask) {
+        card = if paused {
+            card.child(t.small("Search checks your notes on this device."))
+                .child(t.button("resume-ai", "Turn on device AI", |s| {
+                    assistant::route(s, Route::Local)
+                }))
+                .child(assistant::activity_button(t))
+        } else {
+            card.child(t.button("settings-pause-ai", "Use without AI", |s| {
+                assistant::route(s, Route::Paused)
+            }))
+        };
+    }
     let tour = t.button("example", nav::EXAMPLE, take_tour);
     if s.onboarding.damaged {
         return card.child(tour).child(t.small("Couldn’t read welcome.json. Check the file before changing setup. Your connections are still available below."));
@@ -278,8 +297,7 @@ pub(super) fn revisit(s: &State, t: Theme) -> El {
         resume_name(s, s.onboarding.look(), s.onboarding.profile.name.clone());
         Ok(())
     });
-    card.child(t.small("Rename your assistant or choose what it can see."))
-        .child(row().w_full().gap(8.).child(tour).child(edit))
+    card.child(row().w_full().gap(8.).child(tour).child(edit))
         .child(t.button("welcome-manage", "Manage connections", |s| {
             s.navigate(Page::Welcome);
             s.onboarding.profile.step = Step::Connect;
@@ -294,22 +312,58 @@ pub(crate) fn can_join(s: &State) -> bool {
         && s.onboarding.original.is_none()
 }
 
+pub(super) fn submit_name(s: &mut State, tx: &mut Tx) {
+    if s.page != Page::Welcome || s.onboarding.profile.step != Step::Name {
+        return;
+    }
+    s.notice.clear();
+    match go(s, Step::Connect) {
+        Ok(()) => tx.blur(),
+        Err(error) => {
+            s.notice = error;
+            if s.onboarding.naming {
+                tx.focus("input", tx.by_keys());
+            }
+        }
+    }
+}
+
+pub(super) fn without_ai(s: &mut State) -> Outcome {
+    if s.page != Page::Welcome
+        || s.onboarding.profile.step != Step::Name
+        || s.scripted
+        || s.demo
+        || s.onboarding.damaged
+        || s.blocked
+    {
+        return Err("Open your own workspace to change this setting.".into());
+    }
+    // Validate before touching either file. Save the route first so that an
+    // interrupted setup can never finish with model requests still enabled.
+    name(&s.input.text)?;
+    if s.storage.read(KEY).map_err(message)? != s.onboarding.original {
+        return Err("Setup changed. Reopen Sakina before continuing.".into());
+    }
+    assistant::route(s, Route::Paused)?;
+    finish(s, local_start(s))
+}
+
+fn local_start(s: &State) -> Page {
+    [Page::Today, Page::Notes, Page::Tasks, Page::Daybook]
+        .into_iter()
+        .find(|page| s.enabled(*page))
+        .unwrap_or(Page::Settings)
+}
+
 fn start(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let connect = row()
         .w_full()
         .key("welcome-next")
         .role("button")
-        .label("Get started")
         .center()
         .focusable(true)
         .press(t.ink.alpha(0.25))
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            tx.blur();
-            s.notice.clear();
-            if let Err(err) = go(s, Step::Connect) {
-                s.notice = err
-            }
-        });
+        .on_press(submit_name);
     look::welcome(s, t, compact, height, connect)
 }
 
@@ -363,8 +417,13 @@ pub(super) fn google_options(s: &mut State) {
 }
 
 fn connect(s: &State, t: Theme) -> El {
+    let title = if s.data.ai.route == Route::Paused || s.onboarding.profile.name.is_empty() {
+        "What belongs in your day?".into()
+    } else {
+        format!("What can {} help with?", s.onboarding.name())
+    };
     let mut body=col().w_full().gap(12.)
-        .child(t.heading(format!("What can {} help with?",if s.onboarding.profile.name.is_empty(){"your assistant"}else{s.onboarding.name()})))
+        .child(t.heading(title))
         .child(t.small("Start with a calendar or choose just the things you use. You can always come back from Settings."));
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if knowledge::start::available(s) {
@@ -541,7 +600,6 @@ fn tasks(s: &State, t: Theme) -> El {
 }
 
 fn model_choice(s: &State, t: Theme) -> El {
-    use sakina_assistant::Route;
     let mut card = t
         .card()
         .child(t.heading("Where should answers come from?"))
@@ -577,14 +635,20 @@ fn model_choice(s: &State, t: Theme) -> El {
 }
 
 fn ready(s: &State, t: Theme) -> El {
-    let mut card = t
-        .card()
-        .child(t.heading(if s.onboarding.profile.name.is_empty() {
-            "Meet your assistant".to_string()
-        } else {
-            format!("Meet {}", s.onboarding.name())
-        }))
-        .child(t.small("Connecting a calendar or notes doesn’t share them with a cloud model."));
+    let paused = assistant::search_only(s);
+    let mut card = if paused {
+        t.card()
+            .child(t.heading("Your workspace is ready"))
+            .child(t.small("AI is off. You can change this in Settings."))
+    } else {
+        t.card()
+            .child(t.heading(if s.onboarding.profile.name.is_empty() {
+                "Meet your assistant".to_string()
+            } else {
+                format!("Meet {}", s.onboarding.name())
+            }))
+            .child(t.small("Connecting a calendar or notes doesn’t share them with a cloud model."))
+    };
     if s.enabled(Page::Notes) {
         card = card.child(t.body(format!(
             "{} local notes available",
@@ -612,9 +676,18 @@ fn ready(s: &State, t: Theme) -> El {
         ));
     }
     if s.enabled(Page::Ask) {
-        card = card
-            .child(model_choice(s, t))
-            .child(t.button("welcome-chat", "Open Chat", |s| finish(s, Page::Ask)));
+        if !paused {
+            card = card.child(model_choice(s, t));
+        }
+        card = card.child(t.button(
+            "welcome-chat",
+            if paused {
+                "Search my notes"
+            } else {
+                "Open Chat"
+            },
+            |s| finish(s, Page::Ask),
+        ));
     }
     if s.enabled(Page::Today) && t.look == Look::Still {
         card = card.child(t.button("welcome-today", "Open Today", |s| finish(s, Page::Today)));
@@ -649,7 +722,9 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 "Finish"
             },
             |s| {
-                let dest = if s.onboarding.look() != Look::Still && s.enabled(Page::Today) {
+                let dest = if s.data.ai.route == Route::Paused {
+                    local_start(s)
+                } else if s.onboarding.look() != Look::Still && s.enabled(Page::Today) {
                     Page::Today
                 } else if s.enabled(Page::Ask) {
                     Page::Ask
@@ -741,12 +816,9 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             moment
         }
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-        Step::Build if s.enabled(Page::Knowledge) => knowledge::start::page(s, t).child(next(
-            t,
-            "welcome-ready",
-            "Continue to my assistant",
-            Step::Ready,
-        )),
+        Step::Build if s.enabled(Page::Knowledge) => {
+            knowledge::start::page(s, t).child(next(t, "welcome-ready", "Continue", Step::Ready))
+        }
         Step::Build | Step::Moment => t
             .card()
             .child(t.body("This step isn’t available here. You can keep going."))

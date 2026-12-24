@@ -2,7 +2,7 @@
 //! live in a separate, local file and credentials stay with the host.
 use super::*;
 use sakina_assistant::{self as ai, Access, Activity, Answer, Consent, Error, Review, Route};
-use sakina_planner::search;
+use sakina_planner::{Passage, search};
 #[cfg(test)]
 use sakina_storage::Folder;
 use sakina_storage::Storage;
@@ -58,6 +58,7 @@ pub(crate) struct Session {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     providers: providers::Controls,
     history: Option<History>,
+    lookup: Option<Evidence>,
     confirm_clear: bool,
     downloading: bool,
 }
@@ -495,12 +496,31 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
     c.child(t.button("cancel-review", "Cancel", cancel))
 }
 
+pub(super) fn activity_button(t: Theme) -> El {
+    t.button("activity", "AI activity", |s| {
+        let history = History::read(s.history.as_ref()).map_err(message)?;
+        if s.page != Page::Ask {
+            s.navigate(Page::Ask);
+        }
+        s.assistant.history = Some(history);
+        Ok(())
+    })
+}
+
 fn history(s: &State, t: Theme, history: &History) -> El {
     let mut c = col()
         .w_full()
         .gap(12.)
         .child(t.heading("AI activity"))
-        .child(t.button("activity-back", "Back to Ask", cancel));
+        .child(t.button(
+            "activity-back",
+            if search_only(s) {
+                "Back to search"
+            } else {
+                "Back to Chat"
+            },
+            cancel,
+        ));
     if history.items.is_empty() {
         return c.child(t.small("No recorded activity."));
     }
@@ -595,6 +615,10 @@ pub(super) fn route_button(s: &State, t: Theme, key: &str, label: &str, mode: Ro
     })
 }
 
+pub(super) fn search_only(s: &State) -> bool {
+    !s.demo && s.data.ai.route == Route::Paused
+}
+
 pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -626,6 +650,36 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 .child(t.button("stop-answer", "Stop waiting", cancel));
         }
     }
+    let searching =
+        (search_only(s) || matches!(s.assistant.focus, Focus::Search)) && s.enabled(Page::Notes);
+    let results = if searching {
+        note_matches(s)
+    } else {
+        Vec::new()
+    };
+    let typed = !s.input.text.trim().is_empty();
+    if search_only(s) {
+        let mut local = col().w_full().gap(14.).child(t.heading("Search")).child(
+            t.input(s, "Find a word or phrase in your notes").on_submit(
+                |s: &mut State, tx: &mut Tx| {
+                    tx.blur();
+                    if search_only(s)
+                        && let Some((index, _)) = note_matches(s).first()
+                    {
+                        open_note(s, *index);
+                    }
+                },
+            ),
+        );
+        if typed && results.is_empty() {
+            local = local.child(t.small("No matching notes. Try another word."));
+        } else if !typed {
+            local =
+                local.child(t.small("Look up a note on this device or check what’s next today."));
+        }
+        local = thread::local_tools(s, t, local);
+        return source_cards(t, local, results);
+    }
     let mut c = col()
         .gap(14.)
         .w_full()
@@ -636,26 +690,8 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo && !s.blocked {
         c = chatgpt::composer(s, t, c);
     }
-    let searching = matches!(s.assistant.focus, Focus::Search) && s.enabled(Page::Notes);
-    let results = if searching {
-        search(&s.input.text, &s.notes)
-    } else {
-        Vec::new()
-    };
-    #[cfg(target_os = "android")]
-    let android_first = results.is_empty();
-    #[cfg(target_os = "android")]
-    let results = if searching {
-        results
-            .into_iter()
-            .chain(search(&s.input.text, s.android_folder.notes()))
-            .collect::<Vec<_>>()
-    } else {
-        results
-    };
-    let typed = !s.input.text.trim().is_empty();
     if searching && typed {
-        if let Some(p) = results.first() {
+        if let Some((_, p)) = results.first() {
             c = c.child(t.small(format!("First match · {} · Line {}", p.path, p.line)));
         } else {
             c = c.child(t.small("No matching note. Choose another source or ask without notes."));
@@ -669,22 +705,15 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
             }))
             .child(t.small("Sample data only. No model calls or activity saved."));
     }
-    let label = if !s.demo && !s.blocked && typed && s.data.ai.route != Route::Paused {
-        let selected = results.first().map(|first| {
-            let notes = &s.notes[..];
-            #[cfg(target_os = "android")]
-            let notes = if android_first {
-                s.android_folder.notes()
-            } else {
-                notes
-            };
-            let floor = notes
-                .iter()
-                .find(|note| note.path == first.path)
+    let label = if !s.demo && !s.blocked && typed {
+        let selected = results.first().map(|(index, _)| {
+            let floor = s
+                .visible_notes()
+                .nth(*index)
                 .map(|note| camel::agent::note_privacy(&note.path, &note.body))
                 .unwrap_or(Privacy::Restricted);
             #[cfg(target_os = "android")]
-            if android_first {
+            if *index >= s.notes.len() {
                 return floor.max(Privacy::Sensitive);
             }
             floor
@@ -708,129 +737,149 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo && !s.blocked {
         let selected = s.data.ai.route;
         let mut controls = t.card();
-        if selected != Route::Paused {
-            let notice = if s.assistant.focus.use_passage() {
-                "Answers use the chosen source or first match. AI activity keeps a copy of each model request and reply."
-            } else {
-                "AI activity keeps a copy of each model request and reply."
-            };
-            controls = controls.child(t.small(notice));
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            if can_ask {
-                controls = controls.child(
-                    row()
-                        .gap(8.)
-                        .child(t.action("qwen", "Ask Qwen", |s, tx| local(s, tx, ai::Engine::Qwen)))
-                        .child(t.action("gemma", "Ask Gemma", |s, tx| {
-                            local(s, tx, ai::Engine::Gemma)
-                        })),
-                );
-            }
-            #[cfg(target_os = "android")]
-            if can_ask {
-                controls = controls.child(t.action(
-                    "nano-answer",
-                    "Ask Gemini Nano on this phone",
-                    device_answer,
-                ));
-            }
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
-            if can_ask {
-                controls = controls.child(t.action(
-                    "apple-answer",
-                    "Ask Apple Intelligence",
-                    device_answer,
-                ));
-            }
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            {
-                controls = providers::tools(s, t, controls, can_ask);
-                for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")]
-                {
-                    let dir = s.root.join("Models");
-                    if engine
-                        .filename()
-                        .is_some_and(|name| dir.join(name).is_file())
-                    {
-                        continue;
-                    }
-                    controls = controls.child(t.action(
-                        format!("download-{}", engine.label()),
-                        format!("Download {} · {size}", engine.label()),
-                        move |s, tx| {
-                            let dir = dir.clone();
-                            begin(s, tx, None, move |active| {
-                                engine.download(&dir, || active.load(Ordering::Acquire))?;
-                                Ok(Answer {
-                                    text: "Verified and installed locally.".into(),
-                                    model: engine.label().into(),
-                                })
-                            })?;
-                            s.assistant.downloading = true;
-                            Ok(())
-                        },
-                    ));
-                }
-            }
-            if selected.allows_cloud() {
-                if can_ask && label <= Privacy::Personal {
-                    controls =
-                        controls.child(t.button("review", "Review for the cloud", start_review));
-                }
-                controls = controls
-                    .child(t.button("local-only", "Keep on device", |s| route(s, Route::Local)));
-            }
-            if !matches!(selected, Route::LocalFirst | Route::Subscription) {
-                controls =
-                    controls.child(t.button("opt-in", "Ask me before each cloud request", |s| {
-                        route(s, Route::LocalFirst)
-                    }));
-            }
-            controls = controls.child(t.small(smart_description(s)));
-            let target = routing::smart_target(s);
-            if selected != Route::Smart || target.as_ref().is_some_and(|a| !routing::bound(s, a)) {
-                controls = controls.child(route_button(
-                    s,
-                    t,
-                    "smart",
-                    "Use Smart routing",
-                    Route::Smart,
-                ));
-            } else {
-                controls = controls.child(t.small("Smart routing is on."));
-            }
-            controls =
-                controls.child(t.button("pause-ai", "Pause AI", |s| route(s, Route::Paused)));
+        let notice = if s.assistant.focus.use_passage() {
+            "Answers use the chosen source or first match. AI activity keeps a copy of each model request and reply."
         } else {
-            controls = controls.child(t.small("AI is paused.")).child(t.button(
-                "resume-ai",
-                "Resume on device",
-                |s| route(s, Route::Local),
+            "AI activity keeps a copy of each model request and reply."
+        };
+        controls = controls.child(t.small(notice));
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if can_ask {
+            controls = controls.child(
+                row()
+                    .gap(8.)
+                    .child(t.action("qwen", "Ask Qwen", |s, tx| local(s, tx, ai::Engine::Qwen)))
+                    .child(t.action("gemma", "Ask Gemma", |s, tx| {
+                        local(s, tx, ai::Engine::Gemma)
+                    })),
+            );
+        }
+        #[cfg(target_os = "android")]
+        if can_ask {
+            controls = controls.child(t.action(
+                "nano-answer",
+                "Ask Gemini Nano on this phone",
+                device_answer,
             ));
         }
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if can_ask {
+            controls =
+                controls.child(t.action("apple-answer", "Ask Apple Intelligence", device_answer));
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            controls = providers::tools(s, t, controls, can_ask);
+            for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")] {
+                let dir = s.root.join("Models");
+                if engine
+                    .filename()
+                    .is_some_and(|name| dir.join(name).is_file())
+                {
+                    continue;
+                }
+                controls = controls.child(t.action(
+                    format!("download-{}", engine.label()),
+                    format!("Download {} · {size}", engine.label()),
+                    move |s, tx| {
+                        let dir = dir.clone();
+                        begin(s, tx, None, move |active| {
+                            engine.download(&dir, || active.load(Ordering::Acquire))?;
+                            Ok(Answer {
+                                text: "Verified and installed locally.".into(),
+                                model: engine.label().into(),
+                            })
+                        })?;
+                        s.assistant.downloading = true;
+                        Ok(())
+                    },
+                ));
+            }
+        }
+        if selected.allows_cloud() {
+            if can_ask && label <= Privacy::Personal {
+                controls = controls.child(t.button("review", "Review for the cloud", start_review));
+            }
+            controls = controls
+                .child(t.button("local-only", "Keep on device", |s| route(s, Route::Local)));
+        }
+        if !matches!(selected, Route::LocalFirst | Route::Subscription) {
+            controls =
+                controls.child(t.button("opt-in", "Ask me before each cloud request", |s| {
+                    route(s, Route::LocalFirst)
+                }));
+        }
+        controls = controls.child(t.small(smart_description(s)));
+        let target = routing::smart_target(s);
+        if selected != Route::Smart || target.as_ref().is_some_and(|a| !routing::bound(s, a)) {
+            controls = controls.child(route_button(
+                s,
+                t,
+                "smart",
+                "Use Smart routing",
+                Route::Smart,
+            ));
+        } else {
+            controls = controls.child(t.small("Smart routing is on."));
+        }
+        controls = controls.child(t.button("pause-ai", "Pause AI", |s| route(s, Route::Paused)));
         if !typed {
             c = thread::transcript(s, t, name, c);
         }
-        c = c.child(controls.child(t.button("activity", "AI activity", |s| {
-            let dir = s.history.as_ref();
-            s.assistant.history = Some(History::read(dir).map_err(message)?);
-            Ok(())
-        })));
+        c = c.child(controls.child(activity_button(t)));
     }
     if s.demo || typed {
         c = thread::transcript(s, t, name, c);
     }
-    for (i, p) in results.into_iter().enumerate() {
-        let index = s.notes.iter().position(|n| n.path == p.path);
-        c = c.child(t.card().child(t.body(p.text)).child(t.button(
-            format!("source-{i}"),
-            format!("{} · Line {}", p.path, p.line),
-            move |s| {
-                s.navigate(Page::Notes);
-                s.selected = index;
-                Ok(())
-            },
-        )));
+    source_cards(t, c, results)
+}
+
+// Keep the origin alongside each passage. A phone folder can contain the
+// same relative filename as the built-in notes folder.
+fn note_matches(s: &State) -> Vec<(usize, Passage)> {
+    if !s.enabled(Page::Notes) {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    let mut collect = |notes: &[sakina_planner::Note], offset: usize| {
+        for hit in search(&s.input.text, notes) {
+            if let Some(index) = notes.iter().position(|n| n.path == hit.path) {
+                hits.push((index + offset, hit));
+            }
+        }
+    };
+    collect(&s.notes, 0);
+    #[cfg(target_os = "android")]
+    collect(s.android_folder.notes(), s.notes.len());
+    hits
+}
+
+fn open_note(s: &mut State, index: usize) {
+    s.navigate(Page::Notes);
+    s.selected = Some(index);
+}
+
+fn source_cards(t: Theme, mut c: El, results: Vec<(usize, Passage)>) -> El {
+    for (i, (index, p)) in results.into_iter().enumerate() {
+        let detail = format!("{} · Line {}", p.path, p.line);
+        c = c.child(
+            t.card()
+                .child(t.small(&detail).wrap_anywhere())
+                .child(t.body(p.text).wrap_anywhere())
+                .child(
+                    t.button(format!("source-{i}"), "Open note", move |s| {
+                        if s.visible_notes()
+                            .nth(index)
+                            .is_none_or(|n| n.path != p.path)
+                        {
+                            return Err("Your notes changed. Try searching again.".into());
+                        }
+                        open_note(s, index);
+                        Ok(())
+                    })
+                    .label(format!("Open {detail}")),
+                ),
+        );
     }
     c
 }

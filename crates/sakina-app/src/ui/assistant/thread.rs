@@ -321,6 +321,48 @@ fn unpin(s: &mut State) -> Outcome {
     Ok(())
 }
 
+// Reuse the same grant checks as Chat. These direct lookups never create
+// a conversation, record AI activity or consult a model.
+pub(super) fn local_tools(s: &State, t: Theme, mut page: El) -> El {
+    let query = s.input.text.trim();
+    if query.is_empty() && s.enabled(Page::Today) {
+        page = page.child(t.button("chat-today", "What’s next today?", |s| {
+            s.assistant.lookup = Some(Origin::Today.read(s).ok_or("Today is unavailable.")?);
+            Ok(())
+        }));
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if !query.is_empty() && s.enabled(Page::Knowledge) {
+        page = page.child(
+            t.button("chat-graph", "Search my open knowledge graph", |s| {
+                s.assistant.lookup = None;
+                s.assistant.lookup = Some(
+                    Origin::Graph(s.input.text.trim().to_owned())
+                        .read(s)
+                        .ok_or("No current match. Open your graph or try another search.")?,
+                );
+                Ok(())
+            }),
+        );
+    }
+    if let Some(hit) = &s.assistant.lookup
+        && match &hit.origin {
+            Origin::Today => query.is_empty(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Origin::Graph(q) => q == query,
+            Origin::Notes(_) => false,
+        }
+        && Registry::enabled(s, hit.origin.step().tool())
+    {
+        page = page.child(
+            t.card()
+                .key("local-lookup")
+                .child(t.body(&hit.text).wrap_anywhere()),
+        );
+    }
+    page
+}
+
 pub(super) fn tools(s: &State, t: Theme, has_result: bool) -> El {
     let mut controls = col().w_full().gap(8.);
     match &s.assistant.focus {
