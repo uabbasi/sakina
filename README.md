@@ -6,6 +6,10 @@ Sakina brings a private personal assistant and the Daybook journal to Mac, iPhon
 
 Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
 
+## Start on iPhone
+
+[Build the Rune preview](platforms/ios/README.md) and try a sample day. Use **Explore the people in this sample** to see where invitations, email and Messages overlap. [Find familiar people and start your own Markdown graph](docs/apple-activity.md) with a calendar, a few email files or a sender list from Shortcuts.
+
 ## Try the new setup on Mac
 
 Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try Still, Pace or Folio](docs/looks.md). Explore a quiet day, plan a launch or look through a campus week. In any sample, choose **Explore the people in this sample → Explore the linked notes**. You can try all of this without an account.

@@ -162,6 +162,62 @@ fn sample_and_blocked_workspaces_cannot_start_connections() {
     let t = Theme::new(false);
     let _ = connections(&s, t);
     let _ = settings(&s, t);
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let _ = people(&s, t);
+    let _ = match_names(&s, t, vec!["sample@example.org".into()]);
+    assert_eq!(s.apple.matched_names().count(), 0);
+}
+
+#[test]
+fn phone_matching_never_replaces_a_different_selection_or_persists() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    let request = Read::Phone {
+        id: "selected".into(),
+        revision: 5,
+    };
+    assert!(s.apple.validate(&request).is_err());
+    let phone = |id: &str, revision| {
+        Records::Phone(sakina_apple::SelectedPhone {
+            id: id.into(),
+            revision,
+            number: Some("+1 202 555 0123".into()),
+        })
+    };
+    let card = || {
+        Records::Contact(Contact {
+            id: "selected".into(),
+            revision: 5,
+            name: "Sample Person".into(),
+            email: Some("sample@example.org".into()),
+            organization: None,
+            phone: None,
+        })
+    };
+    s.apple.apply(phone("selected", 5));
+    assert!(s.apple.contact.is_none());
+    s.apple.apply(card());
+    s.apple.apply(phone("other", 5));
+    s.apple.apply(phone("selected", 4));
+    assert!(s.apple.contact.as_ref().unwrap().phone.is_none());
+    s.apple.apply(phone("selected", 5));
+    assert_eq!(
+        s.apple.contact.as_ref().unwrap().phone.as_deref(),
+        Some("+1 202 555 0123")
+    );
+    s.update(|_, _| Ok(())).unwrap();
+    let bytes = std::fs::read_to_string(root.path().join("workspace.json")).unwrap();
+    for sensitive in ["555 0123", "sample@example.org", "Sample Person"] {
+        assert!(!bytes.contains(sensitive));
+    }
+    assert!(s.reopen().unwrap().apple.contact.is_none());
+    assert!(s.apple.forget_phone());
+    assert!(!s.apple.forget_phone());
+    let selected = s.apple.contact.as_ref().unwrap();
+    assert!(selected.phone.is_none());
+    assert_eq!(selected.email.as_deref(), Some("sample@example.org"));
+    s.apple.apply(phone("selected", 5));
+    s.apple.apply(card());
+    assert!(s.apple.contact.as_ref().unwrap().phone.is_none());
+    s.apple.clear(Service::Contacts);
+    assert!(s.apple.contact.is_none());
 }

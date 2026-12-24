@@ -16,15 +16,17 @@ pub(crate) mod backup;
 pub(crate) mod chatgpt;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+pub(crate) mod conversations;
 pub(crate) mod daybook;
 #[cfg(any(target_os = "android", test))]
 mod drive;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod familiar;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod knowledge;
 pub(crate) mod look;
 pub(crate) mod modules;
@@ -197,7 +199,7 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Daybook, "Daybook"),
     (Page::Finance, "Finance"),
     (Page::Sources, "Sources"),
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     (Page::Knowledge, "Knowledge graph"),
     (Page::Settings, "Settings"),
 ];
@@ -267,7 +269,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(labelled(
                 match page {
                     Page::Ask if compact => "Chat",
-                    #[cfg(any(target_os = "macos", target_os = "linux"))]
+                    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
                     Page::Knowledge if compact => "Graph",
                     _ => name,
                 },
@@ -331,7 +333,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pt(18.)
         .pb(42.);
     let show_example_day = s.demo;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     let show_example_day = show_example_day && s.page != Page::Knowledge;
     if show_example_day {
         content = content.child(labelled(
@@ -378,7 +380,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Daybook => daybook::journal(s, t),
             Page::Finance => finance::overview(s, t),
             Page::Sources => sources::sources(s, t),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
             Page::Settings => settings(s, t),
         };
@@ -388,7 +390,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(layout)
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if s.demo && s.onboarding.preview_people {
         return familiar::example(s, t);
     }
@@ -628,7 +630,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         .gap(18.)
         .child(hero)
         .child(moment::today(s, t));
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     let day = if s.demo && s.enabled(Page::Knowledge) {
         day.child(
             t.button("sample-people", "Explore the people in this sample", |s| {
@@ -857,6 +859,10 @@ fn settings(s: &State, t: Theme) -> El {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             c = c.child(apple::settings(s, t)).child(timer::settings(s, t));
+        }
+        #[cfg(target_os = "ios")]
+        {
+            c = c.child(knowledge::contact_entry(s, t));
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {

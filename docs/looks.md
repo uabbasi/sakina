@@ -26,7 +26,7 @@ Choose **Try a campus week**. Pick a date to see what’s due. Look for time to 
 
 ## Follow a name
 
-On Mac or Linux, choose **Explore the people in this sample**. Pick a name to compare calendar invitations with days you sent mail. Jamie appears on 11 different days. Four of those days show up in both rows.
+On iPhone, Mac or Linux, choose **Explore the people in this sample**. Pick a name to compare calendar invitations, sent mail and [Messages activity](apple-activity.md). Jamie appears on 11 different days. Four of those dates include both invitations and sent mail. On two dates you and Jamie both sent messages.
 
 ![A 30-day view of three fictional people with two rows of activity for Jamie](looks/people.jpg)
 

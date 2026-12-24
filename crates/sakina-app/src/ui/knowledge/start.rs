@@ -83,6 +83,7 @@ fn frequent(person: familiar::Person, names: &[(familiar::Person, String)]) -> R
             apple_days,
             google_days,
             mail_days,
+            correspondence: person.correspondence(),
         },
         person: Some(Box::new(person)),
     }
@@ -112,13 +113,14 @@ fn candidates(s: &State, fresh: bool) -> Vec<Row> {
     if s.enabled(Page::Sources) {
         if s.data.rhythm.calendar {
             let day = s.day();
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             calendar(
                 &mut rows,
                 s,
                 &s.apple.graph_events(&day),
                 CalendarSource::Apple,
             );
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             calendar(
                 &mut rows,
                 s,
@@ -255,6 +257,13 @@ fn selected(s: &State) -> Outcome<Change> {
     separate_from_workspace(s, &folder.path)?;
     let rows = candidates(s, true);
     let picked = &s.knowledge.starter.picked;
+    if picked.iter().any(|r| {
+        r.person
+            .as_ref()
+            .is_some_and(|p| p.correspondence().sent_mail > 0)
+    }) {
+        conversations::verify(s)?;
+    }
     if picked.is_empty() || picked.iter().any(|c| !rows.contains(c)) {
         return Err(CHANGED.into());
     }
@@ -568,9 +577,9 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
     }
     if count > 0 {
         let subject = if count == 1 {
-            "address appeared"
+            "contact appeared"
         } else {
-            "addresses appeared"
+            "contacts appeared"
         };
         body = body.child(t.body(format!(
             "{count} {subject} on at least two different days. Each new person’s note gets a name, sources and day counts."

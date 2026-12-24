@@ -2,6 +2,8 @@
 //! cannot manufacture more days. Addresses and day masks stay in memory.
 use super::*;
 use chrono::NaiveDate;
+use conversations::{Channel, Sample};
+use sakina_graph::Correspondence;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -16,11 +18,36 @@ pub(super) struct Interaction {
 pub(super) struct Person {
     pub(super) address: String,
     pub(super) name: String,
-    // Apple invitations, Google invitations, Gmail sent. Bit 0 means today.
-    seen: [u32; 3],
+    // Two calendars, Gmail sent, Apple Mail sent, incoming mail,
+    // outgoing and incoming Messages. Bit zero means today.
+    seen: [u32; 7],
 }
 
-fn address(value: &str) -> Option<String> {
+// Only collapse punctuation. Inferring a country code can combine strangers.
+pub(super) fn handle(value: &str) -> Option<String> {
+    if value.contains('@') {
+        return email(value);
+    }
+    let value = value.trim();
+    let rest = value.strip_prefix('+').unwrap_or(value);
+    if !rest
+        .chars()
+        .all(|c| c.is_ascii_digit() || " ()-.".contains(c))
+    {
+        return None;
+    }
+    let digits: String = rest.chars().filter(char::is_ascii_digit).collect();
+    if !(7..=15).contains(&digits.len()) {
+        return None;
+    }
+    Some(if value.starts_with('+') {
+        format!("+{digits}")
+    } else {
+        digits
+    })
+}
+
+fn email(value: &str) -> Option<String> {
     let addr = value.trim().to_ascii_lowercase();
     let (local, host) = addr.split_once('@')?;
     if local.is_empty()
@@ -33,6 +60,12 @@ fn address(value: &str) -> Option<String> {
     {
         return None;
     }
+    Some(addr)
+}
+
+fn address(value: &str) -> Option<String> {
+    let addr = email(value)?;
+    let (local, host) = addr.split_once('@')?;
     let local = local.split('+').next()?;
     let role = local.replace(['.', '-', '_'], "");
     if matches!(
@@ -60,7 +93,8 @@ fn address(value: &str) -> Option<String> {
             | "automated"
             | "office"
             | "staff"
-    ) || host.ends_with(".calendar.google.com")
+    ) || matches!(host, "googlegroups.com" | "groups.google.com")
+        || host.ends_with(".calendar.google.com")
         || host == "calendar.google.com"
     {
         return None;
@@ -77,7 +111,7 @@ fn label(name: &str) -> Option<String> {
 
 #[derive(Default)]
 struct Summary {
-    days: [u32; 3],
+    days: [u32; 7],
     names: BTreeSet<String>,
     contacts: BTreeSet<String>,
 }
@@ -96,6 +130,7 @@ fn owner_key(value: &str) -> Option<String> {
     })
 }
 
+#[cfg(test)]
 fn rank<'a>(
     today: NaiveDate,
     calendar: bool,
@@ -104,29 +139,75 @@ fn rank<'a>(
     contacts: impl Iterator<Item = (&'a str, &'a str)>,
     owners: impl Iterator<Item = &'a String>,
 ) -> Vec<Person> {
-    let owners: BTreeSet<_> = owners.filter_map(|o| owner_key(o)).collect();
+    combine(
+        today,
+        calendar,
+        apple,
+        google,
+        contacts,
+        owners,
+        std::iter::empty(),
+    )
+}
+
+fn combine<'a>(
+    today: NaiveDate,
+    calendar: bool,
+    apple: &[Interaction],
+    google: &[Interaction],
+    contacts: impl Iterator<Item = (&'a str, &'a str)>,
+    owners: impl Iterator<Item = &'a String>,
+    samples: impl Iterator<Item = &'a Sample> + Clone,
+) -> Vec<Person> {
+    let owners: BTreeSet<_> = owners
+        .chain(samples.clone().flat_map(|s| &s.owners))
+        .filter_map(|o| owner_key(o))
+        .collect();
     let mut buckets = BTreeMap::<String, Summary>::new();
-    for (provider, rows) in [apple, google].into_iter().enumerate() {
-        for row in rows {
-            let ago = (today - row.day).num_days();
-            if !(0..30).contains(&ago) || (!calendar && !row.sent) || (provider == 0 && row.sent) {
-                continue;
-            }
-            let Some(addr) = address(&row.address) else {
-                continue;
+    let mut include = |row: &Interaction, index: usize| {
+        let ago = (today - row.day).num_days();
+        if !(0..30).contains(&ago) {
+            return;
+        }
+        let Some(addr) = (if index >= 5 && !row.address.contains('@') {
+            handle(&row.address)
+        } else {
+            address(&row.address)
+        }) else {
+            return;
+        };
+        if owner_key(&addr).is_some_and(|key| owners.contains(&key)) {
+            return;
+        }
+        let b = buckets.entry(addr).or_default();
+        b.days[index] |= 1 << ago;
+        if let Some(name) = label(&row.name) {
+            b.names.insert(name);
+        }
+    };
+    if calendar {
+        for row in apple.iter().filter(|row| !row.sent) {
+            include(row, 0)
+        }
+    }
+    for row in google {
+        if row.sent || calendar {
+            include(row, if row.sent { 2 } else { 1 })
+        }
+    }
+    for sample in samples {
+        for row in &sample.rows {
+            let index = match (sample.channel, row.sent) {
+                (Channel::Mail, true) => 3,
+                (Channel::Mail, false) => 4,
+                (Channel::Messages, true) => 5,
+                (Channel::Messages, false) => 6,
             };
-            if owner_key(&addr).is_some_and(|key| owners.contains(&key)) {
-                continue;
-            }
-            let b = buckets.entry(addr).or_default();
-            b.days[if row.sent { 2 } else { provider }] |= 1 << ago;
-            if let Some(name) = label(&row.name) {
-                b.names.insert(name);
-            }
+            include(row, index);
         }
     }
     for (email, name) in contacts {
-        if let Some(b) = address(email).and_then(|addr| buckets.get_mut(&addr))
+        if let Some(b) = handle(email).and_then(|addr| buckets.get_mut(&addr))
             && let Some(name) = label(name)
         {
             b.contacts.insert(name);
@@ -167,17 +248,22 @@ fn rank<'a>(
 
 pub(super) fn has_activity(s: &State) -> bool {
     let day = s.day();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     if s.data.apple_calendar
         && s.data.rhythm.calendar
         && !s.apple.interactions(&day, s.zone).is_empty()
     {
         return true;
     }
-    s.google
+    #[cfg(not(target_os = "ios"))]
+    if s.google
         .interactions(&day, s.zone)
         .iter()
         .any(|row| row.sent || s.data.rhythm.calendar)
+    {
+        return true;
+    }
+    conversations::samples(s).any(|sample| !sample.rows.is_empty())
 }
 
 pub(super) fn people(s: &State) -> Vec<Person> {
@@ -187,34 +273,51 @@ pub(super) fn people(s: &State) -> Vec<Person> {
     }
     let day = s.day();
     let Ok(date) = day.parse() else { return vec![] };
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     let apple = if s.data.apple_calendar {
         s.apple.interactions(&day, s.zone)
     } else {
         &[]
     };
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let apple = &[];
+    #[cfg(target_os = "ios")]
+    let (google, names, owners): (&[Interaction], _, _) =
+        (&[], std::iter::empty(), std::iter::empty());
+    #[cfg(not(target_os = "ios"))]
     let google = s.google.interactions(&day, s.zone);
+    #[cfg(not(target_os = "ios"))]
     let names = s
         .google
         .contacts()
         .iter()
         .filter_map(|c| Some((c.email.as_deref()?, c.name.as_str())));
-    #[cfg(target_os = "macos")]
-    let names = names.chain(
-        s.apple
-            .contact()
-            .and_then(|c| Some((c.email.as_deref()?, c.name.as_str()))),
-    );
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let names = names.chain(s.apple.contact().into_iter().flat_map(|c| {
+        [c.email.as_deref(), c.phone.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(|key| (key, c.name.as_str()))
+    }));
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let names = names.chain(s.apple.matched_names());
+    #[cfg(not(target_os = "ios"))]
     let owners = s.google.owner_addresses(&day, s.zone).iter();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     let owners = owners.chain(if s.data.apple_calendar && s.data.rhythm.calendar {
         s.apple.owner_addresses(&day, s.zone)
     } else {
         &[]
     });
-    rank(date, s.data.rhythm.calendar, apple, google, names, owners)
+    combine(
+        date,
+        s.data.rhythm.calendar,
+        apple,
+        google,
+        names,
+        owners,
+        conversations::samples(s),
+    )
 }
 
 impl Person {
@@ -222,24 +325,63 @@ impl Person {
         self.seen[0] | self.seen[1]
     }
     fn mask(&self) -> u32 {
-        self.invites() | self.seen[2]
+        self.seen.iter().fold(0, |a, b| a | b)
     }
     fn both(&self) -> bool {
-        self.invites() != 0 && self.seen[2] != 0
+        [self.invites(), self.mail(), self.messages()]
+            .iter()
+            .filter(|v| **v != 0)
+            .count()
+            >= 2
+    }
+    fn mail(&self) -> u32 {
+        self.seen[2] | self.seen[3] | self.seen[4]
+    }
+    fn messages(&self) -> u32 {
+        self.seen[5] | self.seen[6]
+    }
+    fn display(&self) -> &str {
+        if self.name.is_empty() {
+            &self.address
+        } else {
+            &self.name
+        }
+    }
+    pub(super) fn correspondence(&self) -> Correspondence {
+        let [
+            _,
+            _,
+            _,
+            sent_mail,
+            received_mail,
+            sent_messages,
+            received_messages,
+        ] = self.seen.map(|v| v.count_ones() as u8);
+        Correspondence {
+            sent_mail,
+            received_mail,
+            sent_messages,
+            received_messages,
+        }
     }
     fn days(&self) -> u32 {
         self.mask().count_ones()
     }
 
     pub(super) fn counts(&self) -> [u8; 3] {
-        self.seen.map(|v| v.count_ones() as u8)
+        std::array::from_fn(|i| self.seen[i].count_ones() as u8)
     }
     pub(super) fn evidence(&self) -> String {
         let [apple, google, sent] = self.counts();
+        let more = self.correspondence();
         let sources = [
             ("Apple Calendar", apple),
             ("Google Calendar", google),
             ("Gmail Sent", sent),
+            ("Apple Mail sent", more.sent_mail),
+            ("Mail received", more.received_mail),
+            ("Messages sent", more.sent_messages),
+            ("Messages received", more.received_messages),
         ]
         .into_iter()
         .filter(|(_, days)| *days > 0)
@@ -282,11 +424,7 @@ fn timeline(bits: u32, label: &str, t: Theme, accent: Color) -> El {
 }
 
 pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
-    let people = people
-        .iter()
-        .filter(|p| !p.name.is_empty())
-        .take(3)
-        .collect::<Vec<_>>();
+    let people = people.iter().take(3).collect::<Vec<_>>();
     let mut card = t
         .card()
         .key("recent-people")
@@ -300,13 +438,17 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
     let mut list = col().gap(4.).w_full();
     for (i, person) in people.iter().enumerate() {
         let active = person.address == top.address;
-        let initials = person
-            .name
-            .split_whitespace()
-            .take(2)
-            .filter_map(|n| n.chars().next())
-            .collect::<String>()
-            .to_uppercase();
+        let initials = if person.name.is_empty() {
+            "?".into()
+        } else {
+            person
+                .name
+                .split_whitespace()
+                .take(2)
+                .filter_map(|n| n.chars().next())
+                .collect::<String>()
+                .to_uppercase()
+        };
         let badge = row()
             .w(30.)
             .h(30.)
@@ -326,7 +468,7 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
                 .focusable(true)
                 .label(format!(
                     "See activity for {}, {} distinct days",
-                    person.name,
+                    person.display(),
                     person.days()
                 ))
                 .w_full()
@@ -340,10 +482,15 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
                 .press(t.accent.alpha(0.16))
                 .child(badge)
                 .child(
-                    labelled(&person.name, 15., if active { 650. } else { 490. }, t.ink)
-                        .w(0.)
-                        .grow(1.)
-                        .wrap_anywhere(),
+                    labelled(
+                        person.display(),
+                        15.,
+                        if active { 650. } else { 490. },
+                        t.ink,
+                    )
+                    .w(0.)
+                    .grow(1.)
+                    .wrap_anywhere(),
                 )
                 .child(labelled(
                     format!("{} days", person.days()),
@@ -355,26 +502,38 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
         );
     }
     let invites = top.invites().count_ones();
-    let sent = top.seen[2].count_ones();
-    let overlap = (top.invites() & top.seen[2]).count_ones();
-    let insight = if top.both() && overlap > 0 {
+    let sent = top.seen[2] | top.seen[3];
+    let overlap = (top.invites() & sent).count_ones();
+    let who = top.display();
+    let mutual = (top.seen[5] & top.seen[6]).count_ones();
+    let insight = if mutual > 0 {
+        format!("You and {who} both sent messages on {mutual} of the last 30 days.")
+    } else if overlap > 0 {
         format!(
-            "{} appears in both your sent mail and calendar on {} of the last 30 days.",
-            top.name, overlap
+            "{who} appears in both your sent mail and calendar on {overlap} of the last 30 days."
+        )
+    } else if top.messages() != 0 || top.seen[4] != 0 {
+        format!(
+            "{who} appears on {} distinct days. {}",
+            top.days(),
+            if top.name.is_empty() {
+                "Choose a name before saving."
+            } else {
+                "Review the activity below."
+            }
         )
     } else if top.both() {
         format!(
-            "{} appears on invitations and in sent mail on {} separate days, with no overlap.",
-            top.name,
+            "{who} appears on invitations and in sent mail on {} separate days, with no overlap.",
             top.days()
         )
     } else if invites > 0 {
-        format!(
-            "You and {} were invited to events on {} of the last 30 days.",
-            top.name, invites
-        )
+        format!("You and {who} were invited to events on {invites} of the last 30 days.")
     } else {
-        format!("You emailed {} on {} of the last 30 days.", top.name, sent)
+        format!(
+            "You emailed {who} on {} of the last 30 days.",
+            sent.count_ones()
+        )
     };
     card = card.child(list).child(t.body(insight).wrap_anywhere());
     let mut chart = col().w_full().gap(5.);
@@ -382,7 +541,16 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
         chart = chart.child(timeline(top.invites(), "Invites", t, t.accent));
     }
     if sent > 0 {
-        chart = chart.child(timeline(top.seen[2], "Sent mail", t, t.quiet));
+        chart = chart.child(timeline(sent, "Sent mail", t, t.quiet));
+    }
+    for (label, bits) in [
+        ("Mail in", top.seen[4]),
+        ("Msgs out", top.seen[5]),
+        ("Msgs in", top.seen[6]),
+    ] {
+        if bits != 0 {
+            chart = chart.child(timeline(bits, label, t, t.accent));
+        }
     }
     card.child(
         chart.child(
@@ -435,13 +603,35 @@ pub(super) fn example_people(s: &State) -> Vec<Person> {
             }));
         }
     }
-    rank(
+    let messages = Sample {
+        channel: Channel::Messages,
+        detail: String::new(),
+        owners: vec![],
+        rows: [
+            (0, false),
+            (0, true),
+            (4, false),
+            (14, true),
+            (21, false),
+            (21, true),
+        ]
+        .into_iter()
+        .map(|(ago, sent)| Interaction {
+            address: "jamie@example.org".into(),
+            name: "Jamie Lee".into(),
+            day: date - chrono::Days::new(ago),
+            sent,
+        })
+        .collect(),
+    };
+    combine(
         date,
         true,
         &cal,
         &mail,
         std::iter::empty(),
         std::iter::empty(),
+        std::iter::once(&messages),
     )
 }
 

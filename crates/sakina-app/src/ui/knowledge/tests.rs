@@ -1,5 +1,6 @@
 use super::*;
 use rune::{Env, Key, KeyEvent, Runtime};
+#[cfg(not(target_os = "ios"))]
 use sakina_assistant::camel::{Privacy, agent::Read};
 use tempfile::tempdir;
 
@@ -274,6 +275,7 @@ fn missing_default_notes_does_not_block_an_independent_graph_or_offer_bad_links(
 }
 
 #[test]
+#[cfg(not(target_os = "ios"))]
 fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
     let (_app, dir, mut s) = setup();
     fs::write(
@@ -320,6 +322,7 @@ fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
 }
 
 #[test]
+#[cfg(not(target_os = "ios"))]
 fn graph_passages_inherit_restricted_body_and_hidden_properties() {
     let (_app, dir, s) = setup();
     let path = dir.path().join("Workshop.md");
@@ -341,6 +344,7 @@ fn graph_passages_inherit_restricted_body_and_hidden_properties() {
 }
 
 #[test]
+#[cfg(not(target_os = "ios"))]
 fn identical_graph_passages_do_not_share_a_pin_between_folders() {
     let (_app, one, mut s) = setup();
     let two = tempdir().unwrap();
@@ -361,6 +365,7 @@ fn identical_graph_passages_do_not_share_a_pin_between_folders() {
 }
 
 #[test]
+#[cfg(not(target_os = "ios"))]
 fn fictional_graph_does_not_enter_a_personal_conversation() {
     let dir = tempdir().unwrap();
     let mut s = State::open(dir.path()).unwrap();
@@ -383,6 +388,7 @@ fn first_day(s: &mut State) {
             apple_days: 3,
             google_days: 0,
             mail_days: 4,
+            correspondence: Default::default(),
         }],
     };
     let g = &s.knowledge.graph;

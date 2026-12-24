@@ -14,7 +14,13 @@ pub(in crate::ui) fn connections(s: &State, t: Theme) -> El {
                 Service::Contacts => "Reading Contacts…",
             }))
             .child(t.button("apple-cancel", "Cancel", move |s| {
-                s.apple.clear(service);
+                if s.apple.reading_phone() {
+                    s.apple.forget_phone();
+                } else if s.apple.matching() {
+                    s.apple.forget_names();
+                } else {
+                    s.apple.clear(service);
+                }
                 s.refresh()
             }));
     }
@@ -141,7 +147,28 @@ fn contacts(s: &State, t: Theme) -> El {
     if let Some(card) = s.apple.contact() {
         section = section.child(t.body(&card.name));
         for detail in [&card.organization, &card.email].into_iter().flatten() {
-            section = section.child(t.small(detail));
+            section = section.child(t.small(detail).wrap_anywhere());
+        }
+        if s.enabled(Page::Knowledge) {
+            if let Some(number) = &card.phone {
+                section = section
+                    .child(
+                        t.small(format!("Matching on this device · {number}"))
+                            .wrap_anywhere(),
+                    )
+                    .child(t.button("apple-phone-clear", "Forget phone number", |s| {
+                        s.apple.forget_phone();
+                        Ok(())
+                    }));
+            } else {
+                let id = card.id.clone();
+                let revision = card.revision;
+                section = section
+                    .child(t.small("You can also match this contact’s first phone number on this device. The number stays out of your graph."))
+                    .child(t.action("apple-phone-match", "Use first phone number", move |s, tx| {
+                        begin(s, tx, Read::Phone { id: id.clone(), revision })
+                    }));
+            }
         }
     }
     section = section
@@ -192,7 +219,7 @@ fn contacts(s: &State, t: Theme) -> El {
                 );
         }
     }
-    if s.apple.matches.is_some() || s.apple.contact.is_some() {
+    if s.apple.matches.is_some() || s.apple.contact.is_some() || s.apple.labels.is_some() {
         section = section.child(t.button("apple-contacts-off", "Disconnect Contacts", |s| {
             disconnect(s, Service::Contacts)
         }));

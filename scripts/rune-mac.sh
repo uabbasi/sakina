@@ -35,7 +35,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.70</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSContactsUsageDescription</key><string>Choose a contact to review its name, organization and email before saving anything.</string>
+<key>NSContactsUsageDescription</key><string>Choose a contact to review, or match recent email addresses and phone numbers to names in the contacts you allow.</string>
+<key>NSAppleEventsUsageDescription</key><string>When you ask, Sakina checks dates, senders and direct recipients in Mail’s Sent mailbox to suggest people. It skips message text and attachments.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan, meeting preparation and, when you ask, suggestions from recent invitations.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Sakina uses the reminders you choose for your task list.</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -56,7 +57,15 @@ fi
 scripts/rune-widget.sh mac "$app"
 # Render before sandbox signing, since the build output is outside the app container.
 "${CARGO_TARGET_DIR:-target}/debug/sakina-app" --scene example --snap "$stage/Today.png"
-codesign --sign - --entitlements Native/Sakina.entitlements "$app"
+# Keep Mail automation out of the shared legacy and model-test entitlements.
+# Mail's compose access group does not cover reading the Sent mailbox.
+rights="$stage/Sakina.entitlements"
+cp Native/Sakina.entitlements "$rights"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.automation.apple-events bool true' "$rights"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events array' "$rights"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.apple.mail' "$rights"
+plutil -lint "$rights"
+codesign --sign - --entitlements "$rights" "$app"
 codesign --verify --deep --strict "$app"
 test -s "$stage/Today.png"
 echo "$app"

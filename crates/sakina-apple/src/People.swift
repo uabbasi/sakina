@@ -1,8 +1,10 @@
-// A second, explicit read on Mac. No EKEvent or contact card crosses this
+// A second, explicit read on Mac and iOS. No EKEvent or contact card crosses this
 // boundary. Even the time of a meeting is reduced to a local calendar day.
-#if os(macOS)
 import EventKit
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 struct Guest {
     let current: Bool
@@ -100,22 +102,31 @@ struct CalendarPeople {
     }
 }
 
-// EventKit posts a single notification for any database change, including
-// removal of a calendar. A previously reviewed result must then be discarded.
-private final class CalendarChanges {
+// Contacts and Calendar have independent revisions. Invalidate both when
+// protected data becomes unavailable, even if the device unlocks between polls.
+final class AppleStoreRevision {
     private let lock = NSLock()
     private var value: UInt64 = 1
-    private var observation: NSObjectProtocol?
+    private var observations: [NSObjectProtocol] = []
 
-    init() {
-        observation = NotificationCenter.default.addObserver(
-            forName: .EKEventStoreChanged, object: nil, queue: nil
-        ) { [weak self] _ in
-            guard let self else { return }
-            self.lock.lock()
-            self.value &+= 1
-            self.lock.unlock()
+    init(_ change: Notification.Name) {
+        #if os(iOS)
+        let notifications = [change, UIApplication.protectedDataWillBecomeUnavailableNotification]
+        #else
+        let notifications = [change]
+        #endif
+        observations = notifications.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                self.lock.lock()
+                self.value &+= 1
+                self.lock.unlock()
+            }
         }
+    }
+
+    deinit {
+        for observation in observations { NotificationCenter.default.removeObserver(observation) }
     }
 
     func current() -> UInt64 {
@@ -125,7 +136,7 @@ private final class CalendarChanges {
     }
 }
 
-private let calendarChanges = CalendarChanges()
+private let calendarChanges = AppleStoreRevision(.EKEventStoreChanged)
 
 @_cdecl("sakina_calendar_revision")
 public func calendarRevision() -> UInt64 {
@@ -177,4 +188,3 @@ func calendarPeople(day: String, zone: String, scope: String?, revision: UInt64)
     return try JSONEncoder().encode(PeopleResult(revision: revision, scope: scope,
                                                  rows: scan.results, owners: scan.owners.sorted()))
 }
-#endif

@@ -226,6 +226,7 @@ fn fictional_discovery_to_real_links_never_touches_personal_files() {
         let person = s.knowledge.graph.lookup("Jamie Lee").unwrap();
         assert!(s.knowledge.graph.timeline(&person.id).contains(&day));
         assert!(person.body.contains("Gmail"));
+        assert!(person.body.contains("Messages · sent · 3 days"));
         assert!(!person.body.contains('@'));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), before);
         assert!(rt.take_url_requests().is_empty());
