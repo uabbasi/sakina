@@ -4,8 +4,12 @@
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod messages;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub mod people;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod sent;
 
 #[derive(Clone)]
 pub enum Read {

@@ -1,8 +1,6 @@
 #![cfg(any(target_os = "macos", target_os = "linux"))]
-#[path = "../src/messages.rs"]
-mod messages;
-use messages::scan;
 use rusqlite::{Connection, params};
+use sakina_apple::messages::scan;
 use std::{fs, os::unix::fs::symlink, path::Path};
 use tempfile::tempdir;
 

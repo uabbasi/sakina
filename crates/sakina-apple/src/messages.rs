@@ -71,6 +71,9 @@ fn source(path: &Path, folder: bool) -> Result<Source, String> {
                 Ok(Some((m.dev(), m.ino())))
             }
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+                Err("Can’t check related files. Choose the folder containing chat.db instead.")
+            }
             _ => Err(BUSY),
         }
     };
@@ -95,6 +98,11 @@ fn source(path: &Path, folder: bool) -> Result<Source, String> {
 /// Call only with a path explicitly picked for this scan. Hold the OS grant
 /// through completion. The caller filters the rolling window to local dates.
 pub fn scan(path: &Path, now_ms: i64) -> Result<Vec<Exchange>, String> {
+    scan_since(path, now_ms.checked_sub(MONTH_MS).ok_or(FAILED)?, now_ms)
+}
+
+/// Read a bounded range which the caller anchored to local midnight.
+pub fn scan_since(path: &Path, first_ms: i64, now_ms: i64) -> Result<Vec<Exchange>, String> {
     let meta = fs::symlink_metadata(path).map_err(|_| INVALID)?;
     let folder = meta.is_dir();
     if !folder && !meta.is_file() {
@@ -115,7 +123,10 @@ pub fn scan(path: &Path, now_ms: i64) -> Result<Vec<Exchange>, String> {
         .checked_sub(EPOCH_MS)
         .filter(|v| *v >= MONTH_MS)
         .ok_or(FAILED)?;
-    let start = end - MONTH_MS;
+    let start = first_ms
+        .checked_sub(EPOCH_MS)
+        .filter(|v| *v >= 0 && *v <= end && end - *v <= 31 * 86_400_000)
+        .ok_or(FAILED)?;
     let max_ns = end.checked_mul(1_000_000).ok_or(FAILED)?;
     let min_ns = start * 1_000_000;
     // Escape URI delimiters in a user-chosen filename. immutable skips WAL
