@@ -34,7 +34,7 @@ fn cards(s: &State) -> Vec<Card> {
     if !available(s) {
         return records;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(c) = s.apple.contact() {
         records.push(Card {
             source: ContactSource::Apple,
@@ -45,6 +45,7 @@ fn cards(s: &State) -> Vec<Card> {
             email: c.email.clone(),
         });
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     if s.google.connected() {
         records.extend(s.google.contacts().iter().map(|c| Card {
             source: ContactSource::Google,

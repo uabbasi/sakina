@@ -10,6 +10,7 @@ fn person(name: &str, days: [u8; 3]) -> Starter {
         apple_days: days[0],
         google_days: days[1],
         mail_days: days[2],
+        correspondence: Default::default(),
     }
 }
 fn change(extend: bool, items: Vec<Starter>) -> Change {
@@ -274,4 +275,42 @@ fn a_replaced_person_invalidates_a_reviewed_link() {
     fs::write(path, "# Another Lee").unwrap();
     assert!(g.apply(&c, &plan.digest).is_err());
     assert!(!root.join(PATH).exists());
+}
+
+#[test]
+fn communication_counts_are_reviewable_bounded_and_compatible_with_older_days() {
+    let dir = tempdir().unwrap();
+    let g = Graph::open(dir.path()).unwrap();
+    let old: Starter = serde_json::from_str(
+        r#"{"Frequent":{"name":"Jamie","apple_days":1,"google_days":0,"mail_days":2}}"#,
+    )
+    .unwrap();
+    assert_eq!(old, person("Jamie", [1, 0, 2]));
+    let mut item = person("Jamie", [0; 3]);
+    let Starter::Frequent { correspondence, .. } = &mut item else {
+        unreachable!()
+    };
+    correspondence.received_messages = 31;
+    assert!(item.validate().is_err());
+    let Starter::Frequent { correspondence, .. } = &mut item else {
+        unreachable!()
+    };
+    correspondence.received_messages = 7;
+    correspondence.sent_messages = 4;
+    correspondence.sent_mail = 2;
+    correspondence.received_mail = 1;
+    let request = change(false, vec![item]);
+    let preview = g.preview(&request).unwrap();
+    assert!(!dir.path().join("People").exists());
+    let _updated = apply(&g, request);
+    let note = fs::read_to_string(dir.path().join("People/Jamie.md")).unwrap();
+    for line in [
+        "Messages · sent · 4 days",
+        "Messages · received · 7 days",
+        "Apple Mail · sent · 2 days",
+        "Mail · received · 1 day",
+    ] {
+        assert!(note.contains(line) && preview.summary.contains(line));
+    }
+    assert!(!note.contains("Gmail") && !note.contains('@'));
 }

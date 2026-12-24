@@ -1,6 +1,6 @@
 # Set up Sakina
 
-Open the **Rune preview** on a Mac for the full setup. From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
+Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start with familiar people on iPhone](apple-activity.md). From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
 1. [Pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. Name your assistant if you like. Continue or skip setup to keep your choice. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
@@ -11,10 +11,11 @@ Open the **Rune preview** on a Mac for the full setup. From a source checkout, r
 
 From Welcome, continue to connections. You can start either way.
 
-- **See who keeps coming up.** Connect a calendar. On Mac, choose **Check 30 days of Apple Calendar**. With a Google connection on Mac or Linux, choose **Find people with Google**. You can include Gmail Sent by allowing Gmail metadata in Advanced. Tap a name to compare invitations and outgoing messages over time. You can [review how the suggestions work](personal-knowledge-graph/README.md#people-you-see-often).
+- **See who keeps coming up.** Connect a calendar. On iPhone or Mac, choose **Check 30 days of Apple Calendar**. With a Google connection on Mac or Linux, choose **Find people with Google**. You can include Gmail Sent by allowing Gmail metadata in Advanced. Tap a name to compare invitations and outgoing messages over time. You can [review how the suggestions work](personal-knowledge-graph/README.md#people-you-see-often).
+- **Mail and Messages** lets you [bring in a sender list, choose email files or check Mac activity](apple-activity.md).
 - **Start with a local note.** Write a plan, a feeling or someone on your mind, then choose **Save to Notes**. Today brings it back with **How did it go?**. Your focus and check-in are separate, editable Markdown notes. Tomorrow you can reuse the previous focus or begin again.
 
-On Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar, contact or group of people. Include a suggested group or pick individual items. Choose a name for an address if needed. Choose a separate local folder, then **Preview my notes → Save my Personal Knowledge Graph → Explore my day**. You can come back through **Today → Review today in my graph** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
+On iPhone, Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar, contact or group of people. Include a suggested group or pick individual items. Choose a name for an address if needed. Choose a separate local folder, then **Preview my notes → Save my Personal Knowledge Graph → Explore my day**. You can come back through **Today → Review today in my graph** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
 
 The optional [first-week study](first-week.md) starts only if you join on the first welcome screen. You can use every feature without joining.
 
@@ -46,7 +47,7 @@ Google sign-in ends when you quit unless you opt into **Keep me signed in on thi
 
 - Apple asks separately for [Contacts](https://developer.apple.com/documentation/contacts/accessing-the-contact-store) and Reminders. Search for a person and review the card, or choose one list to see incomplete reminders.
 - Turn on Google Contacts to preview names, email addresses and organizations in pages of 20. Gmail is separate. The preview reads sender and subject for up to three inbox messages. These choices request access to contact lists and mail metadata beyond the displayed sample. Disconnect and sign in again to change services.
-- On Mac or Linux, choose a separate [Personal Knowledge Graph folder](personal-knowledge-graph/README.md). Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
+- On iPhone, Mac or Linux, choose a separate [Personal Knowledge Graph folder](personal-knowledge-graph/README.md). Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
 - **Bring in notes or mail** previews a text or Markdown export from Apple Notes or Google Docs (up to 256 KiB), or just the From, Subject and Date headers of one original `.eml` message (headers up to 64 KiB). Review the destination and title before saving. These are one-time imports. No mailbox or Notes library is synced.
 
 ## Enable the packaged Google shortcut for a release

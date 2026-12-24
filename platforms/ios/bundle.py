@@ -24,8 +24,8 @@ TARGETS = {"sim": "aarch64-apple-ios-sim", "device": "aarch64-apple-ios"}
 
 
 USAGE = {
-    "NSContactsUsageDescription": "Choose a contact to review its name, organization and email before saving anything.",
-    "NSCalendarsFullAccessUsageDescription": "Read today’s events to prepare your brief and find time for your plan.",
+    "NSContactsUsageDescription": "Choose a contact to review, or match recent email addresses and phone numbers to names in the contacts you allow.",
+    "NSCalendarsFullAccessUsageDescription": "Show today’s events and, when you choose, check 30 days of invitations to find people you see often.",
     "NSRemindersFullAccessUsageDescription": "Show incomplete reminders from the list you select in your daily plan.",
 }
 

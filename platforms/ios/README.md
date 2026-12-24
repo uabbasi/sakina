@@ -14,6 +14,10 @@ The simulator uses ad hoc signing. The device command builds an unsigned bundle 
 
 The preview identifier `org.sakina.workspace.iphone.rune` gives this app its own container alongside Sakina 0.65. The standalone Rune binary owns the UIKit lifecycle. The simulator includes a separate timer widget, app group and sakina-rune URL scheme. The [privacy manifest](PrivacyInfo.xcprivacy) declares access to file metadata in the sandbox and folders the user selects, using [Apple’s required reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype). Review all integrations and disclosures again before distribution.
 
+## Personal Knowledge Graph
+
+[Start with calendar invitations, Mail or Messages](../../docs/apple-activity.md). On a test phone, choose a folder in Files and verify that a reviewed person is linked from the day. Check limited Contacts access and revocation, lock and unlock, and confirm you can reopen the folder. Use fictional sender lists. The simulator alone cannot establish which Shortcuts actions or account data are available on a particular phone.
+
 ## Run the app and test the interface
 
 With more than one simulator booted, choose one by UDID. Use the simulator bundle from the build above.

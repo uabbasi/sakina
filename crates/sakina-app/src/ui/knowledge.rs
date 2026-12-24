@@ -1,6 +1,7 @@
 //! A graph folder is an explicit, session-only choice. Never add it to Data,
 //! the notes vault, a backup or a phone grant. Chat requires explicit selection.
 use super::*;
+#[cfg(not(target_os = "ios"))]
 use sakina_assistant::camel::{Privacy, agent::SelectedNote};
 use sakina_graph::{Change, Choice, Graph, Note, Preview as GraphPreview, RELATIONS};
 use std::{
@@ -47,7 +48,7 @@ struct Folder {
     path: PathBuf,
     identity: (u64, u64),
     example: Option<TempDir>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     _scope: Option<sakina_apple::bookmark::VaultScope>,
 }
 impl Folder {
@@ -98,6 +99,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn search_for_chat(&self, query: &str) -> Option<SelectedNote> {
         let folder = self.folder.as_ref().filter(|f| f.example.is_none())?;
         folder.verify().ok()?;
@@ -212,16 +214,16 @@ fn open(s: &mut State, path: PathBuf) -> Outcome {
     {
         return Err("Open Knowledge graph outside the example to choose a folder.".into());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     let scope = sakina_apple::bookmark::prepare(&path)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     let path = scope.path().to_owned();
     separate_from_workspace(s, &path)?;
     let folder = Folder {
         identity: identity(&path)?,
         path,
         example: None,
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         _scope: Some(scope),
     };
     let graph = Graph::open(&folder.path)?;
@@ -246,7 +248,7 @@ fn example(s: &mut State) -> Outcome {
         identity: identity(&path)?,
         path,
         example: Some(temp),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         _scope: None,
     };
     let empty = Graph::open(&folder.path)?;
@@ -320,7 +322,7 @@ fn welcome(s: &State, t: Theme) -> El {
                 });
                 Ok(())
             }))
-            .child(t.small("This session only. Chat searches this folder only when you choose it. It stays separate from Notes and phone sharing.")));
+            .child(t.small("This session only. Your graph stays separate from Notes and phone sharing.")));
     }
     page.child(t.card()
         .child(t.heading("Explore a fictional family"))

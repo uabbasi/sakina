@@ -39,7 +39,6 @@ sakina-chatgpt = {path="../sakina-chatgpt"}
 [target.'cfg(any(target_os="macos",target_os="linux"))'.dependencies]
 sakina-phone = {path="../sakina-phone"}
 sakina-coach = {path="../sakina-coach"}
-sakina-graph = {path="../sakina-graph"}
 sakina-google = {path="../sakina-google"}
 
 [target.'cfg(any(target_os="macos",target_os="ios"))'.dependencies]
@@ -54,6 +53,9 @@ sakina-phone = {path="../sakina-phone", features=["client"]}
 
 [target.'cfg(target_os="android")'.dependencies]
 jni = "0.21.1"
+
+[target.'cfg(any(target_os="macos",target_os="ios",target_os="linux"))'.dependencies]
+sakina-graph = {path="../sakina-graph"}
 
 [target.'cfg(unix)'.dependencies]
 cap-std = "4"

@@ -1,12 +1,12 @@
 # Your Personal Knowledge Graph
 
-In the Rune preview on Mac or Linux, open **Knowledge graph → Try the example**. Choose Alex, follow the connection to Sam and open Harbor School. Try **Review** to decide whether Robin teaches Sam. Closing the example discards your changes.
+In the Rune preview on iPhone, Mac or Linux, open **Knowledge graph → Try the example**. Choose Alex, follow the connection to Sam and open Harbor School. Try **Review** to decide whether Robin teaches Sam. Closing the example discards your changes.
 
 For a copy you can keep, copy the entire [example folder](example/Me.md) to a local folder. Open the copy as a vault in Obsidian or choose it in Sakina. All names and examples are fictional. The [command line](../../crates/sakina-cli/README.md) can read the same folder.
 
 ## Begin with today
 
-On Mac or Linux, choose **Review my day and people** during [setup](../onboarding.md). Pick up to 12 things from today’s focus, calendar events and the people currently previewed. Apple previews are available on Mac. You can start without connecting anything by saving a focus. Sakina offers up to 50 events per calendar source and the current contacts preview. Timed events start today. All-day events come from today’s preview.
+On iPhone, Mac or Linux, choose **Review my day and people** during [setup](../onboarding.md). Pick up to 12 things from today’s focus, calendar events and the people currently previewed. Apple previews are available on iPhone and Mac. You can start without connecting anything by saving a focus. Sakina offers up to 50 events per calendar source and the current contacts preview. Timed events start today. All-day events come from today’s preview.
 
 Choose an empty folder or a graph with a single clear owner. Review the Markdown before saving. In an empty folder Sakina creates `Me.md`. Your assistant’s name stays separate. The note `Days/YYYY-MM-DD.md` links to you, selected event notes and selected people. It includes your focus only if you chose it. Contact notes contain the name and source. You can add a relationship later. Nothing in this step needs a model.
 
@@ -14,7 +14,7 @@ These are independent copies. Changing the original or disconnecting a source le
 
 ## People you see often
 
-After a [check you start](../onboarding.md#make-your-first-day), Sakina looks for an address on at least two different days in the last 30 local dates, including today. It counts a date once even if there were ten emails or the same invitation appeared in two calendars. More active days come first. For ties it favors people in both mail and calendar, then recent activity. Invitations do not prove attendance. Use this as a way to find people you recognize. You decide which relationships belong in your notes.
+After a [check you start](../onboarding.md#make-your-first-day), Sakina looks for an email address or phone number on at least two different days in the last 30 local dates, including today. It counts a date once even if there were ten emails or the same invitation appeared in two calendars. More active days come first. For ties it favors people who appear in more than one of calendar, mail and Messages, then recent activity. [Check Mail and Messages](../apple-activity.md). Invitations do not prove attendance. Use this as a way to find people you recognize. You decide which relationships belong in your notes.
 
 The preview can miss someone who uses several addresses. A shared address can represent several people. You can use a name from a contact preview, choose your own, or leave the person out. New notes for these suggestions contain the chosen name, date range, sources and day counts. Different sources can cover the same dates. [What each check can read](../privacy.md#people-in-your-last-30-days)
 
@@ -77,7 +77,7 @@ Sakina can add one hidden line at the very bottom so it recognizes a note after 
 
 ## What stays under your control
 
-The graph works offline in the folder you choose. On Mac or Linux, you can [review a contact](../onboarding.md) and explicitly save a name and optional connection. [Chat](../conversation.md) searches the open graph only when you choose that action. Phone sharing does not include this folder. This preview has no mobile graph screen or built-in sync.
+The graph works offline in the folder you choose. On iPhone, Mac or Linux, you can [review a contact](../onboarding.md) and explicitly save a name and optional connection. [Chat](../conversation.md) searches the open graph only when you choose that action. Phone sharing does not include this folder. This preview has no mobile graph screen or built-in sync.
 
 Keep private notes and health information in a device-local folder. A cloud drive may copy readable files, including your review history. Anyone with folder access can read them. Keep a backup before editing important notes.
 

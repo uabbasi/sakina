@@ -7,7 +7,7 @@ Can someone get something useful done before granting access, see their day come
 | Time after joining | What someone can do | Evidence in the report |
 | --- | --- | --- |
 | 30 seconds | [Try another look](looks.md), open a sample or go straight to setup. | At least one of `look_preview`, `sample_opened` or `connect`. The study omits the chosen look. |
-| 5 minutes | Finish setup and use Sakina. A calendar or an account is optional. On Mac and Linux, discover a familiar name, see why it came up and follow it from today’s note. | Setup complete plus a useful action or a graph save. |
+| 5 minutes | Finish setup and use Sakina. A calendar or an account is optional. On iPhone, Mac and Linux, discover a familiar name, see why it came up and follow it from today’s note. | Setup complete plus a useful action or a graph save. |
 | 15 minutes | Return to the thought with **How did it go?** or open the new day in the Personal Knowledge Graph and follow a link. | A saved follow-up or a saved graph followed by opening its day. Opening the day gives no evidence that someone followed a link. |
 | Tomorrow and next week | Bring yesterday’s focus forward, make a fresh plan, or check in again. | Another useful action in the day 1 or day 7 window among people with one in their first day. |
 

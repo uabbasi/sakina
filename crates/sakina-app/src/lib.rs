@@ -31,6 +31,10 @@ pub fn start() {
             if s.demo || s.blocked {
                 return atlas;
             }
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            let conversations = ui::conversations::poll(s, tx);
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            let atlas = atlas | conversations;
             let current = chrono::Utc::now().timestamp_millis();
             tx.wake_at_unix((current / 60000 + 1) * 60000);
             let changed = atlas
@@ -62,9 +66,9 @@ pub fn start() {
             ("folio", ui::onboarding::folio),
             ("launch-day", ui::onboarding::launch_day),
             ("campus", ui::onboarding::campus),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             ("knowledge", ui::knowledge::scene),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             ("people", ui::familiar::scene),
         ],
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
@@ -77,7 +81,9 @@ pub fn start() {
         if focused {
             s.tick();
             ui::moment::refocus(s);
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(target_os = "macos")]
+            ui::conversations::refocus(s);
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             if s.page == Page::Knowledge {
                 ui::knowledge::refresh(s);
             }

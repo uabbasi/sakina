@@ -137,6 +137,16 @@ pub enum Change {
 }
 pub const MAX_STARTERS: usize = 12;
 
+/// Only aggregate counts cross into Markdown. Each field counts unique local dates.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Correspondence {
+    pub sent_mail: u8,
+    pub received_mail: u8,
+    pub sent_messages: u8,
+    pub received_messages: u8,
+}
+
 /// The entire boundary for first-day imports. No access tokens, provider
 /// identifiers, addresses, or unselected fields cross it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +171,8 @@ pub enum Starter {
         apple_days: u8,
         google_days: u8,
         mail_days: u8,
+        #[serde(default)]
+        correspondence: Correspondence,
     },
     Intention {
         text: String,

@@ -69,8 +69,12 @@ mod tests {
         let mut s = State::open(dir.path()).unwrap();
         assert_eq!(pages(&s), PAGES);
         for plugin in PLUGINS {
-            let supported =
-                plugin.id != "knowledge" || cfg!(any(target_os = "macos", target_os = "linux"));
+            let supported = plugin.id != "knowledge"
+                || cfg!(any(
+                    target_os = "macos",
+                    target_os = "linux",
+                    target_os = "ios"
+                ));
             assert_eq!(
                 PAGES
                     .iter()

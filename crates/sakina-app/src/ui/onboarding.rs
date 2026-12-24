@@ -19,6 +19,7 @@ enum Step {
     Connect,
     Build,
     Apple,
+    Conversations,
     Google,
     Notes,
     Tasks,
@@ -40,9 +41,9 @@ struct Profile {
 pub(crate) struct Session {
     profile: Profile,
     pub(super) week_day: u64,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) preview_people: bool,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) selected_person: usize,
     pub(super) choosing: bool,
     original: Option<Vec<u8>>,
@@ -100,7 +101,7 @@ impl Session {
     }
     pub(crate) fn leave(&mut self) {
         self.choosing = false;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         {
             self.selected_person = 0;
         }
@@ -188,8 +189,11 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     s.onboarding.leave();
     s.moment.leave();
     s.pilot.leave();
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    s.knowledge.cancel_edit();
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    {
+        s.knowledge.cancel_edit();
+        s.conversations.leave();
+    }
     s.source_draft = None;
     s.input = if step == Step::Name {
         TextEdit::new(s.onboarding.profile.name.clone())
@@ -206,9 +210,12 @@ fn measure_step(s: &mut State, step: Step) {
         Step::Connect => Milestone::Connect,
         Step::Ready => Milestone::Ready,
         Step::Build => Milestone::GraphReview,
-        Step::Apple | Step::Google | Step::Trello | Step::Tasks | Step::Notes => {
-            Milestone::SourceReview
-        }
+        Step::Apple
+        | Step::Conversations
+        | Step::Google
+        | Step::Trello
+        | Step::Tasks
+        | Step::Notes => Milestone::SourceReview,
     });
 }
 
@@ -277,12 +284,17 @@ fn start(s: &State, t: Theme, compact: bool) -> El {
     look::welcome(s, t, compact, connect)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+pub(super) fn reviewing_activity(s: &State) -> bool {
+    s.page == Page::Welcome && s.onboarding.profile.step == Step::Conversations
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn building(s: &State) -> bool {
     s.page == Page::Welcome && s.onboarding.profile.step == Step::Build
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn build(s: &mut State) -> Outcome {
     if !s.enabled(Page::Knowledge) || s.demo || s.blocked || s.scripted {
         return Err("Open your own workspace to start your graph.".into());
@@ -301,7 +313,7 @@ pub(super) fn build(s: &mut State) -> Outcome {
 }
 
 fn next_stage(s: &State, t: Theme) -> El {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if knowledge::start::available(s) {
         return t
             .button("welcome-build", "Review my day and people", build)
@@ -325,7 +337,7 @@ fn connect(s: &State, t: Theme) -> El {
     let mut body=col().w_full().gap(12.)
         .child(t.heading(format!("What can {} help with?",if s.onboarding.profile.name.is_empty(){"your assistant"}else{s.onboarding.name()})))
         .child(t.small("Start with a calendar or choose just the things you use. You can always come back from Settings."));
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if knowledge::start::available(s) {
         body = body.child(next_stage(s, t));
     }
@@ -341,7 +353,7 @@ fn connect(s: &State, t: Theme) -> El {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             let card=t.card().child(t.heading("Apple"))
-                .child(t.small("Read today’s events across this device’s calendars and remember the connection. Apple asks for full access. Sakina only reads events."));
+                .child(t.small("See today’s events. You can also check 30 days of invitations for familiar names. Apple asks for full access. Sakina only reads events."));
             let card = if s.apple.connected() {
                 card.child(t.small("Calendar connected"))
             } else {
@@ -358,6 +370,15 @@ fn connect(s: &State, t: Theme) -> El {
                 "Calendars, Contacts and Reminders",
                 Step::Apple,
             )));
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios", all(test, target_os = "linux")))]
+        if s.enabled(Page::Knowledge) {
+            body = body.child(next(
+                t,
+                "welcome-conversations",
+                "Mail and Messages",
+                Step::Conversations,
+            ));
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
@@ -414,7 +435,7 @@ fn connect(s: &State, t: Theme) -> El {
             Step::Tasks,
         ));
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if knowledge::start::available(s) {
         return body.child(next(t, "welcome-ready", "Continue", Step::Ready));
     }
@@ -427,7 +448,22 @@ fn service(s: &State, t: Theme, step: Step) -> El {
     }
     match step {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        Step::Apple => apple::connections(s, t),
+        Step::Apple => col()
+            .w_full()
+            .gap(10.)
+            .child(if s.enabled(Page::Knowledge) && s.enabled(Page::Sources) {
+                next(
+                    t,
+                    "apple-conversations",
+                    "Mail and Messages",
+                    Step::Conversations,
+                )
+            } else {
+                col()
+            })
+            .child(apple::connections(s, t)),
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        Step::Conversations => conversations::view(s, t),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         Step::Google => google::settings(s, t),
         Step::Trello => sources::onboard_trello(s, t),
@@ -625,23 +661,28 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             },
         ));
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if matches!(step, Step::Apple | Step::Google)
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    if matches!(step, Step::Apple | Step::Conversations | Step::Google)
         && s.enabled(Page::Knowledge)
         && s.enabled(Page::Sources)
     {
         let people = familiar::people(s);
         if !people.is_empty() {
-            body = body
-                .child(familiar::highlights(s, &people, t))
-                .child(next_stage(s, t));
+            body = body.child(familiar::highlights(s, &people, t));
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                let handles = people.iter().map(|p| p.address.clone()).collect();
+                body = body.child(apple::match_names(s, t, handles));
+            }
+            body = body.child(next_stage(s, t));
         } else if familiar::has_activity(s) {
-            body = body.child(t.body("No repeat addresses stood out in these 30 days. You can still add a contact or start with a note."));
+            body = body.child(t.body("No repeat contacts stood out in these 30 days. You can still add a contact or start with a note."));
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         if step == Step::Apple && s.data.rhythm.calendar {
             body = body.child(apple::people(s, t));
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if step == Step::Google {
             body = body.child(google::people(s, t));
         }
@@ -653,7 +694,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         Step::Moment if composing => moment::welcome(s, t),
         Step::Moment if s.enabled(Page::Notes) => {
             let mut moment = moment::welcome(s, t);
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             if knowledge::start::available(s) {
                 moment = moment.child(next_stage(s, t));
             }
@@ -665,7 +706,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             ));
             moment
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         Step::Build if s.enabled(Page::Knowledge) => knowledge::start::page(s, t).child(next(
             t,
             "welcome-ready",
@@ -687,8 +728,8 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         step,
         Step::Name | Step::Moment | Step::Build | Step::Connect | Step::Ready
     ) {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if matches!(step, Step::Apple | Step::Google)
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        if matches!(step, Step::Apple | Step::Conversations | Step::Google)
             && s.enabled(Page::Knowledge)
             && s.enabled(Page::Sources)
         {

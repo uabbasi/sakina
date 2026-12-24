@@ -42,14 +42,26 @@ impl Starter {
                     apple_days,
                     google_days,
                     mail_days,
+                    correspondence,
                     ..
                 } = self
                 {
                     if !name.chars().any(char::is_alphabetic) || Uuid::parse_str(name).is_ok() {
                         return Err("Choose a person with a display name.".into());
                     }
-                    let highest = apple_days.max(google_days).max(mail_days);
-                    if !(1..=30).contains(highest) {
+                    let highest = [
+                        *apple_days,
+                        *google_days,
+                        *mail_days,
+                        correspondence.sent_mail,
+                        correspondence.received_mail,
+                        correspondence.sent_messages,
+                        correspondence.received_messages,
+                    ]
+                    .into_iter()
+                    .max()
+                    .unwrap_or_default();
+                    if !(1..=30).contains(&highest) {
                         return Err("Check the activity days for the last 30 days.".into());
                     }
                 }
@@ -76,7 +88,13 @@ impl Starter {
     }
 }
 
-fn evidence(through: NaiveDate, apple: u8, google: u8, mail: u8) -> Result<String> {
+fn evidence(
+    through: NaiveDate,
+    apple: u8,
+    google: u8,
+    mail: u8,
+    more: &Correspondence,
+) -> Result<String> {
     let start = through
         .checked_sub_days(chrono::Days::new(29))
         .ok_or("Choose a valid date.")?;
@@ -85,6 +103,10 @@ fn evidence(through: NaiveDate, apple: u8, google: u8, mail: u8) -> Result<Strin
         ("Apple Calendar invitations", apple),
         ("Google Calendar invitations", google),
         ("Gmail sent directly to this person", mail),
+        ("Apple Mail · sent", more.sent_mail),
+        ("Mail · received", more.received_mail),
+        ("Messages · sent", more.sent_messages),
+        ("Messages · received", more.received_messages),
     ] {
         if count > 0 {
             let unit = if count == 1 { "day" } else { "days" };
@@ -249,8 +271,15 @@ impl Graph {
                             apple_days,
                             google_days,
                             mail_days,
+                            correspondence,
                             ..
-                        } => evidence(through, *apple_days, *google_days, *mail_days)?,
+                        } => evidence(
+                            through,
+                            *apple_days,
+                            *google_days,
+                            *mail_days,
+                            correspondence,
+                        )?,
                         _ => unreachable!(),
                     };
                     (format!("People/{name}.md"), format!("# {name}\n\n{detail}"))

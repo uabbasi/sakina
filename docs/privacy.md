@@ -12,11 +12,15 @@ You can review and export a report in Settings. Ordinary builds have no study se
 
 You start each check. The native preview compares addresses and dates on this device. It can use names in the contacts you already previewed. No model receives the results during discovery.
 
-- **Apple Calendar on Mac** checks invitations in the calendar selection you authorized. Large calendars can exceed the check limit. Choose a smaller set and try again.
+- **Apple Calendar on iPhone and Mac** checks invitations in the calendar selection you authorized. Large calendars can exceed the check limit. Choose a smaller set and try again.
 - **Google Calendar** checks up to 200 events on your primary calendar. Both calendars skip invitations with more than 12 participants.
 - **Gmail** checks your account address and up to 40 Sent headers for direct recipients. It may check older headers for dates. It skips groups of more than five direct recipients. This check requests neither subject nor message text. The separate inbox preview has its own scope.
+- **Mail and Messages on iPhone** take sender lists from Files that you can prepare with Shortcuts. You can also choose original emails to check From and Date. No direct mailbox or chat history permission is requested. Imported files remain where you saved them.
+- **Apple Mail on Mac** uses [Automation](https://support.apple.com/guide/mac-help/allow-apps-to-automate-and-control-other-apps-mchl108e1718/mac). This permission lets an app control Mail. Sakina uses a fixed script to check dates, sender addresses and direct recipients on up to 40 Sent items. It skips large lists and does not request subjects, bodies or attachments. To revoke, use Privacy & Security → Automation.
+- **Messages on Mac** reads dates, participants and directions from the folder or database you choose. The database can include content beyond what Sakina reads. The app uses read-only SQLite with a list of allowed columns. It does not request Full Disk Access. macOS may deny access. You can use sender lists instead.
+- **Match names with Contacts** is optional. The app checks up to 30 repeat email addresses or numbers in your permitted contacts and looks for exact matches after normalizing case or phone punctuation. The contact picker can also check the first phone number on one selected card when you ask.
 
-These checks leave Apple Mail and Messages history alone. The address matches and activity strips stay in memory. Only the people you review and save become part of your Markdown graph. Those suggestions save a name, sources and aggregate day counts with a date range. They omit addresses, individual message dates, invitations and provider IDs. Other items such as a calendar event have separate selections. Anyone with access to the folder can read the notes. A cloud drive can sync them.
+[See the instructions and limits](apple-activity.md). The address matches and activity strips stay in memory. Only the people you review and save become part of your Markdown graph. Those suggestions save a name, sources and aggregate day counts with a date range. They omit addresses, individual message dates, invitations and provider IDs. Other items such as a calendar event have separate selections. Anyone with access to the folder can read the notes. A cloud drive can sync them.
 
 ## Native Rune preview
 
