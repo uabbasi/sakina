@@ -2,6 +2,12 @@
 
 Sakina starts on your Mac. The Sakina app does not send your notes, prompts, answers, finances or health data to its publisher for training, analytics or crash reporting.
 
+## Local notebook
+
+In the native preview, opening a filesystem notebook lets Sakina scan eligible Markdown, PDF, JPEG, PNG and WebP files under that folder. It checks for changes automatically. Attachment text stays in memory. [Local OCR models](../crates/sakina-app/assets/ocr/README.md) recognize words in images. Search and OCR work without a language model or network connection.
+
+Bookmarks, the latest unfinished note and up to ten prior versions per note are stored in app storage, separate from the Markdown folder. They can contain sensitive text and can remain after you switch folders, move or delete a note. They may be included in device backups. Cancel a draft to discard its recovery copy. Tour files are temporary and use fictional data.
+
 **Note search.** Even with **Use without AI**, a local machine learning model can match related ideas. It produces numeric representations of the query and eligible note excerpts. Rune keeps these in memory and discards the index on refresh or save. The local web service also performs this search. No language model, provider account or network model request is involved.
 
 ## Optional setup study in Rune

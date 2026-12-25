@@ -120,6 +120,28 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
     marks
 }
 
+pub(super) fn heading_offset(source: &str, target: &str) -> Option<usize> {
+    let mut name = String::new();
+    let mut start = None;
+    for (event, range) in parser(source).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { .. }) => {
+                start = Some(range.start);
+                name.clear();
+            }
+            Event::Text(text) | Event::Code(text) if start.is_some() => name.push_str(&text),
+            Event::End(TagEnd::Heading(_)) => {
+                if name.trim().to_lowercase() == target.trim().to_lowercase() {
+                    return start;
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub(super) fn links_to(source: &str, matches: impl Fn(&str) -> bool) -> bool {
     parser(source).any(|event| match event {
         Event::Start(Tag::Link {
@@ -247,6 +269,7 @@ pub(super) fn render(t: Theme, source: &str) -> El {
     document(t, source, Actions::default())
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn notes(t: Theme, source: &str, toggle: Option<Toggle>, follow: Follow) -> El {
     document(
         t,
@@ -600,7 +623,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions) -> El {
                     && actions.follow.is_some()
                 {
                     block.words.push_str("Open · ");
-                    inline.attachment = Some((block.words.len(), target.to_owned()));
+                    inline.attachment = Some((block.words.len(), dest_url.trim().to_owned()));
                 } else {
                     block.words.push_str("Image · ");
                 }
@@ -626,14 +649,17 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions) -> El {
                 ..
             }) if inline.image == 0 => {
                 let target = dest_url.split('#').next().unwrap_or("").trim();
-                if (matches!(link_type, LinkType::WikiLink { .. }) || attachment_path(target))
-                    && !target.is_empty()
+                if (matches!(link_type, LinkType::WikiLink { .. })
+                    || attachment_path(target)
+                    || dest_url.starts_with('#'))
+                    && !dest_url.is_empty()
                     && !target.starts_with('/')
                     && !target.contains([':', '\\'])
                     && !target.chars().any(char::is_control)
-                    && !target.split('/').any(|v| matches!(v, "." | ".." | ""))
+                    && (target.is_empty()
+                        || !target.split('/').any(|v| matches!(v, "." | ".." | "")))
                 {
-                    inline.link = Some((block.words.len(), target.to_owned()));
+                    inline.link = Some((block.words.len(), dest_url.trim().to_owned()));
                 }
             }
             Event::End(TagEnd::Link) => {

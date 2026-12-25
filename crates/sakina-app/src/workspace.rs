@@ -220,6 +220,7 @@ pub struct State {
     pub drill: Vec<String>,
     pub month: Option<String>,
     pub selected: Option<usize>,
+    pub(crate) library: crate::ui::notes::Library,
     pub(crate) notebook: crate::ui::notes::Session,
     pub activities: Vec<String>,
     pub mood: String,
@@ -354,6 +355,7 @@ impl State {
             drill: vec![],
             month: None,
             selected: None,
+            library: Default::default(),
             notebook: Default::default(),
             activities: vec![],
             mood: String::new(),
@@ -507,6 +509,7 @@ impl State {
             s.notice = format!("Notes could not be opened. Choose a folder in Settings. {e}");
         }
         s.refresh()?;
+        crate::ui::notes::recovery::load(&mut s);
         #[cfg(any(target_os = "android", test))]
         if let Err(e) = crate::ui::upgrade::pending::load(&mut s) {
             s.notice = e;
@@ -543,6 +546,7 @@ impl State {
         notes
     }
     pub(crate) fn set_notes(&mut self, notes: Vec<Note>) {
+        crate::ui::notes::watch::invalidate(self);
         self.notes = notes;
         self.notebook.clear_search();
         self.note_index.take();
@@ -696,7 +700,9 @@ impl State {
         self.tasks = next.tasks;
         self.set_notes(next.notes);
         self.task_bytes = next.task_bytes;
+        self.library = Default::default();
         self.vault_io = next.vault_io;
+        crate::ui::notes::recovery::load(self);
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             self.vault_scope = next.vault_scope;
@@ -754,8 +760,10 @@ impl State {
             body: "# Dinner for six\n\n[[Jamie Lee]] is bringing bread at **six**. We’re making lentil soup.\n\n- [x] Red lentils\n- [ ] Two lemons\n- [ ] Fresh mint\n".into(),
             modified: s.now,
         });
+        s.data.ai.route = sakina_assistant::Route::Paused;
         s.onboarding.show_look(self.onboarding.look());
         crate::ui::look::sample(&mut s, self.onboarding.look());
+        crate::ui::sample::populate(&mut s);
         s.refresh().expect("valid example");
         *self = s;
     }
@@ -1072,11 +1080,18 @@ impl State {
             .position(|n| n == old)
             .ok_or("This note changed. Copy your draft and reload the folder.")?;
         if !self.demo {
+            self.current_notes_folder()?;
+        }
+        if old.body != body {
+            crate::ui::notes::recovery::remember(self, old)?;
+        }
+        if !self.demo {
             self.current_notes_folder()?
                 .edit_note(&old.path, &old.body, &body)
                 .map_err(message)?;
         }
         self.note_index.take();
+        crate::ui::notes::watch::invalidate(self);
         self.notes[index].body = body;
         self.notes[index].modified = self.now;
         self.measure(crate::study::Event::FirstUse);

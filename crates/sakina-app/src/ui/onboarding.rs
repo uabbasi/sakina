@@ -266,6 +266,8 @@ pub(super) fn take_tour(s: &mut State) -> Outcome {
     }
     s.measure(Milestone::SampleOpened);
     s.example();
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    knowledge::start::prepare_tour(s);
     Ok(())
 }
 

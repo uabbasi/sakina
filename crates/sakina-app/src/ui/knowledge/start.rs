@@ -769,8 +769,59 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
 }
 
 pub(in crate::ui) fn sample_person(s: &mut State) -> Outcome {
+    sample_entity(s, "Jamie Lee")
+}
+
+pub(in crate::ui) fn sample_entity(s: &mut State, name: &str) -> Outcome {
     sample_day(s)?;
-    s.knowledge.follow("Jamie Lee")
+    s.knowledge.follow(name)
+}
+
+// Prepare only fictional data while the reader explores the first two steps.
+pub(in crate::ui) fn prepare_tour(s: &mut State) {
+    if !s.demo || !s.enabled(Page::Knowledge) {
+        return;
+    }
+    let change = sample_change(s);
+    let look = s.onboarding.look();
+    s.knowledge.tour = std::thread::Builder::new()
+        .spawn(move || {
+            let (temp, graph) = super::new_sample()?;
+            let graph = seed(&temp, &graph, change, look)?;
+            Ok((temp, graph))
+        })
+        .ok();
+}
+
+fn sample_change(s: &State) -> Change {
+    let mut items = familiar::example_people(s)
+        .into_iter()
+        .map(|p| frequent(p, &[]).item)
+        .collect::<Vec<_>>();
+    let mut events = vec![];
+    calendar(&mut events, s, &s.data.events, CalendarSource::Apple);
+    items.extend(events.into_iter().map(|row| row.item));
+    Change::Start {
+        date: s.day(),
+        items,
+    }
+}
+
+fn seed(folder: &TempDir, graph: &Graph, change: Change, look: Look) -> Outcome<Graph> {
+    graph.apply(&change, &graph.preview(&change)?.digest)?;
+    let story = sample::story(look);
+    sample::graph_files(folder, &story)?;
+    let graph = Graph::open(folder.path())?;
+    let tip = look::sample_tip(look);
+    let id = graph.lookup("Jamie Lee")?.id.clone();
+    let body = format!(
+        "{}\n\n{tip}\n\nSee [[{}]] with [[Mira Chen]].",
+        graph.editable_body(&id)?,
+        story.project
+    );
+    let edit = Change::EditNote { id, body };
+    let graph = graph.apply(&edit, &graph.preview(&edit)?.digest)?;
+    Ok(graph)
 }
 
 pub(in crate::ui) fn sample_day(s: &mut State) -> Outcome {
@@ -787,26 +838,18 @@ pub(in crate::ui) fn sample_day(s: &mut State) -> Outcome {
         super::example(s)?;
     }
     if day_note(s).is_none() {
-        let mut items = familiar::example_people(s)
-            .into_iter()
-            .map(|p| frequent(p, &[]).item)
-            .collect::<Vec<_>>();
-        let mut events = vec![];
-        calendar(&mut events, s, &s.data.events, CalendarSource::Apple);
-        items.extend(events.into_iter().map(|row| row.item));
-        let change = Change::Start {
-            date: s.day(),
-            items,
-        };
-        let plan = s.knowledge.graph.preview(&change)?;
-        let graph = s.knowledge.graph.apply(&change, &plan.digest)?;
-        // Seed the tip once. Reopening the list must preserve any edits
-        // the reader has already made to Jamie’s temporary note.
-        let tip = look::sample_tip(s.onboarding.look());
-        let id = graph.lookup("Jamie Lee")?.id.clone();
-        let body = format!("{}\n\n{tip}", graph.editable_body(&id)?);
-        let edit = Change::EditNote { id, body };
-        let graph = graph.apply(&edit, &graph.preview(&edit)?.digest)?;
+        let folder = s
+            .knowledge
+            .folder
+            .as_ref()
+            .and_then(|f| f.example.as_ref())
+            .ok_or(CHANGED)?;
+        let graph = seed(
+            folder,
+            &s.knowledge.graph,
+            sample_change(s),
+            s.onboarding.look(),
+        )?;
         s.knowledge.replace(graph);
     }
     let id = day_note(s).ok_or(CHANGED)?.id.clone();

@@ -76,6 +76,14 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     }
     top = top.child(refresh_button(t));
     page = page.child(top).child(t.heading("Personal Knowledge Graph"));
+    if on_tour(s) {
+        page = page.child(t.small(format!(
+            "{} notes   ·   {} relationships   ·   {} mentions",
+            g.graph.current_notes().count(),
+            g.graph.connections.len(),
+            g.graph.mentions.len()
+        )));
+    }
     if g.graph.notes.is_empty() {
         page = page.child(browse::notebook(g, t, false));
     } else {
@@ -287,6 +295,12 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
                         .child(done),
                 );
             }
+            if tour && note.name == "Jamie Lee" {
+                page = page.child(go(t, "tour-sources", "Explore sources  →", |s| {
+                    s.navigate(Page::Sources);
+                    Ok(())
+                }));
+            }
             page = page.child(evidence);
         } else if !prose.is_empty() {
             page = page.child(article(g, t, note, prose));
@@ -392,7 +406,7 @@ fn toggle_task(s: &mut State, line: usize) -> Outcome {
 pub(super) fn follow_link(s: &mut State, target: &str) -> Outcome {
     let g = &mut s.knowledge;
     let note = g.current().ok_or(GONE)?;
-    let target = target.to_lowercase();
+    let target = target.split('#').next().unwrap_or_default().to_lowercase();
     let target = target.strip_suffix(".md").unwrap_or(&target);
     let mut matching = g.graph.notes.iter().filter(|n| {
         let path = n.path.to_lowercase();

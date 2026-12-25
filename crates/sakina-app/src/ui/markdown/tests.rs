@@ -93,7 +93,7 @@ fn phone_taps_change_tasks_and_follow_only_local_targets() {
     assert!(rt.find("md-link-1").is_none());
     assert!(rt.find("md-task-14").is_none());
     tap(&mut rt, "md-link-0");
-    assert_eq!(rt.state.input.text, "People/Ari");
+    assert_eq!(rt.state.input.text, "People/Ari#Gear");
     tap(&mut rt, "md-task-2");
     assert_eq!(rt.state.body.text, source.replacen("[ ]", "[x]", 1));
     tap(&mut rt, "md-task-2");
@@ -150,7 +150,7 @@ fn attachment_links_use_one_label_and_never_open_remote_files() {
     tap(&mut rt, "md-link-0");
     assert_eq!(rt.state.input.text, "Paper.pdf");
     tap(&mut rt, "md-link-1");
-    assert_eq!(rt.state.input.text, "docs/book.pdf");
+    assert_eq!(rt.state.input.text, "docs/book.pdf#page=3");
     assert!(rt.find("md-link-2").is_none());
     assert!(rt.take_url_requests().is_empty());
 }

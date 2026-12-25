@@ -374,3 +374,23 @@ fn welcome_to_edited_person_and_back_needs_no_account_or_personal_graph() {
         assert!(rt.take_url_requests().is_empty());
     }
 }
+
+#[test]
+fn each_tour_connects_the_project_people_and_sources() {
+    for theme in [Look::Still, Look::Pace, Look::Folio] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.onboarding.show_look(theme);
+        s.example();
+        sample_person(&mut s).unwrap();
+        let g = &s.knowledge.graph;
+        assert!(g.issues.is_empty(), "{:?}", g.issues);
+        assert!((20..=40).contains(&g.current_notes().count()));
+        assert!(g.connections.len() >= 13);
+        let story = sample::story(theme);
+        super::super::reader::follow_link(&mut s, story.project).unwrap();
+        super::super::reader::follow_link(&mut s, story.notes[0].0).unwrap();
+        super::super::reader::follow_link(&mut s, "Mira Chen").unwrap();
+        assert_eq!(s.knowledge.current().unwrap().name, "Mira Chen");
+    }
+}

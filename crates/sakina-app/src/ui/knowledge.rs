@@ -90,6 +90,7 @@ struct Draft {
 #[derive(Default)]
 pub(crate) struct Session {
     starter: start::Selection,
+    tour: Option<std::thread::JoinHandle<Outcome<(TempDir, Graph)>>>,
     folder: Option<Folder>,
     graph: Graph,
     all_notes: bool,
@@ -144,6 +145,9 @@ impl Session {
             separate(&folder.path, notes)?;
         }
         Ok(())
+    }
+    pub(super) fn attached(&self) -> bool {
+        self.folder.is_some()
     }
     pub(super) fn writing_note(&self) -> bool {
         self.pane == Pane::Write
@@ -254,8 +258,24 @@ fn open(s: &mut State, path: PathBuf) -> Outcome {
     Ok(())
 }
 
-fn example(s: &mut State) -> Outcome {
+fn new_sample() -> Outcome<(TempDir, Graph)> {
     let temp = tempfile::tempdir().map_err(message)?;
+    let empty = Graph::open(temp.path())?;
+    let init = Change::Init {
+        name: "Alex Rivera".into(),
+        sample: true,
+    };
+    let graph = empty.apply(&init, &empty.preview(&init)?.digest)?;
+    Ok((temp, graph))
+}
+
+fn example(s: &mut State) -> Outcome {
+    let (temp, graph) = match s.knowledge.tour.take() {
+        Some(job) => job
+            .join()
+            .map_err(|_| "Could not prepare the sample graph.")??,
+        None => new_sample()?,
+    };
     let path = temp.path().to_path_buf();
     let folder = Folder {
         identity: identity(&path)?,
@@ -264,12 +284,6 @@ fn example(s: &mut State) -> Outcome {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         _scope: None,
     };
-    let empty = Graph::open(&folder.path)?;
-    let init = Change::Init {
-        name: "Alex Rivera".into(),
-        sample: true,
-    };
-    let graph = empty.apply(&init, &empty.preview(&init)?.digest)?;
     s.knowledge.attach(folder, graph);
     Ok(())
 }

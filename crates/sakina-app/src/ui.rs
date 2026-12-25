@@ -35,6 +35,7 @@ pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;
 pub(crate) mod notes;
+pub(crate) mod sample;
 use look::Look;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -274,7 +275,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
     let pages = plugins::pages(s);
-    let tabs = compact.then(|| nav::Tabs::new(&pages));
+    let tabs = compact.then(|| nav::Tabs::new(&pages, assistant::search_only(s)));
     let (mut layout, content) = if let Some(tabs) = &tabs {
         root = root
             .pt(top + 2.)

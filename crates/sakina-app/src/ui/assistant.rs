@@ -616,7 +616,7 @@ pub(super) fn route_button(s: &State, t: Theme, key: &str, label: &str, mode: Ro
 }
 
 pub(super) fn search_only(s: &State) -> bool {
-    !s.demo && s.data.ai.route == Route::Paused
+    s.data.ai.route == Route::Paused
 }
 
 pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
@@ -658,7 +658,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
             .gap(14.)
             .child(t.look.display("Search", 30., t.ink))
             .child(
-                t.input(s, "Find a note, phrase or idea")
+                t.input(s, "Find notes, attachments or ideas")
                     .py(12.)
                     .single_line()
                     .on_key_preview(notes::keys)

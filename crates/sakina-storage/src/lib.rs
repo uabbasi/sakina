@@ -66,7 +66,9 @@ fn options() -> OpenOptions {
     opt
 }
 fn limit(name: &str) -> usize {
-    if matches!(name, DATABASE | "pending-android-transfer.json") {
+    if matches!(name, DATABASE | "pending-android-transfer.json")
+        || (name.starts_with("notebook-") && name.ends_with(".json"))
+    {
         64 * 1024 * 1024
     } else {
         LIMIT
@@ -393,6 +395,30 @@ impl Folder {
         bytes: &mut usize,
         accept: &mut impl FnMut(Document),
     ) -> io::Result<()> {
+        self.walk(prefix, depth, entries, &mut |folder, path, name, stamp| {
+            if markdown_file(name)
+                && stamp.size <= *bytes as u64
+                && let Ok(Some(body)) = folder.read(name)
+                && body.len() <= *bytes
+                && let Ok(body) = String::from_utf8(body)
+            {
+                *bytes -= body.len();
+                accept(Document {
+                    path,
+                    body,
+                    modified: stamp.millis(),
+                });
+            }
+        })
+    }
+
+    fn walk(
+        &self,
+        prefix: &str,
+        depth: u8,
+        entries: &mut usize,
+        item: &mut impl FnMut(&Self, String, &str, Stamp),
+    ) -> io::Result<()> {
         let mut names: Vec<_> = self
             .0
             .entries()?
@@ -415,44 +441,61 @@ impl Folder {
                     continue;
                 }
                 if let Ok(child) = self.0.open_dir_nofollow(&name) {
-                    Self(child, self.1).visit(
+                    Self(child, self.1).walk(
                         &format!("{prefix}{name}/"),
                         depth + 1,
                         entries,
-                        bytes,
-                        accept,
+                        item,
                     )?;
                 }
             } else if meta.is_file()
-                && meta.len() <= *bytes as u64
-                && lower.ends_with(".md")
-                && !lower.starts_with("sakina coach - ")
-                && !name.eq_ignore_ascii_case(TASKS)
+                && meta.nlink() == 1
+                && (markdown_file(&name) || is_attachment(&name))
             {
-                let Ok(Some(data)) = self.read(&name) else {
-                    continue;
-                };
-                if data.len() > *bytes {
-                    continue;
-                }
-                *bytes -= data.len();
-                let Ok(body) = String::from_utf8(data) else {
-                    continue;
-                };
-                let modified = meta
+                let time = meta
                     .modified()
                     .ok()
                     .and_then(|m| m.into_std().duration_since(std::time::UNIX_EPOCH).ok())
-                    .map_or(0, |t| t.as_millis() as i64);
-                accept(Document {
-                    path: format!("{prefix}{name}"),
-                    body,
-                    modified,
-                });
+                    .unwrap_or_default();
+                item(
+                    self,
+                    format!("{prefix}{name}"),
+                    &name,
+                    Stamp {
+                        time,
+                        size: meta.len(),
+                    },
+                );
             }
         }
         Ok(())
     }
+}
+
+fn markdown_file(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.ends_with(".md")
+        && !lower.starts_with("sakina coach - ")
+        && !name.eq_ignore_ascii_case(TASKS)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub time: std::time::Duration,
+    pub size: u64,
+}
+impl Stamp {
+    pub fn millis(self) -> i64 {
+        self.time.as_millis() as i64
+    }
+}
+
+pub type Inventory = std::collections::HashMap<String, Stamp>;
+#[derive(Default)]
+pub struct Changes {
+    pub files: Inventory,
+    pub notes: Vec<Document>,
+    pub media: Vec<String>,
 }
 
 #[cfg(test)]
@@ -523,6 +566,15 @@ impl VaultProvider for LocalNotes {
 
 /// A vault has independent authority and lifetime from application storage.
 pub trait Vault: Send + Sync {
+    fn changes(&self, _previous: &Inventory) -> io::Result<Changes> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            "Folder scanning unavailable",
+        ))
+    }
+    fn indexed_attachment(&self, path: &str) -> io::Result<Vec<u8>> {
+        self.attachment(path)
+    }
     fn attachment(&self, _path: &str) -> io::Result<Vec<u8>> {
         Err(Error::new(
             ErrorKind::Unsupported,
@@ -593,6 +645,45 @@ impl Folder {
 }
 
 impl Vault for Folder {
+    fn changes(&self, previous: &Inventory) -> io::Result<Changes> {
+        let mut result = Changes::default();
+        let mut budget = self.1.bytes;
+        let mut remaining = self.1.entries;
+        self.walk("", 0, &mut remaining, &mut |folder, path, name, stamp| {
+            let changed = previous.get(&path) != Some(&stamp);
+            if is_attachment(name) {
+                if stamp.size > 32 * 1024 * 1024 {
+                    return;
+                }
+                if changed {
+                    result.media.push(path.clone());
+                }
+            } else {
+                if stamp.size > budget.min(LIMIT) as u64 {
+                    return;
+                }
+                if changed {
+                    let Ok(Some(raw)) = folder.read(name) else {
+                        return;
+                    };
+                    if raw.len() as u64 != stamp.size {
+                        return;
+                    }
+                    let Ok(body) = String::from_utf8(raw) else {
+                        return;
+                    };
+                    result.notes.push(Document {
+                        path: path.clone(),
+                        body,
+                        modified: stamp.millis(),
+                    });
+                }
+                budget -= stamp.size as usize;
+            }
+            result.files.insert(path, stamp);
+        })?;
+        Ok(result)
+    }
     fn attachment(&self, path: &str) -> io::Result<Vec<u8>> {
         if !is_attachment(path) || path.split('/').count() > 17 {
             return Err(invalid());
@@ -604,6 +695,12 @@ impl Vault for Folder {
             check(path)?;
             self.locate(path, "", 0, &mut remaining, &mut located)?;
             path = located.as_deref().ok_or_else(invalid)?;
+        }
+        self.indexed_attachment(path)
+    }
+    fn indexed_attachment(&self, mut path: &str) -> io::Result<Vec<u8>> {
+        if !is_attachment(path) || path.split('/').count() > 17 {
+            return Err(invalid());
         }
         let mut parent = None;
         while let Some((dir, tail)) = path.split_once('/') {

@@ -10,7 +10,7 @@ A checklist belongs to the note. Use **Tasks** for a separate to-do with a due d
 
 ## A notebook you can take with you
 
-Open **Notes** (on a phone, **More → Notes**). Search by title or text, open a note and choose **Edit note**. A new note takes its filename and first heading from its title. Type `[[` to find another note. Tab accepts the first suggestion. Use a folder path such as `[[Classes/Biology]]` to distinguish two notes with the same name.
+Open **Notes** (look in **More** if it’s missing from the phone bar). Search by title or text, open a note and choose **Edit**. A new note takes its filename and first heading from its title. Type `[[` to find another note. Tab accepts the first suggestion. Use a folder path such as `[[Classes/Biology]]` to distinguish two notes with the same name.
 
 ![A native editor with the source of a packing list](looks/writing.jpg)
 
@@ -23,6 +23,7 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 | Action | Shortcut |
 | --- | --- |
 | Switch notes from Today, Tasks, Notes or Search with no pending draft | ⌘O, then ↑ or ↓ and Return |
+| Find a command, then press Return to run the first match | ⌘P |
 | Cancel switching and return to the previous note | Escape |
 | Back or forward | ⌘[ or ⌘] |
 | New note or edit the open note | ⌘N or ⌘E |
@@ -34,11 +35,23 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 | Find text | ⌘F |
 | Save | ⌘S |
 
-You can open these files in a Markdown editor such as Obsidian. Use **Refresh** to see external edits. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
+You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
+
+### Getting around
+
+**Files** lists folders, Markdown and supported attachments. Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
+
+Put YAML properties between lines of three dashes at the top of a file. Edit them in the source. For example, add `aliases: [Garden]` and `tags: [biology, fieldwork]` to a note with a heading named **Mint**. Search for `#fieldwork` or follow `[[Garden#Mint]]`. Use `[[#Mint]]` in the same note. Aliases must be unique.
+
+### Recovery
+
+After a brief pause in typing, on focus loss and at normal quit, Sakina saves a private local draft. Open Notes after a restart to resume it. If the original changed, the draft opens as a new copy. **Cancel** discards the draft. **History** shows up to ten previous versions for that path from edits made in Sakina, including checklist changes. Open one to review, then **Save note** to restore it or **Cancel** to leave the file alone. External edits do not create versions.
 
 ### Attachments
 
-Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. PDF page fragments currently open at the first page. Search covers Markdown, including attachment links. It does not index text inside PDFs or images.
+Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. Use `[[Paper.pdf#page=3]]` to open a specific page.
+
+Notes and Search match filenames, embedded PDF text and words recognized locally in images. Open a result to jump to the first matching PDF page. Up to 12 matching attachments appear at once. The index builds in memory each session. PDF extraction stops after 1,500 pages or 4 MiB of text per file. Encrypted or scanned pages may have no searchable text. Image recognition can miss words. Related-idea ranking applies to Markdown.
 
 ### Search
 

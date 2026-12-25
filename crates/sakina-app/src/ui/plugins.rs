@@ -5,7 +5,9 @@ pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
     PAGES
         .iter()
         .copied()
-        .filter(|(page, _)| s.enabled(*page))
+        .filter(|(page, _)| {
+            s.enabled(*page) && !(s.demo && matches!(page, Page::Daybook | Page::Finance))
+        })
         .map(|(page, name)| {
             if page == Page::Ask && assistant::search_only(s) {
                 (page, "Search")

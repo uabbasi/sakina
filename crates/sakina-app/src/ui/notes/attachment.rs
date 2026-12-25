@@ -77,14 +77,43 @@ pub(super) fn image_frame(data: Vec<u8>) -> Outcome<Frame> {
     })
 }
 
-pub(super) fn open(s: &mut State, path: &str) -> Outcome {
-    let folder = s.current_notes_folder()?.clone();
+pub(in crate::ui) fn open(s: &mut State, path: &str) -> Outcome {
+    open_page(s, path, 0)
+}
+
+pub(super) fn open_page(s: &mut State, path: &str, initial: usize) -> Outcome {
+    open_inner(s, path, initial, false)
+}
+
+pub(super) fn indexed(s: &mut State, path: &str, initial: usize) -> Outcome {
+    open_inner(s, path, initial, true)
+}
+
+fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outcome {
+    let folder = if s.demo {
+        None
+    } else {
+        Some(s.current_notes_folder()?.clone())
+    };
+    let guide = sample::story(s.onboarding.look());
+    if folder.is_none() && path != guide.file {
+        return Err("Only the sample guide is available here.".into());
+    }
     let name = path.to_owned();
     let (requests, pages) = mpsc::channel();
     let (output, frames) = mpsc::channel();
     std::thread::Builder::new()
         .spawn(move || {
-            let data = match folder.attachment(&name) {
+            let data = match folder.map_or_else(
+                || Ok(guide.pdf.to_vec()),
+                |f| {
+                    if indexed {
+                        f.indexed_attachment(&name)
+                    } else {
+                        f.attachment(&name)
+                    }
+                },
+            ) {
                 Ok(data) => data,
                 Err(e) => {
                     let _ = output.send(Err(if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -102,7 +131,7 @@ pub(super) fn open(s: &mut State, path: &str) -> Outcome {
                     return;
                 };
                 let cache = RenderCache::new();
-                for page in std::iter::once(0).chain(pages) {
+                for page in std::iter::once(initial).chain(pages) {
                     if output.send(pdf_frame(&pdf, &cache, page)).is_err() {
                         break;
                     }
@@ -112,9 +141,12 @@ pub(super) fn open(s: &mut State, path: &str) -> Outcome {
             }
         })
         .map_err(|_| "Cannot start preview.")?;
+    if s.page != Page::Notes {
+        s.navigate(Page::Notes);
+    }
     s.notebook.viewer = Some(Viewer {
         name: path.to_owned(),
-        page: 0,
+        page: initial,
         total: 0,
         image: None,
         requests,
@@ -158,7 +190,7 @@ impl Viewer {
             .center_y()
             .gap(8.)
             .flex_wrap()
-            .child(t.button("close-file", "Back to note", |s| {
+            .child(t.button("close-file", "Back", |s| {
                 s.notebook.viewer = None;
                 Ok(())
             }));

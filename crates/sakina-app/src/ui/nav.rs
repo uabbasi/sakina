@@ -191,13 +191,14 @@ pub(super) struct Tabs {
 }
 
 impl Tabs {
-    pub(super) fn new(pages: &[Item]) -> Self {
+    pub(super) fn new(pages: &[Item], notebook: bool) -> Self {
         let mut primary = pages.to_vec();
         primary.sort_by_key(|(page, _)| match page {
             Page::Today => 0,
             Page::Ask => 1,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => 2,
+            Page::Notes if notebook => 1,
             Page::Daybook => 3,
             _ => 4,
         });
@@ -349,8 +350,7 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         s.onboarding.preview_people = false;
     } else if page == Page::Knowledge
         && s.demo
-        && s.page == Page::Today
-        && s.onboarding.preview_people
+        && (!s.knowledge.attached() || (s.page == Page::Today && s.onboarding.preview_people))
     {
         // The Graph tab and the guided action should open the same sample.
         s.notice = knowledge::start::sample_person(s).err().unwrap_or_default();
@@ -359,6 +359,11 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
     if s.page != page {
         s.tick();
         s.navigate(page);
+        if page == Page::Notes && s.library.saved.pending {
+            s.notice = notes::recovery::resume(s)
+                .err()
+                .unwrap_or_else(|| "Recovered a local draft. Review it before saving.".into());
+        }
     }
 }
 
@@ -370,17 +375,17 @@ mod tests {
     fn tabs_fill_a_missing_graph_slot_and_do_not_hide_a_single_page_behind_more() {
         let mut pages = PAGES.to_vec();
         pages.retain(|(page, _)| page.key() != "knowledge");
-        let tabs = Tabs::new(&pages);
+        let tabs = Tabs::new(&pages, false);
         assert_eq!(
             tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
             [Page::Today, Page::Ask, Page::Daybook, Page::Tasks]
         );
         assert_eq!(tabs.more.last().unwrap().0, Page::Settings);
         pages.retain(|(page, _)| !matches!(page, Page::Finance | Page::Notes | Page::Sources));
-        let tabs = Tabs::new(&pages);
+        let tabs = Tabs::new(&pages, false);
         assert!(tabs.more.is_empty());
         assert_eq!(tabs.primary.last().unwrap().0, Page::Settings);
-        let only_settings = Tabs::new(&[(Page::Settings, "Settings")]);
+        let only_settings = Tabs::new(&[(Page::Settings, "Settings")], false);
         assert_eq!(only_settings.primary, [(Page::Settings, "Settings")]);
         assert!(only_settings.more.is_empty());
     }

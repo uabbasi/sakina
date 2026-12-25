@@ -27,7 +27,9 @@ pub fn start() {
                     return locked;
                 }
             }
-            let atlas = ui::finance::poll(s, tx);
+            let atlas = ui::notes::recovery::poll(s, tx)
+                | ui::finance::poll(s, tx)
+                | ui::notes::watch::poll(s, tx);
             let atlas =
                 atlas | ui::notes::meaning::poll(s, tx) | ui::notes::attachment::poll(s, tx);
             if s.demo || s.blocked {
@@ -81,7 +83,18 @@ pub fn start() {
         ],
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })
+    .on_quit_request(|s, _| {
+        if let Err(e) = ui::notes::recovery::flush(s) {
+            s.notice = e;
+            rune::QuitResponse::Defer
+        } else {
+            rune::QuitResponse::Quit
+        }
+    })
     .on_focus(|s, focused, _| {
+        if !focused && let Err(e) = ui::notes::recovery::flush(s) {
+            s.notice = e;
+        }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         if !focused {
             s.paired.dismiss_review();
@@ -89,6 +102,7 @@ pub fn start() {
         if focused {
             s.tick();
             ui::moment::refocus(s);
+            ui::notes::watch::refocus(s);
             #[cfg(target_os = "macos")]
             ui::conversations::refocus(s);
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]

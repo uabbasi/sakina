@@ -761,6 +761,8 @@ mod tests {
         let mut s = State::open(root.path()).unwrap();
         s.example();
         s.navigate(Page::Ask);
+        // The notebook tour defaults to Search. Exercise the separate chat preview here.
+        s.data.ai.route = sakina_assistant::Route::Smart;
         // Exercise Rune with just the chat panel so this test also works during onboarding.
         let mut rt = Runtime::new(
             s,

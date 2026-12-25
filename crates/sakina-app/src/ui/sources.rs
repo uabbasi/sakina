@@ -943,10 +943,7 @@ fn news(s: &State, t: Theme, controls: bool) -> El {
 
 pub(super) fn sources(s: &State, t: Theme) -> El {
     if s.demo {
-        return t
-            .card()
-            .child(t.heading("Sources"))
-            .child(t.small("Exit the example before importing files."));
+        return sample::sources(s, t);
     }
     if let Some(draft) = &s.source_draft {
         return review(s, t, draft);

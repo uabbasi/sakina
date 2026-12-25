@@ -5,15 +5,19 @@ use std::{collections::HashMap, sync::OnceLock};
 
 #[derive(Default)]
 pub(crate) struct Index {
-    pub(super) rows: Vec<Row>,
+    pub(super) rows: Vec<std::sync::Arc<Row>>,
+    incoming: Vec<OnceLock<Vec<usize>>>,
     targets: HashMap<String, Option<usize>>,
 }
 
 pub(super) struct Row {
     pub(super) path: String,
     pub(super) body: String,
+    pub(super) properties: Vec<(String, String)>,
+    aliases: Vec<String>,
+    tags: Vec<String>,
+    pub(super) start: usize,
     pub(super) vector: OnceLock<Option<Box<sakina_search::Vector>>>,
-    incoming: OnceLock<Vec<usize>>,
     pub(super) sections: OnceLock<Vec<markdown::Section>>,
 }
 
@@ -22,26 +26,111 @@ pub(super) fn title(path: &str) -> &str {
     leaf.rsplit_once('.').map_or(leaf, |(name, _)| name)
 }
 
+impl Row {
+    fn new(path: String, note: &Note) -> Self {
+        let mut row = Self {
+            path,
+            body: note.body.to_lowercase(),
+            sections: OnceLock::new(),
+            vector: OnceLock::new(),
+            properties: vec![],
+            aliases: vec![],
+            tags: vec![],
+            start: 0,
+        };
+        let mut lines = note.body.split_inclusive('\n');
+        if !note.body.starts_with("---") || lines.next().is_none_or(|l| l.trim_end() != "---") {
+            return row;
+        }
+        let mut end = 0;
+        for line in lines {
+            end += line.len();
+            if end > 65536 {
+                break;
+            }
+            if line.trim_end() == "---" {
+                let head = note.body.find('\n').unwrap() + 1;
+                if let Ok(props) = serde_yaml_ng::from_str::<
+                    std::collections::BTreeMap<String, serde_yaml_ng::Value>,
+                >(&note.body[head..head + end - line.len()])
+                {
+                    row.start = head + end;
+                    for (key, v) in props {
+                        let values: Vec<String> = v
+                            .as_sequence()
+                            .map_or(std::slice::from_ref(&v), Vec::as_slice)
+                            .iter()
+                            .filter_map(|v| {
+                                serde_yaml_ng::to_string(v)
+                                    .ok()
+                                    .map(|s| v.as_str().unwrap_or(s.trim()).to_string())
+                            })
+                            .collect();
+                        row.properties.push((key.clone(), values.join(", ")));
+                        for value in values {
+                            let value = value.trim().to_lowercase();
+                            if value.is_empty() {
+                                continue;
+                            }
+                            match key.to_lowercase().as_str() {
+                                "tags" | "tag" => {
+                                    row.tags.push(format!("#{}", value.trim_start_matches('#')))
+                                }
+                                "aliases" | "alias" => row.aliases.push(value),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        row
+    }
+}
+
 impl Index {
     pub(super) fn new<'a>(notes: impl Iterator<Item = &'a Note>) -> Self {
+        Self::reuse(notes, &HashMap::new())
+    }
+
+    pub(super) fn reuse<'a>(
+        notes: impl Iterator<Item = &'a Note>,
+        old: &HashMap<String, std::sync::Arc<Row>>,
+    ) -> Self {
         let mut index = Self::default();
         for (i, note) in notes.enumerate() {
-            let path = note.path.to_lowercase();
+            let row = old
+                .get(&note.path)
+                .cloned()
+                .unwrap_or_else(|| std::sync::Arc::new(Row::new(note.path.to_lowercase(), note)));
+            let path = &row.path;
             let name = path.rsplit_once('/').map(|(_, leaf)| leaf);
             for key in std::iter::once(path.as_str()).chain(name) {
                 index
                     .targets
                     .entry(key.to_owned())
-                    .and_modify(|v| *v = None)
+                    .and_modify(|v| {
+                        if *v != Some(i) {
+                            *v = None
+                        }
+                    })
                     .or_insert(Some(i));
             }
-            index.rows.push(Row {
-                path,
-                body: note.body.to_lowercase(),
-                incoming: OnceLock::new(),
-                sections: OnceLock::new(),
-                vector: OnceLock::new(),
-            });
+            index.incoming.push(OnceLock::new());
+            for alias in &row.aliases {
+                let key = format!("{}.md", alias.trim_end_matches(".md"));
+                index
+                    .targets
+                    .entry(key)
+                    .and_modify(|v| {
+                        if *v != Some(i) {
+                            *v = None
+                        }
+                    })
+                    .or_insert(Some(i));
+            }
+            index.rows.push(row);
         }
         index
     }
@@ -65,9 +154,14 @@ impl Index {
         }
         let needle = Finder::new(&query);
         let matches = |text: &str| needle.find(text.as_bytes()).is_some();
+        let named = |r: &Row| {
+            matches(&r.path)
+                || r.aliases.iter().any(|a| matches(a))
+                || r.tags.iter().any(|tag| matches(tag))
+        };
         let mut hits = Vec::new();
         for (i, row) in self.rows.iter().enumerate() {
-            if matches(&row.path) {
+            if named(row) {
                 hits.push(i);
                 if hits.len() == limit {
                     return hits;
@@ -75,7 +169,7 @@ impl Index {
             }
         }
         for (i, row) in self.rows.iter().enumerate() {
-            if matches(&row.body) && !matches(&row.path) {
+            if matches(&row.body) && !named(row) {
                 hits.push(i);
                 if hits.len() == limit {
                     break;
@@ -87,14 +181,15 @@ impl Index {
 
     pub(super) fn backlinks(&self, s: &State, selected: usize) -> &[usize] {
         let row = &self.rows[selected];
-        row.incoming.get_or_init(|| {
+        self.incoming[selected].get_or_init(|| {
             let needle = Finder::new(title(&row.path));
             s.visible_notes()
                 .enumerate()
                 .filter_map(|(i, note)| {
                     let body = &self.rows[i].body;
                     (i != selected
-                        && needle.find(body.as_bytes()).is_some()
+                        && (needle.find(body.as_bytes()).is_some()
+                            || row.aliases.iter().any(|a| body.contains(a)))
                         && markdown::links_to(&note.body, |dest| {
                             self.resolve(dest).ok() == Some(selected)
                         }))
@@ -113,6 +208,30 @@ pub(super) fn index(s: &State) -> &std::sync::Arc<Index> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aliases_and_heading_links_preserve_source_offsets() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.example();
+        let body = "---\naliases: [Pond]\ntags: [biology]\nstatus: ready\n---\n# Water\n~~~\n## Depth\n~~~\n## Depth\n- [ ] Swim\n";
+        s.notes[0].body = body.into();
+        s.notes[1].body = "[[Pond#Depth]]".into();
+        s.note_index.take();
+        assert_eq!(index(&s).find("#Biology", 10), [0]);
+        assert_eq!(index(&s).rows[0].properties.len(), 3);
+        assert!(index(&s).backlinks(&s, 0).contains(&1));
+        follow(&mut s, "pond#depth").unwrap();
+        assert_eq!(s.notebook.anchor, body.rfind("## Depth"));
+        follow(&mut s, "#Water").unwrap();
+        assert_eq!(s.notebook.anchor, body.find("# Water"));
+        edit(&mut s).unwrap();
+        assert!(s.notebook.anchor.is_none());
+        assert_eq!(s.body.text, body);
+        s.notes[1].body = body.into();
+        s.note_index.take();
+        assert!(index(&s).resolve("pond").is_err());
+    }
 
     #[test]
     fn title_priority_links_and_edits_follow_the_current_vault() {

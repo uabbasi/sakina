@@ -2,7 +2,9 @@
 
 Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start with familiar people on iPhone](apple-activity.md). From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
-[See the walkthrough](walkthrough.md) or choose **Take a tour** on the welcome screen, in Today or in Settings on iPhone, Mac and Linux. On a phone, **More** opens Settings, Tasks, Notes and the other pages. **Exit tour** returns you to your own workspace or setup.
+[See the walkthrough](walkthrough.md) or choose **Take a tour** on the welcome screen, in Today or in Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
+
+The tour opens a fictional notebook. Try **Sources** for an event, a message and a two-page guide. Compare lemon and lentil soup in Still, investigate missing signups in Pace or trace a greenhouse food web in Folio. Each guide is an original CC0 PDF. Open **Knowledge graph → Browse** to follow the people, projects and linked notes. Tour changes disappear when you leave.
 
 **You can start without AI.** Choose **Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and use Daybook without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
 

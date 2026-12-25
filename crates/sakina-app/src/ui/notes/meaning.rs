@@ -42,7 +42,6 @@ pub(super) fn rank(index: &Index, query: Vector, sender: mpsc::Sender<(usize, Ve
 pub(super) fn available(s: &State) -> bool {
     s.enabled(Page::Notes)
         && !s.blocked
-        && !s.demo
         && ((s.page == Page::Notes && s.selected.is_none() && !s.notebook.editing())
             || (s.page == Page::Ask && assistant::search_only(s) && s.enabled(Page::Ask)))
 }
