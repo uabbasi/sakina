@@ -16,6 +16,10 @@ Open **Notes** (on a phone, **More → Notes**). Search by title or text, open a
 
 While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. **More** offers a split preview, find and replace, undo, redo, headings, lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save note** before leaving. On a keyboard use Command on Mac or Control on other desktops.
 
+After three letters, look below the editor for a word suggestion. Press Tab or click the suggestion to insert the remaining letters. Suggestions favor nearby words in the same draft, then check a bundled English word list. Undo removes the suffix. Use Tab on an empty list item to indent it.
+
+Where supported, the system spellchecker underlines possible mistakes after you leave a word. Right-click an underline for suggestions. Spelling and word completion work without an LLM. On Mac, live spelling stops above 128 KiB because the system checker processes the whole note.
+
 | Action | Shortcut |
 | --- | --- |
 | Switch notes from Today, Tasks, Notes or Search with no pending draft | ⌘O, then ↑ or ↓ and Return |
@@ -25,7 +29,8 @@ While writing, move the caret to a line to see its Markdown. Nearby lines show e
 | Bold or italic | ⌘B or ⌘I |
 | Web link or note link | ⌘K or ⇧⌘K |
 | Heading or checklist | ⇧⌘H or ⇧⌘X |
-| Indent or outdent a list item | Tab or Shift-Tab |
+| Accept a word or note suggestion | Tab |
+| Indent or outdent a list item when no suggestion is active | Tab or Shift-Tab |
 | Find text | ⌘F |
 | Save | ⌘S |
 
@@ -33,7 +38,7 @@ You can open these files in a Markdown editor such as Obsidian. Use **Refresh** 
 
 ### Attachments
 
-Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. PDF page fragments currently open at the first page.
+Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. PDF page fragments currently open at the first page. Search covers Markdown, including attachment links. It does not index text inside PDFs or images.
 
 ### Search
 

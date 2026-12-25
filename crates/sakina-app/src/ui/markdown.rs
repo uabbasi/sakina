@@ -36,21 +36,46 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
     let text = &edit.text;
     let from = text[..start].rfind('\n').map_or(0, |i| i + 1);
     let until = text[end..].find('\n').map_or(text.len(), |i| end + i);
-    let (spans, hidden) = decorations(text, from..until, t);
-    field.spans(spans).conceal(hidden)
+    let marks = decorations(text, from..until, t);
+    // macOS asks the checker to process the entire document on each change.
+    field
+        .spellcheck(!cfg!(target_os = "macos") || text.len() <= 128 * 1024)
+        .spellcheck_skip(marks.skip)
+        .spans(marks.spans)
+        .conceal(marks.hidden)
 }
 
-fn decorations(text: &str, active: Range<usize>, t: Theme) -> (Vec<Span>, Vec<Range<usize>>) {
-    let mut spans = vec![];
-    let mut hidden = vec![];
+#[derive(Default)]
+struct Decorations {
+    spans: Vec<Span>,
+    hidden: Vec<Range<usize>>,
+    skip: Vec<Range<usize>>,
+}
+
+fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
+    let mut marks = Decorations::default();
     // Bound parsing during edits in long files. Keep the original document intact.
     let base = text.floor_char_boundary(active.start.saturating_sub(16384));
     let end = text.floor_char_boundary((active.start + 32768).min(text.len()));
     for (event, r) in parser(&text[base..end]).into_offset_iter() {
-        if spans.len() >= 1024 {
+        if marks.spans.len() >= 1024 {
             break;
         }
         let (a, b) = (base + r.start, base + r.end);
+        if matches!(
+            event,
+            Event::Code(_)
+                | Event::InlineHtml(_)
+                | Event::Start(
+                    Tag::CodeBlock(_)
+                        | Tag::Link { .. }
+                        | Tag::Image { .. }
+                        | Tag::MetadataBlock(_)
+                        | Tag::HtmlBlock
+                )
+        ) {
+            marks.skip.push(a..b);
+        }
         let raw = &text[a..b];
         let span = Span::new(a, b);
         let (style, left, right) = match event {
@@ -79,20 +104,20 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> (Vec<Span>, Vec<Ra
             ),
             _ => continue,
         };
-        spans.push(style);
+        marks.spans.push(style);
         if (b <= active.start || a > active.end)
             && left + right < raw.len()
             && !raw.trim_end().contains('\n')
         {
             if left != 0 {
-                hidden.push(a..a + left);
+                marks.hidden.push(a..a + left);
             }
             if right != 0 {
-                hidden.push(b - right..b);
+                marks.hidden.push(b - right..b);
             }
         }
     }
-    (spans, hidden)
+    marks
 }
 
 pub(super) fn links_to(source: &str, matches: impl Fn(&str) -> bool) -> bool {

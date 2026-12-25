@@ -120,6 +120,14 @@ impl Field {
             return false;
         }
         match ev.key {
+            Key::Tab
+                if !ev.mods.shift
+                    && format::unfinished(edit).is_none()
+                    && let Some((_, suffix)) = format::word(edit) =>
+            {
+                edit.undo_group(|edit| edit.insert(&suffix));
+                true
+            }
             Key::Tab | Key::Enter => format::list_key(edit, ev.key == Key::Tab, ev.mods.shift),
             Key::Escape if tools.finding => {
                 tools.finding = false;
@@ -314,8 +322,6 @@ impl Field {
                 col()
                     .key("md-rendered")
                     .w_full()
-                    .max_h(330.)
-                    .scroll(ScrollSpec::default())
                     .child(markdown::render(t, &edit.text)),
             );
         }
@@ -327,7 +333,8 @@ impl Field {
         }
         let mut first = None;
         let mut suggestions = row().key("md-suggestions").gap(5.).w_full().scroll_x();
-        if let Some((_, fragment)) = format::unfinished(edit) {
+        let link = format::unfinished(edit);
+        if let Some((_, fragment)) = link {
             let query = fragment.to_lowercase();
             // Graph links resolve to the file path. A heading can differ
             // from its file name (particularly the owner's Me.md).
@@ -366,11 +373,16 @@ impl Field {
             }
         }
         let offer_link = first.is_some();
+        let completion = if link.is_none() {
+            format::word(edit)
+        } else {
+            None
+        };
         let field = text_input(edit, TextStyle::new(16., 430.).lh(24.))
             .key(self.key)
             .label("Note body")
             .placeholder("Write a note…", t.quiet)
-            .h(360.)
+            .h(340.)
             .w_full()
             .padding(13.)
             .radius(10.)
@@ -394,12 +406,50 @@ impl Field {
             })
             .on_submit(move |s: &mut State, tx| self.save(s, tx));
         let field = markdown::live(field, edit, t);
+        let mut writing = col().w(250.).min_w(230.).grow(1.).gap(4.).child(field);
+        if offer_link {
+            writing = writing.child(suggestions);
+        } else {
+            let mut footer = row().w_full().center_y().gap(8.).min_h(34.);
+            if let Some((word, _)) = completion {
+                footer = footer.child(
+                    t.action("md-complete", format!("{word}   ⇥ Tab"), move |s, tx| {
+                        let edit = (self.access)(s).0;
+                        if let Some((current, suffix)) = format::word(edit)
+                            && current == word
+                        {
+                            edit.undo_group(|edit| edit.insert(&suffix));
+                        }
+                        tx.focus(self.key, false);
+                        Ok(())
+                    })
+                    .min_h(34.),
+                );
+            }
+            let status = if edit.text.len() > 128 * 1024 {
+                format!("{} KiB", edit.text.len().div_ceil(1024))
+            } else {
+                let count = edit
+                    .text
+                    .split_whitespace()
+                    .filter(|word| word.contains(char::is_alphanumeric))
+                    .count();
+                format!(
+                    "{}{} {}   ·   {} characters",
+                    tools.keys.name(),
+                    count,
+                    if count == 1 { "word" } else { "words" },
+                    edit.text.chars().count()
+                )
+            };
+            writing = writing.child(footer.child(t.small(status).w(0.).grow(1.).wrap()));
+        }
         let mut panes = row()
             .key("md-panes")
             .w_full()
             .flex_wrap()
             .gap(10.)
-            .child(field.w(250.).min_w(230.).grow(1.));
+            .child(writing);
         if tools.live {
             panes = panes.child(
                 col()
@@ -407,37 +457,90 @@ impl Field {
                     .w(250.)
                     .min_w(230.)
                     .grow(1.)
-                    .h(360.)
-                    .scroll(ScrollSpec::default())
                     .padding(12.)
                     .child(markdown::render(t, &edit.text)),
             );
         }
-        content = content.child(panes);
-        if offer_link {
-            return content.child(suggestions);
-        }
-        if edit.text.len() > 128 * 1024 {
-            return content.child(t.small(format!("{} KiB", edit.text.len().div_ceil(1024))));
-        }
-        let count = edit
-            .text
-            .split_whitespace()
-            .filter(|word| word.contains(char::is_alphanumeric))
-            .count();
-        content.child(t.small(format!(
-            "{}{} {}   ·   {} characters",
-            tools.keys.name(),
-            count,
-            if count == 1 { "word" } else { "words" },
-            edit.text.chars().count()
-        )))
+        content.child(panes)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tab_accepts_a_word_with_undo_and_still_indents_an_empty_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let src = "- [ ] limes\n- [ ] lim";
+        s.body = TextEdit::new(src);
+        let mut rt = rune::Runtime::new(
+            s,
+            |s, _| notes(s, Theme::new(false), "body", |_| Ok(())),
+            (820., 780.),
+            rune::Env::new(false, 1.),
+        );
+        rt.frame(0.);
+        let (x, y) = rt.find("body").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.02);
+        rt.state.body.set_caret(src.len());
+        rt.invalidate();
+        rt.frame(0.02);
+        assert!(rt.find("md-complete").is_some());
+        rt.key(Key::Tab.into());
+        rt.frame(0.02);
+        assert_eq!(rt.state.body.text, format!("{src}es"));
+        assert!(rt.find("md-complete").is_none());
+        rt.state.body.undo();
+        assert_eq!(rt.state.body.text, src);
+        rt.invalidate();
+        rt.frame(0.02);
+        rt.key(Key::Enter.into());
+        rt.frame(0.02);
+        assert_eq!(rt.state.body.text, format!("{src}\n- [ ] "));
+        rt.key(Key::Tab.into());
+        rt.frame(0.02);
+        assert_eq!(rt.state.body.text, format!("{src}\n  - [ ] "));
+    }
+
+    #[test]
+    fn last_named_task_fits_both_previews_even_with_a_trailing_empty_item() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.body = TextEdit::new(
+            "# Dinner for six\n\n[[Jamie Lee]] is bringing bread at **six**. We’re making lentil soup.\n\n- [x] Red lentils\n- [ ] Two lemons\n- [ ] Fresh mint\n- [ ] limes\n- [ ] limon\n- [ ] futura\n- [ ] \n   ",
+        );
+        let mut rt = rune::Runtime::new(
+            s,
+            |s, _| notes(s, Theme::new(false), "body", |_| Ok(())),
+            (860., 800.),
+            rune::Env::new(false, 1.),
+        );
+        for key in ["md-rendered", "md-live-preview"] {
+            rt.state.markdown_editor.preview = key == "md-rendered";
+            rt.state.markdown_editor.live = key == "md-live-preview";
+            rt.invalidate();
+            rt.frame(0.05);
+            let elements = rt.elements();
+            let pane = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap();
+            let item = elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some("futura") && !e.exiting)
+                .unwrap();
+            assert!(
+                item.rect[1] + item.rect[3] <= pane.rect[1] + pane.rect[3],
+                "{key} clips futura at {:?} in {:?}",
+                item.rect,
+                pane.rect
+            );
+        }
+    }
+
     #[test]
     fn replace_only_changes_a_found_selection_and_wraps() {
         let mut tools = Tools {

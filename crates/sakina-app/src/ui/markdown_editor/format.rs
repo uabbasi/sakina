@@ -175,16 +175,54 @@ pub(super) fn apply(edit: &mut TextEdit, action: &str) {
     }
 }
 
+/// A completion only inserts a suffix. Never look in another note for prose.
+pub(super) fn word(edit: &TextEdit) -> Option<(String, String)> {
+    if edit.anchor != edit.focus || edit.has_extra_carets() || edit.preedit().is_some() {
+        return None;
+    }
+    let (before, after) = edit.text.split_at(edit.focus);
+    if after.starts_with(char::is_alphanumeric) {
+        return None;
+    }
+    let recent = &before[before.ceil_char_boundary(before.len().saturating_sub(8192))..];
+    let token = recent.rsplit(char::is_whitespace).next()?;
+    if !(3..=48).contains(&token.len())
+        || !token.chars().all(char::is_alphabetic)
+        || token.chars().count() < 3
+        || fenced(recent)
+        || recent.rsplit('\n').next()?.matches('\x60').count() % 2 != 0
+    {
+        return None;
+    }
+    let prefix = token.to_lowercase();
+    let prior = recent[..recent.len() - token.len()]
+        .rsplit(|c: char| !c.is_alphabetic())
+        .find(|w| {
+            w.len() <= 48
+                && w.get(..token.len())
+                    .is_some_and(|p| p.to_lowercase() == prefix)
+        });
+    let full = prior.or_else(|| sakina_search::complete_word(&prefix))?;
+    let suffix = full.get(token.len()..).filter(|s| !s.is_empty())?;
+    let suffix = if token.chars().all(char::is_uppercase) {
+        suffix.to_uppercase()
+    } else {
+        suffix.to_string()
+    };
+    Some((format!("{token}{suffix}"), suffix))
+}
+
 pub(super) fn unfinished(edit: &TextEdit) -> Option<(usize, &str)> {
     if edit.anchor != edit.focus || edit.preedit().is_some() {
         return None;
     }
     let left = &edit.text[..edit.range().0];
-    let (before, fragment) = left.rsplit_once("[[")?;
+    let line = left.rsplit('\n').next()?;
+    let (before, fragment) = line.rsplit_once("[[")?;
     if fragment.contains(['\n', '[', ']', '|', '#']) || before.ends_with('\\') {
         return None;
     }
-    Some((before.len(), fragment))
+    Some((left.len() - fragment.len() - 2, fragment))
 }
 
 pub(super) fn complete(edit: &mut TextEdit, name: &str) {
@@ -202,6 +240,30 @@ pub(super) fn complete(edit: &mut TextEdit, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_prefers_local_words_and_leaves_syntax_and_selections_alone() {
+        for (src, expected) in [
+            ("- [ ] limes\n- [ ] lim", Some("limes")),
+            ("Lemo", Some("Lemon")),
+            ("Lemon", None),
+            ("Limes and limes", None),
+            ("café ☕ caf", Some("café")),
+            ("[[Lemo", None),
+            ("\x60samp", None),
+            ("~~~\nLemo", None),
+            ("- [ ] ", None),
+        ] {
+            let mut edit = TextEdit::new(src);
+            edit.set_caret(src.len());
+            assert_eq!(word(&edit).as_ref().map(|w| w.0.as_str()), expected);
+        }
+        let mut edit = TextEdit::new("lemon");
+        edit.set_caret(4);
+        assert_eq!(word(&edit), None);
+        edit.set_selection(2, 5);
+        assert_eq!(word(&edit), None);
+    }
 
     #[test]
     fn multi_line_selection_does_not_change_following_line() {

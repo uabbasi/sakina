@@ -20,6 +20,31 @@ static VOCAB: LazyLock<HashMap<&str, usize>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Plain words only. Keep vocabulary order as the tie-breaker for a prefix.
+pub fn complete_word(prefix: &str) -> Option<&'static str> {
+    static WORDS: LazyLock<Vec<(usize, &str)>> = LazyLock::new(|| {
+        let mut words: Vec<_> = include_str!("../vocab.txt")
+            .lines()
+            .enumerate()
+            .filter(|(_, w)| w.bytes().all(|c| c.is_ascii_lowercase()))
+            .collect();
+        words.sort_unstable_by_key(|&(_, w)| w);
+        words
+    });
+    if prefix.len() < 3 {
+        return None;
+    }
+    let first = WORDS.partition_point(|&(_, w)| w < prefix);
+    if WORDS.get(first)?.1 == prefix {
+        return None;
+    }
+    WORDS[first..]
+        .iter()
+        .take_while(|(_, w)| w.starts_with(prefix))
+        .min_by_key(|(rank, _)| rank)
+        .map(|&(_, word)| word)
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Vector([f32; 64]);
 

@@ -119,8 +119,16 @@ fn preview_has_no_activatable_controls_even_for_valid_syntax() {
 fn live_markdown_keeps_source_and_reveals_the_active_line() {
     let source = "# Title\n**café** and [[People/Ari|Ari]]\n*edit*\n\x60**code**\x60";
     let cursor = source.find("edit").unwrap();
-    let (spans, hidden) = decorations(source, cursor..cursor, Theme::new(true));
+    let Decorations {
+        spans,
+        hidden,
+        skip,
+    } = decorations(source, cursor..cursor, Theme::new(true));
     assert_eq!(spans.len(), 5);
+    assert_eq!(
+        skip.iter().map(|r| &source[r.clone()]).collect::<Vec<_>>(),
+        ["[[People/Ari|Ari]]", "\x60**code**\x60"]
+    );
     let mut display = source.to_owned();
     for r in hidden.into_iter().rev() {
         display.replace_range(r, "");
