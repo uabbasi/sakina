@@ -362,11 +362,11 @@ impl Field {
             }
         }
         let offer_link = first.is_some();
-        let field = text_input(edit, TextStyle::new(16., 450.))
+        let field = text_input(edit, TextStyle::new(16., 430.).lh(24.))
             .key(self.key)
             .label("Note body")
             .placeholder("Write a note…", t.quiet)
-            .h(246.)
+            .h(360.)
             .w_full()
             .padding(13.)
             .radius(10.)
@@ -402,7 +402,7 @@ impl Field {
                     .w(250.)
                     .min_w(230.)
                     .grow(1.)
-                    .h(246.)
+                    .h(360.)
                     .scroll(ScrollSpec::default())
                     .padding(12.)
                     .child(markdown::render(t, &edit.text)),

@@ -1,0 +1,9 @@
+# Local search by meaning
+
+Uses [MinishLab potion-base-2M](https://huggingface.co/minishlab/potion-base-2M/tree/389b9f64be5aa4ae7a6bc6fe95ef20ce485ae5da), a static English embedding model by Stephan Tulkens and Thomas van Dongen, [Model2Vec](https://github.com/MinishLab/model2vec), 2024. See the [MIT notice](MODEL-LICENSE). Run `python3 crates/sakina-search/pack.py` to regenerate the vocabulary and signed 8-bit vectors from pinned, checksum-verified files. Normal builds use the checked-in files.
+
+The tokenizer splits words on punctuation and uses WordPiece for subwords. It strips accents and skips unknown words. Cosine similarity ranks topical overlap. Names, dates and exact phrases usually work better in text search. Long notes can have relevant material beyond the excerpt. Rune caches vectors in memory for the current note index. Refreshing or saving invalidates them. The browser UI calls the same Rust code on its local server.
+
+Build the standalone WebAssembly library with `cargo build --release --locked -p sakina-search --target wasm32-unknown-unknown`. Generate JS bindings using the matching wasm-bindgen CLI. Use `Vector.query(text)` and `Vector.note(path, body)`, check for missing vectors and call `query.similarity(note)`. Free each vector after use.
+
+Run `python3 scripts/benchmark-notes.py` for 100,000 notes, 5,000 tiny PNGs and 1,000 short WAV files. This measures note retrieval with media present, without decoding the attachments. For a read-only benchmark on another fixture, set `SAKINA_BENCH_VAULT` to a synthetic Markdown folder and run `cargo test --locked --release -p sakina-app --lib benchmark_notebook -- --ignored --nocapture`. Add `SAKINA_BENCH_MEANING=1` for first and repeated semantic queries. The frame measurement covers CPU work before display. The project goal is 10× lower latency than Obsidian on the same corpus and hardware. Compare the same user actions, cache state and visible output before drawing conclusions.

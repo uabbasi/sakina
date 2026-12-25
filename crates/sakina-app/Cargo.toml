@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+sakina-search = { path = "../sakina-search" }
 sakina-modules = { path = "../sakina-modules" }
 sakina-model = { path = "../sakina-model" }
 tempfile = "3"
@@ -25,6 +26,7 @@ sakina-daybook = { path = "../sakina-daybook" }
 sakina-backup = { path = "../sakina-backup" }
 sakina-storage = { path = "../sakina-storage" }
 mailparse = "0.19"
+memchr = "2"
 pulldown-cmark = { version = "0.13", default-features = false }
 
 url = "2"

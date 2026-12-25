@@ -743,12 +743,12 @@ mod tests {
                 .contains("Jamie")
         );
         let today = Origin::Today.read(&s).unwrap();
-        assert!(today.text.contains("Coast train"));
-        assert!(today.text.contains("meteor shower"));
+        assert!(today.text.contains("Market closes"));
+        assert!(today.text.contains("last ingredients"));
         s.data.rhythm.calendar = false;
         let text = Origin::Today.read(&s).unwrap().text;
         assert!(!text.contains("Example calendar"));
-        assert!(text.contains("meteor shower"));
+        assert!(text.contains("last ingredients"));
         s.data.rhythm.tasks = false;
         assert!(Origin::Today.read(&s).is_none());
         assert!(s.history.read(HISTORY).unwrap().is_none());

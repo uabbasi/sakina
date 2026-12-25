@@ -61,9 +61,31 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
             #[serde(deny_unknown_fields)]
             struct Ask {
                 query: String,
+                #[serde(default)]
+                meaning: bool,
             }
             let ask: Ask = params(p)?;
-            Ok(json!(planner::search(&ask.query, &w.notes)))
+            if !ask.meaning {
+                return Ok(json!(planner::search(&ask.query, &w.notes)));
+            }
+            if !w.can_prep || w.data["ai"]["route"] == "Paused" {
+                return Err("Enable Notes and device AI to search by meaning.".into());
+            }
+            let query = sakina_search::Vector::query(&ask.query)
+                .ok_or("Try a shorter English phrase or use text search.")?;
+            let mut hits: Vec<_> = w
+                .notes
+                .iter()
+                .filter_map(|note| {
+                    let vector = sakina_search::Vector::note(&note.path, &note.body)?;
+                    let score = query.similarity(&vector);
+                    (score > 0.).then_some((score, note))
+                })
+                .collect();
+            hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+            Ok(Value::Array(hits.into_iter().take(10).map(|(_,note)| {
+                json!({"path":note.path,"text":note.body.chars().take(240).collect::<String>()})
+            }).collect()))
         }
         "daybook" | "daybook.entry" | "daybook.weight" | "daybook.start" | "daybook.stop"
         | "daybook.goal" => daybook::run(w, method, p),

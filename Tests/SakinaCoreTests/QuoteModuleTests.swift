@@ -19,8 +19,8 @@ final class QuoteModuleTests: XCTestCase {
         XCTAssertEqual(Catalog.quoteModule(module).actions, [.readQuotes])
         XCTAssertEqual(QuoteModuleDefinition.builtIn.id, "sakina.quotes")
         let presets = QuoteModuleDefinition.builtIn.presets
-        XCTAssertEqual(presets.count, 50)
-        XCTAssertEqual(Set(presets.map(\.text)).count, 50)
+        XCTAssertEqual(presets.count, 7)
+        XCTAssertEqual(Set(presets.map(\.text)).count, presets.count)
         XCTAssertFalse(QuoteModuleDefinition.builtIn.usesReadingPage)
     }
 

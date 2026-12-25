@@ -257,11 +257,11 @@ fn markdown_edits_require_exact_visible_source_in_the_selected_folder() {
         folder.replace(name, None, b"a").unwrap();
         assert!(vault.edit_note(name, "a", "b").is_err());
     }
-    folder
-        .child("Private", true)
-        .unwrap()
-        .replace("Lab.md", None, next.as_bytes())
-        .unwrap();
+    folder.child("Private", true).unwrap();
+    let private = root.path().join("Private");
+    std::fs::write(private.join("Lab.md"), &next).unwrap();
+    assert!(vault.edit_note("Private/Lab.md", &next, "hidden").is_err());
+    assert!(!private.join(".sakina.lock").exists());
     #[cfg(unix)]
     std::os::unix::fs::symlink(root.path().join("School"), root.path().join("alias")).unwrap();
     for name in [

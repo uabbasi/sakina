@@ -4,7 +4,7 @@ Choose **Take a tour** on the welcome screen, in Today or in Settings. These scr
 
 ## Choose a look
 
-**Still** takes you stargazing, **Pace** gets you ready for your first customer and **Folio** starts on campus. Choose **Folio** to follow along.
+**Still** helps you shop for dinner, **Pace** gets you ready for your first customer and **Folio** starts on campus. Choose **Folio** to follow along.
 
 <a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and the option to use Sakina without AI."></a>
 

@@ -182,7 +182,7 @@ struct QuotesView: View {
 
     @ViewBuilder private func source(_ quote: VaultQuote?, preset: QuoteModuleDefinition.Preset, credits: [String]) -> some View {
         Text(quote != nil ? "From your Markdown collection" :
-             (module.isBuiltIn ? "From Sakina’s collection · 50 readings" : "From " + module.name))
+             (module.isBuiltIn ? "From Sakina’s collection" : "From " + module.name))
             .font(.caption.weight(.medium)).accessibilityIdentifier("quotes.origin")
         if let quote {
             if let attribution = quote.attribution {

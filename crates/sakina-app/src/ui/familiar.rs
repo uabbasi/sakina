@@ -457,8 +457,8 @@ fn advance(t: Theme, key: &str, title: &str, action: fn(&mut State) -> Outcome) 
 pub(super) fn begin(t: Theme, hero: El, plan: El, compact: bool) -> El {
     let (hint, action) = match t.look {
         Look::Still => (
-            "Jamie found a stretch of beach away from the city lights. Can you get packed before the train leaves?",
-            "Pack for tonight",
+            "You have lentils at home. What else do you need for tonight’s soup?",
+            "Check the grocery list",
         ),
         Look::Pace => (
             "Your first customer is on the next call. Can they sign up from their phone?",
@@ -735,8 +735,8 @@ pub(super) fn example(s: &State, t: Theme) -> El {
         .min_h(44.);
     let (question, ready) = match t.look {
         Look::Still => (
-            "Where’s Jamie’s secret spot?",
-            "All packed. See you on platform 4.",
+            "When does Jamie add the lemon?",
+            "Groceries sorted. Time to cook.",
         ),
         Look::Pace => (
             "What did our customer ask for?",

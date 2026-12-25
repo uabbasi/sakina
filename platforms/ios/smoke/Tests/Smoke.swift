@@ -45,10 +45,10 @@ final class Smoke: XCTestCase {
         let app = launchExample()
         visit("tasks", in: app)
         app.buttons["toggle-0"].tap()
-        XCTAssertEqual(app.buttons["toggle-0"].label, "Reopen")
+        XCTAssertTrue(app.buttons["toggle-0"].label.contains("Mark incomplete"))
         visit("notes", in: app)
         app.buttons["note-0"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Coast train'")).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Dinner for six'")).firstMatch.waitForExistence(timeout: 3))
     }
 
     @MainActor func testKeyboardCaptureAndResume() {

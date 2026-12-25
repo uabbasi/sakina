@@ -4,7 +4,7 @@ In the [native preview](onboarding.md), tap a look and choose [Take a tour](walk
 
 ## Still
 
-Choose **Take a tour**. There’s a meteor shower tonight. Fit a packing list into the 25 minutes before the train leaves, then find the spot Jamie recommended.
+Choose **Take a tour**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Jamie’s tip for the soup.
 
 ![Still opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
 

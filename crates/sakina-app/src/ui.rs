@@ -666,41 +666,121 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         .child(sources::today(s, t))
 }
 fn tasks(s: &State, t: Theme) -> El {
-    let mut c = col().w_full().gap(14.).child(t.heading("Tasks")).child(
-        t.card()
-            .child(
-                t.input(s, "Task title or add “due YYYY-MM-DD”")
-                    .single_line()
-                    .on_submit(|s: &mut State, _| {
-                        s.notice = s.edit_task(None).err().unwrap_or_default();
-                    }),
-            )
-            .child(t.button("capture", "Add task", |s| s.edit_task(None))),
-    );
+    let mut c = col()
+        .w_full()
+        .max_w(860.)
+        .gap(18.)
+        .child(t.look.display("Tasks", 30., t.ink))
+        .child(
+            row()
+                .w_full()
+                .gap(8.)
+                .center_y()
+                .child(
+                    t.input(s, "Add a task…")
+                        .w(0.)
+                        .min_w(0.)
+                        .grow(1.)
+                        .py(12.)
+                        .single_line()
+                        .on_submit(|s: &mut State, _| {
+                            s.notice = s.edit_task(None).err().unwrap_or_default();
+                        }),
+                )
+                .child(
+                    t.button("capture", "Add task", |s| s.edit_task(None))
+                        .min_h(46.),
+                ),
+        );
+    if s.tasks.is_empty() && !s.tasks_unavailable {
+        c = c.child(t.small("For a deadline, end the task with “due YYYY-MM-DD”."));
+    }
     if s.tasks_unavailable {
         c = c.child(
             t.body("The task file is unreadable. Check the folder, then reload local data."),
         );
     }
-    for (i, task) in s.tasks.iter().enumerate() {
-        let displayed = task.clone();
-        c = c.child(
-            row()
+    for (done, label) in [(false, "To do"), (true, "Completed")] {
+        let count = s.tasks.iter().filter(|task| task.done == done).count();
+        if count == 0 {
+            continue;
+        }
+        let mut list = col()
+            .key(label)
+            .w_full()
+            .gap(2.)
+            .child(labelled(format!("{label}  ·  {count}"), 14., 600., t.quiet).pb(6.));
+        for (i, task) in s
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, task)| task.done == done)
+        {
+            let displayed = task.clone();
+            let (title, due) = if let Some(ms) = task.due {
+                (
+                    task.title.clone(),
+                    Some(s.display(
+                        ms,
+                        if task.all_day {
+                            "%b %-d"
+                        } else {
+                            "%b %-d · %-I:%M %p"
+                        },
+                    )),
+                )
+            } else if let Some((label, date)) = sakina_planner::parse_deadline(&task.title) {
+                (label, Some(date.format("%b %-d, %Y").to_string()))
+            } else {
+                (task.title.clone(), None)
+            };
+            let mut name = text(title.clone())
+                .font(TextStyle::new(16., 460.).lh(23.))
+                .wrap_anywhere()
+                .color(if done { t.quiet } else { t.ink })
+                .w_full();
+            if done {
+                name = name
+                    .text_decorations(vec![rune::TextDecoration::strikethrough(0..title.len())]);
+            }
+            let action = if done {
+                "Mark incomplete"
+            } else {
+                "Mark complete"
+            };
+            let mut line = row()
                 .w_full()
+                .min_h(48.)
+                .px(8.)
+                .py(7.)
                 .center_y()
-                .gap(12.)
-                .child(t.button(
-                    format!("toggle-{i}"),
-                    if task.done { "Reopen" } else { "Done" },
-                    move |s| {
-                        if s.tasks.get(i) != Some(&displayed) {
-                            return Err("Tasks changed. Review the list again.".into());
-                        }
-                        s.edit_task(Some(i))
-                    },
-                ))
-                .child(col().w(0.).grow(1.).child(t.body(&task.title))),
-        );
+                .gap(6.)
+                .child(row().w(36.).child(markdown::checkmark(t, done)))
+                .child(name.w(0.).min_w(0.).grow(1.));
+            if let Some(date) = &due
+                && !done
+            {
+                line = line.child(labelled(date, 13., 490., t.quiet));
+            }
+            let deadline = due.map(|d| format!(" · Due {d}")).unwrap_or_default();
+            list = list.child(
+                line.key(format!("toggle-{i}"))
+                    .role("button")
+                    .focusable(true)
+                    .label(format!("{action} · {title}{deadline}"))
+                    .radius(7.)
+                    .hover(t.tint)
+                    .press(t.line)
+                    .on_press(move |s: &mut State, _: &mut Tx| {
+                        s.notice = if s.tasks.get(i) != Some(&displayed) {
+                            "Tasks changed. Review the list again.".into()
+                        } else {
+                            s.edit_task(Some(i)).err().unwrap_or_default()
+                        };
+                    }),
+            );
+        }
+        c = c.child(list);
     }
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     if s.apple.selected_reminders().next().is_some() {

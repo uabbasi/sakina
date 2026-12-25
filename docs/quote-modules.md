@@ -34,4 +34,4 @@ An existing `Final Quotes.md` can also use the earlier numbered-list format. Cho
 
 ## Phone apps
 
-The iPhone and Android apps share the Mac’s 50 included readings. Each phone can import one alternate quote module and combine its presets with a personal Markdown collection. iPhone reads its collection from the selected notes folder. Android saves the Markdown collection you select and review. You can return to the included readings on either phone.
+The iPhone and Android apps share the Mac’s seven included readings. Each phone can import one alternate quote module and combine its presets with a personal Markdown collection. iPhone reads its collection from the selected notes folder. Android saves the Markdown collection you select and review. You can return to the included readings on either phone.

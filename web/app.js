@@ -435,8 +435,10 @@ function notes(ctx) {
     })), card(small(note.path), p(note.body, "prose")));
   }
   const list = box("compact");
+  const paths = ctx.data.map(n => n.path.toLowerCase());
   function filter(query) {
-    const matching = ctx.data.filter(n => n.path.toLowerCase().includes(query.trim().toLowerCase()));
+    const term = query.trim().toLowerCase();
+    const matching = term ? ctx.data.filter((_, i) => paths[i].includes(term)) : ctx.data;
     list.replaceChildren(listing(matching, n => button(n.path, () => {
       ctx.state.path = n.path;
       ctx.redraw();
@@ -458,12 +460,12 @@ function ask(ctx) {
   let seq = 0, timer;
   const results = box("stack");
   results.setAttribute("aria-live", "polite");
-  async function search(query, request) {
+  async function search(query, request, meaning = false) {
     if (!query || !ctx.active) return;
     try {
-      const rows = await ctx.read("ask", { query });
+      const rows = await ctx.read("ask", { query, meaning });
       if (!rows || request !== seq) return;
-      results.replaceChildren(card(heading("Matching passages  ·  " + rows.length),
+      results.replaceChildren(card(heading((meaning ? "Related notes  ·  " : "Matching passages  ·  ") + rows.length),
         listing(rows, passage, "No matching passages.")));
     } catch (error) {
       if (request === seq) ctx.error(error);
@@ -481,7 +483,10 @@ function ask(ctx) {
     card(form(() => {
       clearTimeout(timer);
       search(query.value.trim(), ++seq);
-    }, query, submit("Search"))), results);
+    }, query, actions(submit("Search"), button("Search by meaning", () => {
+      clearTimeout(timer);
+      search(query.value.trim(), ++seq, true);
+    })))), results);
 }
 
 // Exact decimal USD values from Rust. Never round or total through binary floats.

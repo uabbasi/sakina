@@ -794,11 +794,16 @@ static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
     ))
 });
 fn reading(s: &State, t: Theme, controls: bool) -> El {
-    let mut c = t.card().child(t.heading("Daily reading"));
+    let mut c = t.card().child(t.small("Daily reading"));
     let module = s.data.sources.module.as_ref();
     if let Some(q) = selection(s) {
-        if module.is_some_and(|m| m.presentation == inputs::Presentation::ReadingPage) {
-            c = c.child(t.heading(format!("“{}”", q.text)));
+        if module.is_none_or(|m| m.presentation == inputs::Presentation::ReadingPage) {
+            c = c.child(
+                t.look
+                    .display(format!("“{}”", q.text), 22., t.ink)
+                    .w_full()
+                    .wrap_anywhere(),
+            );
         } else {
             let asset: &Pixels = match q.landscape.as_deref() {
                 Some("Tideland") => &TIDELAND,
@@ -843,14 +848,12 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
         if let Some(m) = module {
             c = c
                 .child(t.small(format!("Readings · {}", m.name)))
-                .child(t.button(
-                    "restore-presets",
-                    "Restore Sakina’s 50 readings…",
-                    |s| {
+                .child(
+                    t.button("restore-presets", "Restore Sakina’s readings…", |s| {
                         s.source_draft = Some(Draft::ClearModule);
                         Ok(())
-                    },
-                ));
+                    }),
+                );
         }
         if !s.data.sources.quotes.is_empty() {
             c = c.child(

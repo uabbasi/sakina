@@ -339,3 +339,21 @@ fn calendar_ids_stay_local_in_sources_and_nested_plans() {
     }
     assert_eq!(w.data["events"][0]["id"], uid);
 }
+
+#[test]
+fn meaning_search_requires_notes_and_respects_paused_ai() {
+    let mut w = workspace();
+    w.notes.push(sakina_planner::Note {
+        path: "Garage.md".into(),
+        body: "Car repair and oil change".into(),
+        modified: 0,
+    });
+    let params = json!({"query":"automobile maintenance","meaning":true});
+    assert_eq!(run(&mut w, "ask", &params).unwrap()[0]["path"], "Garage.md");
+    w.can_prep = false;
+    assert!(run(&mut w, "ask", &params).is_err());
+    w.can_prep = true;
+    w.data["ai"] = json!({"route":"Paused"});
+    assert!(run(&mut w, "ask", &params).is_err());
+    assert!(run(&mut w, "ask", &json!({"query":"repair"})).is_ok());
+}

@@ -178,8 +178,8 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
     let (title, intro, detail) = match look {
         Look::Still => (
             "Room to\nbreathe.",
-            "A night under the stars.",
-            "Pack for a meteor shower with Jamie. The train leaves in 25 minutes.",
+            "Dinner for six.",
+            "The market closes in 25 minutes. Check your list and find Jamie’s tip for the soup.",
         ),
         Look::Pace => (
             "MAKE A\nMOVE.",
@@ -356,7 +356,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
 pub(super) fn sample_tip(look: Look) -> &'static str {
     match look {
         Look::Still => {
-            "**The old lifeboat station** · Take the steps past the pier. Jamie says the dunes block the lights and the beach faces east."
+            "**Save the lemon for last.** Take the soup off the heat, squeeze in a lemon and scatter fresh mint over each bowl."
         }
         Look::Pace => {
             "**A link, no password.** Jamie tried signing up on the train. Switching apps to find a code lost the whole form."
@@ -394,7 +394,7 @@ pub(crate) fn sample(s: &mut State, look: Look) {
             "Pack my field kit",
             "Review organic chemistry",
             "Submit the lab report",
-            "Biology lab · Meet [[Jamie Lee]] at the **greenhouse**.\n\n- [x] Print the field guide\n- [ ] Pack my lab notebook\n- [ ] Label the sample jars",
+            "Meet [[Jamie Lee]] at the **greenhouse**.\n\n- [x] Print the field guide\n- [ ] Pack my lab notebook\n- [ ] Label the sample jars",
         ),
     };
     let event = &mut s.data.events[0];
@@ -532,7 +532,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                             t.look
                                 .display(
                                     if s.demo {
-                                        "Catch the meteor shower".into()
+                                        "Dinner for six".into()
                                     } else {
                                         date
                                     },
@@ -542,7 +542,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                                 .wrap(),
                         )
                         .child(t.small(if s.demo {
-                            "Tonight  ·  A train to the coast with Jamie".into()
+                            "6:00 pm  ·  Jamie is bringing bread".into()
                         } else {
                             detail
                         })),

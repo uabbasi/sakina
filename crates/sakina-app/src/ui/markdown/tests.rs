@@ -2,6 +2,17 @@ use super::*;
 use rune::{Env, Runtime};
 
 #[test]
+fn list_preview_reads_like_markdown() {
+    let source =
+        "---\ntags: [lab]\n---\n# Biology lab\n\nMeet [[Jamie Lee|Jamie]] at the **greenhouse**.";
+    assert_eq!(super::preview(source), "Meet Jamie at the greenhouse.");
+    assert_eq!(
+        super::preview("- [ ] Red lentils\n- [ ] Mint"),
+        "Red lentils"
+    );
+}
+
+#[test]
 fn a_task_changes_one_byte_even_with_indent_unicode_and_mixed_newlines() {
     let source = "# 🌙\r\n\r\n- [X]  thé  \n  - [ ] one\r\n    - [ ] two\r\n";
     assert_eq!(progress(source), (1, 3));

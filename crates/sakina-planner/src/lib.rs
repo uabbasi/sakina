@@ -101,7 +101,7 @@ pub struct Choices {
 }
 
 mod planning;
-pub use planning::plan;
+pub use planning::{parse_deadline, plan};
 
 mod markdown;
 pub use markdown::{capture, complete, merge_tasks, parse_tasks, tasks_markdown};

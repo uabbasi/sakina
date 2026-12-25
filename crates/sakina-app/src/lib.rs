@@ -28,6 +28,7 @@ pub fn start() {
                 }
             }
             let atlas = ui::finance::poll(s, tx);
+            let atlas = atlas | ui::notes::meaning::poll(s, tx);
             if s.demo || s.blocked {
                 return atlas;
             }
@@ -59,6 +60,7 @@ pub fn start() {
             }
             changed
         }),
+        on_key: Some(ui::notes::shortcut),
         scenes: &[
             ("example", State::example),
             ("writing", ui::notes::scene),

@@ -72,6 +72,8 @@ fn read(grant: i64) -> Option<Listing> {
 
 fn clear(s: &mut State) {
     if !s.android_folder.listing.notes.is_empty() {
+        s.note_index.take();
+        s.notebook.clear_search();
         s.selected = None;
         s.assistant = Default::default();
     }
@@ -106,6 +108,8 @@ pub(crate) fn poll_folder(s: &mut State, tx: &mut Tx) -> bool {
                 if let Ok(Some(listing)) = result
                     && command(0) == grant
                 {
+                    s.note_index.take();
+                    s.notebook.clear_search();
                     folder.listing = listing;
                 } else {
                     folder.failed = true;

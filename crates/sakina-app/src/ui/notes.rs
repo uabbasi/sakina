@@ -2,6 +2,10 @@
 //! catalog only. A draft always retains its original path and exact source.
 use super::*;
 use sakina_planner::Note;
+mod index;
+pub(crate) mod meaning;
+pub(crate) use index::Index;
+use index::{index, title};
 
 enum Draft {
     New,
@@ -14,14 +18,69 @@ pub(crate) struct Session {
     query: TextEdit,
     trail: Vec<String>,
     limit: usize,
+    related: Option<meaning::Search>,
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     tour: bool,
 }
 
 impl Session {
+    pub(crate) fn clear_search(&mut self) {
+        self.limit = 0;
+        self.related = None;
+    }
+
+    fn results(&self, s: &State, limit: usize) -> Vec<usize> {
+        if let Some(search) = &self.related {
+            return search.hits.iter().take(limit).copied().collect();
+        }
+        let query = self.query.text.trim();
+        if query.is_empty() {
+            s.visible_notes()
+                .enumerate()
+                .take(limit)
+                .map(|(i, _)| i)
+                .collect()
+        } else {
+            index(s).find(query, limit)
+        }
+    }
+
     pub(super) fn editing(&self) -> bool {
         self.draft.is_some()
     }
+}
+
+pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.page != Page::Notes
+        || s.blocked
+        || s.more_open
+        || s.preview.is_some()
+        || s.notebook.editing()
+        || ev.mods.alt
+        || ev.mods.shift
+        || !s.enabled(Page::Notes)
+    {
+        return false;
+    }
+    let (result, field) = if ev.is_command('o') {
+        s.selected = None;
+        s.notebook.trail.clear();
+        s.notebook.clear_search();
+        s.notebook.query = TextEdit::default();
+        (Ok(()), "notes-search")
+    } else if ev.is_command('n') {
+        (compose(s, "", ""), "input")
+    } else if ev.is_command('e') && s.selected.is_some() {
+        (edit(s), "body")
+    } else {
+        return false;
+    };
+    if result.is_ok() {
+        tx.focus(field, true);
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    }
+    s.notice = result.err().unwrap_or_default();
+    true
 }
 
 fn daily_title(s: &State) -> String {
@@ -39,6 +98,7 @@ fn open(s: &mut State, i: usize) -> Outcome {
     if s.page != Page::Notes {
         s.navigate(Page::Notes);
     }
+    s.notebook.clear_search();
     s.selected = Some(i);
     Ok(())
 }
@@ -51,6 +111,7 @@ fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
         s.navigate(Page::Notes);
     }
     s.markdown_editor.reset();
+    s.notebook.clear_search();
     s.input = TextEdit::new(title);
     s.body = TextEdit::new(body);
     s.notebook.draft = Some(Draft::New);
@@ -111,23 +172,11 @@ fn follow(s: &mut State, target: &str) -> Outcome {
     if s.demo && target == "Jamie Lee" && s.enabled(Page::Knowledge) {
         return knowledge::start::sample_person(s);
     }
-    let wanted = target.trim().to_lowercase();
-    let file = if wanted.ends_with(".md") {
-        wanted
-    } else {
-        format!("{wanted}.md")
-    };
-    let i = {
-        let mut hits = s.visible_notes().enumerate().filter(|(_, n)| {
-            let path = n.path.to_lowercase();
-            path == file || path.rsplit_once('/').is_some_and(|(_, last)| last == file)
-        });
-        let (i, _) = hits.next().ok_or("No matching note in this folder.")?;
-        if hits.next().is_some() {
-            return Err("Several notes match. Include the folder in the link.".into());
-        }
-        i
-    };
+    let i = index(s).resolve(target)?;
+    jump(s, i)
+}
+
+fn jump(s: &mut State, i: usize) -> Outcome {
     if let Some(path) = s
         .selected
         .and_then(|id| s.visible_notes().nth(id))
@@ -234,10 +283,13 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 }
 
 fn library(s: &State, t: Theme) -> El {
+    let query = s.notebook.query.text.trim();
+    let limit = s.notebook.limit.max(40);
+    let hits = s.notebook.results(s, limit + 1);
     let mut page = col()
         .key("notes-library")
         .w_full()
-        .gap(14.)
+        .gap(12.)
         .child(
             row()
                 .w_full()
@@ -250,81 +302,108 @@ fn library(s: &State, t: Theme) -> El {
             text_input(&s.notebook.query, TextStyle::new(16., 450.))
                 .key("notes-search")
                 .label("Search notes")
-                .placeholder("Search titles and text", t.quiet)
+                .placeholder("Search notes, folders and #tags", t.quiet)
+                .single_line()
                 .h(46.)
                 .w_full()
                 .px(12.)
+                .py(12.)
                 .radius(10.)
                 .fill(t.card)
                 .border(1., t.line)
                 .color(t.ink)
-                .on_edit(|s: &mut State| &mut s.notebook.query),
+                .on_edit(|s: &mut State| {
+                    s.notebook.clear_search();
+                    &mut s.notebook.query
+                })
+                .on_submit(|s: &mut State, tx: &mut Tx| {
+                    if let Some(&i) = s.notebook.results(s, 1).first() {
+                        tx.blur();
+                        s.notice = open(s, i).err().unwrap_or_default();
+                    }
+                }),
         )
         .child(
             row()
                 .w_full()
-                .gap(8.)
-                .child(t.action("daily-note", "Daily note", daily))
-                .child(t.button("list-note", "Checklist", |s| compose(s, "", "- [ ] ")))
-                .child(t.button("notes-refresh", "Refresh", |s| {
-                    if !s.demo {
-                        s.notes = s.fresh_notes()?;
-                    }
-                    Ok(())
-                })),
+                .gap(4.)
+                .flex_wrap()
+                .child(
+                    t.action("daily-note", "Daily note", daily)
+                        .fill(t.bg)
+                        .px(6.),
+                )
+                .child(
+                    t.button("list-note", "Checklist", |s| compose(s, "", "- [ ] "))
+                        .fill(t.bg)
+                        .px(6.),
+                )
+                .child(
+                    t.button("notes-refresh", "Refresh", |s| {
+                        if !s.demo {
+                            s.set_notes(s.fresh_notes()?);
+                        }
+                        Ok(())
+                    })
+                    .fill(t.bg)
+                    .px(6.),
+                ),
         );
-    let query = s.notebook.query.text.trim().to_lowercase();
-    let mut matches = s
-        .visible_notes()
-        .enumerate()
-        .filter(|(_, note)| {
-            query.is_empty()
-                || note.path.to_lowercase().contains(&query)
-                || note.body.to_lowercase().contains(&query)
-        })
-        .peekable();
-    if matches.peek().is_none() {
+    if !query.is_empty() && !s.demo && s.enabled(Page::Ask) && !assistant::search_only(s) {
+        page = page.child(meaning::controls(s, t));
+    }
+    if hits.is_empty() {
+        if s.notebook.related.is_some() {
+            return page;
+        }
         return page.child(t.small(if query.is_empty() {
             "Start with a list or a daily note. Your files stay in your Markdown folder."
         } else {
             "No notes match this search."
         }));
     }
-    for (i, note) in matches.by_ref().take(s.notebook.limit.max(40)) {
-        let teaser = note
-            .body
-            .lines()
-            .map(str::trim)
-            .find(|line| {
-                !line.is_empty() && !line.starts_with(['#', '-']) && !line.starts_with("<!--")
-            })
-            .unwrap_or_default()
-            .chars()
-            .take(94)
-            .collect::<String>();
-        let mut item = t
-            .card()
+    let mut list = col().w_full().child(t.small(if query.is_empty() {
+        "Recent notes"
+    } else {
+        "Search results"
+    }));
+    for &i in hits.iter().take(limit) {
+        let note = s.visible_notes().nth(i).unwrap();
+        let mut item = col()
+            .w_full()
+            .py(12.)
+            .gap(4.)
             .key(format!("note-{i}"))
             .role("button")
             .focusable(true)
             .label(note.path.clone())
-            .gap(6.)
             .hover(t.tint)
             .press(t.line)
             .child(
-                labelled(&note.path, 16., 600., t.accent)
+                labelled(title(&note.path), 17., 620., t.ink)
                     .w_full()
                     .wrap_anywhere(),
             );
-        if !teaser.is_empty() {
-            item = item.child(t.small(teaser).wrap_anywhere());
+        if let Some((folder, _)) = note.path.rsplit_once('/') {
+            item = item.child(t.small(folder).wrap_anywhere());
         }
-        page = page.child(item.on_press(move |s: &mut State, tx: &mut Tx| {
-            tx.blur();
-            s.notice = open(s, i).err().unwrap_or_default();
-        }));
+        let teaser = markdown::preview(&note.body);
+        if !teaser.is_empty() {
+            item = item.child(
+                labelled(teaser, 15., 420., t.quiet)
+                    .w_full()
+                    .wrap_anywhere(),
+            );
+        }
+        list = list
+            .child(item.on_press(move |s: &mut State, tx: &mut Tx| {
+                tx.blur();
+                s.notice = open(s, i).err().unwrap_or_default();
+            }))
+            .child(el().w_full().h(1.).fill(t.line));
     }
-    if matches.next().is_some() {
+    page = page.child(list);
+    if hits.len() > limit {
         page = page.child(t.button("notes-more", "Show more", |s| {
             s.notebook.limit = s.notebook.limit.max(40) + 40;
             Ok(())
@@ -347,6 +426,7 @@ pub(super) fn page(s: &State, t: Theme) -> El {
         } else {
             page = page.child(
                 t.input(s, "Note title")
+                    .py(12.)
                     .single_line()
                     .on_submit(|_: &mut State, tx| tx.focus("body", true)),
             );
@@ -379,16 +459,43 @@ pub(super) fn page(s: &State, t: Theme) -> El {
     if writable {
         bar = bar.child(t.button("edit-note", "Edit note", edit));
     }
-    page.key("notes-read")
-        .child(bar)
-        .child(t.small(&note.path).wrap_anywhere())
-        .child(meter(t, &note.body))
-        .child(markdown::notes(
-            t,
-            &note.body,
-            writable.then_some(toggle),
-            follow,
-        ))
+    page = page.key("notes-read").child(bar);
+    if let Some((folder, _)) = note.path.rsplit_once('/') {
+        page = page.child(t.small(folder).wrap_anywhere());
+    }
+    if !note.body.trim_start().starts_with("# ") {
+        page = page.child(
+            t.look
+                .display(title(&note.path), 28., t.ink)
+                .wrap_anywhere(),
+        );
+    }
+    page = page.child(meter(t, &note.body)).child(markdown::notes(
+        t,
+        &note.body,
+        writable.then_some(toggle),
+        follow,
+    ));
+    let incoming = index(s).backlinks(s, s.selected.unwrap());
+    if !incoming.is_empty() {
+        page = page.child(t.small(format!("Linked mentions · {}", incoming.len())));
+        for &i in incoming.iter().take(20) {
+            let path = &s.visible_notes().nth(i).unwrap().path;
+            page = page.child(
+                t.action(
+                    format!("backlink-{i}"),
+                    path.trim_end_matches(".md"),
+                    move |s, tx| {
+                        jump(s, i)?;
+                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                        Ok(())
+                    },
+                )
+                .fill(t.bg),
+            );
+        }
+    }
+    page
 }
 
 pub(crate) fn scene(s: &mut State) {
@@ -411,6 +518,42 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.02);
+    }
+
+    #[test]
+    fn shortcuts_open_first_match_and_protect_the_editor() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Garden", "Water the basil.").unwrap();
+        s.navigate(Page::Notes);
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        rt.on_key = Some(shortcut);
+        rt.frame(0.);
+        let command = |key| rune::KeyEvent {
+            key: Key::Command(key),
+            mods: rune::Mods {
+                cmd: true,
+                ..Default::default()
+            },
+        };
+        rt.key(command('o'));
+        rt.frame(0.05);
+        rt.key(Key::Text("basil".into()).into());
+        rt.frame(0.05);
+        assert_eq!(rt.state.notebook.query.text, "basil");
+        rt.key(Key::Enter.into());
+        rt.frame(0.05);
+        assert_eq!(rt.state.selected, local(&rt.state, "Garden.md"));
+        rt.key(command('e'));
+        rt.frame(0.05);
+        rt.key(command('n'));
+        rt.key(command('o'));
+        assert!(rt.state.notebook.editing());
+        assert!(rt.state.body.text.contains("basil"));
+        tap(&mut rt, "cancel-note");
+        rt.key(command('n'));
+        rt.frame(0.05);
+        assert!(rt.find("input").is_some());
     }
 
     #[test]

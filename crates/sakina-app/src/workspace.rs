@@ -201,6 +201,7 @@ pub struct State {
     pub tasks: Vec<Task>,
     pub tasks_unavailable: bool,
     pub notes: Vec<Note>,
+    pub(crate) note_index: std::sync::OnceLock<Arc<crate::ui::notes::Index>>,
     pub plan: Plan,
     pub page: Page,
     pub more_open: bool,
@@ -329,6 +330,7 @@ impl State {
             tasks: vec![],
             tasks_unavailable: false,
             notes: vec![],
+            note_index: Default::default(),
             plan: Plan::default(),
             page: Page::Today,
             more_open: false,
@@ -540,6 +542,11 @@ impl State {
         let notes = notes.chain(self.android_folder.notes());
         notes
     }
+    pub(crate) fn set_notes(&mut self, notes: Vec<Note>) {
+        self.notes = notes;
+        self.notebook.clear_search();
+        self.note_index.take();
+    }
     pub fn fresh_notes(&self) -> Outcome<Vec<Note>> {
         let vault = self
             .vault_io
@@ -614,10 +621,9 @@ impl State {
         {
             return Err("Invalid imported notes location.".into());
         }
-        let dir: Box<dyn Vault> = if self.data.vault.is_some()
-            || self.data.android_import.is_some()
-            || self.data.apple_notes.is_some()
-        {
+        let dir: Box<dyn Vault> = if self.data.vault.is_some() {
+            Box::new(Folder::open_notebook(&self.vault()).map_err(message)?)
+        } else if self.data.android_import.is_some() || self.data.apple_notes.is_some() {
             Box::new(Folder::open(&self.vault()).map_err(message)?)
         } else {
             self.vault_provider
@@ -643,7 +649,7 @@ impl State {
         self.tasks = tasks;
         self.task_bytes = bytes;
         self.vault_io = Some(dir);
-        self.notes = notes;
+        self.set_notes(notes);
         Ok(())
     }
     #[cfg(any(not(target_os = "android"), test))]
@@ -688,7 +694,7 @@ impl State {
         })?;
         self.tasks_unavailable = false;
         self.tasks = next.tasks;
-        self.notes = next.notes;
+        self.set_notes(next.notes);
         self.task_bytes = next.task_bytes;
         self.vault_io = next.vault_io;
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -727,8 +733,8 @@ impl State {
         s.data.covered_day = Some(s.day());
         let start = s.now + 25 * 60000;
         s.data.events.push(Event {
-            id: "train".into(),
-            title: "Coast train".into(),
+            id: "market".into(),
+            title: "Market closes".into(),
             source: "Example calendar".into(),
             start,
             end: Some(start + 3600000),
@@ -737,15 +743,15 @@ impl State {
         });
         s.tasks.push(Task {
             due: Some(start),
-            ..Task::new("pack", "Pack for the meteor shower")
+            ..Task::new("market", "Pick up the last ingredients")
         });
         s.tasks.push(Task {
             due: Some(start + 30 * 3600000),
-            ..Task::new("photos", "Send Jamie the photos")
+            ..Task::new("recipe", "Send Jamie the soup recipe")
         });
         s.notes.push(Note {
-            path: "Coast train.md".into(),
-            body: "# A night under the stars\n\nCoast train · Platform **4**. Meet [[Jamie Lee]] by the clock.\n\n- [x] Train tickets\n- [ ] Fill the thermos\n- [ ] Pack a blanket\n".into(),
+            path: "Dinner for six.md".into(),
+            body: "# Dinner for six\n\n[[Jamie Lee]] is bringing bread at **six**. We’re making lentil soup.\n\n- [x] Red lentils\n- [ ] Two lemons\n- [ ] Fresh mint\n".into(),
             modified: s.now,
         });
         s.onboarding.show_look(self.onboarding.look());
@@ -1049,9 +1055,10 @@ impl State {
         self.current_notes_folder()?
             .create_note(title, body)
             .map_err(message)?;
-        self.notes = self
+        let notes = self
             .fresh_notes()
             .map_err(|e| format!("Saved. Couldn’t refresh the list. {e}"))?;
+        self.set_notes(notes);
         Ok(())
     }
 
@@ -1069,6 +1076,7 @@ impl State {
                 .edit_note(&old.path, &old.body, &body)
                 .map_err(message)?;
         }
+        self.note_index.take();
         self.notes[index].body = body;
         self.notes[index].modified = self.now;
         self.measure(crate::study::Event::FirstUse);
@@ -1085,6 +1093,7 @@ impl State {
             if self.notes.iter().any(|n| n.path == path) {
                 return Err("Choose another title. That note already exists.".into());
             }
+            self.note_index.take();
             self.notes.push(Note {
                 path,
                 body: format!("# {title}\n\n{}\n", self.body.text),

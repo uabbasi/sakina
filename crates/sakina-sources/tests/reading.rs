@@ -74,7 +74,13 @@ fn quote_modules_validate_identity_text_and_assets() {
     let manifest = include_str!("../../../examples/field-notes.quote-module.json");
     let module = QuoteModule::parse(manifest.as_bytes()).unwrap();
     assert_eq!(module.id, "org.example.field-notes");
-    assert_eq!(built_in_quotes().unwrap().presets.len(), 50);
+    let readings = built_in_quotes().unwrap().presets;
+    assert_eq!(readings.len(), 7);
+    assert!(
+        readings
+            .iter()
+            .all(|q| q.work.is_some() && q.source.is_some() && q.attribution.is_some())
+    );
     let json = r#"{"version":1,"id":"org.example.field","name":"Field","presentation":"readingPage","presets":[{"text":"A line","source":"https://example.org/notes","landscape":"Tideland"}]}"#;
     assert_eq!(parse_quotes(json.as_bytes()).unwrap()[0].text, "A line");
     for (from, to) in [

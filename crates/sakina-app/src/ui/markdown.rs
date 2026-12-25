@@ -19,6 +19,50 @@ fn parser(source: &str) -> Parser<'_> {
     )
 }
 
+pub(super) fn links_to(source: &str, matches: impl Fn(&str) -> bool) -> bool {
+    parser(source).any(|event| match event {
+        Event::Start(Tag::Link {
+            link_type: LinkType::WikiLink { .. },
+            dest_url,
+            ..
+        }) => matches(dest_url.split('#').next().unwrap_or_default()),
+        _ => false,
+    })
+}
+
+pub(super) fn preview(source: &str) -> String {
+    let mut out = String::new();
+    let mut skip = false;
+    for event in parser(&source[..source.floor_char_boundary(8192)]) {
+        match event {
+            Event::Start(Tag::MetadataBlock(_) | Tag::Heading { .. } | Tag::Image { .. }) => {
+                skip = true
+            }
+            Event::End(TagEnd::MetadataBlock(_) | TagEnd::Heading(_) | TagEnd::Image) => {
+                skip = false
+            }
+            Event::Text(value) | Event::Code(value) if !skip => {
+                out.push_str(&value);
+                if out.len() > 400 {
+                    break;
+                }
+            }
+            Event::End(TagEnd::Paragraph | TagEnd::Item) | Event::SoftBreak | Event::HardBreak
+                if !out.trim().is_empty() =>
+            {
+                break;
+            }
+            _ => (),
+        }
+    }
+    let mut chars = out.trim().chars();
+    let mut snippet: String = chars.by_ref().take(94).collect();
+    if chars.next().is_some() {
+        snippet.push('…');
+    }
+    snippet
+}
+
 /// Count tasks in the same places the reader can show checkboxes.
 pub(super) fn progress(source: &str) -> (usize, usize) {
     parser(source).fold((0, 0), |(checked, total), event| match event {
@@ -250,7 +294,7 @@ pub(super) fn priorities(t: Theme, source: &str, toggle: Toggle) -> El {
     items
 }
 
-fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &str) -> El {
+pub(super) fn checkmark(t: Theme, done: bool) -> El {
     let mut mark = row()
         .w(21.)
         .h(21.)
@@ -260,7 +304,11 @@ fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &s
     if done {
         mark = mark.fill(t.accent).child(labelled("✓", 15., 700., t.bg));
     }
-    let box_area = row().w(44.).min_h(44.).center_y().child(mark);
+    mark
+}
+
+fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &str) -> El {
+    let box_area = row().w(44.).min_h(44.).center_y().child(checkmark(t, done));
     let Some(toggle) = toggle else {
         return box_area;
     };

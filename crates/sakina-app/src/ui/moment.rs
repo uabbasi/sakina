@@ -37,9 +37,9 @@ pub(crate) fn refocus(s: &mut State) {
         return;
     }
     match s.fresh_notes() {
-        Ok(notes) => s.notes = notes,
+        Ok(notes) => s.set_notes(notes),
         Err(error) => {
-            s.notes.clear();
+            s.set_notes(vec![]);
             s.notice = error;
         }
     }

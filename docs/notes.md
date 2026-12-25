@@ -18,6 +18,8 @@ Use **Read** to check the result. **More** offers live preview, find and replace
 
 | Action | Shortcut |
 | --- | --- |
+| Find and open a note in Notes | ⌘O, then Return |
+| New note or edit the open note | ⌘N or ⌘E |
 | Bold or italic | ⌘B or ⌘I |
 | Web link or note link | ⌘K or ⇧⌘K |
 | Heading or checklist | ⇧⌘H or ⇧⌘X |
@@ -26,5 +28,11 @@ Use **Read** to check the result. **More** offers live preview, find and replace
 | Save | ⌘S |
 
 You can open these files in a Markdown editor such as Obsidian. Use **Refresh** to see external edits. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. Very large or dense notes open as selectable source text.
+
+### Search
+
+Notes searches paths first and then the full text, including tags. Linked mentions below a note take you back to the notes that reference it. Folder-qualified links disambiguate duplicate names. On desktop an explicitly chosen notebook can scan up to 200,000 directory entries and 256 MiB of Markdown. Hidden, private and excluded folders are skipped. Very large vaults can show incomplete results.
+
+With device AI enabled, enter an English phrase in Notes and choose **Search by meaning**. The web app offers the same action in **Ask Sakina** for its local workspace. Try “automobile maintenance” for a note about car repairs. The [bundled model](../crates/sakina-search/README.md) ranks up to ten related notes using each filename and the first 4 KiB of text. The full note is checked for restricted content before use. No account, external model or download is needed. Choose **Text search** or change the query to return to literal matches in Notes.
 
 **Personal Knowledge Graph** uses its own folder. Its editor shares the same writing tools. Graph edits and checklist changes go through a preview before you save them. [Set up a graph](onboarding.md#make-your-first-day).

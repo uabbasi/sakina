@@ -32,7 +32,7 @@ fn round_up(ms: i64) -> Result<i64, Error> {
         .ok_or(Error::InvalidDate)
 }
 
-fn parse_deadline(title: &str) -> Option<(String, NaiveDate)> {
+pub fn parse_deadline(title: &str) -> Option<(String, NaiveDate)> {
     static DATE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)(?:\bdue\b(?:\s+on)?\s*:?\s*|📅\s*)([0-9]{4}-[0-9]{2}-[0-9]{2})").unwrap()
     });

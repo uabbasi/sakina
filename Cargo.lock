@@ -2089,6 +2089,7 @@ dependencies = [
  "jni",
  "libc",
  "mailparse",
+ "memchr",
  "pulldown-cmark",
  "rune",
  "sakina-android-transfer",
@@ -2105,6 +2106,7 @@ dependencies = [
  "sakina-modules",
  "sakina-phone",
  "sakina-planner",
+ "sakina-search",
  "sakina-service",
  "sakina-sources",
  "sakina-storage",
@@ -2319,6 +2321,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakina-search"
+version = "0.1.0"
+dependencies = [
+ "sakina-camel",
+ "unicode-normalization",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "sakina-service"
 version = "0.1.0"
 dependencies = [
@@ -2331,6 +2342,7 @@ dependencies = [
  "sakina-graph",
  "sakina-modules",
  "sakina-planner",
+ "sakina-search",
  "sakina-sources",
  "sakina-storage",
  "serde",

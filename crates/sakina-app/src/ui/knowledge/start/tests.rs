@@ -227,7 +227,7 @@ fn fictional_discovery_to_real_links_never_touches_personal_files() {
         let day = day_note(s).unwrap();
         let person = s.knowledge.current().unwrap();
         assert_eq!(person.name, "Jamie Lee");
-        assert!(person.body.contains("lifeboat"));
+        assert!(person.body.contains("lemon"));
         assert!(s.knowledge.graph.timeline(&person.id).contains(&day));
         assert!(person.body.contains("Gmail"));
         assert!(person.body.contains("Messages · sent · 3 days"));

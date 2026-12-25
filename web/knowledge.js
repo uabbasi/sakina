@@ -25,10 +25,11 @@ function chooseNote(ctx, notes, choose, linking = false) {
   const label = heading(what);
   const results = box("compact");
   const search = input("find", "Find by name or file", { type: "search", value: state.filter || "" });
+  const names = notes.map(n => [n.name, n.path, ...n.aliases].map(v => v.toLocaleLowerCase()));
   function update() {
     const query = search.value.trim().toLocaleLowerCase();
     state.filter = search.value;
-    const matching = notes.filter(n => [n.name, n.path, ...n.aliases].some(v => v.toLocaleLowerCase().includes(query)));
+    const matching = query ? notes.filter((_, i) => names[i].some(v => v.includes(query))) : notes;
     label.textContent = what + "  ·  " + matching.length;
     results.replaceChildren(listing(matching, note => item(humanName(note),
       (note.owner ? "Me  ·  " : "") + note.location, () => choose(note), note.id === state.id),

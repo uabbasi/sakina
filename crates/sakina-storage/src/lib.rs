@@ -16,7 +16,13 @@ const NOTE_ENTRIES: usize = 8192;
 const NOTE_BYTES: usize = 32 * 1024 * 1024;
 const DATABASE: &str = "workspace.json";
 
-pub struct Folder(Dir);
+pub struct Folder(Dir, NoteLimits);
+
+#[derive(Clone, Copy)]
+struct NoteLimits {
+    entries: usize,
+    bytes: usize,
+}
 
 struct WriteLock(std::fs::File);
 
@@ -98,12 +104,57 @@ pub fn protect_new_file(_: &cap_std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
+fn excluded_directory(lower: &str) -> bool {
+    matches!(
+        lower,
+        "ai" | "wiki"
+            | "node_modules"
+            | "vendor"
+            | "build"
+            | "dist"
+            | "deriveddata"
+            | "__pycache__"
+            | "generated"
+            | "private"
+            | "archive"
+            | "archives"
+            | "trash"
+            | "cache"
+            | "templates"
+    ) || [".app", ".bundle", ".photoslibrary"]
+        .iter()
+        .any(|s| lower.ends_with(s))
+}
+
 impl Folder {
     pub fn open(path: &Path) -> io::Result<Self> {
         if !path.symlink_metadata()?.is_dir() {
             return Err(invalid());
         }
-        Dir::open_ambient_dir(path, cap_std::ambient_authority()).map(Self)
+        let dir = Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+        Ok(Self(
+            dir,
+            NoteLimits {
+                entries: NOTE_ENTRIES,
+                bytes: NOTE_BYTES,
+            },
+        ))
+    }
+
+    /// Only explicitly selected desktop notebooks get the larger working set.
+    pub fn open_notebook(path: &Path) -> io::Result<Self> {
+        let mut folder = Self::open(path)?;
+        if cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        )) {
+            folder.1 = NoteLimits {
+                entries: 200_000,
+                bytes: 256 * 1024 * 1024,
+            };
+        }
+        Ok(folder)
     }
     /// Descend one component without following links, including during creation.
     pub fn child(&self, name: &str, create: bool) -> io::Result<Self> {
@@ -114,7 +165,7 @@ impl Folder {
         {
             return Err(error);
         }
-        self.0.open_dir_nofollow(name).map(Self)
+        self.0.open_dir_nofollow(name).map(|dir| Self(dir, self.1))
     }
 
     /// Enumerate an entire level or fail. A partial graph could turn an
@@ -309,8 +360,8 @@ impl Folder {
             // The write lock is already present and counts as an entry.
             // Measure the current view, including subfolders. Reserving bytes
             // before scanning could silently displace a later sorted note.
-            let mut entries = NOTE_ENTRIES;
-            let mut bytes = NOTE_BYTES;
+            let mut entries = self.1.entries;
+            let mut bytes = self.1.bytes;
             self.visit("", 0, &mut entries, &mut bytes, &mut drop)?;
             if entries == 0 || text.len() > bytes {
                 return Err(Error::other(
@@ -322,8 +373,8 @@ impl Folder {
     }
     pub fn notes(&self) -> io::Result<Vec<Document>> {
         let mut notes = Vec::new();
-        let mut entries = NOTE_ENTRIES;
-        let mut bytes = NOTE_BYTES;
+        let mut entries = self.1.entries;
+        let mut bytes = self.1.bytes;
         self.visit("", 0, &mut entries, &mut bytes, &mut |note| {
             notes.push(note)
         })?;
@@ -356,30 +407,11 @@ impl Folder {
                 continue;
             };
             if meta.is_dir() && depth < 16 && *entries > 0 {
-                if matches!(
-                    lower.as_str(),
-                    "ai" | "wiki"
-                        | "node_modules"
-                        | "vendor"
-                        | "build"
-                        | "dist"
-                        | "deriveddata"
-                        | "__pycache__"
-                        | "generated"
-                        | "private"
-                        | "archive"
-                        | "archives"
-                        | "trash"
-                        | "cache"
-                        | "templates"
-                ) || [".app", ".bundle", ".photoslibrary"]
-                    .iter()
-                    .any(|s| lower.ends_with(s))
-                {
+                if excluded_directory(&lower) {
                     continue;
                 }
                 if let Ok(child) = self.0.open_dir_nofollow(&name) {
-                    Self(child).visit(
+                    Self(child, self.1).visit(
                         &format!("{prefix}{name}/"),
                         depth + 1,
                         entries,
@@ -517,21 +549,12 @@ impl Vault for Folder {
         // take the root lock first, then the leaf lock in replace_checked.
         // A top-level edit already takes the root lock in replace_checked.
         let _root = path.contains('/').then(|| self.write_lock()).transpose()?;
-        // Validate against the same bounded view used by the reader. In
-        // particular, task files, private folders and aliases aren't writable.
-        let mut found = false;
-        let mut entries = NOTE_ENTRIES;
-        let mut bytes = NOTE_BYTES;
-        self.visit("", 0, &mut entries, &mut bytes, &mut |n| {
-            if n.path == path && n.body == expected {
-                found = true;
-            }
-        })?;
-        if !found {
-            return Err(conflict());
-        }
         let (mut parent, mut leaf) = (None, path);
         while let Some((name, tail)) = leaf.split_once('/') {
+            // Never create a writer lock inside an excluded directory.
+            if excluded_directory(&name.to_lowercase()) {
+                return Err(conflict());
+            }
             parent = Some(parent.as_ref().unwrap_or(self).child(name, false)?);
             leaf = tail;
         }
@@ -541,17 +564,22 @@ impl Vault for Folder {
             new.as_bytes(),
             protect_new_file,
             || {
-                // Check growth again under the writer lock, including entries
-                // in sibling folders, so the edit cannot displace another note.
-                if new.len() > expected.len() {
-                    let mut entries = NOTE_ENTRIES;
-                    let mut bytes = NOTE_BYTES;
-                    self.visit("", 0, &mut entries, &mut bytes, &mut drop)?;
-                    if new.len() - expected.len() > bytes {
-                        return Err(Error::other(
-                            "This edit would exceed the folder's reading limit.",
-                        ));
+                // Validate visibility and growth together under the root and leaf locks.
+                let mut found = false;
+                let mut entries = self.1.entries;
+                let mut bytes = self.1.bytes;
+                self.visit("", 0, &mut entries, &mut bytes, &mut |n| {
+                    if n.path == path && n.body == expected {
+                        found = true;
                     }
+                })?;
+                if !found {
+                    return Err(conflict());
+                }
+                if new.len().saturating_sub(expected.len()) > bytes {
+                    return Err(Error::other(
+                        "This edit would exceed the folder's reading limit.",
+                    ));
                 }
                 Ok(())
             },
@@ -632,5 +660,11 @@ mod note_capacity_tests {
         assert!(dir.create_note("Extra", "does not fit").is_err());
         assert!(!root.path().join("Extra.md").exists());
         assert_eq!(dir.notes().unwrap()[0].path, "Last.md");
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+        {
+            let notebook = Folder::open_notebook(root.path()).unwrap();
+            notebook.create_note("Extra", "fits").unwrap();
+            assert_eq!(notebook.notes().unwrap().len(), 2);
+        }
     }
 }

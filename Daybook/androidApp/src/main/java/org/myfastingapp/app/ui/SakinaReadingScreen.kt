@@ -103,7 +103,7 @@ internal fun SakinaReadingScreen(page: String) {
                 item { TextButton(onClick = { modulePicker.launch(arrayOf("*/*")) }) { Text("Choose a quote module…") } }
                 if (state.readingModule != null) item { TextButton(onClick = {
                     runAction("Couldn't change readings.") { feeds.setModule(null) }
-                }) { Text("Restore Sakina’s 50 readings") } }
+                }) { Text("Restore Sakina’s readings") } }
                 if (state.quotes.isNotEmpty()) item {
                     TextButton(onClick = { runAction("Couldn't change readings.") { feeds.mixQuotes(!state.mixQuotes) } }) {
                         Text(if (state.mixQuotes) "Use only my collection" else "Mix my collection with these readings")
