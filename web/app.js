@@ -436,14 +436,39 @@ function notes(ctx) {
   }
   const list = box("compact");
   const paths = ctx.data.map(n => n.path.toLowerCase());
-  function filter(query) {
-    const term = query.trim().toLowerCase();
-    const matching = term ? ctx.data.filter((_, i) => paths[i].includes(term)) : ctx.data;
+  let timer, seq = 0;
+  function show(matching, query) {
     list.replaceChildren(listing(matching, n => button(n.path, () => {
       ctx.state.path = n.path;
       ctx.redraw();
       main.focus();
     }), query ? "No matching notes." : "No notes in this workspace.", "compact"));
+  }
+  function filter(query) {
+    clearTimeout(timer);
+    const request = ++seq;
+    const term = query.trim().toLowerCase();
+    if (!term) return show(ctx.data, "");
+    const matching = ctx.data.filter((_, i) => paths[i].includes(term));
+    for (const [i, note] of ctx.data.entries()) {
+      if (!paths[i].includes(term) && note.body.toLowerCase().includes(term)) matching.push(note);
+    }
+    show(matching, term);
+    if (term.length < 3 || !enabled(ctx.config, "ask")) return;
+    timer = setTimeout(async () => {
+      if (!ctx.active || !list.isConnected) return;
+      try {
+        const rows = await ctx.read("ask", { query: term, meaning: true });
+        if (!rows || request !== seq) return;
+        for (const row of rows) {
+          const note = ctx.data.find(n => n.path === row.path);
+          if (note && !matching.includes(note)) matching.push(note);
+        }
+        show(matching, term);
+      } catch (error) {
+        if (request === seq && list.isConnected) ctx.error(error);
+      }
+    }, 180);
   }
   filter("");
   return box("stack", title("Notes"),
@@ -452,7 +477,7 @@ function notes(ctx) {
     }, "Note saved.", () => { delete ctx.state.capture; }), input("title", "Note title", { required: true }),
     el("textarea", { "aria-label": "Note body", name: "body", placeholder: "Write a note", rows: 4 }),
     submit("Save note")))),
-    ctx.data.length > 5 && input("query", "Find a note", { type: "search", input: e => filter(e.target.value) }),
+    ctx.data.length > 0 && input("query", "Find a note", { type: "search", input: e => filter(e.target.value) }),
     list);
 }
 
@@ -460,12 +485,12 @@ function ask(ctx) {
   let seq = 0, timer;
   const results = box("stack");
   results.setAttribute("aria-live", "polite");
-  async function search(query, request, meaning = false) {
+  async function search(query, request) {
     if (!query || !ctx.active) return;
     try {
-      const rows = await ctx.read("ask", { query, meaning });
+      const rows = await ctx.read("ask", { query, meaning: true });
       if (!rows || request !== seq) return;
-      results.replaceChildren(card(heading((meaning ? "Related notes  ·  " : "Matching passages  ·  ") + rows.length),
+      results.replaceChildren(card(heading("Matching notes  ·  " + rows.length),
         listing(rows, passage, "No matching passages.")));
     } catch (error) {
       if (request === seq) ctx.error(error);
@@ -483,10 +508,7 @@ function ask(ctx) {
     card(form(() => {
       clearTimeout(timer);
       search(query.value.trim(), ++seq);
-    }, query, actions(submit("Search"), button("Search by meaning", () => {
-      clearTimeout(timer);
-      search(query.value.trim(), ++seq, true);
-    })))), results);
+    }, query, submit("Search"))), results);
 }
 
 // Exact decimal USD values from Rust. Never round or total through binary floats.

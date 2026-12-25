@@ -275,3 +275,36 @@ fn markdown_edits_require_exact_visible_source_in_the_selected_folder() {
     }
     assert_eq!(vault.notes().unwrap()[0].body, next);
 }
+
+#[test]
+fn attachment_names_are_unique_local_and_confined() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    for folder in ["Media", "Private"] {
+        dir.child(folder, true)
+            .unwrap()
+            .replace("Paper.pdf", None, b"sample")
+            .unwrap();
+    }
+    assert_eq!(dir.attachment("Paper.pdf").unwrap(), b"sample");
+    dir.replace("Paper.pdf", None, b"duplicate").unwrap();
+    assert_eq!(
+        dir.attachment("Paper.pdf").unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(dir.attachment("Media/Paper.pdf").unwrap(), b"sample");
+    for path in [
+        "../Paper.pdf",
+        "Private/Paper.pdf",
+        "Media/../Paper.pdf",
+        ".hidden/Paper.pdf",
+        "workspace.json",
+    ] {
+        assert!(dir.attachment(path).is_err());
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.path().join("Private"), root.path().join("alias")).unwrap();
+        assert!(dir.attachment("alias/Paper.pdf").is_err());
+    }
+}

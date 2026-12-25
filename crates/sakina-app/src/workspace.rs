@@ -230,7 +230,7 @@ pub struct State {
     // Personal draft held apart from every sample control and file.
     welcome_draft: Option<String>,
     vault_provider: Arc<dyn VaultProvider>,
-    vault_io: Option<Box<dyn Vault>>,
+    vault_io: Option<Arc<dyn Vault>>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     vault_scope: Option<VaultScope>,
     pub(crate) raw: Option<Vec<u8>>,
@@ -648,7 +648,7 @@ impl State {
         self.tasks_unavailable = false;
         self.tasks = tasks;
         self.task_bytes = bytes;
-        self.vault_io = Some(dir);
+        self.vault_io = Some(dir.into());
         self.set_notes(notes);
         Ok(())
     }
@@ -1036,7 +1036,7 @@ impl State {
         self.measure(crate::study::Event::FirstUse);
         Ok(())
     }
-    fn current_notes_folder(&self) -> Outcome<&dyn Vault> {
+    pub(crate) fn current_notes_folder(&self) -> Outcome<&Arc<dyn Vault>> {
         unlocked()?;
         if self.blocked || self.demo || self.scripted || !self.enabled(Page::Notes) {
             return Err("Open your notes before saving.".into());
@@ -1047,7 +1047,7 @@ impl State {
             return Err("Your settings changed. Copy your draft and reload the folder.".into());
         }
         self.vault_io
-            .as_deref()
+            .as_ref()
             .ok_or_else(|| "Choose a notes folder first.".into())
     }
 

@@ -1,6 +1,6 @@
 # Write a note, plan a day
 
-Choose **Use without AI** on the welcome screen or in Settings. Today, local Search, Notes, Tasks and Daybook work without a model. The features below are in the native Rune preview.
+Choose **Use without AI** on the welcome screen or in Settings. Today, local Search, Notes, Tasks and Daybook work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
 
 ## A daily list
 
@@ -14,11 +14,13 @@ Open **Notes** (on a phone, **More → Notes**). Search by title or text, open a
 
 ![A native editor with the source of a packing list](looks/writing.jpg)
 
-Use **Read** to check the result. **More** offers live preview, find and replace, undo, redo, headings, lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save note** before leaving. On a keyboard use Command on Mac or Control on other desktops.
+While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. **More** offers a split preview, find and replace, undo, redo, headings, lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save note** before leaving. On a keyboard use Command on Mac or Control on other desktops.
 
 | Action | Shortcut |
 | --- | --- |
-| Find and open a note in Notes | ⌘O, then Return |
+| Switch notes from Today, Tasks, Notes or Search with no pending draft | ⌘O, then ↑ or ↓ and Return |
+| Cancel switching and return to the previous note | Escape |
+| Back or forward | ⌘[ or ⌘] |
 | New note or edit the open note | ⌘N or ⌘E |
 | Bold or italic | ⌘B or ⌘I |
 | Web link or note link | ⌘K or ⇧⌘K |
@@ -27,12 +29,16 @@ Use **Read** to check the result. **More** offers live preview, find and replace
 | Find text | ⌘F |
 | Save | ⌘S |
 
-You can open these files in a Markdown editor such as Obsidian. Use **Refresh** to see external edits. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. Very large or dense notes open as selectable source text.
+You can open these files in a Markdown editor such as Obsidian. Use **Refresh** to see external edits. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
+
+### Attachments
+
+Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. PDF page fragments currently open at the first page.
 
 ### Search
 
 Notes searches paths first and then the full text, including tags. Linked mentions below a note take you back to the notes that reference it. Folder-qualified links disambiguate duplicate names. On desktop an explicitly chosen notebook can scan up to 200,000 directory entries and 256 MiB of Markdown. Hidden, private and excluded folders are skipped. Very large vaults can show incomplete results.
 
-With device AI enabled, enter an English phrase in Notes and choose **Search by meaning**. The web app offers the same action in **Ask Sakina** for its local workspace. Try “automobile maintenance” for a note about car repairs. The [bundled model](../crates/sakina-search/README.md) ranks up to ten related notes using each filename and the first 4 KiB of text. The full note is checked for restricted content before use. No account, external model or download is needed. Choose **Text search** or change the query to return to literal matches in Notes.
+Type an English phrase in Notes or Search. Literal matches come first. Related notes appear automatically after a short pause, even with **Use without AI**. Try “automobile maintenance” for a note about car repairs. The [bundled model](../crates/sakina-search/README.md) ranks up to ten related notes using each filename and the first 4 KiB of text. The full note is checked for restricted content before ranking. The web app uses the local Rust service in **Ask Sakina** and, when Ask is enabled, **Notes**. No account, external model or download is needed.
 
 **Personal Knowledge Graph** uses its own folder. Its editor shares the same writing tools. Graph edits and checklist changes go through a preview before you save them. [Set up a graph](onboarding.md#make-your-first-day).

@@ -2,6 +2,8 @@
 
 Sakina starts on your Mac. The Sakina app does not send your notes, prompts, answers, finances or health data to its publisher for training, analytics or crash reporting.
 
+**Note search.** Even with **Use without AI**, a local machine learning model can match related ideas. It produces numeric representations of the query and eligible note excerpts. Rune keeps these in memory and discards the index on refresh or save. The local web service also performs this search. No language model, provider account or network model request is involved.
+
 ## Optional setup study in Rune
 
 Measurement starts only if you join on the first welcome screen. For eight days Sakina records step counts and timings locally under a random study ID. That ID links reports from the same study. Your writing, assistant name, event titles, people, provider identifiers and exact clock times are excluded from the shareable report.

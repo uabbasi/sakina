@@ -190,6 +190,10 @@ impl Folder {
         Ok(names)
     }
     pub fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        self.read_bounded(name, limit(name))
+    }
+
+    fn read_bounded(&self, name: &str, max: usize) -> io::Result<Option<Vec<u8>>> {
         check(name)?;
         let file = match self.0.open_with(name, options().read(true)) {
             Ok(f) => f,
@@ -197,7 +201,7 @@ impl Folder {
             Err(e) => return Err(e),
         };
         let meta = file.metadata()?;
-        if !meta.is_file() || meta.nlink() != 1 || meta.len() > limit(name) as u64 {
+        if !meta.is_file() || meta.nlink() != 1 || meta.len() > max as u64 {
             return Err(invalid());
         }
         let mut bytes = Vec::new();
@@ -519,6 +523,12 @@ impl VaultProvider for LocalNotes {
 
 /// A vault has independent authority and lifetime from application storage.
 pub trait Vault: Send + Sync {
+    fn attachment(&self, _path: &str) -> io::Result<Vec<u8>> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            "Attachments unavailable in this folder.",
+        ))
+    }
     fn tasks(&self) -> io::Result<Option<Vec<u8>>>;
     fn save_tasks(&self, old: Option<&[u8]>, new: &[u8]) -> io::Result<()>;
     fn notes(&self) -> io::Result<Vec<Document>>;
@@ -531,7 +541,84 @@ pub trait Vault: Send + Sync {
         ))
     }
 }
+pub fn is_attachment(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "pdf" | "jpg" | "jpeg" | "png" | "webp"
+        )
+    })
+}
+
+impl Folder {
+    // Search only on explicit activation. A partial directory listing cannot establish uniqueness.
+    fn locate(
+        &self,
+        name: &str,
+        prefix: &str,
+        depth: u8,
+        remaining: &mut usize,
+        found: &mut Option<String>,
+    ) -> io::Result<()> {
+        for entry in self.0.entries()? {
+            *remaining = remaining.checked_sub(1).ok_or_else(invalid)?;
+            let entry = entry?;
+            let Ok(part) = entry.file_name().into_string() else {
+                continue;
+            };
+            if check(&part).is_err() {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() && depth < 16 && !excluded_directory(&part.to_lowercase()) {
+                self.child(&part, false)?.locate(
+                    name,
+                    &format!("{prefix}{part}/"),
+                    depth + 1,
+                    remaining,
+                    found,
+                )?;
+            } else if kind.is_file()
+                && part.eq_ignore_ascii_case(name)
+                && found.replace(format!("{prefix}{part}")).is_some()
+            {
+                return Err(Error::new(
+                    ErrorKind::AlreadyExists,
+                    "Include the attachment folder in the link.",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Vault for Folder {
+    fn attachment(&self, path: &str) -> io::Result<Vec<u8>> {
+        if !is_attachment(path) || path.split('/').count() > 17 {
+            return Err(invalid());
+        }
+        let mut located = None;
+        let mut remaining = self.1.entries;
+        let mut path = path;
+        if !path.contains('/') {
+            check(path)?;
+            self.locate(path, "", 0, &mut remaining, &mut located)?;
+            path = located.as_deref().ok_or_else(invalid)?;
+        }
+        let mut parent = None;
+        while let Some((dir, tail)) = path.split_once('/') {
+            if excluded_directory(&dir.to_lowercase()) {
+                return Err(invalid());
+            }
+            parent = Some(parent.as_ref().unwrap_or(self).child(dir, false)?);
+            path = tail;
+        }
+        parent
+            .as_ref()
+            .unwrap_or(self)
+            .read_bounded(path, 32 * 1024 * 1024)?
+            .ok_or_else(invalid)
+    }
     fn tasks(&self) -> io::Result<Option<Vec<u8>>> {
         self.read(TASKS)
     }

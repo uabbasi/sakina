@@ -650,36 +650,37 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 .child(t.button("stop-answer", "Stop waiting", cancel));
         }
     }
-    let searching =
-        (search_only(s) || matches!(s.assistant.focus, Focus::Search)) && s.enabled(Page::Notes);
+    let typed = !s.input.text.trim().is_empty();
+    if search_only(s) {
+        let mut local = col()
+            .w_full()
+            .max_w(860.)
+            .gap(14.)
+            .child(t.look.display("Search", 30., t.ink))
+            .child(
+                t.input(s, "Find a note, phrase or idea")
+                    .py(12.)
+                    .single_line()
+                    .on_key_preview(notes::keys)
+                    .on_submit(notes::submit),
+            );
+        if !typed {
+            local =
+                local.child(t.small("Look up a note on this device or check what’s next today."));
+        }
+        local = thread::local_tools(s, t, local);
+        return if typed && s.enabled(Page::Notes) {
+            notes::results(s, t, local)
+        } else {
+            local
+        };
+    }
+    let searching = matches!(s.assistant.focus, Focus::Search) && s.enabled(Page::Notes);
     let results = if searching {
         note_matches(s)
     } else {
         Vec::new()
     };
-    let typed = !s.input.text.trim().is_empty();
-    if search_only(s) {
-        let mut local = col().w_full().gap(14.).child(t.heading("Search")).child(
-            t.input(s, "Find a word or phrase in your notes")
-                .single_line()
-                .on_submit(|s: &mut State, tx: &mut Tx| {
-                    tx.blur();
-                    if search_only(s)
-                        && let Some((index, _)) = note_matches(s).first()
-                    {
-                        open_note(s, *index);
-                    }
-                }),
-        );
-        if typed && results.is_empty() {
-            local = local.child(t.small("No matching notes. Try another word."));
-        } else if !typed {
-            local =
-                local.child(t.small("Look up a note on this device or check what’s next today."));
-        }
-        local = thread::local_tools(s, t, local);
-        return source_cards(t, local, results);
-    }
     let mut c = col()
         .gap(14.)
         .w_full()

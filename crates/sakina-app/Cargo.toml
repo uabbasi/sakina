@@ -11,7 +11,8 @@ sakina-model = { path = "../sakina-model" }
 tempfile = "3"
 sakina-assistant = { path = "../sakina-assistant", features = ["https"] }
 sakina-android-transfer = { path = "../sakina-android-transfer" }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+hayro = "0.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db" }
 chrono = "0.4"
 chrono-tz = "0.10"

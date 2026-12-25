@@ -1,11 +1,15 @@
-//! Explicit on-device search. Dropping the receiver cancels the scan at the next batch.
+//! On-device ranking after a pause in typing. Dropping the receiver cancels the scan at the next batch.
 use super::*;
 use sakina_search::Vector;
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 pub(super) struct Search {
     updates: Option<mpsc::Receiver<(usize, Vec<usize>)>>,
-    scanned: usize,
+    pub(super) query: String,
+    due: Option<Instant>,
     pub(super) hits: Vec<usize>,
 }
 
@@ -17,7 +21,7 @@ pub(super) fn rank(index: &Index, query: Vector, sender: mpsc::Sender<(usize, Ve
             .get_or_init(|| Vector::note(&row.path, &row.body).map(Box::new));
         if let Some(v) = vector {
             let score = query.similarity(v);
-            if score > 0. {
+            if score >= sakina_search::MIN_SIMILARITY {
                 let slot = best.partition_point(|&(prev, _)| prev >= score);
                 if slot < 10 {
                     best.insert(slot, (score, i));
@@ -35,55 +39,69 @@ pub(super) fn rank(index: &Index, query: Vector, sender: mpsc::Sender<(usize, Ve
     }
 }
 
-fn allowed(s: &State) -> bool {
-    s.page == Page::Notes && s.enabled(Page::Notes) && assistant::models_enabled(s)
+pub(super) fn available(s: &State) -> bool {
+    s.enabled(Page::Notes)
+        && !s.blocked
+        && !s.demo
+        && ((s.page == Page::Notes && s.selected.is_none() && !s.notebook.editing())
+            || (s.page == Page::Ask && assistant::search_only(s) && s.enabled(Page::Ask)))
 }
 
-fn start(s: &mut State, tx: &mut Tx) -> Outcome {
-    let q = s.notebook.query.text.trim();
-    if !allowed(s) {
-        return Err("Use text search for this query.".into());
-    }
-    let query = Vector::query(q).ok_or("Try a shorter English phrase or use text search.")?;
-    let index = index(s).clone();
-    let (sender, updates) = mpsc::channel();
-    std::thread::Builder::new()
-        .spawn(move || rank(&index, query, sender))
-        .map_err(|_| "Couldn’t start local search.")?;
-    s.notebook.related = Some(Search {
-        updates: Some(updates),
-        scanned: 0,
-        hits: vec![],
-    });
-    tx.wake_after(Duration::from_millis(16));
-    Ok(())
+pub(super) fn pending(s: &State) -> bool {
+    available(s)
+        && (3..=1024).contains(&s.notebook.query(s).len())
+        && s.notebook.related.as_ref().is_none_or(|r| {
+            r.query != s.notebook.query(s) || r.due.is_some() || r.updates.is_some()
+        })
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    if !s
-        .notebook
-        .related
-        .as_ref()
-        .is_some_and(|r| r.updates.is_some())
-    {
-        return false;
+    if !available(s) || !(3..=1024).contains(&s.notebook.query(s).len()) {
+        return s.notebook.related.take().is_some();
     }
-    if !allowed(s) {
-        s.notebook.clear_search();
+    let query = s.notebook.query(s);
+    if s.notebook.related.as_ref().is_none_or(|r| r.query != query) {
+        let delay = Duration::from_millis(120);
+        s.notebook.related = Some(Search {
+            query: query.to_owned(),
+            due: Some(Instant::now() + delay),
+            updates: None,
+            hits: vec![],
+        });
+        tx.wake_after(delay);
         return true;
     }
     let search = s.notebook.related.as_mut().unwrap();
-    let receiver = search.updates.as_ref().unwrap();
+    if let Some(due) = search.due {
+        if let Some(delay) = due.checked_duration_since(Instant::now()) {
+            tx.wake_after(delay);
+            return false;
+        }
+        search.due = None;
+        let q = search.query.clone();
+        let (sender, updates) = mpsc::channel();
+        search.updates = Some(updates);
+        let index = index(s).clone();
+        let _ = std::thread::Builder::new().spawn(move || {
+            if let Some(query) = Vector::query(&q) {
+                rank(&index, query, sender);
+            }
+        });
+        tx.wake_after(Duration::from_millis(16));
+        return true;
+    }
+    let Some(receiver) = &search.updates else {
+        return false;
+    };
     let mut changed = false;
     loop {
         match receiver.try_recv() {
-            Ok((count, hits)) => {
-                search.scanned = count;
+            Ok((_, hits)) => {
                 search.hits = hits;
                 changed = true;
             }
             Err(mpsc::TryRecvError::Empty) => {
-                tx.wake_after(Duration::from_millis(80));
+                tx.wake_after(Duration::from_millis(50));
                 return changed;
             }
             Err(_) => {
@@ -92,32 +110,6 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             }
         }
     }
-}
-
-pub(super) fn controls(s: &State, t: Theme) -> El {
-    let Some(search) = &s.notebook.related else {
-        return row().child(t.action("meaning", "Search by meaning", start));
-    };
-    let label = if search.updates.is_some() {
-        format!(
-            "Checked {} of {} notes",
-            search.scanned,
-            index(s).rows.len()
-        )
-    } else if search.hits.is_empty() {
-        "No related notes.".into()
-    } else {
-        "Closest matches · On this device".into()
-    };
-    row()
-        .center_y()
-        .gap(10.)
-        .flex_wrap()
-        .child(t.button("literal", "Text search", |s| {
-            s.notebook.clear_search();
-            Ok(())
-        }))
-        .child(t.small(label))
 }
 
 #[cfg(test)]
@@ -145,18 +137,23 @@ mod tests {
         assert!(!hits.contains(&local(&s, "Automobile maintenance.md").unwrap()));
         s.notebook.query = TextEdit::new("automobile maintenance");
         let mut tx = Tx::default();
-        start(&mut s, &mut tx).unwrap();
+        s.data.ai.route = sakina_assistant::Route::Paused;
+        assert!(poll(&mut s, &mut tx));
+        s.notebook.related.as_mut().unwrap().due = Some(Instant::now());
+        assert!(poll(&mut s, &mut tx));
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while s.notebook.related.as_ref().unwrap().updates.is_some() {
             poll(&mut s, &mut tx);
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
-        assert_eq!(s.notebook.results(&s, 1), vec![hits[0]]);
+        let merged = s.notebook.results(&s, 10);
+        assert_eq!(merged[0], local(&s, "Automobile maintenance.md").unwrap());
+        assert_eq!(merged[1], hits[0]);
+        s.notebook.query = TextEdit::new("absent");
+        assert!(s.notebook.results(&s, 10).is_empty());
         s.set_notes(Vec::new());
         assert!(s.notebook.related.is_none());
         assert!(s.notebook.results(&s, 1).is_empty());
-        s.data.ai.route = sakina_assistant::Route::Paused;
-        assert!(!allowed(&s));
     }
 }

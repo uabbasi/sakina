@@ -14,6 +14,7 @@ pub(super) struct Row {
     pub(super) body: String,
     pub(super) vector: OnceLock<Option<Box<sakina_search::Vector>>>,
     incoming: OnceLock<Vec<usize>>,
+    pub(super) sections: OnceLock<Vec<markdown::Section>>,
 }
 
 pub(super) fn title(path: &str) -> &str {
@@ -38,6 +39,7 @@ impl Index {
                 path,
                 body: note.body.to_lowercase(),
                 incoming: OnceLock::new(),
+                sections: OnceLock::new(),
                 vector: OnceLock::new(),
             });
         }

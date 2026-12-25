@@ -114,3 +114,62 @@ fn preview_has_no_activatable_controls_even_for_valid_syntax() {
     assert!(rt.find("md-link-0").is_none());
     assert!(rt.take_url_requests().is_empty());
 }
+
+#[test]
+fn live_markdown_keeps_source_and_reveals_the_active_line() {
+    let source = "# Title\n**café** and [[People/Ari|Ari]]\n*edit*\n\x60**code**\x60";
+    let cursor = source.find("edit").unwrap();
+    let (spans, hidden) = decorations(source, cursor..cursor, Theme::new(true));
+    assert_eq!(spans.len(), 5);
+    let mut display = source.to_owned();
+    for r in hidden.into_iter().rev() {
+        display.replace_range(r, "");
+    }
+    assert_eq!(display, "Title\ncafé and Ari\n*edit*\n**code**");
+}
+
+#[test]
+fn attachment_links_use_one_label_and_never_open_remote_files() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.body = TextEdit::new(
+        "![[Paper.pdf]]\n\n[Page](docs/book.pdf#page=3)\n\n![alt](https://outside/a.png) ![](../a.jpg)",
+    );
+    let mut rt = Runtime::new(s, preview, (360., 820.), Env::new(false, 1.));
+    rt.frame(0.);
+    let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(labels.iter().any(|v| v == "Open · Paper.pdf"), "{labels:?}");
+    tap(&mut rt, "md-link-0");
+    assert_eq!(rt.state.input.text, "Paper.pdf");
+    tap(&mut rt, "md-link-1");
+    assert_eq!(rt.state.input.text, "docs/book.pdf");
+    assert!(rt.find("md-link-2").is_none());
+    assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
+fn large_sections_preserve_unicode_and_do_not_cut_through_code() {
+    let source = format!(
+        "{}\n\n~~~\n{}\n- [ ] literal\n~~~\r\n\r\n- [ ] real\n",
+        "🌙\r\n\r\n".repeat(12000),
+        "🌲".repeat(70000)
+    );
+    let parts = sections(&source);
+    assert!(parts.len() > 2);
+    assert!(parts.iter().all(|r| r.bytes.len() <= 65536));
+    assert_eq!(
+        parts
+            .iter()
+            .map(|r| &source[r.bytes.clone()])
+            .collect::<String>(),
+        source
+    );
+    assert_eq!(
+        parts
+            .iter()
+            .filter(|r| !r.plain)
+            .map(|r| progress(&source[r.bytes.clone()]).1)
+            .sum::<usize>(),
+        1
+    );
+}

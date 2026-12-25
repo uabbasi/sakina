@@ -193,7 +193,11 @@ impl Field {
             .child(
                 t.action(
                     "md-live",
-                    if live { "Hide preview" } else { "Live preview" },
+                    if live {
+                        "Hide preview"
+                    } else {
+                        "Split preview"
+                    },
                     move |s, tx| {
                         let tools = (self.access)(s).1;
                         tools.live = !tools.live;
@@ -389,6 +393,7 @@ impl Field {
                 self.key(s, ev, tx)
             })
             .on_submit(move |s: &mut State, tx| self.save(s, tx));
+        let field = markdown::live(field, edit, t);
         let mut panes = row()
             .key("md-panes")
             .w_full()
@@ -411,6 +416,9 @@ impl Field {
         content = content.child(panes);
         if offer_link {
             return content.child(suggestions);
+        }
+        if edit.text.len() > 128 * 1024 {
+            return content.child(t.small(format!("{} KiB", edit.text.len().div_ceil(1024))));
         }
         let count = edit
             .text

@@ -6,6 +6,9 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
+/// Keep weak topical coincidences out of ordinary text results.
+pub const MIN_SIMILARITY: f32 = 0.30;
+
 #[used]
 static LICENSE: &str = include_str!("../MODEL-LICENSE");
 const DATA: &[u8] = include_bytes!("../potion.bin");

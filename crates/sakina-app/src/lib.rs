@@ -28,7 +28,8 @@ pub fn start() {
                 }
             }
             let atlas = ui::finance::poll(s, tx);
-            let atlas = atlas | ui::notes::meaning::poll(s, tx);
+            let atlas =
+                atlas | ui::notes::meaning::poll(s, tx) | ui::notes::attachment::poll(s, tx);
             if s.demo || s.blocked {
                 return atlas;
             }

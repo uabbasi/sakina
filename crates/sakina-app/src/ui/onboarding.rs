@@ -278,11 +278,13 @@ pub(super) fn revisit(s: &State, t: Theme) -> El {
     }));
     if s.enabled(Page::Ask) {
         card = if paused {
-            card.child(t.small("Search checks your notes on this device."))
-                .child(t.button("resume-ai", "Turn on device AI", |s| {
-                    assistant::route(s, Route::Local)
-                }))
-                .child(assistant::activity_button(t))
+            card.child(t.small(
+                "Search matches words and related ideas on this device. No language model runs.",
+            ))
+            .child(t.button("resume-ai", "Turn on device AI", |s| {
+                assistant::route(s, Route::Local)
+            }))
+            .child(assistant::activity_button(t))
         } else {
             card.child(t.button("settings-pause-ai", "Use without AI", |s| {
                 assistant::route(s, Route::Paused)

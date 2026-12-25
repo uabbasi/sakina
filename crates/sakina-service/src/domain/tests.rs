@@ -341,7 +341,7 @@ fn calendar_ids_stay_local_in_sources_and_nested_plans() {
 }
 
 #[test]
-fn meaning_search_requires_notes_and_respects_paused_ai() {
+fn local_ranking_requires_notes_and_works_without_llms() {
     let mut w = workspace();
     w.notes.push(sakina_planner::Note {
         path: "Garage.md".into(),
@@ -354,6 +354,14 @@ fn meaning_search_requires_notes_and_respects_paused_ai() {
     assert!(run(&mut w, "ask", &params).is_err());
     w.can_prep = true;
     w.data["ai"] = json!({"route":"Paused"});
-    assert!(run(&mut w, "ask", &params).is_err());
+    assert_eq!(run(&mut w, "ask", &params).unwrap()[0]["path"], "Garage.md");
+    assert_eq!(
+        run(&mut w, "ask", &json!({"query":"repair","meaning":true}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     assert!(run(&mut w, "ask", &json!({"query":"repair"})).is_ok());
 }

@@ -336,7 +336,7 @@ pub(super) fn current(s: &State) -> Page {
     s.page
 }
 
-fn select(s: &mut State, tx: &mut Tx, page: Page) {
+pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
     s.more_open = false;

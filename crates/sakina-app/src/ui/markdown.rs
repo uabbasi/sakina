@@ -8,6 +8,14 @@ use std::ops::Range;
 type Toggle = fn(&mut State, usize) -> Outcome;
 type Follow = fn(&mut State, &str) -> Outcome;
 
+fn attachment_path(path: &str) -> bool {
+    sakina_storage::is_attachment(path)
+        && !path.contains([':', '\\'])
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && !p.starts_with('.'))
+}
+
 fn parser(source: &str) -> Parser<'_> {
     Parser::new_ext(
         source,
@@ -17,6 +25,74 @@ fn parser(source: &str) -> Parser<'_> {
             | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
             | Options::ENABLE_STRIKETHROUGH,
     )
+}
+
+/// Rune maps pointer, selection, copy and undo back to the original UTF-8 bytes.
+pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
+    if edit.preedit().is_some() {
+        return field;
+    }
+    let (start, end) = edit.range();
+    let text = &edit.text;
+    let from = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let until = text[end..].find('\n').map_or(text.len(), |i| end + i);
+    let (spans, hidden) = decorations(text, from..until, t);
+    field.spans(spans).conceal(hidden)
+}
+
+fn decorations(text: &str, active: Range<usize>, t: Theme) -> (Vec<Span>, Vec<Range<usize>>) {
+    let mut spans = vec![];
+    let mut hidden = vec![];
+    // Bound parsing during edits in long files. Keep the original document intact.
+    let base = text.floor_char_boundary(active.start.saturating_sub(16384));
+    let end = text.floor_char_boundary((active.start + 32768).min(text.len()));
+    for (event, r) in parser(&text[base..end]).into_offset_iter() {
+        if spans.len() >= 1024 {
+            break;
+        }
+        let (a, b) = (base + r.start, base + r.end);
+        let raw = &text[a..b];
+        let span = Span::new(a, b);
+        let (style, left, right) = match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                let marks = raw.bytes().take_while(|&c| c == b'#').count();
+                (
+                    span.weight(730.)
+                        .size(if level as usize == 1 { 21. } else { 18. }),
+                    marks + usize::from(raw.as_bytes().get(marks) == Some(&b' ')),
+                    0,
+                )
+            }
+            Event::Start(Tag::Strong) => (span.weight(730.), 2, 2),
+            Event::Start(Tag::Emphasis) => (span.italic(), 1, 1),
+            Event::Code(_) => {
+                let n = raw.bytes().take_while(|&c| c == b'\x60').count();
+                (span.mono().bg(t.tint, 2.), n, n)
+            }
+            Event::Start(Tag::Link {
+                link_type: LinkType::WikiLink { .. },
+                ..
+            }) => (
+                span.color(t.accent).underline(t.accent),
+                raw.find('|').map_or(2, |i| i + 1),
+                2,
+            ),
+            _ => continue,
+        };
+        spans.push(style);
+        if (b <= active.start || a > active.end)
+            && left + right < raw.len()
+            && !raw.trim_end().contains('\n')
+        {
+            if left != 0 {
+                hidden.push(a..a + left);
+            }
+            if right != 0 {
+                hidden.push(b - right..b);
+            }
+        }
+    }
+    (spans, hidden)
 }
 
 pub(super) fn links_to(source: &str, matches: impl Fn(&str) -> bool) -> bool {
@@ -98,6 +174,50 @@ pub(super) fn toggled(source: &str, line: usize) -> Option<String> {
     None
 }
 
+pub(super) struct Section {
+    pub bytes: Range<usize>,
+    pub plain: bool,
+}
+
+/// Split formatted sections between top-level blocks. An oversized block is
+/// shown as inert source so fragments of a code fence cannot become tasks.
+pub(super) fn sections(source: &str) -> Vec<Section> {
+    const SIZE: usize = 32 * 1024;
+    let mut cuts = vec![0];
+    let mut depth = 0;
+    for (event, range) in parser(source).into_offset_iter() {
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && range.end - cuts.last().unwrap() >= SIZE {
+            cuts.push(range.end);
+        }
+    }
+    if cuts.last() != Some(&source.len()) {
+        cuts.push(source.len());
+    }
+    let mut sections = Vec::new();
+    for pair in cuts.windows(2) {
+        let (mut start, end) = (pair[0], pair[1]);
+        let plain = end - start > 2 * SIZE;
+        while start < end {
+            let next = if plain {
+                source.floor_char_boundary((start + SIZE).min(end))
+            } else {
+                end
+            };
+            sections.push(Section {
+                bytes: start..next,
+                plain,
+            });
+            start = next;
+        }
+    }
+    sections
+}
+
 pub(super) fn render(t: Theme, source: &str) -> El {
     document(t, source, Actions::default())
 }
@@ -141,6 +261,7 @@ struct Inline {
     emphasis: usize,
     strike: usize,
     image: usize,
+    attachment: Option<(usize, String)>,
     link: Option<(usize, String)>,
 }
 
@@ -445,18 +566,42 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions) -> El {
             Event::End(TagEnd::Emphasis) => inline.emphasis -= 1,
             Event::Start(Tag::Strikethrough) => inline.strike += 1,
             Event::End(TagEnd::Strikethrough) => inline.strike -= 1,
-            Event::Start(Tag::Image { .. }) => {
+            Event::Start(Tag::Image { dest_url, .. }) => {
                 inline.image += 1;
-                block.words.push_str("Image · ");
+                let target = dest_url.split('#').next().unwrap_or("").trim();
+                if inline.image == 1
+                    && attachment_path(target)
+                    && inline.link.is_none()
+                    && actions.follow.is_some()
+                {
+                    block.words.push_str("Open · ");
+                    inline.attachment = Some((block.words.len(), target.to_owned()));
+                } else {
+                    block.words.push_str("Image · ");
+                }
             }
-            Event::End(TagEnd::Image) => inline.image -= 1,
+            Event::End(TagEnd::Image) => {
+                inline.image -= 1;
+                if inline.image == 0
+                    && let Some((start, target)) = inline.attachment.take()
+                {
+                    if block.words.len() == start {
+                        block.words.push_str(&target);
+                    }
+                    let end = block.words.len();
+                    block
+                        .spans
+                        .push(Span::new(start, end).color(t.accent).underline(t.accent));
+                    block.links.push((start..end, target));
+                }
+            }
             Event::Start(Tag::Link {
                 link_type,
                 dest_url,
                 ..
             }) if inline.image == 0 => {
                 let target = dest_url.split('#').next().unwrap_or("").trim();
-                if matches!(link_type, LinkType::WikiLink { .. })
+                if (matches!(link_type, LinkType::WikiLink { .. }) || attachment_path(target))
                     && !target.is_empty()
                     && !target.starts_with('/')
                     && !target.contains([':', '\\'])

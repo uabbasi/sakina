@@ -65,27 +65,38 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
                 meaning: bool,
             }
             let ask: Ask = params(p)?;
-            if !ask.meaning {
-                return Ok(json!(planner::search(&ask.query, &w.notes)));
+            if !w.can_prep && ask.meaning {
+                return Err("Enable Notes to search.".into());
             }
-            if !w.can_prep || w.data["ai"]["route"] == "Paused" {
-                return Err("Enable Notes and device AI to search by meaning.".into());
+            let mut matches = planner::search(&ask.query, &w.notes);
+            if ask.meaning
+                && ask.query.trim().len() >= 3
+                && matches.len() < 10
+                && let Some(query) = sakina_search::Vector::query(&ask.query)
+            {
+                let mut hits: Vec<_> = w
+                    .notes
+                    .iter()
+                    .filter_map(|note| {
+                        if matches.iter().any(|p| p.path == note.path) {
+                            return None;
+                        }
+                        let vector = sakina_search::Vector::note(&note.path, &note.body)?;
+                        let score = query.similarity(&vector);
+                        (score >= sakina_search::MIN_SIMILARITY).then_some((score, note))
+                    })
+                    .collect();
+                hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+                for (_, note) in hits.into_iter().take(10 - matches.len()) {
+                    matches.push(planner::Passage {
+                        path: note.path.clone(),
+                        title: note.path.clone(),
+                        text: note.body.chars().take(240).collect(),
+                        line: 1,
+                    });
+                }
             }
-            let query = sakina_search::Vector::query(&ask.query)
-                .ok_or("Try a shorter English phrase or use text search.")?;
-            let mut hits: Vec<_> = w
-                .notes
-                .iter()
-                .filter_map(|note| {
-                    let vector = sakina_search::Vector::note(&note.path, &note.body)?;
-                    let score = query.similarity(&vector);
-                    (score > 0.).then_some((score, note))
-                })
-                .collect();
-            hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-            Ok(Value::Array(hits.into_iter().take(10).map(|(_,note)| {
-                json!({"path":note.path,"text":note.body.chars().take(240).collect::<String>()})
-            }).collect()))
+            Ok(json!(matches))
         }
         "daybook" | "daybook.entry" | "daybook.weight" | "daybook.start" | "daybook.stop"
         | "daybook.goal" => daybook::run(w, method, p),
