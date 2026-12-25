@@ -463,3 +463,33 @@ fn today_returns_from_the_graph_preview_to_its_own_scroll_view() {
     assert!(rt.find("scroll-Today").is_some());
     assert!(rt.find("scroll-sample-people").is_none());
 }
+
+#[test]
+fn dismissal_tells_you_what_changed_and_can_be_undone_at_both_sizes() {
+    for size in [(1120., 780.), (393., 852.)] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.example();
+        let first = s.plan.step.clone().unwrap();
+        let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "dismiss");
+        assert!(
+            rt.state
+                .plan
+                .step
+                .as_ref()
+                .is_none_or(|p| p.task.id != first.task.id)
+        );
+        assert!(rt.find("dismissed-today").is_some());
+        assert!(
+            rt.state
+                .tasks
+                .iter()
+                .any(|t| t.id == first.task.id && !t.done)
+        );
+        tap(&mut rt, "restore");
+        assert!(rt.find("dismissed-today").is_none());
+        assert_eq!(rt.state.plan.step.as_ref().unwrap().task.id, first.task.id);
+    }
+}

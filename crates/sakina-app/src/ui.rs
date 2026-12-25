@@ -29,9 +29,12 @@ pub(crate) mod google;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod knowledge;
 pub(crate) mod look;
+pub(crate) mod markdown;
+pub(crate) mod markdown_editor;
 pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;
+pub(crate) mod notes;
 use look::Look;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -204,6 +207,25 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Knowledge, "Knowledge graph"),
     (Page::Settings, "Settings"),
 ];
+pub(crate) fn has_draft(s: &State) -> bool {
+    let writing = (s.page == Page::Notes && s.notebook.editing()) || s.moment.has_draft();
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    let writing = writing || (s.page == Page::Knowledge && s.knowledge.writing_note());
+    writing
+}
+
+fn scroll_key(s: &State) -> String {
+    if s.page == Page::Settings && s.upgrade_draft.is_some() {
+        "scroll-upgrade-review".to_owned()
+    } else if s.page == Page::Notes {
+        format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
+    } else if nav::current(s) != s.page {
+        "scroll-sample-people".to_owned()
+    } else {
+        format!("scroll-{:?}", s.page)
+    }
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = s.onboarding.look().theme(s.data.light);
     let (width, height) = cx.window_size();
@@ -278,13 +300,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     // Import review replaces Settings. Give it a fresh scroll position even
     // when the file picker was opened far down the settings list.
-    let scroll = if s.page == Page::Settings && s.upgrade_draft.is_some() {
-        "scroll-upgrade-review".to_owned()
-    } else if nav::current(s) != s.page {
-        "scroll-sample-people".to_owned()
-    } else {
-        format!("scroll-{:?}", s.page)
-    };
+    let scroll = scroll_key(s);
     let mut content = content
         .key(scroll)
         .scroll(ScrollSpec::default())
@@ -315,11 +331,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact),
             Page::Tasks => tasks(s, t),
-            Page::Notes => notes(s, t),
+            Page::Notes => notes::page(s, t),
             Page::Ask => {
                 let page = assistant::ask(s, t, s.onboarding.name());
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
-                let page = if s.demo {
+                let page = if s.demo || assistant::search_only(s) {
                     page
                 } else {
                     col().gap(14.).w_full().child(page).child(coach::room(s, t))
@@ -379,9 +395,16 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     } else {
         t.card().child(t.heading(plan_title))
     };
+    plan = plan.instant_changes().key(format!(
+        "day-plan-{}-{}-{}",
+        s.plan.accepted.len(),
+        s.data.choices.dismissed.len(),
+        s.plan.step.is_some()
+    ));
     for (i, step) in s.plan.accepted.iter().enumerate() {
         let task = step.task.clone();
         plan = plan
+            .child(labelled("Added to your plan", 14., 630., t.accent))
             .child(t.body(&task.title))
             .child(t.small(format!("{} – {}", s.time(step.start), s.time(step.end))))
             .child(
@@ -429,7 +452,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                     .fill(t.card),
                 ),
         );
-    } else if s.plan.accepted.is_empty() {
+    } else if s.plan.accepted.is_empty() && s.data.choices.dismissed.is_empty() {
         plan = plan.child(
             t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
                 "Enable tasks, calendar and suggestions in Settings to plan a block."
@@ -480,13 +503,40 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             ));
         }
     }
-    if !s.data.choices.dismissed.is_empty() {
-        plan = plan.child(t.button("restore", "Restore dismissed", |s| {
-            s.update(|d, _| {
-                d.choices.restore();
-                Ok(())
-            })
-        }));
+    let dismissed = &s.data.choices.dismissed;
+    if !dismissed.is_empty() {
+        let count = dismissed.len();
+        let message = if count == 1 {
+            s.tasks
+                .iter()
+                .find(|task| {
+                    rhythm.tasks && dismissed.contains(&(task.source.clone(), task.id.clone()))
+                })
+                .map_or_else(
+                    || "Suggestion set aside for today.".to_owned(),
+                    |task| format!("Set aside for today · {}", task.title),
+                )
+        } else {
+            format!("{count} suggestions set aside for today.")
+        };
+        plan = plan.child(
+            row()
+                .key("dismissed-today")
+                .w_full()
+                .gap(10.)
+                .center_y()
+                .child(t.body(message).w(0.).grow(1.).wrap_anywhere())
+                .child(t.button(
+                    "restore",
+                    if count == 1 { "Undo" } else { "Restore all" },
+                    |s| {
+                        s.update(|d, _| {
+                            d.choices.restore();
+                            Ok(())
+                        })
+                    },
+                )),
+        );
     }
     let mut agenda = t.card().child(t.heading("Up next"));
     if let Some(event) = &s.plan.next {
@@ -518,7 +568,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                             .wrap_anywhere(),
                     );
                 }
-                agenda = agenda.child(t.body(p.text).wrap_anywhere());
+                agenda = agenda.child(markdown::render(t, &p.text));
             }
             agenda = agenda.child(t.button("hide-prep", "Dismiss prep", move |s| {
                 s.update(|d, _| {
@@ -529,6 +579,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 Ok(())
             }));
         } else if plugins::prep_enabled(s) {
+            if s.data.hidden_prep.contains(&id) {
+                agenda = agenda.child(t.small("Prep hidden for this event."));
+            }
             agenda = agenda.child(t.button("show-prep", "Open meeting prep", move |s| {
                 s.update(|d, _| {
                     d.hidden_prep.remove(&id);
@@ -570,7 +623,15 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         (hero, Some(plan))
     };
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
-    let plan = Some(plan);
+    let plan = Some(if s.demo && s.enabled(Page::Notes) {
+        plan.child(t.button("sample-list", "Open checklist", |s| {
+            s.navigate(Page::Notes);
+            s.selected = Some(0);
+            Ok(())
+        }))
+    } else {
+        plan
+    });
     let (first, second) = match plan {
         None => (agenda, None),
         Some(plan) if t.look == Look::Folio => (agenda, Some(plan)),
@@ -591,6 +652,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     };
     let mut day = col().w_full().gap(22.).child(hero);
     if !s.demo {
+        if !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready() {
+            day = day.child(notes::today(s, t));
+        }
         day = day.child(moment::today(s, t));
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged() {
@@ -604,7 +668,13 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
 fn tasks(s: &State, t: Theme) -> El {
     let mut c = col().w_full().gap(14.).child(t.heading("Tasks")).child(
         t.card()
-            .child(t.input(s, "Task title or add “due YYYY-MM-DD”"))
+            .child(
+                t.input(s, "Task title or add “due YYYY-MM-DD”")
+                    .single_line()
+                    .on_submit(|s: &mut State, _| {
+                        s.notice = s.edit_task(None).err().unwrap_or_default();
+                    }),
+            )
             .child(t.button("capture", "Add task", |s| s.edit_task(None))),
     );
     if s.tasks_unavailable {
@@ -643,43 +713,6 @@ fn tasks(s: &State, t: Theme) -> El {
     }
     if !s.demo {
         c = c.child(t.files(FileKind::Tasks, "tasks"));
-    }
-    c
-}
-fn notes(s: &State, t: Theme) -> El {
-    let mut c = col().gap(14.).w_full().child(t.heading("Notes"));
-    if let Some(note) = s.selected.and_then(|i| s.visible_notes().nth(i)) {
-        return c
-            .child(t.button("back", "All notes", |s| {
-                s.selected = None;
-                Ok(())
-            }))
-            .child(t.small(&note.path))
-            .child(t.body(&note.body));
-    }
-    c = c.child(
-        t.card()
-            .child(t.input(s, "Note title"))
-            .child(
-                text_input(&s.body, TextStyle::new(15., 450.))
-                    .key("body")
-                    .label("Note body")
-                    .placeholder("Write a note", t.quiet)
-                    .w_full()
-                    .h(112.)
-                    .padding(12.)
-                    .fill(t.bg)
-                    .color(t.ink)
-                    .radius(10.)
-                    .on_edit(|s: &mut State| &mut s.body),
-            )
-            .child(t.button("create", "Save note", State::create_note)),
-    );
-    for (i, n) in s.visible_notes().enumerate() {
-        c = c.child(t.button(format!("note-{i}"), &n.path, move |s| {
-            s.selected = Some(i);
-            Ok(())
-        }));
     }
     c
 }

@@ -231,3 +231,47 @@ fn ios_files_keep_complete_protection_through_publication_and_replacement() {
         }
     }
 }
+
+#[test]
+fn markdown_edits_require_exact_visible_source_in_the_selected_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = Folder::open(root.path()).unwrap();
+    let vault: &dyn Vault = &folder;
+    let sub = folder.child("School", true).unwrap();
+    let source = "# Lab\r\n- [ ] Pack\r\n";
+    sub.replace("Lab.md", None, source.as_bytes()).unwrap();
+    let next = source.replace("[ ]", "[x]");
+    let guard = folder.write_lock().unwrap();
+    assert_eq!(
+        vault
+            .edit_note("School/Lab.md", source, &next)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::WouldBlock
+    );
+    drop(guard);
+    vault.edit_note("School/Lab.md", source, &next).unwrap();
+    assert!(vault.edit_note("School/Lab.md", source, "stale").is_err());
+    assert_eq!(vault.notes().unwrap()[0].body, next);
+    for name in [TASKS, "Sakina Coach - internal.md", "other.txt"] {
+        folder.replace(name, None, b"a").unwrap();
+        assert!(vault.edit_note(name, "a", "b").is_err());
+    }
+    folder
+        .child("Private", true)
+        .unwrap()
+        .replace("Lab.md", None, next.as_bytes())
+        .unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.path().join("School"), root.path().join("alias")).unwrap();
+    for name in [
+        "School/../School/Lab.md",
+        "/Lab.md",
+        "Lab.md",
+        "Private/Lab.md",
+        "alias/Lab.md",
+    ] {
+        assert!(vault.edit_note(name, &next, "b").is_err());
+    }
+    assert_eq!(vault.notes().unwrap()[0].body, next);
+}

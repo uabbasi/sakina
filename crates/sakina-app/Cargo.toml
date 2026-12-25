@@ -25,6 +25,7 @@ sakina-daybook = { path = "../sakina-daybook" }
 sakina-backup = { path = "../sakina-backup" }
 sakina-storage = { path = "../sakina-storage" }
 mailparse = "0.19"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 url = "2"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }

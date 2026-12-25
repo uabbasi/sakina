@@ -61,6 +61,7 @@ pub fn start() {
         }),
         scenes: &[
             ("example", State::example),
+            ("writing", ui::notes::scene),
             ("welcome", ui::onboarding::scene),
             ("pace", ui::onboarding::pace),
             ("folio", ui::onboarding::folio),
@@ -98,7 +99,11 @@ pub fn start() {
         ui::android::open(s, url);
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         if url == "sakina-rune://daybook" && !s.demo && !s.blocked {
-            s.navigate(Page::Daybook);
+            if ui::has_draft(s) {
+                s.notice = "Save or discard your draft before opening Daybook.".into();
+            } else {
+                s.navigate(Page::Daybook);
+            }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
         let _ = (s, url);

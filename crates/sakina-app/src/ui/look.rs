@@ -178,33 +178,25 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
     let (title, intro, detail) = match look {
         Look::Still => (
             "Room to\nbreathe.",
-            "Your day, at a glance.",
-            if cfg!(any(
-                target_os = "macos",
-                target_os = "ios",
-                target_os = "linux"
-            )) {
-                "See how a sample day connects your plans, notes and the people you meet."
-            } else {
-                "See how your assistant brings plans and notes together in a sample day."
-            },
+            "A night under the stars.",
+            "Pack for a meteor shower with Jamie. The train leaves in 25 minutes.",
         ),
         Look::Pace => (
             "MAKE A\nMOVE.",
             "Ready for launch?",
-            "Try a sample launch day. Find time between calls for your next big task.",
+            "Launch review in 25 minutes. What can you finish before the call?",
         ),
         Look::Folio => (
             "The week ahead.",
             "Your study planner",
-            "Explore a sample week on campus. Fit study time around labs and deadlines.",
+            "Biology lab in 25 minutes. Pack your kit and find Jamie’s study tip.",
         ),
     };
     let art_h = if compact {
         // Leave room for the tour above the fold. Opening the name field adds
         // one 46-point control and its 7-point gap below the preview.
-        let reserve = 365. + if s.onboarding.naming { 53. } else { 0. };
-        (height - reserve).min(height * 0.46).clamp(225., 420.)
+        let reserve = 418. + if s.onboarding.naming { 53. } else { 0. };
+        (height - reserve).min(height * 0.42).clamp(225., 420.)
     } else {
         (height * 0.68).clamp(415., 560.)
     };
@@ -288,17 +280,36 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
                 s.notice = error;
             }
         });
+    let action = if s.onboarding.naming {
+        "Save and continue"
+    } else {
+        "Get started"
+    };
     let connect = connect
+        .label(action)
         .h(46.)
         .px(14.)
         .radius(look.rounding())
         .hover(t.tint)
-        .child(labelled("Get started", 15., 620., t.ink));
-    let mut controls = col().w_full().gap(7.).child(tour);
+        .child(labelled(action, 15., 620., t.ink));
+    let mut controls = col().w_full().gap(7.).child(tour).child(
+        t.button(
+            "welcome-without-ai",
+            "Use without AI",
+            onboarding::without_ai,
+        )
+        .w_full()
+        .min_h(46.)
+        .radius(look.rounding()),
+    );
     if s.onboarding.naming {
         controls = controls
-            .child(t.input(s, "Assistant name · optional"))
-            .child(connect);
+            .child(
+                t.input(s, "Assistant name · optional")
+                    .single_line()
+                    .on_submit(onboarding::submit_name),
+            )
+            .child(connect.fill(t.card));
     } else {
         controls = controls.child(
             row()
@@ -342,8 +353,31 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
     }
 }
 
+pub(super) fn sample_tip(look: Look) -> &'static str {
+    match look {
+        Look::Still => {
+            "**The old lifeboat station** · Take the steps past the pier. Jamie says the dunes block the lights and the beach faces east."
+        }
+        Look::Pace => {
+            "**A link, no password.** Jamie tried signing up on the train. Switching apps to find a code lost the whole form."
+        }
+        Look::Folio => {
+            "**Draw it from memory.** Jamie folds the page over, sketches the food web, then checks each missing arrow in a different color."
+        }
+    }
+}
+
 pub(crate) fn sample(s: &mut State, look: Look) {
-    if !s.demo || look == Look::Still {
+    if !s.demo {
+        return;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    s.notes.push(sakina_planner::Note {
+        path: "Jamie Lee.md".into(),
+        body: format!("# Jamie Lee\n\n{}", sample_tip(look)),
+        modified: s.now,
+    });
+    if look == Look::Still {
         return;
     }
     let (meeting, task, later, extra, detail) = match look {
@@ -353,14 +387,14 @@ pub(crate) fn sample(s: &mut State, look: Look) {
             "Ship the invite page",
             "Call two beta testers",
             "Send the launch recap",
-            "Choose one audience for the first release. Review the invitation and test the signup together.",
+            "Launch review · [[Jamie Lee]] is bringing our first customer.\n\n- [x] Publish the landing page\n- [ ] Test the signup on mobile\n- [ ] Send the first invite",
         ),
         Look::Folio => (
             "Biology lab",
-            "Pack lab notebook",
+            "Pack my field kit",
             "Review organic chemistry",
             "Submit the lab report",
-            "Bring a notebook and the reading on ecosystems. Compare field observations in groups of three.",
+            "Biology lab · Meet [[Jamie Lee]] at the **greenhouse**.\n\n- [x] Print the field guide\n- [ ] Pack my lab notebook\n- [ ] Label the sample jars",
         ),
     };
     let event = &mut s.data.events[0];
@@ -372,7 +406,7 @@ pub(crate) fn sample(s: &mut State, look: Look) {
         ..sakina_planner::Task::new("finish", extra)
     });
     s.notes[0].path = format!("{meeting}.md");
-    s.notes[0].body = format!("# {meeting}\n\n{detail}");
+    s.notes[0].body = format!("# {meeting}\n\n{detail}\n");
 }
 
 fn week(s: &State, t: Theme) -> El {
@@ -494,8 +528,24 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                     col()
                         .w_full()
                         .gap(6.)
-                        .child(t.look.display(date, if compact { 28. } else { 36. }, t.ink))
-                        .child(t.small(detail)),
+                        .child(
+                            t.look
+                                .display(
+                                    if s.demo {
+                                        "Catch the meteor shower".into()
+                                    } else {
+                                        date
+                                    },
+                                    if compact { 28. } else { 36. },
+                                    t.ink,
+                                )
+                                .wrap(),
+                        )
+                        .child(t.small(if s.demo {
+                            "Tonight  ·  A train to the coast with Jamie".into()
+                        } else {
+                            detail
+                        })),
                 )
         }
         Look::Pace => {

@@ -491,6 +491,13 @@ pub trait Vault: Send + Sync {
     fn save_tasks(&self, old: Option<&[u8]>, new: &[u8]) -> io::Result<()>;
     fn notes(&self) -> io::Result<Vec<Document>>;
     fn create_note(&self, title: &str, body: &str) -> io::Result<()>;
+    /// Replace the exact UTF-8 source returned by notes(), including line endings.
+    fn edit_note(&self, _path: &str, _expected: &str, _new: &str) -> io::Result<()> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            "This folder only supports new notes.",
+        ))
+    }
 }
 impl Vault for Folder {
     fn tasks(&self) -> io::Result<Option<Vec<u8>>> {
@@ -504,6 +511,51 @@ impl Vault for Folder {
     }
     fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
         Folder::create_note(self, title, body)
+    }
+    fn edit_note(&self, path: &str, expected: &str, new: &str) -> io::Result<()> {
+        // All growth competes for one vault-wide limit. For a nested edit
+        // take the root lock first, then the leaf lock in replace_checked.
+        // A top-level edit already takes the root lock in replace_checked.
+        let _root = path.contains('/').then(|| self.write_lock()).transpose()?;
+        // Validate against the same bounded view used by the reader. In
+        // particular, task files, private folders and aliases aren't writable.
+        let mut found = false;
+        let mut entries = NOTE_ENTRIES;
+        let mut bytes = NOTE_BYTES;
+        self.visit("", 0, &mut entries, &mut bytes, &mut |n| {
+            if n.path == path && n.body == expected {
+                found = true;
+            }
+        })?;
+        if !found {
+            return Err(conflict());
+        }
+        let (mut parent, mut leaf) = (None, path);
+        while let Some((name, tail)) = leaf.split_once('/') {
+            parent = Some(parent.as_ref().unwrap_or(self).child(name, false)?);
+            leaf = tail;
+        }
+        parent.as_ref().unwrap_or(self).replace_checked(
+            leaf,
+            Some(expected.as_bytes()),
+            new.as_bytes(),
+            protect_new_file,
+            || {
+                // Check growth again under the writer lock, including entries
+                // in sibling folders, so the edit cannot displace another note.
+                if new.len() > expected.len() {
+                    let mut entries = NOTE_ENTRIES;
+                    let mut bytes = NOTE_BYTES;
+                    self.visit("", 0, &mut entries, &mut bytes, &mut drop)?;
+                    if new.len() - expected.len() > bytes {
+                        return Err(Error::other(
+                            "This edit would exceed the folder's reading limit.",
+                        ));
+                    }
+                }
+                Ok(())
+            },
+        )
     }
 }
 

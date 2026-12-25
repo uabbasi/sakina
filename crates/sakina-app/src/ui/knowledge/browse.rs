@@ -235,7 +235,10 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
         card = card.child(writing::actions(t, note));
     }
     let prose = prose(note);
-    if s.pane != Pane::Note && !prose.starts_with('#') && !prose.is_empty() {
+    if !matches!(s.pane, Pane::Note | Pane::Markdown)
+        && !prose.starts_with('#')
+        && !prose.is_empty()
+    {
         let excerpt = prose
             .lines()
             .take_while(|line| !line.trim().is_empty())
@@ -245,7 +248,8 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
         if text.len() < excerpt.len() {
             text.push('…');
         }
-        card = card.child(t.body(text).wrap_anywhere().selectable(true));
+        card = card
+            .child(markdown::notes(t, &text, None, reader::follow_link).key("knowledge-excerpt"));
     }
     let mut tabs = row().w_full().gap(6.).scroll_x();
     for (key, name, pane) in [
@@ -253,6 +257,7 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
         ("mentions", "Mentions", Pane::Mentions),
         ("timeline", "Timeline", Pane::Timeline),
         ("note", "Full note", Pane::Note),
+        ("source", "Markdown", Pane::Markdown),
     ] {
         tabs = tabs.child(
             t.button(format!("knowledge-{key}"), name, move |s| {
@@ -262,10 +267,23 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
             .fill(if s.pane == pane { t.tint } else { t.bg }),
         );
     }
-    card = card.child(tabs);
+    card = card.child(tabs.key("knowledge-detail-tabs"));
     match s.pane {
         Pane::Note => {
-            linked(s, t, note, card).child(t.body(prose).wrap_anywhere().selectable(true))
+            if let Some(id) = s.trail.last() {
+                let id = id.clone();
+                card = card.child(t.button("knowledge-previous", "‹  Back", move |s| {
+                    s.knowledge.follow(&id)
+                }));
+            }
+            linked(s, t, note, card).child(reader::article(s, t, note, prose))
+        }
+        Pane::Markdown => {
+            let source = s
+                .graph
+                .current_source(&note.path)
+                .map_or(note.body.as_str(), |(_, raw)| raw);
+            card.child(reader::source_view(t, source))
         }
         Pane::Mentions => mentions(s, t, note, card),
         Pane::Timeline => timeline(s, t, note, card),

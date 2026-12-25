@@ -4,7 +4,9 @@ Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start
 
 [See the walkthrough](walkthrough.md) or choose **Take a tour** on the welcome screen, in Today or in Settings on iPhone, Mac and Linux. On a phone, **More** opens Settings, Tasks, Notes and the other pages. **Exit tour** returns you to your own workspace or setup.
 
-1. [Pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. Name your assistant if you like. Choose **Get started** or **Skip setup** to keep your choice. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
+**You can start without AI.** Choose **Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and use Daybook without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
+
+1. [Pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. You can choose **Name your assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Get started** or **Skip setup**. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
 4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.

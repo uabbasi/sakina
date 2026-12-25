@@ -1,6 +1,6 @@
 # Find familiar people on iPhone and Mac
 
-Start in the **Rune preview**. You can do the whole review on an iPhone. [Walk through the phone screens](walkthrough.md) or choose **Take a tour → See familiar faces** in the app to try it before sharing anything.
+Start in the **Rune preview**. You can do the whole review on an iPhone. [Walk through the phone screens](walkthrough.md) or choose **Take a tour**, open the checklist and scroll to **Familiar faces** to try it before sharing anything.
 
 <img src="looks/phone-people.png" alt="A phone-sized Rune example. Jamie appears on eleven different days across invitations, sent email and Messages." width="337">
 

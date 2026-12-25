@@ -768,6 +768,11 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
     body
 }
 
+pub(in crate::ui) fn sample_person(s: &mut State) -> Outcome {
+    sample_day(s)?;
+    s.knowledge.follow("Jamie Lee")
+}
+
 pub(in crate::ui) fn sample_day(s: &mut State) -> Outcome {
     if !s.demo
         || !s.enabled(Page::Knowledge)
@@ -795,6 +800,13 @@ pub(in crate::ui) fn sample_day(s: &mut State) -> Outcome {
         };
         let plan = s.knowledge.graph.preview(&change)?;
         let graph = s.knowledge.graph.apply(&change, &plan.digest)?;
+        // Seed the tip once. Reopening the list must preserve any edits
+        // the reader has already made to Jamie’s temporary note.
+        let tip = look::sample_tip(s.onboarding.look());
+        let id = graph.lookup("Jamie Lee")?.id.clone();
+        let body = format!("{}\n\n{tip}", graph.editable_body(&id)?);
+        let edit = Change::EditNote { id, body };
+        let graph = graph.apply(&edit, &graph.preview(&edit)?.digest)?;
         s.knowledge.replace(graph);
     }
     let id = day_note(s).ok_or(CHANGED)?.id.clone();

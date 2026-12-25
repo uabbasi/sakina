@@ -92,7 +92,7 @@ try {
     const shell = await fetch(url.origin)
     assert.equal(shell.headers.get('cache-control'),'no-store')
     assert.match(shell.headers.get('content-security-policy'),/frame-ancestors 'none'/)
-    assert(!(await shell.text()).includes('Harbor'))
+    assert(!(await shell.text()).includes('Coast train'))
     await page.waitForFunction(() => window.eventReady)
     await click('Dismiss prep')
     await see('Meeting prep dismissed.')
@@ -164,7 +164,7 @@ try {
     const {click} = views(page)
     await click('Dismiss prep')
     await click('Open meeting prep')
-    await page.getByText(/twelve handouts/).waitFor()
+    await page.getByText(/Platform 4/).waitFor()
   })
   assert.deepEqual(readdirSync(root), [], 'example files survived graceful shutdown')
   await session(['--workspace', root, 'serve'], async page => {

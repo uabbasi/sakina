@@ -1,0 +1,508 @@
+//! Shared Markdown source editor. The caller owns the text and the save
+//! operation. Suggestions and editing state never cross folder boundaries.
+use super::*;
+use rune::{Key, KeyEvent};
+mod format;
+mod keys;
+
+#[derive(Default)]
+pub(crate) struct Tools {
+    preview: bool,
+    live: bool,
+    more: bool,
+    keys: keys::Keys,
+    finding: bool,
+    query: TextEdit,
+    replacement: TextEdit,
+}
+
+impl Tools {
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn find(&self, edit: &mut TextEdit, replace: bool) -> Outcome {
+        let needle = &self.query.text;
+        if needle.is_empty() {
+            return Err("Enter text to find.".into());
+        }
+        let matched = replace && edit.selected() == needle;
+        if matched {
+            edit.insert(&self.replacement.text);
+        }
+        let start = edit.range().1;
+        if let Some(index) = edit.text[start..]
+            .find(needle)
+            .map(|i| start + i)
+            .or_else(|| edit.text.find(needle))
+        {
+            edit.set_selection(index, index + needle.len());
+        } else if !matched {
+            return Err("No match in this note.".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Field {
+    pub key: &'static str,
+    pub access: fn(&mut State) -> (&mut TextEdit, &mut Tools),
+    pub save: fn(&mut State) -> Outcome,
+}
+
+pub(super) fn notes(s: &State, t: Theme, key: &'static str, save: fn(&mut State) -> Outcome) -> El {
+    Field {
+        key,
+        access: |s| (&mut s.body, &mut s.markdown_editor),
+        save,
+    }
+    .view(
+        t,
+        &s.body,
+        &s.markdown_editor,
+        s.visible_notes().map(|note| (note.path.as_str(), None)),
+    )
+}
+
+impl Field {
+    fn save(self, s: &mut State, tx: &mut Tx) {
+        s.notice.clear();
+        if let Err(error) = (self.save)(s) {
+            s.notice = error;
+        }
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    }
+
+    fn key(self, s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let (edit, tools) = (self.access)(s);
+        if edit.preedit().is_some() {
+            return false;
+        }
+        if !ev.mods.alt && ev.is_command('s') && !ev.mods.shift {
+            if !tx.key_repeat() {
+                self.save(s, tx);
+            }
+            return true;
+        }
+        if edit.has_extra_carets() {
+            return false;
+        }
+        if tools.keys.handle(edit, ev) {
+            return true;
+        }
+        if ev.mods.alt {
+            return false;
+        }
+        if let Key::Command(c) = ev.key {
+            let token = match (c, ev.mods.shift) {
+                ('b', false) => "**",
+                ('i', false) => "*",
+                ('k', false) => "[",
+                ('k', true) => "[[",
+                ('h', true) => "## ",
+                ('x', true) => "- [ ] ",
+                ('f', false) => {
+                    tools.finding = true;
+                    tools.more = true;
+                    if !edit.selected().is_empty() && !edit.selected().contains('\n') {
+                        tools.query = TextEdit::new(edit.selected());
+                    }
+                    tx.focus("md-query", true);
+                    return true;
+                }
+                _ => return false,
+            };
+            format::apply(edit, token);
+            return true;
+        }
+        if ev.mods.cmd || ev.mods.ctrl {
+            return false;
+        }
+        match ev.key {
+            Key::Tab | Key::Enter => format::list_key(edit, ev.key == Key::Tab, ev.mods.shift),
+            Key::Escape if tools.finding => {
+                tools.finding = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn button(self, t: Theme, (id, label, token): (&str, &str, &'static str)) -> El {
+        t.action(format!("md-{id}"), label, move |s, tx| {
+            format::apply((self.access)(s).0, token);
+            tx.focus(self.key, false);
+            Ok(())
+        })
+        .fill(t.card)
+        .px(9.)
+        .min_h(40.)
+    }
+
+    fn toolbar(self, t: Theme, tools: &Tools) -> El {
+        let mut bar = row().w_full().center_y().gap(3.).scroll_x().child(
+            t.action(
+                "md-preview",
+                if tools.preview { "Write" } else { "Read" },
+                move |s, tx| {
+                    let (_, tools) = (self.access)(s);
+                    tools.preview = !tools.preview;
+                    if !tools.preview {
+                        tx.focus(self.key, false);
+                    }
+                    Ok(())
+                },
+            )
+            .px(10.)
+            .min_h(40.),
+        );
+        if tools.preview {
+            return bar;
+        }
+        for command in [
+            ("bold", "Bold", "**"),
+            ("italic", "Italic", "*"),
+            ("task", "Task", "- [ ] "),
+            ("link", "Link", "[["),
+        ] {
+            bar = bar.child(self.button(t, command));
+        }
+        bar.child(
+            t.button(
+                "md-more",
+                if tools.more { "Less" } else { "More" },
+                move |s| {
+                    let tools = (self.access)(s).1;
+                    tools.more = !tools.more;
+                    Ok(())
+                },
+            )
+            .px(7.)
+            .min_h(40.),
+        )
+    }
+
+    fn extra(self, t: Theme, live: bool) -> El {
+        let mut bar = row()
+            .key("md-extra")
+            .w_full()
+            .center_y()
+            .gap(3.)
+            .scroll_x()
+            .child(
+                t.action(
+                    "md-live",
+                    if live { "Hide preview" } else { "Live preview" },
+                    move |s, tx| {
+                        let tools = (self.access)(s).1;
+                        tools.live = !tools.live;
+                        tx.focus(self.key, false);
+                        Ok(())
+                    },
+                )
+                .px(9.)
+                .min_h(40.),
+            )
+            .child(
+                t.action("md-find", "Find", move |s, tx| {
+                    let tools = (self.access)(s).1;
+                    tools.finding = !tools.finding;
+                    tx.focus(if tools.finding { "md-query" } else { self.key }, false);
+                    Ok(())
+                })
+                .px(9.)
+                .min_h(40.),
+            );
+        for command in [
+            ("undo", "Undo", "undo"),
+            ("redo", "Redo", "redo"),
+            ("heading", "Heading", "## "),
+            ("bullets", "Bullets", "- "),
+            ("number", "Number", "1. "),
+            ("quote", "Quote", "> "),
+            ("code", "Code", "`"),
+            ("strike", "Strike", "~~"),
+            ("url", "URL", "["),
+            ("indent", "Indent", "  "),
+            ("outdent", "Outdent", ""),
+        ] {
+            bar = bar.child(self.button(t, command));
+        }
+        bar
+    }
+
+    fn search(self, t: Theme, tools: &Tools) -> El {
+        let mut panel = col().key("md-search").gap(6.).w_full();
+        for (id, label, action, edit, replace) in [
+            ("md-query", "Find in note", "Next", &tools.query, false),
+            (
+                "md-replacement",
+                "Replace with",
+                "Replace",
+                &tools.replacement,
+                true,
+            ),
+        ] {
+            let find = move |s: &mut State| {
+                let (edit, tools) = (self.access)(s);
+                tools.find(edit, replace)
+            };
+            panel = panel.child(
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .child(
+                        text_input(edit, TextStyle::new(15., 450.))
+                            .key(id)
+                            .label(label)
+                            .placeholder(label, t.quiet)
+                            .single_line()
+                            .w(0.)
+                            .grow(1.)
+                            .h(42.)
+                            .px(10.)
+                            .py(10.)
+                            .fill(t.bg)
+                            .color(t.ink)
+                            .radius(8.)
+                            .on_edit(move |s: &mut State| {
+                                let tools = (self.access)(s).1;
+                                if replace {
+                                    &mut tools.replacement
+                                } else {
+                                    &mut tools.query
+                                }
+                            })
+                            .on_key_preview(move |s: &mut State, ev, tx| {
+                                if ev.key != Key::Escape {
+                                    return false;
+                                }
+                                (self.access)(s).1.finding = false;
+                                tx.focus(self.key, true);
+                                true
+                            })
+                            .on_submit(move |s: &mut State, _| {
+                                s.notice = find(s).err().unwrap_or_default()
+                            }),
+                    )
+                    .child(t.button(format!("{id}-go"), action, find).w(90.)),
+            );
+        }
+        panel
+    }
+
+    pub(super) fn view<'a>(
+        self,
+        t: Theme,
+        edit: &TextEdit,
+        tools: &Tools,
+        names: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+    ) -> El {
+        let mut content = col()
+            .key("md-editor")
+            .instant_changes()
+            .gap(6.)
+            .w_full()
+            .child(self.toolbar(t, tools));
+        if tools.preview {
+            return content.child(
+                col()
+                    .key("md-rendered")
+                    .w_full()
+                    .max_h(330.)
+                    .scroll(ScrollSpec::default())
+                    .child(markdown::render(t, &edit.text)),
+            );
+        }
+        if tools.more {
+            content = content.child(self.extra(t, tools.live));
+            if tools.finding {
+                content = content.child(self.search(t, tools));
+            }
+        }
+        let mut first = None;
+        let mut suggestions = row().key("md-suggestions").gap(5.).w_full().scroll_x();
+        if let Some((_, fragment)) = format::unfinished(edit) {
+            let query = fragment.to_lowercase();
+            // Graph links resolve to the file path. A heading can differ
+            // from its file name (particularly the owner's Me.md).
+            let safe = |s: &str| !s.contains(['[', ']', '|', '#', '\n', '\r']);
+            for (i, (target, name)) in names
+                .map(|(path, label)| {
+                    let path = path.strip_suffix(".md").unwrap_or(path);
+                    (path, label.unwrap_or(path))
+                })
+                .filter(|(target, name)| {
+                    safe(target)
+                        && safe(name)
+                        && (name.to_lowercase().contains(&query)
+                            || target.to_lowercase().contains(&query))
+                })
+                .take(6)
+                .enumerate()
+            {
+                let title = if target == name {
+                    name.to_owned()
+                } else {
+                    format!("{target}|{name}")
+                };
+                if i == 0 {
+                    first = Some(title.clone());
+                }
+                suggestions = suggestions.child(t.action(
+                    format!("md-suggestion-{i}"),
+                    name,
+                    move |s, tx| {
+                        format::complete((self.access)(s).0, &title);
+                        tx.focus(self.key, false);
+                        Ok(())
+                    },
+                ));
+            }
+        }
+        let offer_link = first.is_some();
+        let field = text_input(edit, TextStyle::new(16., 450.))
+            .key(self.key)
+            .label("Note body")
+            .placeholder("Write a note…", t.quiet)
+            .h(246.)
+            .w_full()
+            .padding(13.)
+            .radius(10.)
+            .fill(t.bg)
+            .border(1., t.line)
+            .color(t.ink)
+            .smart_quotes(false)
+            .smart_dashes(false)
+            .line_home_end(true)
+            .return_inserts_newline(true)
+            .on_edit(move |s: &mut State| (self.access)(s).0)
+            .on_key_preview(move |s: &mut State, ev, tx| {
+                if ev.key == Key::Tab
+                    && ev.mods == rune::Mods::NONE
+                    && let Some(title) = first.as_ref()
+                {
+                    format::complete((self.access)(s).0, title);
+                    return true;
+                }
+                self.key(s, ev, tx)
+            })
+            .on_submit(move |s: &mut State, tx| self.save(s, tx));
+        let mut panes = row()
+            .key("md-panes")
+            .w_full()
+            .flex_wrap()
+            .gap(10.)
+            .child(field.w(250.).min_w(230.).grow(1.));
+        if tools.live {
+            panes = panes.child(
+                col()
+                    .key("md-live-preview")
+                    .w(250.)
+                    .min_w(230.)
+                    .grow(1.)
+                    .h(246.)
+                    .scroll(ScrollSpec::default())
+                    .padding(12.)
+                    .child(markdown::render(t, &edit.text)),
+            );
+        }
+        content = content.child(panes);
+        if offer_link {
+            return content.child(suggestions);
+        }
+        let count = edit
+            .text
+            .split_whitespace()
+            .filter(|word| word.contains(char::is_alphanumeric))
+            .count();
+        content.child(t.small(format!(
+            "{}{} {}   ·   {} characters",
+            tools.keys.name(),
+            count,
+            if count == 1 { "word" } else { "words" },
+            edit.text.chars().count()
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn replace_only_changes_a_found_selection_and_wraps() {
+        let mut tools = Tools {
+            query: TextEdit::new("é"),
+            replacement: TextEdit::new("e"),
+            ..Default::default()
+        };
+        let mut edit = TextEdit::new("café thé");
+        edit.set_selection(0, 3);
+        tools.find(&mut edit, true).unwrap();
+        assert_eq!(edit.selected(), "é");
+        tools.find(&mut edit, true).unwrap();
+        assert_eq!(edit.text, "cafe thé");
+        assert_eq!(edit.selected(), "é");
+        tools.find(&mut edit, false).unwrap();
+        assert_eq!(edit.range(), (7, 9));
+        tools.reset();
+        assert!(tools.find(&mut edit, true).is_err());
+    }
+
+    #[test]
+    fn phone_editor_can_insert_a_link_and_save_without_a_graph() {
+        use rune::{Env, Runtime};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = State::open(tmp.path()).unwrap();
+        state.notes.push(sakina_planner::Note {
+            path: "Class/Review.md".into(),
+            body: String::new(),
+            modified: 0,
+        });
+        let mut rt = Runtime::new(
+            state,
+            |s: &State, _: &mut Cx<State>| {
+                Theme::new(true)
+                    .card()
+                    .child(notes(s, Theme::new(true), "body", |s| {
+                        s.notice = s.body.text.clone();
+                        Ok(())
+                    }))
+            },
+            (375., 812.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let tap = |rt: &mut Runtime<State>, id: &str| {
+            let (x, y) = rt.find(id).unwrap_or_else(|| panic!("{id} absent"));
+            assert!(
+                (0.0..375.).contains(&x) && (0.0..812.).contains(&y),
+                "{id} outside phone"
+            );
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.02);
+        };
+        tap(&mut rt, "md-link");
+        tap(&mut rt, "md-suggestion-0");
+        assert_eq!(rt.state.body.text, "[[Class/Review]]");
+        tap(&mut rt, "md-more");
+        tap(&mut rt, "md-live");
+        let (x, y) = rt.find("md-live-preview").unwrap();
+        let (_, input_y) = rt.find("body").unwrap();
+        assert!(
+            x < 375. && y > input_y && y < 812.,
+            "live preview={x} {y}, body={input_y}"
+        );
+        rt.key(KeyEvent {
+            key: Key::Command('s'),
+            mods: rune::Mods {
+                cmd: true,
+                ..Default::default()
+            },
+        });
+        rt.frame(0.02);
+        assert_eq!(rt.state.notice, "[[Class/Review]]");
+    }
+}

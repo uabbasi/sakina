@@ -9,7 +9,7 @@ pub(super) fn blank() -> Value {
        "sources":{},"rhythm":sakina_android_transfer::RhythmSettings::default()})
 }
 pub(super) fn now() -> i64 {
-    chrono::DateTime::parse_from_rfc3339("2026-11-23T09:35:00-08:00")
+    chrono::DateTime::parse_from_rfc3339("2026-11-23T16:35:00-08:00")
         .unwrap()
         .timestamp_millis()
 }
@@ -37,19 +37,16 @@ impl Service {
         let mut s = Self::open(&root, Some(&graph), read_only)?;
         s.sample = Some(temp);
         let vault = s.folder.child("Notes", true).map_err(io)?;
-        let tasks = [
-            "Print the Harbor workshop handouts",
-            "Send the Harbor workshop recap",
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, title)| {
-            Task::new(
-                Uuid::from_u128(0x9ac27267_4c8d_439d_a982_cf3927350780 + i as u128).to_string(),
-                title,
-            )
-        })
-        .collect::<Vec<_>>();
+        let tasks = ["Pack for the meteor shower", "Send Jamie the photos"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, title)| {
+                Task::new(
+                    Uuid::from_u128(0x9ac27267_4c8d_439d_a982_cf3927350780 + i as u128).to_string(),
+                    title,
+                )
+            })
+            .collect::<Vec<_>>();
         vault
             .replace(
                 TASKS,
@@ -59,14 +56,14 @@ impl Service {
                     .as_bytes(),
             )
             .map_err(io)?;
-        vault.create_note("Harbor workshop","We agreed to print twelve handouts. Each table will mark a route on its map before we compare routes.\n\nOpen question: Who will lead the first exercise?").map_err(io)?;
+        vault.create_note("Coast train","Coast train · Platform 4. Meet Jamie by the clock.\n\n- [x] Train tickets\n- [ ] Fill the thermos\n- [ ] Pack a blanket").map_err(io)?;
         let mut data = blank();
         data["finance"] = json!(sakina_finance::example());
         data["covered_day"] = json!("2026-11-23");
         let start = now() + 25 * 60000;
         data["events"] = json!([Event {
-            id: "workshop".into(),
-            title: "Harbor workshop".into(),
+            id: "train".into(),
+            title: "Coast train".into(),
             source: "Example calendar".into(),
             start,
             end: Some(start + 3600000),

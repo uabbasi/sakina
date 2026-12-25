@@ -40,6 +40,15 @@ jobs:
           scripts/rune-ios.sh sim
           scripts/rune-ios.sh device --widget
           SAKINA_INCLUDE_MODELS=0 SAKINA_INCLUDE_SIGNAL=0 scripts/rune-mac.sh
+          ditto -c -k --keepParent target/mac/build.*/"Sakina Rune.app" "$RUNNER_TEMP/Sakina-Rune.zip"
+      - name: Keep the tested Mac preview for hands-on review
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sakina-Rune-Apple-Silicon
+          path: ${{ runner.temp }}/Sakina-Rune.zip
+          retention-days: 7
+          if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest

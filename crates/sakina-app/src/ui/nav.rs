@@ -38,6 +38,10 @@ symbol!(
     r#"<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
 );
 symbol!(
+    SEARCH,
+    r#"<circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>"#
+);
+symbol!(
     CHAT,
     r#"<path d="M5.2 17.1C3.6 15.6 2.5 13.8 2.5 11.5a9.5 8.5 0 1 1 7 8.2L4 21zM8 10h8m-8 4h5"/>"#
 );
@@ -76,9 +80,10 @@ symbol!(
 );
 symbol!(NEXT, r#"<path d="M9 5l7 7-7 7"/>"#);
 
-fn glyph(page: Page) -> &'static Icon {
+fn glyph(s: &State, page: Page) -> &'static Icon {
     match page {
         Page::Today => &TODAY,
+        Page::Ask if assistant::search_only(s) => &SEARCH,
         Page::Ask => &CHAT,
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         Page::Knowledge => &GRAPH,
@@ -142,7 +147,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
             .radius(10.)
             .fill(if selected { t.tint } else { t.bg })
             .hover(t.tint)
-            .child(icon(glyph(page), 20.).color(color))
+            .child(icon(glyph(s, page), 20.).color(color))
             .child(
                 labelled(name, 15., if selected { 650. } else { 480. }, color)
                     .w(0.)
@@ -223,10 +228,11 @@ impl Tabs {
             } else {
                 name
             };
-            bar = bar.child(tab(t, Some(page), name, !open && current(s) == page));
+            bar = bar.child(tab(s, t, Some(page), name, !open && current(s) == page));
         }
         if !self.more.is_empty() {
             bar = bar.child(tab(
+                s,
                 t,
                 None,
                 "More",
@@ -274,7 +280,7 @@ impl Tabs {
                     .center_y()
                     .gap(14.)
                     .press(t.tint)
-                    .child(icon(glyph(page), 22.).color(t.accent))
+                    .child(icon(glyph(s, page), 22.).color(t.accent))
                     .child(
                         labelled(
                             name,
@@ -292,7 +298,7 @@ impl Tabs {
     }
 }
 
-fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
+fn tab(s: &State, t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
     let ink = if active { t.accent } else { t.quiet };
     col()
         .key(format!("nav-{}", page.map_or("more", Page::key)))
@@ -309,7 +315,7 @@ fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
         .center()
         .gap(3.)
         .press_scale(0.94)
-        .child(icon(page.map_or(&MORE, glyph), 23.).color(ink))
+        .child(icon(page.map_or(&MORE, |p| glyph(s, p)), 23.).color(ink))
         .child(labelled(name, 11., if active { 720. } else { 500. }, ink))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             if let Some(page) = page {
@@ -334,6 +340,10 @@ fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
     s.more_open = false;
+    if s.page != page && has_draft(s) {
+        s.notice = "Save or discard your draft before leaving.".into();
+        return;
+    }
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if page == Page::Today {
         s.onboarding.preview_people = false;
@@ -343,7 +353,7 @@ fn select(s: &mut State, tx: &mut Tx, page: Page) {
         && s.onboarding.preview_people
     {
         // The Graph tab and the guided action should open the same sample.
-        s.notice = knowledge::start::sample_day(s).err().unwrap_or_default();
+        s.notice = knowledge::start::sample_person(s).err().unwrap_or_default();
         return;
     }
     if s.page != page {
