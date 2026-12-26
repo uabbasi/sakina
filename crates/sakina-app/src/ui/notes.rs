@@ -1111,7 +1111,7 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
 
 pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     if let Some(viewer) = &s.notebook.viewer {
-        return viewer.view(t, width, height);
+        return viewer.view(s, t, width, height);
     }
     let mut page = col().instant_changes().w_full().max_w(860.).gap(16.);
     if let Some(draft) = &s.notebook.draft {

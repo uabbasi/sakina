@@ -8,7 +8,6 @@ pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
         .filter(|(page, _)| {
             s.enabled(*page)
                 && *page != Page::Sources
-                && !(s.demo && *page == Page::Finance)
                 && !(*page == Page::Ask && assistant::search_only(s))
         })
         .collect()
@@ -82,7 +81,8 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         for plugin in PLUGINS {
-            let supported = plugin.id != "daybook"
+            let deferred = matches!(plugin.id, "daybook" | "finance");
+            let supported = !deferred
                 && (plugin.id != "knowledge"
                     || cfg!(any(
                         target_os = "macos",
@@ -96,7 +96,7 @@ mod tests {
                     .count(),
                 usize::from(supported)
             );
-            if supported || plugin.id == "daybook" {
+            if supported || deferred {
                 s.set_plugin(plugin.id, false).unwrap();
             }
         }

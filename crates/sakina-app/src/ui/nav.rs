@@ -40,8 +40,16 @@ symbol!(
     r#"<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
 );
 symbol!(
-    FILES,
+    SIDEBAR,
     r#"<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16M5.5 8h.2m-.2 4h.2"/>"#
+);
+symbol!(
+    FILES,
+    r#"<path d="M2 7V6a2 2 0 0 1 2-2h5l2.5 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7ZM2 10h20"/>"#
+);
+symbol!(
+    THEME,
+    r#"<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>"#
 );
 symbol!(
     SEARCH,
@@ -136,39 +144,103 @@ pub(super) fn exit_sample(s: &mut State) -> Outcome {
     reload(s)
 }
 
+const SIDEBAR_WIDTH: f32 = 216.;
+
+pub(super) fn content_width(s: &State, width: f32) -> f32 {
+    if width < 760. {
+        width - 32.
+    } else if s.sidebar_hidden {
+        width - 64.
+    } else {
+        width - 64. - SIDEBAR_WIDTH
+    }
+}
+
 pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
-    let links = pages.iter().map(|&(page, name)| {
-        let selected = page == current(s);
-        let color = if selected { t.accent } else { t.quiet };
-        row()
-            .key(format!("nav-{}", page.key()))
-            .role("button")
-            .label(name)
-            .focusable(true)
-            .w_full()
-            .min_h(44.)
-            .gap(12.)
-            .px(12.)
-            .center_y()
-            .radius(10.)
-            .fill(if selected { t.tint } else { t.bg })
-            .hover(t.tint)
-            .child(icon(glyph(page), 20.).color(color))
-            .child(
-                labelled(name, 15., if selected { 650. } else { 480. }, color)
-                    .w(0.)
-                    .grow(1.)
-                    .wrap(),
-            )
-            .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
-    });
+    let links = pages
+        .iter()
+        .filter(|(page, _)| *page != Page::Settings)
+        .map(|&(page, name)| {
+            let selected = page == current(s);
+            let color = if selected { t.accent } else { t.quiet };
+            row()
+                .key(format!("nav-{}", page.key()))
+                .role("button")
+                .label(name)
+                .focusable(true)
+                .w_full()
+                .min_h(44.)
+                .gap(12.)
+                .px(12.)
+                .center_y()
+                .radius(10.)
+                .fill(if selected { t.tint } else { t.bg })
+                .hover(t.tint)
+                .child(icon(glyph(page), 20.).color(color))
+                .child(
+                    labelled(name, 15., if selected { 650. } else { 480. }, color)
+                        .w(0.)
+                        .grow(1.)
+                        .wrap(),
+                )
+                .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
+        });
+    let settings = tool(
+        t,
+        "nav-settings",
+        "Settings",
+        &SETTINGS,
+        s.page == Page::Settings,
+        |s, tx| select(s, tx, Page::Settings),
+    );
+    let theme = row()
+        .key("nav-theme")
+        .role("button")
+        .focusable(true)
+        .label(format!("Theme, {}", t.look.label()))
+        .help("Change theme")
+        .center_y()
+        .h(40.)
+        .px(10.)
+        .gap(8.)
+        .radius(8.)
+        .hover(t.card)
+        .press(t.tint)
+        .child(icon(&THEME, 17.).color(t.quiet))
+        .child(labelled(t.look.label(), 14., 520., t.quiet))
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            select(s, tx, Page::Settings);
+            if s.page == Page::Settings && s.upgrade_draft.is_none() && s.preview.is_none() {
+                s.settings = Settings::General;
+                s.onboarding.choosing = !s.demo && !s.onboarding.damaged();
+                tx.scroll_to_instant(scroll_key(s), 0., 0.);
+            }
+        });
     col()
-        .w(216.)
+        .key("sidebar")
+        .w(SIDEBAR_WIDTH)
+        .h_full()
         .pl(18.)
         .pt(20.)
-        .gap(4.)
-        .scroll(ScrollSpec::default())
-        .children(links)
+        .child(
+            col()
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .gap(4.)
+                .scroll(ScrollSpec::default())
+                .children(links),
+        )
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .pt(6.)
+                .border_sides([0.5, 0., 0., 0.], t.line)
+                .child(theme)
+                .child(settings),
+        )
 }
 
 pub(super) fn tool(
@@ -212,6 +284,21 @@ fn search(s: &mut State, tx: &mut Tx) {
 pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     let height = if cfg!(target_os = "macos") { 38. } else { 44. };
     let mut header = row().w_full().px(10.).h(height).center_y();
+    if !compact {
+        let label = if s.sidebar_hidden {
+            "Show sidebar"
+        } else {
+            "Hide sidebar"
+        };
+        header = header.child(
+            tool(t, "toggle-sidebar", label, &SIDEBAR, false, |s, tx| {
+                tx.instant();
+                s.sidebar_hidden = !s.sidebar_hidden;
+            })
+            .keyboard_focus_only()
+            .preserve_focus_on_press(true),
+        );
+    }
     if s.enabled(Page::Notes) {
         let searching =
             s.page == Page::Search || (s.page == Page::Ask && assistant::search_only(s));
@@ -462,15 +549,17 @@ mod tests {
         let mut pages = PAGES.to_vec();
         pages.retain(|(page, _)| page.key() != "knowledge" && *page != Page::Sources);
         let tabs = Tabs::new(&pages);
+        assert!(tabs.more.is_empty());
         assert_eq!(
             tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
-            [Page::Today, Page::Ask, Page::Notes, Page::Tasks]
+            [
+                Page::Today,
+                Page::Ask,
+                Page::Notes,
+                Page::Tasks,
+                Page::Settings
+            ]
         );
-        assert_eq!(tabs.more.last().unwrap().0, Page::Settings);
-        pages.retain(|(page, _)| !matches!(page, Page::Finance | Page::Notes | Page::Sources));
-        let tabs = Tabs::new(&pages);
-        assert!(tabs.more.is_empty());
-        assert_eq!(tabs.primary.last().unwrap().0, Page::Settings);
         let only_settings = Tabs::new(&[(Page::Settings, "Settings")]);
         assert_eq!(only_settings.primary, [(Page::Settings, "Settings")]);
         assert!(only_settings.more.is_empty());

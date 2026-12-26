@@ -202,7 +202,6 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Tasks, "Tasks"),
     (Page::Notes, "Notes"),
     (Page::Ask, "Chat"),
-    (Page::Finance, "Finance"),
     (Page::Sources, "Sources"),
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     (Page::Knowledge, "Knowledge graph"),
@@ -297,14 +296,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
     } else {
         root = root.pt(top).child(header.pr(20.));
-        (
-            row()
-                .w_full()
-                .grow(1.)
-                .min_h(0.)
-                .child(nav::sidebar(s, t, &pages)),
-            col().min_w(0.).grow(1.).h_full(),
-        )
+        let mut row = row().w_full().grow(1.).min_h(0.);
+        if !s.sidebar_hidden {
+            row = row.child(nav::sidebar(s, t, &pages));
+        }
+        (row, col().key("workspace").min_w(0.).grow(1.).h_full())
     };
     // Import review replaces Settings. Give it a fresh scroll position even
     // when the file picker was opened far down the settings list.

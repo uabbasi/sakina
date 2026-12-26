@@ -192,7 +192,7 @@ pub(super) fn close(s: &mut State) {
 }
 
 impl Viewer {
-    pub(super) fn view(&self, t: Theme, width: f32, window_height: f32) -> El {
+    pub(super) fn view(&self, s: &State, t: Theme, width: f32, window_height: f32) -> El {
         let mut bar = row()
             .w_full()
             .center_y()
@@ -247,7 +247,7 @@ impl Viewer {
             .child(match &self.image {
                 Some(img) => {
                     let (w, h) = img.size();
-                    let available = width - if width < 760. { 32. } else { 280. };
+                    let available = nav::content_width(s, width);
                     let height = if self.whole_page && width >= 760. {
                         (window_height - 200.).max(120.)
                     } else {

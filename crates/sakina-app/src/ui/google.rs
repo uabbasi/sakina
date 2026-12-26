@@ -631,9 +631,7 @@ fn controls(s: &State, t: Theme, mut c: El) -> El {
             }
             Source::Drive => "Read Drive metadata, including recent spreadsheet names.",
             Source::Fitbit => "Read Google Health activity and fitness data for today’s steps.",
-            Source::Tiller => {
-                "Read Google Sheets. Sakina reads selected Tiller columns on request."
-            }
+            Source::Tiller => continue,
         };
         if !session.advanced
             && !matches!(source, Source::Calendar | Source::Contacts | Source::Gmail)
@@ -825,10 +823,6 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         .filter(|source| grant.authorized(*source))
     {
         if source == Source::Tiller {
-            c = c.child(t.button("show-tiller", "Open Tiller in Finance", |s| {
-                s.navigate(Page::Finance);
-                Ok(())
-            }));
             continue;
         }
         c = c.child(t.action(

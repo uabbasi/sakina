@@ -148,7 +148,6 @@ fn all_phone_sections_are_reachable_without_gestures() {
         ("nav-knowledge", Page::Knowledge),
         ("nav-ask", Page::Ask),
         ("nav-search", Page::Search),
-        ("nav-finance", Page::Finance),
         ("nav-sources", Page::Sources),
         ("nav-settings", Page::Settings),
         ("nav-today", Page::Today),
@@ -329,6 +328,7 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         rt.frame(0.);
         tap(&mut rt, "settings-Pages");
         rt.frame(0.3);
+        assert!(rt.find("plugin-finance").is_none() && rt.find("plugin-daybook").is_none());
         tap(&mut rt, "plugin-notes");
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());
@@ -358,9 +358,23 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
 
 #[test]
 fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
-    for (width, height, keyboard) in [(320., 568., 224.), (393., 852., 323.), (430., 932., 324.)] {
+    for (width, height, keyboard, graph) in [
+        (320., 568., 224., true),
+        (320., 568., 224., false),
+        (393., 852., 323., true),
+        (430., 932., 324., true),
+    ] {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
+        if !graph {
+            s.set_plugin("knowledge", false).unwrap();
+        }
+        let graph = graph
+            && cfg!(any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "linux"
+            ));
         s.navigate(Page::Notes);
         s.input = rune::TextEdit::new("Trip");
         s.body = rune::TextEdit::new("Bring extra maps");
@@ -376,9 +390,8 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
                 "nav-today",
                 "nav-ask",
                 "nav-notes",
-                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-                "nav-knowledge",
-                "nav-more",
+                if graph { "nav-knowledge" } else { "nav-tasks" },
+                if graph { "nav-more" } else { "nav-settings" },
             ] {
                 let (x, y) = rt.find(key).unwrap();
                 assert!(x - previous >= 44. && x <= width - 22., "{key} x={x}");
@@ -391,6 +404,13 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         }
         rt.set_keyboard_inset(0.);
         rt.frame(0.4);
+        assert!(rt.find("toggle-sidebar").is_none());
+        if !graph {
+            assert!(rt.find("nav-more").is_none());
+            tap(&mut rt, "nav-settings");
+            assert!(rt.find("appearance").is_some());
+            continue;
+        }
         for key in ["nav-close", "nav-more", "nav-notes", "escape"] {
             tap(&mut rt, "nav-more");
             assert!(rt.state.more_open);
@@ -409,8 +429,9 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         }
         tap(&mut rt, "nav-more");
         assert!(rt.find("nav-daybook").is_none());
-        tap(&mut rt, "nav-finance");
-        assert_eq!(rt.state.page, Page::Finance);
+        assert!(rt.find("nav-finance").is_none());
+        tap(&mut rt, "nav-settings");
+        assert_eq!(rt.state.page, Page::Settings);
         assert!(!rt.state.more_open);
     }
 }

@@ -229,7 +229,7 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
     let layout = g.layout.get_or_init(|| Layout::new(&g.graph));
     let points = &layout.points;
     let focus = points.iter().position(|p| p.id == n.id);
-    let outer = (width - if width < 760. { 34. } else { 282. }).clamp(260., 1460.);
+    let outer = (nav::content_width(s, width) - 2.).clamp(260., 1460.);
     let side = outer >= 760.;
     let w = if side { outer - 276. } else { outer };
     let small = outer < 580.;

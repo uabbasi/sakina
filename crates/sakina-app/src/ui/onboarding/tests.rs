@@ -99,6 +99,38 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
 }
 
 #[test]
+fn sidebar_preserves_typing_and_pins_appearance_and_settings_below_navigation() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-start");
+    let (toggle, _) = rt.find("toggle-sidebar").unwrap();
+    assert!(toggle < rt.find("files").unwrap().0);
+    assert!(rt.find("nav-finance").is_none() && rt.find("nav-daybook").is_none());
+    let footer = rt.find("nav-settings").unwrap().1;
+    assert!(footer > rt.find("nav-tasks").unwrap().1 + 200.);
+    assert_eq!(footer, rt.find("nav-theme").unwrap().1);
+    rt.key(Key::Text("First".into()).into());
+    rt.frame(0.1);
+    tap(&mut rt, "toggle-sidebar");
+    assert!(rt.find("nav-notes").is_none() && rt.find("files").is_some());
+    rt.key(Key::Text(" draft".into()).into());
+    rt.frame(0.1);
+    tap(&mut rt, "toggle-sidebar");
+    assert!(rt.find("nav-notes").is_some());
+    tap(&mut rt, "nav-theme");
+    assert_eq!(rt.state.page, Page::Notes);
+    assert_eq!(rt.state.body.text, "First draft");
+    tap(&mut rt, "create");
+    tap(&mut rt, "nav-theme");
+    assert_eq!(rt.state.page, Page::Settings);
+    tap(&mut rt, "look-Folio");
+    assert_eq!(
+        State::open(dir.path()).unwrap().onboarding.look(),
+        Look::Folio
+    );
+}
+
+#[test]
 fn first_note_opens_a_local_draft_and_feeds_tasks() {
     for width in [360., 1120.] {
         let dir = tempdir().unwrap();

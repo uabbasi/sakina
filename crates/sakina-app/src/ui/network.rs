@@ -61,7 +61,7 @@ pub(super) fn view(
     jump: fn(&mut State, &str) -> Outcome,
     back: Option<fn(&mut State) -> Outcome>,
 ) -> El {
-    let w = (width - if width < 760. { 34. } else { 282. }).clamp(260., 1060.);
+    let w = (nav::content_width(s, width) - 2.).clamp(260., 1060.);
     let small = w < 560.;
     let wide = w >= 740. && nodes.len() > 6;
     let (h, cap) = if wide {
