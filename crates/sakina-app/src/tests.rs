@@ -147,7 +147,7 @@ fn all_phone_sections_are_reachable_without_gestures() {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         ("nav-knowledge", Page::Knowledge),
         ("nav-ask", Page::Ask),
-        ("nav-daybook", Page::Daybook),
+        ("nav-search", Page::Search),
         ("nav-finance", Page::Finance),
         ("nav-sources", Page::Sources),
         ("nav-settings", Page::Settings),
@@ -333,6 +333,7 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());
         assert!(rt.find("nav-today").is_some());
+        assert!(rt.find("files").is_none() && rt.find("nav-search").is_none());
         if rt.find("nav-more").is_some() {
             tap(&mut rt, "nav-more");
             assert!(rt.find("nav-notes").is_none());
@@ -374,9 +375,9 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             for key in [
                 "nav-today",
                 "nav-ask",
+                "nav-notes",
                 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
                 "nav-knowledge",
-                "nav-daybook",
                 "nav-more",
             ] {
                 let (x, y) = rt.find(key).unwrap();
@@ -407,8 +408,9 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             assert_eq!(rt.state.body.text, "Bring extra maps");
         }
         tap(&mut rt, "nav-more");
-        tap(&mut rt, "nav-daybook");
-        assert_eq!(rt.state.page, Page::Daybook);
+        assert!(rt.find("nav-daybook").is_none());
+        tap(&mut rt, "nav-finance");
+        assert_eq!(rt.state.page, Page::Finance);
         assert!(!rt.state.more_open);
     }
 }

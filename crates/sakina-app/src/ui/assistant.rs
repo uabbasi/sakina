@@ -619,6 +619,31 @@ pub(super) fn search_only(s: &State) -> bool {
     s.data.ai.route == Route::Paused || (s.onboarding.first_note && s.raw.is_none())
 }
 
+pub(super) fn local_search(s: &State, t: Theme) -> El {
+    let typed = !s.input.text.trim().is_empty();
+    let mut local = col()
+        .w_full()
+        .max_w(860.)
+        .gap(14.)
+        .child(t.look.display("Search", 30., t.ink))
+        .child(
+            t.input(s, "Find notes, attachments or ideas")
+                .py(12.)
+                .single_line()
+                .on_key_preview(notes::keys)
+                .on_submit(notes::submit),
+        );
+    if !typed {
+        local = local.child(t.small("Look up a note on this device or check what’s next today."));
+    }
+    local = thread::local_tools(s, t, local);
+    if typed && s.enabled(Page::Notes) {
+        notes::results(s, t, local)
+    } else {
+        local
+    }
+}
+
 pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -652,28 +677,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     }
     let typed = !s.input.text.trim().is_empty();
     if search_only(s) {
-        let mut local = col()
-            .w_full()
-            .max_w(860.)
-            .gap(14.)
-            .child(t.look.display("Search", 30., t.ink))
-            .child(
-                t.input(s, "Find notes, attachments or ideas")
-                    .py(12.)
-                    .single_line()
-                    .on_key_preview(notes::keys)
-                    .on_submit(notes::submit),
-            );
-        if !typed {
-            local =
-                local.child(t.small("Look up a note on this device or check what’s next today."));
-        }
-        local = thread::local_tools(s, t, local);
-        return if typed && s.enabled(Page::Notes) {
-            notes::results(s, t, local)
-        } else {
-            local
-        };
+        return local_search(s, t);
     }
     let searching = matches!(s.assistant.focus, Focus::Search) && s.enabled(Page::Notes);
     let results = if searching {

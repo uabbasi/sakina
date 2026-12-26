@@ -1,6 +1,7 @@
 //! A notebook in the user's Markdown folder. Resolve links against the visible
 //! catalog only. A draft always retains its original path and exact source.
 use super::*;
+use rune::Icon;
 use sakina_planner::Note;
 pub(super) mod agenda;
 pub(crate) mod attachment;
@@ -64,7 +65,7 @@ impl Session {
     }
 
     fn query<'a>(&'a self, s: &'a State) -> &'a str {
-        if s.page == Page::Ask {
+        if matches!(s.page, Page::Ask | Page::Search) {
             s.input.text.trim()
         } else {
             self.query.text.trim()
@@ -123,6 +124,7 @@ fn history(s: &State, t: Theme) -> El {
                     Ok(())
                 })
                 .fill(t.bg)
+                .min_h(36.)
                 .px(7.),
             );
         }
@@ -131,10 +133,38 @@ fn history(s: &State, t: Theme) -> El {
 }
 
 fn can_enter(s: &State) -> bool {
-    matches!(s.page, Page::Tasks | Page::Today | Page::Ask)
+    matches!(s.page, Page::Tasks | Page::Today | Page::Ask | Page::Search)
         && s.input.text.is_empty()
         && s.body.text.is_empty()
 }
+
+pub(super) fn files_open(s: &State) -> bool {
+    s.page == Page::Notes && s.notebook.panel == Some(desk::Panel::Files)
+}
+
+pub(super) fn close_files(s: &mut State, tx: &mut Tx) {
+    s.notebook.panel = None;
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+}
+
+pub(super) fn toggle_files(s: &mut State, tx: &mut Tx) {
+    let closing = files_open(s);
+    if s.page == Page::Notes && has_draft(s) && !blank(s) {
+        s.notice = "Save or discard your draft before leaving.".into();
+        return;
+    }
+    nav::select(s, tx, Page::Notes);
+    if !closing && s.page == Page::Notes && !has_draft(s) && !s.library.saved.pending {
+        s.map = None;
+        s.notebook.viewer = None;
+        desk::show(s, tx, desk::Panel::Files);
+    }
+}
+
+nav::symbol!(
+    SWITCH,
+    r#"<path d="M8.5 8.5h7v7h-7zM8.5 8.5H6a3 3 0 1 1 3-3v3M15.5 8.5H18a3 3 0 1 0-3-3v3M8.5 15.5H6a3 3 0 1 0 3 3v-3M15.5 15.5H18a3 3 0 1 1-3 3v-3"/>"#
+);
 
 pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
     if cfg!(any(target_os = "ios", target_os = "android"))
@@ -148,35 +178,36 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
     {
         return None;
     }
-    let mut bar = row().key("notes-toolbar").gap(8.).center_y();
+    let hint = if cfg!(target_os = "macos") {
+        "Quick switch notes (⌘O)"
+    } else {
+        "Quick switch notes (Ctrl+O)"
+    };
+    let switcher = nav::tool(
+        t,
+        "quick-switch",
+        "Quick switch notes",
+        &SWITCH,
+        false,
+        |s, tx| {
+            if s.page != Page::Notes {
+                nav::select(s, tx, Page::Notes);
+            }
+            if s.page == Page::Notes && !has_draft(s) {
+                quick_switch(s, tx);
+            }
+        },
+    )
+    .help(hint);
+    let mut bar = row()
+        .key("notes-toolbar")
+        .gap(8.)
+        .center_y()
+        .child(switcher);
     if s.page == Page::Notes {
         bar = bar.child(history(s, t));
     }
-    let hint = if cfg!(target_os = "macos") {
-        "⌘O"
-    } else {
-        "Ctrl+O"
-    };
-    Some(
-        bar.child(
-            t.action(
-                "quick-switch",
-                format!("Quick switch     {hint}"),
-                |s, tx| {
-                    if s.page != Page::Notes {
-                        nav::select(s, tx, Page::Notes);
-                    }
-                    if s.page == Page::Notes && !has_draft(s) {
-                        quick_switch(s, tx);
-                    }
-                    Ok(())
-                },
-            )
-            .label("Quick switch notes")
-            .fill(t.card)
-            .border(1., t.line),
-        ),
-    )
+    Some(bar)
 }
 
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
@@ -663,7 +694,7 @@ pub(super) fn keys(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         }
         s.notebook.clear_search();
         s.notebook.query = TextEdit::default();
-        if s.page == Page::Ask {
+        if matches!(s.page, Page::Ask | Page::Search) {
             s.input = TextEdit::default();
         }
         tx.blur();
@@ -687,7 +718,7 @@ pub(super) fn keys(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
         tx.scroll_into_view(format!("file-{pos}"));
     } else if let Some(i) = hits.get(pos - files) {
         let pos = pos - files;
-        tx.scroll_into_view(if s.page == Page::Ask {
+        tx.scroll_into_view(if matches!(s.page, Page::Ask | Page::Search) {
             format!("source-{pos}")
         } else {
             format!("note-{i}")
@@ -697,7 +728,9 @@ pub(super) fn keys(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn submit(s: &mut State, tx: &mut Tx) {
-    if !s.enabled(Page::Notes) || (s.page == Page::Ask && s.input.text.trim().is_empty()) {
+    if !s.enabled(Page::Notes)
+        || (matches!(s.page, Page::Ask | Page::Search) && s.input.text.trim().is_empty())
+    {
         return;
     }
     let pos = s.notebook.cursor;
@@ -766,7 +799,7 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
             .w_full()
             .py(12.)
             .gap(4.)
-            .key(if s.page == Page::Ask {
+            .key(if matches!(s.page, Page::Ask | Page::Search) {
                 format!("source-{pos}")
             } else {
                 format!("note-{i}")
@@ -1272,6 +1305,48 @@ mod tests {
         tap(&mut rt, "edit-note");
         rt.frame(0.2);
         assert!(rt.find("quick-switch").is_none());
+        rt.state.body = TextEdit::new("# Garden\n\nUnsaved herbs");
+        let draft = rt.state.body.text.clone();
+        for key in ["files", "nav-search", "nav-sources"] {
+            tap(&mut rt, key);
+            assert!(rt.state.notebook.editing() && !files_open(&rt.state));
+            assert_eq!(rt.state.body.text, draft);
+        }
+    }
+
+    #[test]
+    fn toolbar_browses_files_and_keeps_local_queries_out_of_chat() {
+        for width in [320., 760., 1120.] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.write_note("Garden", "Herbs").unwrap();
+            s.navigate(Page::Today);
+            let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
+            rt.frame(0.);
+            let mut left = if cfg!(target_os = "macos") { 64. } else { -12. };
+            for key in ["files", "nav-search", "nav-sources"] {
+                let (x, y) = rt.find(key).unwrap();
+                assert!(x >= left + 36. && x < width && y < 32., "{key} at {x}, {y}");
+                left = x;
+            }
+            assert!(rt.find("nav-daybook").is_none());
+            tap(&mut rt, "files");
+            assert!(files_open(&rt.state));
+            tap(&mut rt, "entry-0");
+            let note = rt.state.selected.unwrap();
+            tap(&mut rt, "files");
+            tap(&mut rt, "files");
+            assert!(!files_open(&rt.state));
+            assert_eq!(rt.state.selected, Some(note));
+            tap(&mut rt, "nav-search");
+            rt.key(Key::Text("Herbs".into()).into());
+            rt.frame(0.1);
+            assert!(rt.find("source-0").is_some());
+            tap(&mut rt, "nav-ask");
+            assert!(rt.state.input.text.is_empty());
+            tap(&mut rt, "nav-sources");
+            assert_eq!(rt.state.page, Page::Sources);
+        }
     }
 
     #[test]

@@ -179,7 +179,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         || s.scripted
         || s.notebook.editing()
         || !s.vault_ready()
-        || !matches!(s.page, Page::Notes | Page::Ask | Page::Today | Page::Tasks)
+        || !matches!(
+            s.page,
+            Page::Notes | Page::Ask | Page::Search | Page::Today | Page::Tasks
+        )
     {
         return false;
     }

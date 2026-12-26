@@ -426,7 +426,7 @@ pub(super) fn setup_options(s: &mut State) -> Outcome {
 }
 
 fn local_start(s: &State) -> Page {
-    [Page::Today, Page::Notes, Page::Tasks, Page::Daybook]
+    [Page::Today, Page::Notes, Page::Tasks]
         .into_iter()
         .find(|page| s.enabled(*page))
         .unwrap_or(Page::Settings)

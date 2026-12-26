@@ -55,7 +55,6 @@ pub(super) fn show(s: &mut State, tx: &mut Tx, p: Panel) {
 pub(super) fn nav(s: &State, t: Theme) -> El {
     let mut bar = row().w_full().gap(3.).scroll_x();
     for (id, name, p) in [
-        ("files", "Files", Panel::Files),
         ("bookmarks", "Bookmarks", Panel::Bookmarks),
         ("commands", "Commands", Panel::Commands),
     ] {
@@ -214,8 +213,10 @@ pub(super) fn panel(s: &State, t: Theme, p: Panel) -> El {
             .map(|p| (true, p.clone()))
             .collect()
     } else {
-        page = page.child(t.heading(format!("Files / {dir}")));
-        if !dir.is_empty() {
+        if dir.is_empty() {
+            page = page.child(t.heading("Files"));
+        } else {
+            page = page.child(t.heading(format!("Files / {dir}")));
             page = page.child(t.button("parent-folder", "Up one folder", |s| {
                 let dir = &mut s.notebook.folder;
                 dir.pop();

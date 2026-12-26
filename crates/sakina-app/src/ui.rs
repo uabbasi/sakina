@@ -202,7 +202,6 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Tasks, "Tasks"),
     (Page::Notes, "Notes"),
     (Page::Ask, "Chat"),
-    (Page::Daybook, "Daybook"),
     (Page::Finance, "Finance"),
     (Page::Sources, "Sources"),
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -279,11 +278,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
     let pages = plugins::pages(s);
-    let tabs = compact.then(|| nav::Tabs::new(&pages, assistant::search_only(s)));
+    let tabs = compact.then(|| nav::Tabs::new(&pages));
     // Leave the top-left corner free for the Mac window buttons.
     let header = nav::header(s, t, compact);
     #[cfg(target_os = "macos")]
-    let header = header.pl(MAC_TITLE_INSET);
+    let header = header.pl(82.);
     let (mut layout, content) = if let Some(tabs) = &tabs {
         root = root
             .pt(top + 2.)
@@ -297,7 +296,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             col().w_full().min_h(0.).grow(1.),
         )
     } else {
-        root = root.child(header.pr(30.).h(54.));
+        root = root.pt(top).child(header.pr(20.));
         (
             row()
                 .w_full()
@@ -350,6 +349,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     height
                 },
             ),
+            Page::Search => assistant::local_search(s, t),
             Page::Ask => {
                 let page = assistant::ask(s, t, s.onboarding.name());
                 #[cfg(any(target_os = "macos", target_os = "linux"))]

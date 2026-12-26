@@ -10,7 +10,7 @@ The tour opens a fictional notebook. Try **Sources** for an event, a message, a 
 
 ## Setup options
 
-After **Get started**, open **Setup options** while the editor is empty. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and use Daybook without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
+After **Get started**, open **Setup options** while the editor is empty. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and browse files without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
 
 1. Open **Appearance** to [pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. You can choose **Personal assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Set up connections** or **Skip setup**. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.

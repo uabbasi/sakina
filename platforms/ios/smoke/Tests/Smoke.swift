@@ -67,16 +67,13 @@ final class Smoke: XCTestCase {
         XCTAssertTrue(task.waitForExistence(timeout: 5))
     }
 
-    @MainActor func testDaybookCancelAndUndo() {
+    @MainActor func testNotebookToolbar() {
         let app = launchExample()
-        visit("daybook", in: app)
-        if app.buttons["start-fast"].exists { app.buttons["start-fast"].tap() }
-        app.buttons["end-fast"].tap()
-        app.buttons["keep-fast"].tap()
-        app.buttons["end-fast"].tap()
-        app.buttons["confirm-fast"].tap()
-        app.buttons["undo-fast"].tap()
-        XCTAssertTrue(app.buttons["end-fast"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["nav-daybook"].exists)
+        app.buttons["files"].tap()
+        XCTAssertTrue(app.buttons["entry-0"].waitForExistence(timeout: 3))
+        visit("search", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["input"].waitForExistence(timeout: 3))
     }
 
     @MainActor func testAllSectionsAndRotation() {
@@ -86,13 +83,13 @@ final class Smoke: XCTestCase {
             app.buttons["nav-close"].tap()
             XCTAssertTrue(app.buttons["accept"].exists)
         }
-        for section in ["ask", "knowledge", "daybook", "finance", "sources", "settings", "today"] {
+        for section in ["search", "knowledge", "sources", "settings", "today"] {
             visit(section, in: app)
             XCTAssertTrue(app.buttons["personal"].exists)
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        visit("finance", in: app)
-        XCTAssertTrue(app.staticTexts["Example finances"].waitForExistence(timeout: 3))
+        visit("sources", in: app)
+        XCTAssertTrue(app.buttons["nav-sources"].isHittable)
     }
 }

@@ -676,8 +676,8 @@ fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
         assert!(rt.state.onboarding.profile.name.is_empty());
         assert_eq!(rt.state.data.ai.route, Route::Paused);
-        assert!(plugins::pages(&rt.state).contains(&(Page::Ask, "Search")));
-        tap(&mut rt, "nav-ask");
+        assert!(rt.find("nav-ask").is_none());
+        tap(&mut rt, "nav-search");
         tap(&mut rt, "chat-today");
         assert!(rt.find("local-lookup").is_some(), "{}", rt.state.notice);
         tap(&mut rt, "input");

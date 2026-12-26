@@ -6,14 +6,10 @@ pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
         .iter()
         .copied()
         .filter(|(page, _)| {
-            s.enabled(*page) && !(s.demo && matches!(page, Page::Daybook | Page::Finance))
-        })
-        .map(|(page, name)| {
-            if page == Page::Ask && assistant::search_only(s) {
-                (page, "Search")
-            } else {
-                (page, name)
-            }
+            s.enabled(*page)
+                && *page != Page::Sources
+                && !(s.demo && *page == Page::Finance)
+                && !(*page == Page::Ask && assistant::search_only(s))
         })
         .collect()
 }
@@ -77,14 +73,22 @@ mod tests {
     fn pages_match_installed_plugins_and_settings_always_remains_available() {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
-        assert_eq!(pages(&s), PAGES);
+        assert_eq!(
+            pages(&s),
+            PAGES
+                .iter()
+                .copied()
+                .filter(|(page, _)| *page != Page::Sources)
+                .collect::<Vec<_>>()
+        );
         for plugin in PLUGINS {
-            let supported = plugin.id != "knowledge"
-                || cfg!(any(
-                    target_os = "macos",
-                    target_os = "linux",
-                    target_os = "ios"
-                ));
+            let supported = plugin.id != "daybook"
+                && (plugin.id != "knowledge"
+                    || cfg!(any(
+                        target_os = "macos",
+                        target_os = "linux",
+                        target_os = "ios"
+                    )));
             assert_eq!(
                 PAGES
                     .iter()
@@ -92,7 +96,7 @@ mod tests {
                     .count(),
                 usize::from(supported)
             );
-            if supported {
+            if supported || plugin.id == "daybook" {
                 s.set_plugin(plugin.id, false).unwrap();
             }
         }

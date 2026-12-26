@@ -43,6 +43,7 @@ pub(super) fn available(s: &State) -> bool {
     s.enabled(Page::Notes)
         && !s.blocked
         && ((s.page == Page::Notes && s.selected.is_none() && !s.notebook.editing())
+            || s.page == Page::Search
             || (s.page == Page::Ask && assistant::search_only(s) && s.enabled(Page::Ask)))
 }
 

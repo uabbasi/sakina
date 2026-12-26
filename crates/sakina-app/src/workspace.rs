@@ -135,6 +135,7 @@ pub enum Page {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     Knowledge,
     Ask,
+    Search,
     Daybook,
     Finance,
     Sources,
@@ -149,6 +150,7 @@ impl Page {
             Self::Tasks => "tasks",
             Self::Notes => "notes",
             Self::Ask => "ask",
+            Self::Search => "search",
             Self::Daybook => "daybook",
             Self::Finance => "finance",
             Self::Sources => "sources",
@@ -827,6 +829,9 @@ impl State {
         }
     }
     pub fn enabled(&self, page: Page) -> bool {
+        if page == Page::Search {
+            return self.enabled(Page::Notes);
+        }
         matches!(page, Page::Settings | Page::Welcome)
             || self.features.as_ref().is_ok_and(|f| f.enabled(page.key()))
     }

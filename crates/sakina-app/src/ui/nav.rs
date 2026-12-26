@@ -40,6 +40,10 @@ symbol!(
     r#"<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
 );
 symbol!(
+    FILES,
+    r#"<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16M5.5 8h.2m-.2 4h.2"/>"#
+);
+symbol!(
     SEARCH,
     r#"<circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>"#
 );
@@ -70,7 +74,7 @@ symbol!(
 );
 symbol!(
     SOURCES,
-    r#"<path d="M10 14l4-4m-6 1-2 2a4.2 4.2 0 1 0 6 6l2-2m2-4 2-2a4.2 4.2 0 1 0-6-6l-2 2"/>"#
+    r#"<path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>"#
 );
 symbol!(
     SETTINGS,
@@ -82,10 +86,10 @@ symbol!(
 );
 symbol!(NEXT, r#"<path d="M9 5l7 7-7 7"/>"#);
 
-fn glyph(s: &State, page: Page) -> &'static Icon {
+fn glyph(page: Page) -> &'static Icon {
     match page {
         Page::Today => &TODAY,
-        Page::Ask if assistant::search_only(s) => &SEARCH,
+        Page::Search => &SEARCH,
         Page::Ask => &CHAT,
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         Page::Knowledge => &GRAPH,
@@ -105,7 +109,7 @@ fn link(t: Theme, key: &str, name: &'static str, action: fn(&mut State) -> Outco
         .label(name)
         .role("button")
         .focusable(true)
-        .h(44.)
+        .h(if cfg!(target_os = "macos") { 38. } else { 44. })
         .min_w(44.)
         .center()
         .press_scale(0.96)
@@ -149,7 +153,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
             .radius(10.)
             .fill(if selected { t.tint } else { t.bg })
             .hover(t.tint)
-            .child(icon(glyph(s, page), 20.).color(color))
+            .child(icon(glyph(page), 20.).color(color))
             .child(
                 labelled(name, 15., if selected { 650. } else { 480. }, color)
                     .w(0.)
@@ -167,27 +171,81 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         .children(links)
 }
 
-pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
-    let wordmark = t.look.display("Sakina", 24., t.ink).w(112.);
-    let mut header = row().w_full().px(18.).h(48.).center_y().justify_between();
-    if s.demo {
-        header = header.child(col().child(wordmark).child(labelled(
-            "Sample · Edits reset on exit",
-            11.,
-            480.,
-            t.quiet,
-        )));
+pub(super) fn tool(
+    t: Theme,
+    key: &'static str,
+    name: &'static str,
+    glyph: &'static Icon,
+    active: bool,
+    action: fn(&mut State, &mut Tx),
+) -> El {
+    let size = if cfg!(any(target_os = "ios", target_os = "android")) {
+        44.
     } else {
-        header = header.child(wordmark);
+        36.
+    };
+    row()
+        .key(key)
+        .label(name)
+        .help(name)
+        .role("button")
+        .focusable(true)
+        .w(size)
+        .h(size)
+        .center()
+        .radius(8.)
+        .fill(if active { t.tint } else { t.bg })
+        .hover(t.card)
+        .press(t.tint)
+        .child(icon(glyph, 18.).color(if active { t.accent } else { t.quiet }))
+        .on_press(action)
+}
+
+fn search(s: &mut State, tx: &mut Tx) {
+    select(s, tx, Page::Search);
+    if s.page == Page::Search {
+        tx.focus("input", true);
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
     }
-    if !compact {
-        if let Some(bar) = notes::toolbar(s, t) {
-            header = header.child(bar);
-        }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if s.page == Page::Knowledge && s.map == Some(network::Map::Whole) {
-            header = header.child(knowledge::overview::controls(s, t));
-        }
+}
+
+pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
+    let height = if cfg!(target_os = "macos") { 38. } else { 44. };
+    let mut header = row().w_full().px(10.).h(height).center_y();
+    if s.enabled(Page::Notes) {
+        let searching =
+            s.page == Page::Search || (s.page == Page::Ask && assistant::search_only(s));
+        header = header
+            .child(tool(
+                t,
+                "files",
+                "File explorer",
+                &FILES,
+                notes::files_open(s),
+                notes::toggle_files,
+            ))
+            .child(tool(t, "nav-search", "Search", &SEARCH, searching, search));
+    }
+    if s.enabled(Page::Sources) {
+        header = header.child(tool(
+            t,
+            "nav-sources",
+            "Sources",
+            &SOURCES,
+            s.page == Page::Sources,
+            |s, tx| select(s, tx, Page::Sources),
+        ));
+    }
+    if !compact && let Some(bar) = notes::toolbar(s, t) {
+        header = header.child(bar);
+    }
+    header = header.child(el().grow(1.));
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !compact && s.page == Page::Knowledge && s.map == Some(network::Map::Whole) {
+        header = header.child(knowledge::overview::controls(s, t));
+    }
+    if s.demo && !compact {
+        header = header.child(labelled("Sample · Edits reset on exit", 12., 480., t.quiet).px(12.));
     }
     if s.demo {
         header = header.child(link(t, "personal", EXIT, exit_sample));
@@ -200,8 +258,6 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
         ));
     } else if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
         header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
-    } else {
-        header = header.child(el().w(88.));
     }
     header
 }
@@ -212,15 +268,14 @@ pub(super) struct Tabs {
 }
 
 impl Tabs {
-    pub(super) fn new(pages: &[Item], notebook: bool) -> Self {
+    pub(super) fn new(pages: &[Item]) -> Self {
         let mut primary = pages.to_vec();
         primary.sort_by_key(|(page, _)| match page {
             Page::Today => 0,
             Page::Ask => 1,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-            Page::Knowledge => 2,
-            Page::Notes if notebook => 1,
-            Page::Daybook => 3,
+            Page::Knowledge => 3,
+            Page::Notes => 2,
             _ => 4,
         });
         let more = if primary.len() > 5 {
@@ -250,11 +305,10 @@ impl Tabs {
             } else {
                 name
             };
-            bar = bar.child(tab(s, t, Some(page), name, !open && current(s) == page));
+            bar = bar.child(tab(t, Some(page), name, !open && current(s) == page));
         }
         if !self.more.is_empty() {
             bar = bar.child(tab(
-                s,
                 t,
                 None,
                 "More",
@@ -302,7 +356,7 @@ impl Tabs {
                     .center_y()
                     .gap(14.)
                     .press(t.tint)
-                    .child(icon(glyph(s, page), 22.).color(t.accent))
+                    .child(icon(glyph(page), 22.).color(t.accent))
                     .child(
                         labelled(
                             name,
@@ -320,7 +374,7 @@ impl Tabs {
     }
 }
 
-fn tab(s: &State, t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
+fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
     let ink = if active { t.accent } else { t.quiet };
     col()
         .key(format!("nav-{}", page.map_or("more", Page::key)))
@@ -337,7 +391,7 @@ fn tab(s: &State, t: Theme, page: Option<Page>, name: &'static str, active: bool
         .center()
         .gap(3.)
         .press_scale(0.94)
-        .child(icon(page.map_or(&MORE, |p| glyph(s, p)), 23.).color(ink))
+        .child(icon(page.map_or(&MORE, glyph), 23.).color(ink))
         .child(labelled(name, 11., if active { 720. } else { 500. }, ink))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             if let Some(page) = page {
@@ -386,7 +440,9 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         }
         return;
     }
-    if s.page != page {
+    if page == Page::Notes && notes::files_open(s) {
+        notes::close_files(s, tx);
+    } else if s.page != page {
         s.tick();
         s.navigate(page);
         if page == Page::Notes && s.library.saved.pending {
@@ -404,18 +460,18 @@ mod tests {
     #[test]
     fn tabs_fill_a_missing_graph_slot_and_do_not_hide_a_single_page_behind_more() {
         let mut pages = PAGES.to_vec();
-        pages.retain(|(page, _)| page.key() != "knowledge");
-        let tabs = Tabs::new(&pages, false);
+        pages.retain(|(page, _)| page.key() != "knowledge" && *page != Page::Sources);
+        let tabs = Tabs::new(&pages);
         assert_eq!(
             tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
-            [Page::Today, Page::Ask, Page::Daybook, Page::Tasks]
+            [Page::Today, Page::Ask, Page::Notes, Page::Tasks]
         );
         assert_eq!(tabs.more.last().unwrap().0, Page::Settings);
         pages.retain(|(page, _)| !matches!(page, Page::Finance | Page::Notes | Page::Sources));
-        let tabs = Tabs::new(&pages, false);
+        let tabs = Tabs::new(&pages);
         assert!(tabs.more.is_empty());
         assert_eq!(tabs.primary.last().unwrap().0, Page::Settings);
-        let only_settings = Tabs::new(&[(Page::Settings, "Settings")], false);
+        let only_settings = Tabs::new(&[(Page::Settings, "Settings")]);
         assert_eq!(only_settings.primary, [(Page::Settings, "Settings")]);
         assert!(only_settings.more.is_empty());
     }

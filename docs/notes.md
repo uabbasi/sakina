@@ -1,6 +1,6 @@
 # Write a note, plan a day
 
-Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes, Tasks and Daybook work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
+Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes and Tasks work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
 
 ## A daily list
 
@@ -48,7 +48,7 @@ You can open these files in a Markdown editor such as Obsidian. In Today, Notes 
 
 ### Getting around
 
-**Files** lists folders, Markdown and supported attachments. Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
+**File explorer** in the top bar lists folders, Markdown and supported attachments. Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
 
 In a saved note, select **Properties** to expand the fields or select a tag to find related notes. **Map** shows resolved wiki links and backlinks. Select a neighbor to follow it, **Back** to retrace your steps or the center to read the note.
 

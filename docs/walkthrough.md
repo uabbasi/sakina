@@ -8,7 +8,7 @@ Choose **Get started → Setup options → Explore a sample notebook** or **Take
 
 <a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and Get started."></a>
 
-On desktop, In Today, Tasks, Search and Notes, **Quick switch** opens the note finder. Notes keeps Back and Forward in the same bar when available.
+The top bar opens **File explorer**, **Search** and **Sources**. Select File explorer again to return to the open note. Search stays on your device even when Chat is enabled. On desktop, **Quick switch** (⌘O or Ctrl+O) opens the note finder.
 
 ## Today
 
