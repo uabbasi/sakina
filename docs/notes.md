@@ -44,11 +44,15 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 | Find text | ⌘F |
 | Save | ⌘S |
 
-You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
+You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. Selecting a web link opens it in your browser. Remote images require a separate tap. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
+
+### Settings
+
+Choose **Settings** at the bottom of the sidebar. On a phone, tap **Settings** or **More → Settings** in the bottom bar. On a phone, open a section and use the back arrow to return to the list. Close with **×** or Escape to return to your work. Save drafts before changing folders or importing data.
 
 ### Reading and writing Markdown
 
-Select a phrase and choose **••• → Highlight** to wrap it in `==`. Use **Strike** for `~~old text~~`. The editor reveals the markers on the active line. Highlights work within a single run of plain text. Code and escaped markers stay literal. Return continues quotes, lists and checkboxes. Shift-Return inserts a plain line break.
+Select a phrase and choose **••• → Highlight** to wrap it in `==`. Use **Strike** for `~~old text~~`. The editor reveals the markers on the active line. Highlights work within a single run of plain text. Code and escaped markers stay literal. Return continues quotes, lists and checkboxes. Shift-Return inserts a hard line break.
 
 Try this in a new note, then switch to **Read** or split preview.
 
@@ -70,13 +74,21 @@ Dappled light
 : Sunlight filtered through leaves.
 ```
 
-Choose **••• → Table** for a two-column table. To start with data, select lines of tab-separated text first. The first heading is selected for you. Press Tab or Shift-Tab to move through the cells. Press Return just after the closing pipe of a filled data row to add a row. Shift-Return inserts a plain line break. Type `\|` for a literal pipe or `<br>` for a line break inside a cell.
+Choose **••• → Table** for a two-column table. To start with data, select lines of tab-separated text first. The first heading is selected for you. Press Tab or Shift-Tab to move through the cells. Press Return just after the closing pipe of a filled data row to add a row. Shift-Return inserts a hard line break. Type `\|` for a literal pipe or `<br>` for a line break inside a cell.
+
+Choose **Read → Edit table**. Tap a cell to type, then use the toolbar to add, move or delete rows and columns, change alignment or sort by the selected column. Swipe sideways for more actions on a phone. **Done** returns to your draft. **Save** writes the note. Editing a cell normalizes the table spacing. Use Markdown for large, irregular or nested tables. The grid accepts up to 400 cells including the separator row and 64 KiB of source.
 
 Use **Read** or **Split preview** to see the grid. A colon at either end of a column separator sets alignment. Scroll sideways over a wide table or drag its bottom scrollbar. Vertical scrolling still moves through the note. The source and preview scroll independently. Scrollbars appear when content overflows. Page Up and Page Down also work on long pages.
 
 Footnotes are numbered by first appearance. In a saved note, click a reference to move to its definition in the displayed section. For code, put a language name such as `rust` or `python` after the opening fence. The native reader highlights recognized languages on blocks up to 32 KiB and 2,048 tokens. Larger blocks and unknown languages keep their plain code styling.
 
-Inline and display math show the TeX source in a fixed-width font. For simple formulas try `H<sub>2</sub>O` and `x<sup>2</sup>`. The reader also styles attribute-free inline `<mark>`, `<kbd>`, `<u>`, `<s>` and `<del>` pairs. Other HTML stays literal. No scripts execute or remote images load.
+Write $\frac{a}{b}$ inline or put a display equation between pairs of dollar signs. Sakina typesets supported TeX locally with STIX Two Math. A fenced block marked "mermaid" renders supported diagrams locally. Unsupported or oversized expressions and diagrams stay readable as source. For simple formulas try `H<sub>2</sub>O` and `x<sup>2</sup>`. The reader also styles attribute-free inline `<mark>`, `<kbd>`, `<u>`, `<s>` and `<del>` pairs. Bold, italic and code tags work too. Other HTML stays literal. Scripts never execute.
+
+Use #field/birds for a nested tag. Tap a tag in a saved note to search. Write ^[a short aside] for an inline footnote. Surround a comment with %% markers to hide it in Read. A block comment starts at the beginning of a line and ends at the next %% or the end of that section. This is formatting, not encryption. Comments stay in the Markdown file.
+
+Add 🔴, 🟠, 🟡, 🟢, 🔵 or 🟣 right after the opening == to color a highlight. The formatting toolbar also includes six colors. Open **Settings → Notes → Strict line breaks** to join single returns in paragraphs. Use Shift-Return for a hard break.
+
+Use ![Photo|240](photo.png) for a local image, or ![[photo.png|240x160]] to set both dimensions. Visible photos load from the open folder. For an external HTTPS image, tap **Load image** to contact the named host. The host receives the requested URL and your network address. Sakina limits remote downloads to 8 MiB, skips redirects and keeps decoded pixels in memory. Images that exceed preview limits remain links or labels.
 
 Write `[Mint](Herbs/Mint.md#first-harvest)` to follow a path relative to this note. Use `%20` for spaces. Reference links such as `[Mint][plant]` with a separate `[plant]: Herbs/Mint.md` definition work too. The note map and linked mentions include both these links and wiki links. Only visible notebook files are available.
 

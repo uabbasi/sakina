@@ -118,6 +118,8 @@ fn sidebar_preserves_typing_and_pins_appearance_and_settings_below_navigation() 
     tap(&mut rt, "toggle-sidebar");
     assert!(rt.find("nav-notes").is_some());
     tap(&mut rt, "nav-theme");
+    assert!(rt.find("settings-panel").is_some());
+    tap(&mut rt, "settings-close");
     assert_eq!(rt.state.page, Page::Notes);
     assert_eq!(rt.state.body.text, "First draft");
     tap(&mut rt, "create");
@@ -246,6 +248,9 @@ fn settings_also_opens_the_tour_without_changing_the_profile() {
         tap(&mut rt, "nav-more");
     }
     tap(&mut rt, "nav-settings");
+    if rt.find("settings-list").is_some() && rt.find("appearance").is_none() {
+        tap(&mut rt, "settings-General");
+    }
     tap(&mut rt, "example");
     assert!(rt.state.demo);
     assert_eq!(std::fs::read(dir.path().join(KEY)).unwrap(), profile);
@@ -280,6 +285,9 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
             tap(&mut rt, "nav-more");
         }
         tap(&mut rt, "nav-settings");
+        if rt.find("settings-list").is_some() && rt.find("appearance").is_none() {
+            tap(&mut rt, "settings-General");
+        }
         tap(&mut rt, "welcome-revisit");
         assert_eq!(rt.state.input.text, "Sol");
         rt.state.input = TextEdit::new("Juno");
@@ -611,6 +619,9 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
             tap(&mut rt, "nav-more");
         }
         tap(&mut rt, "nav-settings");
+        if rt.find("settings-list").is_some() && rt.find("appearance").is_none() {
+            tap(&mut rt, "settings-General");
+        }
         tap(&mut rt, "looks");
         tap(&mut rt, "look-Still");
         assert_eq!(
@@ -741,6 +752,9 @@ fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
             tap(&mut rt, "nav-more");
         }
         tap(&mut rt, "nav-settings");
+        if rt.find("settings-list").is_some() && rt.find("appearance").is_none() {
+            tap(&mut rt, "settings-General");
+        }
         tap(&mut rt, "resume-ai");
         assert_eq!(start(dir.path(), width).state.data.ai.route, Route::Local);
         assert!(rt.take_url_requests().is_empty());
@@ -777,6 +791,9 @@ fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
     tap(&mut rt, "welcome-without-ai");
     assert_eq!(rt.state.page, Page::Notes);
     tap(&mut rt, "nav-settings");
+    if rt.find("settings-list").is_some() && rt.find("appearance").is_none() {
+        tap(&mut rt, "settings-General");
+    }
     tap(&mut rt, "welcome-manage");
     tap(&mut rt, "welcome-skip");
     assert_eq!(rt.state.page, Page::Notes);

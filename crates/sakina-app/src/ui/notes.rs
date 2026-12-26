@@ -8,6 +8,7 @@ pub(crate) mod attachment;
 #[cfg(test)]
 mod benchmark;
 pub(in crate::ui) mod desk;
+pub(super) mod grid;
 mod index;
 pub(crate) mod recovery;
 pub(crate) mod watch;
@@ -18,6 +19,7 @@ pub(crate) struct Library {
     tabs: Vec<String>,
 }
 pub(crate) mod meaning;
+pub(crate) mod media;
 pub(crate) use index::Index;
 pub(super) use index::properties;
 use index::{index, title};
@@ -29,6 +31,9 @@ enum Draft {
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(super) media: media::Cache,
+    pub(super) formulas: markdown::math::Cache,
+    grid: Option<grid::Grid>,
     draft: Option<Draft>,
     confirming_discard: bool,
     daily: Option<String>,
@@ -56,6 +61,7 @@ impl Session {
         self.cursor = 0;
         self.section = 0;
         self.anchor = None;
+        self.media = Default::default();
         self.viewer = None;
         self.panel = None;
         self.versions.clear();
@@ -211,7 +217,8 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
 }
 
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.blocked
+    if s.panel.from.is_some()
+        || s.blocked
         || s.more_open
         || s.preview.is_some()
         || has_draft(s)
@@ -413,6 +420,7 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.markdown_editor.reset();
     s.body = TextEdit::default();
     s.input = TextEdit::default();
+    s.notebook.grid = None;
     s.notebook.draft = None;
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if s.notebook.tour {
@@ -611,6 +619,16 @@ pub(super) fn today(s: &State, t: Theme) -> El {
             }));
     }
     line
+}
+
+pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {
+    if s.page != Page::Notes || s.notebook.editing() {
+        return;
+    }
+    s.selected = None;
+    s.notebook.clear_search();
+    s.notebook.query = TextEdit::new(tag);
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
 
 fn library(s: &State, t: Theme) -> El {
@@ -994,6 +1012,9 @@ fn map(s: &State, t: Theme, width: f32, selected: usize, note: &Note) -> El {
 }
 
 fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
+    if let Some(grid) = &s.notebook.grid {
+        return grid.view(t, width, height);
+    }
     let narrow = width < 820.;
     let compact = width < 760.;
     let field = markdown_editor::notebook(save);
@@ -1055,39 +1076,51 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
         .max_w(if s.markdown_editor.live { 1240. } else { 740. })
         .pt(if compact { 16. } else { 34. })
         .gap(12.);
-    match draft {
-        Draft::New => {
-            let size = if compact { 28. } else { 36. };
-            if let Some(date) = &s.notebook.daily {
-                paper = paper
-                    .child(labelled("Daily note", 14., 600., t.accent))
-                    .child(t.look.display(date, size, t.ink));
-            } else {
-                paper = paper
-                    .child(labelled(
-                        s.display(s.now, "%A, %B %-d"),
-                        14.,
-                        540.,
-                        t.accent,
-                    ))
-                    .child(
-                        text_input(&s.input, t.look.display_style(size))
-                            .key("input")
-                            .single_line()
-                            .label("Note title, optional")
-                            .placeholder("Untitled", t.quiet)
-                            .w_full()
-                            .h(size * 1.45)
-                            .color(t.ink)
-                            .on_edit(|s: &mut State| &mut s.input)
-                            .on_submit(|_: &mut State, tx| tx.focus("body", true)),
-                    );
-            }
+    if s.markdown_editor.preview {
+        if !s.input.text.trim().is_empty() {
+            paper = paper.child(
+                t.look
+                    .display(&s.input.text, if compact { 26. } else { 32. }, t.ink)
+                    .wrap_anywhere(),
+            );
         }
-        Draft::Edit(old) => paper = paper.child(t.small(&old.path).wrap_anywhere()),
+    } else {
+        match draft {
+            Draft::New => {
+                let size = if compact { 28. } else { 36. };
+                if let Some(date) = &s.notebook.daily {
+                    paper = paper
+                        .child(labelled("Daily note", 14., 600., t.accent))
+                        .child(t.look.display(date, size, t.ink));
+                } else {
+                    paper = paper
+                        .child(labelled(
+                            s.display(s.now, "%A, %B %-d"),
+                            14.,
+                            540.,
+                            t.accent,
+                        ))
+                        .child(
+                            text_input(&s.input, t.look.display_style(size))
+                                .key("input")
+                                .single_line()
+                                .label("Note title, optional")
+                                .placeholder("Untitled", t.quiet)
+                                .w_full()
+                                .h(size * 1.45)
+                                .color(t.ink)
+                                .on_edit(|s: &mut State| &mut s.input)
+                                .on_submit(|_: &mut State, tx| tx.focus("body", true)),
+                        );
+                }
+            }
+            Draft::Edit(old) => paper = paper.child(t.small(&old.path).wrap_anywhere()),
+        }
     }
     let h = (height
-        - if compact {
+        - if s.markdown_editor.preview && s.input.text.is_empty() {
+            if narrow { 266. } else { 230. }
+        } else if compact {
             350.
         } else if narrow {
             355.
@@ -1095,13 +1128,32 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
             306.
         })
     .max(180.);
-    page.child(paper.child(field.content(
-        t,
-        &s.body,
-        &s.markdown_editor,
-        s.visible_notes().map(|note| (note.path.as_str(), None)),
-        h,
-    )))
+    page.child(
+        paper.child(
+            field.content(
+                t,
+                &s.body,
+                &s.markdown_editor,
+                markdown::Actions {
+                    workspace: Some(s),
+                    origin: match draft {
+                        Draft::Edit(n) => &n.path,
+                        Draft::New => "",
+                    },
+                    max_width: ((nav::content_width(s, width) - 36.)
+                        / if s.markdown_editor.live && width >= 760. {
+                            2.
+                        } else {
+                            1.
+                        })
+                    .clamp(140., 704.),
+                    ..Default::default()
+                },
+                s.visible_notes().map(|note| (note.path.as_str(), None)),
+                h,
+            ),
+        ),
+    )
 }
 
 pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
@@ -1220,6 +1272,8 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 t,
                 source,
                 markdown::Actions {
+                    workspace: Some(s),
+                    max_width: (width - if width < 760. { 64. } else { 332. }).clamp(160., 760.),
                     origin: &note.path,
                     toggle: writable.then_some(toggle),
                     follow: Some(follow),
@@ -1235,6 +1289,8 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
             t,
             &note.body[start..],
             markdown::Actions {
+                workspace: Some(s),
+                max_width: (width - if width < 760. { 64. } else { 332. }).clamp(160., 760.),
                 origin: &note.path,
                 toggle: writable.then_some(toggle),
                 follow: Some(follow),
@@ -1363,6 +1419,87 @@ mod tests {
         tap(&mut rt, "map-read");
         assert_eq!(rt.state.selected, Some(start));
         assert!(rt.state.map.is_none());
+    }
+
+    #[test]
+    fn markdown_touch_table_round_trip_and_recovery() {
+        for width in [320., 393., 1120.] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.navigate(Page::Notes);
+            compose(
+                &mut s,
+                "Lunch",
+                "Before\n\nName | Count\n-- | --:\nLemon | 2\n\nAfter",
+            )
+            .unwrap();
+            let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 2.));
+            rt.set_safe_area([32., 0., 22., 0.]);
+            tap(&mut rt, "md-preview");
+            assert!(
+                rt.find("md-read").is_some(),
+                "Read button unreachable at {width}"
+            );
+            tap(&mut rt, "edit-table-2");
+            assert!(rt.state.notebook.grid.is_some(), "{}", rt.state.notice);
+            tap(&mut rt, "cell-1-0");
+            tap(&mut rt, "grid-row");
+            tap(&mut rt, "cell-2-0");
+            rt.key(Key::Text("Mint".into()).into());
+            rt.set_keyboard_inset(275.);
+            rt.frame(0.2);
+            assert!(rt.find("grid-done").unwrap().1 < 505.);
+            recovery::flush(&mut rt.state).unwrap();
+            assert!(
+                rt.state.body.text.contains("| Mint |"),
+                "{}",
+                rt.state.body.text
+            );
+            rt.set_keyboard_inset(0.);
+            tap(&mut rt, "grid-done");
+            tap(&mut rt, "create");
+            let reopened = State::open(root.path()).unwrap();
+            let saved = &reopened.notes[0].body;
+            assert!(
+                saved.contains("| Mint |")
+                    && saved.starts_with("# Lunch\n\nBefore\n\n")
+                    && saved.trim_end().ends_with("\n\nAfter"),
+                "{saved}"
+            );
+        }
+    }
+
+    #[test]
+    fn markdown_phone_loads_only_local_pixels_and_tags_open_search() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note(
+            "Bird",
+            "![Bird|100x50](sample.png)\n\n#field/birds\n\n![Remote](https://example.org/bird.png)",
+        )
+        .unwrap();
+        image::RgbaImage::new(36, 18)
+            .save(s.vault().join("sample.png"))
+            .unwrap();
+        s.navigate(Page::Notes);
+        open(&mut s, 0).unwrap();
+        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 2.));
+        rt.frame(0.);
+        rt.frame(0.1);
+        for _ in 0..100 {
+            if media::poll(&mut rt.state, &mut Tx::default()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let cache = &rt.state.notebook.media.images;
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache["sample.png"].as_ref().unwrap().size(), (36, 18));
+        assert!(rt.take_url_requests().is_empty());
+        rt.invalidate();
+        tap(&mut rt, "md-link-1");
+        assert_eq!(rt.state.notebook.query.text, "#field/birds");
+        assert!(rt.state.selected.is_none());
     }
 
     #[test]
@@ -1615,7 +1752,18 @@ mod tests {
             let before = pos(&rt, "md-rendered");
             rt.wheel(size.0 * 0.6, 410., -270.);
             rt.frame(0.1);
-            assert!(pos(&rt, "md-rendered") > before + 100.);
+            let reading = pos(&rt, "md-rendered");
+            assert!(reading > before + 100.);
+            if rt.find("nav-more").is_some() {
+                tap(&mut rt, "nav-more");
+            }
+            tap(&mut rt, "nav-settings");
+            tap(&mut rt, "settings-close");
+            assert!(
+                (pos(&rt, "md-rendered") - reading).abs() < 1.,
+                "{size:?} lost scroll position"
+            );
+            assert_eq!(source, rt.state.body.text);
         }
     }
 

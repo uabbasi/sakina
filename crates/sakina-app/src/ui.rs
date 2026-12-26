@@ -215,21 +215,25 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Settings, "Settings"),
 ];
 pub(crate) fn has_draft(s: &State) -> bool {
-    let writing = (s.page == Page::Notes && s.notebook.editing()) || s.moment.has_draft();
+    let page = s.panel.from.unwrap_or(s.page);
+    let writing = (page == Page::Notes && s.notebook.editing()) || s.moment.has_draft();
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    let writing = writing || (s.page == Page::Knowledge && s.knowledge.writing_note());
+    let writing = writing || (page == Page::Knowledge && s.knowledge.writing_note());
     writing
 }
 
 fn scroll_key(s: &State) -> String {
-    if s.page == Page::Settings && s.upgrade_draft.is_some() {
+    page_scroll(s, s.page)
+}
+fn page_scroll(s: &State, page: Page) -> String {
+    if page == Page::Settings && s.upgrade_draft.is_some() {
         "scroll-upgrade-review".to_owned()
-    } else if s.page == Page::Notes {
+    } else if page == Page::Notes {
         format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
-    } else if s.page == Page::Today && nav::current(s) != s.page {
+    } else if page == Page::Today && nav::current(s) != page && s.panel.from.is_none() {
         "scroll-sample-people".to_owned()
     } else {
-        format!("scroll-{:?}", s.page)
+        format!("scroll-{page:?}")
     }
 }
 
@@ -289,14 +293,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let header = nav::header(s, t, compact);
     #[cfg(target_os = "macos")]
     let header = header.pl(82.);
-    let (mut layout, content) = if let Some(tabs) = &tabs {
+    let (mut layout, content) = if compact {
         root = root
             .pt(top + 2.)
             .pb(bottom.max(cx.keyboard_inset()).max(4.))
             .child(header);
-        if tabs.open(s) {
-            return root.child(tabs.menu(s, t)).child(tabs.bar(s, t));
-        }
         (
             col().w_full().grow(1.).min_h(0.),
             col().w_full().min_h(0.).grow(1.),
@@ -311,45 +312,42 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     // Import review replaces Settings. Give it a fresh scroll position even
     // when the file picker was opened far down the settings list.
-    let scroll = scroll_key(s);
+    let behind = s.panel.from.unwrap_or(s.page);
+    let scroll = page_scroll(s, behind);
     let mut content = content
         .key(scroll)
         .scroll(ScrollSpec::default())
         .gap(16.)
         .px(pad)
         .pt(if compact { 8. } else { 18. })
-        .pb(if s.page == Page::Notes && s.notebook.editing() {
+        .pb(if behind == Page::Notes && s.notebook.editing() {
             8.
         } else {
             42.
         });
-    if !s.notice.is_empty() {
-        content = content.child(t.body(&s.notice));
-    }
-    if let Some(p) = &s.preview {
-        content = content.child(
-            t.card()
-                .child(t.heading("Review import"))
-                .child(t.body(p.summary(s)))
-                .child(
-                    row()
-                        .gap(8.)
-                        .child(t.button("confirm", "Save import", State::commit_import))
-                        .child(t.button("cancel", "Cancel", |s| {
-                            s.preview = None;
-                            Ok(())
-                        })),
-                ),
-        );
+    let notice = if s.panel.from.is_some() {
+        &s.panel.notice
     } else {
-        let page = match s.page {
+        &s.notice
+    };
+    if !notice.is_empty() {
+        content = content.child(t.body(notice));
+    }
+    if s.preview.is_some() && s.panel.from.is_none() {
+        content = content.child(import_review(s, t));
+    } else {
+        let page = match behind {
             Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact),
             Page::Tasks => tasks(s, t),
             Page::Notes => notes::page(
                 s,
                 t,
-                width,
+                if compact {
+                    (width - left - right).min(759.)
+                } else {
+                    width - left - right
+                },
                 if s.notebook.editing() {
                     height - top - bottom.max(cx.keyboard_inset())
                 } else {
@@ -379,7 +377,40 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     layout = layout.child(content.scroll_bar_styled(t.scrollbar()));
     root = root.child(layout);
     if let Some(tabs) = tabs {
-        root = root.child(tabs.bar(s, t));
+        if tabs.open(s) {
+            // Leave the document in layout so its internal scroll views survive More.
+            root = root.child(el().h(56.)).child(
+                col()
+                    .absolute(0., 0.)
+                    .size(width, height)
+                    .key("more-overlay")
+                    .modal(false, |s: &mut State| s.more_open = false)
+                    .label("More")
+                    .fill(t.bg)
+                    .pt(top + if cfg!(target_os = "macos") { 38. } else { 2. })
+                    .pb(bottom.max(cx.keyboard_inset()).max(4.))
+                    .pl(left)
+                    .pr(right)
+                    .child(tabs.menu(s, t))
+                    .child(tabs.bar(s, t)),
+            );
+        } else {
+            root = root.child(tabs.bar(s, t));
+        }
+    }
+    if s.panel.from.is_some() {
+        let inset = if compact { 0. } else { 32. };
+        let overlay = col()
+            .absolute(0., 0.)
+            .size(width, height)
+            .fill(Color::srgb(0).alpha(0.54))
+            .center()
+            .pt(top + inset)
+            .pb(bottom.max(cx.keyboard_inset()) + inset)
+            .pl(left + inset)
+            .pr(right + inset)
+            .child(settings_panel(s, t, compact));
+        root = root.child(overlay);
     }
     root
 }
@@ -884,7 +915,33 @@ fn notes_folder(s: &State, t: Theme) -> El {
     folder
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+fn import_review(s: &State, t: Theme) -> El {
+    let p = s.preview.as_ref().unwrap();
+    t.card()
+        .child(t.heading("Review import"))
+        .child(t.body(p.summary(s)))
+        .child(
+            row()
+                .gap(8.)
+                .child(t.button("confirm", "Save import", State::commit_import))
+                .child(t.button("cancel", "Cancel", |s| {
+                    s.preview = None;
+                    Ok(())
+                })),
+        )
+}
+
+#[derive(Default)]
+pub(crate) struct Panel {
+    pub(super) from: Option<Page>,
+    detail: bool,
+    notices: bool,
+    notice: String,
+    feed: TextEdit,
+    school: TextEdit,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Settings {
     #[default]
     General,
@@ -916,20 +973,7 @@ fn settings(s: &State, t: Theme) -> El {
         );
     }
     let mut tabs = row().gap(4.).w_full().flex_wrap();
-    for (section, label) in [
-        (General, "General"),
-        (Notebook, "Notes"),
-        (Day, "Today"),
-        (Sources, "Sources"),
-        (Connections, "Connections"),
-        (Pages, "Pages"),
-        (Data, "Data"),
-    ] {
-        if (s.demo && !matches!(section, General | Day | Sources))
-            || (section == Sources && !s.enabled(Page::Sources))
-        {
-            continue;
-        }
+    for (section, label) in sections(s) {
         tabs = tabs.child(
             t.action(format!("settings-{label}"), label, move |s, tx| {
                 tx.blur();
@@ -949,7 +993,7 @@ fn settings(s: &State, t: Theme) -> El {
             .px(10.),
         );
     }
-    let mut c = col()
+    let c = col()
         .instant_changes()
         .max_w(760.)
         .w_full()
@@ -957,6 +1001,249 @@ fn settings(s: &State, t: Theme) -> El {
         .child(head)
         .child(tabs)
         .child(el().h(1.).w_full().fill(t.line));
+    settings_body(s, t, c, active)
+}
+fn sections(s: &State) -> impl Iterator<Item = (Settings, &'static str)> + '_ {
+    use Settings::*;
+    [
+        (General, "General"),
+        (Notebook, "Notes"),
+        (Day, "Today"),
+        (Sources, "Sources"),
+        (Connections, "Connections"),
+        (Pages, "Pages"),
+        (Data, "Data"),
+    ]
+    .into_iter()
+    .filter(move |&(section, _)| {
+        !((s.demo && !matches!(section, General | Day | Sources))
+            || (section == Sources && !s.enabled(Page::Sources)))
+    })
+}
+
+fn close_settings(s: &mut State, tx: &mut Tx) {
+    let Some(page) = s.panel.from else { return };
+    tx.blur();
+    tx.instant();
+    s.upgrade_draft = None;
+    s.module_draft = None;
+    s.source_draft = None;
+    s.preview = None;
+    s.backup.leave_settings();
+    s.onboarding.choosing = false;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    s.phone.cancel_review();
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    s.paired.dismiss_review();
+    s.notice = std::mem::take(&mut s.panel.notice);
+    s.panel = Panel::default();
+    if s.enabled(page) {
+        s.page = page;
+    } else {
+        s.navigate(Page::Today);
+    }
+}
+
+fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
+    use Settings::*;
+    let active = s.settings;
+    let list = compact && !s.panel.detail;
+    let title = if list {
+        "Settings"
+    } else {
+        sections(s)
+            .find(|(section, _)| *section == active)
+            .map_or("Settings", |(_, name)| name)
+    };
+    let mut panel = col()
+        .key("settings-panel")
+        .label("Settings")
+        .modal_tx(false, close_settings)
+        .w_full()
+        .h_full()
+        .max_w(1030.)
+        .max_h(if compact { f32::MAX } else { 820. })
+        .fill(t.bg)
+        .radius(if compact { 0. } else { 18. })
+        .border(1., t.line);
+    let mut menu = col()
+        .key("settings-list")
+        .gap(4.)
+        .px(12.)
+        .py(16.)
+        .scroll(ScrollSpec::default());
+    if !compact {
+        menu = menu
+            .w(202.)
+            .h_full()
+            .fill(t.card)
+            .border_sides([0., 1., 0., 0.], t.line)
+            .child(t.look.display("Settings", 23., t.ink).px(12.).py(10.));
+    } else {
+        menu = menu.w_full().min_h(0.).grow(1.);
+    }
+    for (section, label) in sections(s) {
+        let selected = section == active && !compact;
+        let mut item = row()
+            .key(format!("settings-{label}"))
+            .label(label)
+            .role("button")
+            .focusable(true)
+            .h(if compact { 54. } else { 44. })
+            .w_full()
+            .center_y()
+            .px(12.)
+            .gap(10.)
+            .child(nav::settings_icon(section, t, selected))
+            .radius(9.)
+            .fill(if selected { t.tint } else { t.card })
+            .hover(t.accent.alpha(0.11))
+            .press(t.tint)
+            .child(
+                labelled(
+                    label,
+                    if compact { 16. } else { 15. },
+                    if selected { 640. } else { 480. },
+                    if selected { t.accent } else { t.ink },
+                )
+                .grow(1.),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                tx.instant();
+                tx.blur();
+                if s.preview.is_some() || s.upgrade_draft.is_some() {
+                    s.notice = "Finish or cancel the import review first.".into();
+                    return;
+                }
+                s.source_draft = None;
+                s.module_draft = None;
+                s.panel.feed = TextEdit::default();
+                s.panel.school = TextEdit::default();
+                s.settings = section;
+                s.panel.detail = true;
+                s.page = if section == Sources {
+                    Page::Sources
+                } else {
+                    Page::Settings
+                };
+                s.notice.clear();
+            });
+        if compact {
+            item = item.child(labelled("›", 24., 430., t.quiet));
+        }
+        menu = menu.child(item);
+    }
+    let mut head = row()
+        .w_full()
+        .center_y()
+        .gap(8.)
+        .px(if list {
+            18.
+        } else if compact {
+            8.
+        } else {
+            24.
+        })
+        .py(6.);
+    if compact && !list {
+        head = head.child(
+            t.action("settings-back", "‹", |s, tx| {
+                tx.blur();
+                tx.instant();
+                s.panel.detail = false;
+                Ok(())
+            })
+            .label("Back to settings")
+            .w(44.)
+            .min_h(44.)
+            .fill(t.bg),
+        );
+    }
+    head = head
+        .child(
+            t.look
+                .display(
+                    title,
+                    if list {
+                        24.
+                    } else if compact {
+                        20.
+                    } else {
+                        26.
+                    },
+                    t.ink,
+                )
+                .min_w(0.)
+                .grow(1.),
+        )
+        .child(nav::close_panel(t));
+    if list {
+        return panel
+            .child(head)
+            .child(menu.scroll_bar_styled(t.scrollbar()));
+    }
+    let mut c = col()
+        .key(format!("preferences-{active:?}"))
+        .w_full()
+        .min_h(0.)
+        .grow(1.)
+        .gap(16.)
+        .px(if compact { 16. } else { 26. })
+        .pt(10.)
+        .pb(32.)
+        .scroll(ScrollSpec::default());
+    if !s.notice.is_empty() {
+        c = c.child(t.body(&s.notice));
+    }
+    c = if s.preview.is_some() {
+        c.child(import_review(s, t))
+    } else if s.upgrade_draft.is_some() {
+        c.child(upgrade::upgrade(s, t))
+    } else {
+        settings_body(s, t, c, active)
+    };
+    let detail = col()
+        .min_w(0.)
+        .grow(1.)
+        .h_full()
+        .child(head)
+        .child(c.scroll_bar_styled(t.scrollbar()));
+    if compact {
+        panel.child(detail)
+    } else {
+        panel = panel.child(
+            row()
+                .w_full()
+                .h_full()
+                .child(menu.scroll_bar_styled(t.scrollbar()))
+                .child(detail),
+        );
+        panel
+    }
+}
+
+fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
+    use Settings::*;
+    let editing = has_draft(s) && !notes::blank(s);
+    if active == Notebook {
+        c = c
+            .child(preference(
+                t,
+                "strict-breaks".into(),
+                "Strict line breaks",
+                s.data.strict_breaks,
+                |s| {
+                    s.update(|d, _| {
+                        d.strict_breaks = !d.strict_breaks;
+                        Ok(())
+                    })
+                },
+            ))
+            .child(t.small("Join lines within paragraphs unless they end in two spaces."));
+    }
+    if editing && !matches!(active, General | Day) && !(s.demo && active == Sources) {
+        return c.child(t.body("Save your draft to change these settings."));
+    }
     match active {
         Sources => c = c.child(sources::sources(s, t)),
         General => {
@@ -1018,7 +1305,7 @@ fn settings(s: &State, t: Theme) -> El {
                 let story = sample::story(t.look);
                 c=c.child(t.heading(story.owner)).child(t.body(story.role))
                     .child(t.small("Tour changes are temporary. Exit the tour to choose a notes folder or connect your own accounts."));
-            } else {
+            } else if !editing {
                 c = c.child(onboarding::revisit(s, t));
             }
             c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
@@ -1069,7 +1356,20 @@ fn settings(s: &State, t: Theme) -> El {
             c = c
                 .child(backup::settings(s, t))
                 .child(upgrade::upgrade(s, t))
-                .child(pilot::settings(s, t));
+                .child(pilot::settings(s, t))
+                .child(
+                    t.button("markdown-notices", "Math and diagram licenses", |s| {
+                        s.panel.notices = !s.panel.notices;
+                        Ok(())
+                    }),
+                );
+            if s.panel.notices {
+                c = c.child(
+                    t.small(include_str!("../assets/markdown-notices.txt"))
+                        .wrap_anywhere()
+                        .selectable(true),
+                );
+            }
         }
     }
     c

@@ -29,7 +29,7 @@ mod keys;
 
 #[derive(Default)]
 pub(crate) struct Tools {
-    preview: bool,
+    pub(super) preview: bool,
     pub(super) live: bool,
     more: bool,
     keys: keys::Keys,
@@ -81,10 +81,11 @@ pub(super) fn notebook(save: fn(&mut State) -> Outcome) -> Field {
     }
 }
 
-fn preview(t: Theme, source: &str) -> El {
+fn preview(t: Theme, source: &str, mut actions: markdown::Actions) -> El {
     let Some((start, props)) = notes::properties(source) else {
-        return markdown::render(t, source);
+        return markdown::document(t, source, actions);
     };
+    actions.line_offset = source[..start].matches('\n').count();
     let mut bar = row()
         .gap(6.)
         .w_full()
@@ -110,7 +111,7 @@ fn preview(t: Theme, source: &str) -> El {
         .w_full()
         .gap(10.)
         .child(bar)
-        .child(markdown::render(t, &source[start..]))
+        .child(markdown::document(t, &source[start..], actions))
 }
 
 impl Field {
@@ -168,6 +169,15 @@ impl Field {
             return false;
         }
         match ev.key {
+            Key::Enter if ev.mods.shift => {
+                let nl = if edit.text.contains("\r\n") {
+                    "  \r\n"
+                } else {
+                    "  \n"
+                };
+                edit.undo_group(|edit| edit.insert(nl));
+                true
+            }
             Key::Enter if !ev.mods.shift && format::table_return(edit) => true,
             Key::Tab if let Some(moved) = format::table_tab(edit, ev.mods.shift) => moved,
             Key::Tab
@@ -216,7 +226,7 @@ impl Field {
             .px(7.);
         let mut bar = row().w_full().center_y().scroll_x();
         if tools.preview {
-            return bar.child(mode);
+            return bar.child(mode.min_h(44.));
         }
         for (id, label, glyph, token) in [
             ("heading", "Heading", &HEADING, "## "),
@@ -233,8 +243,8 @@ impl Field {
                     .help(label)
                     .role("button")
                     .focusable(true)
-                    .w(38.)
-                    .h(42.)
+                    .w(44.)
+                    .h(44.)
                     .center()
                     .radius(8.)
                     .hover(t.tint)
@@ -246,27 +256,32 @@ impl Field {
                     }),
             );
         }
-        bar.child(
-            t.button(
-                "md-more",
-                if tools.more { "Less" } else { "•••" },
-                move |s| {
-                    let tools = (self.access)(s).1;
-                    tools.more = !tools.more;
-                    Ok(())
-                },
+        row()
+            .w_full()
+            .center_y()
+            .child(bar.w(0.).min_w(0.).grow(1.))
+            .child(
+                t.button(
+                    "md-more",
+                    if tools.more { "Less" } else { "•••" },
+                    move |s| {
+                        let tools = (self.access)(s).1;
+                        tools.more = !tools.more;
+                        Ok(())
+                    },
+                )
+                .label(if tools.more {
+                    "Hide formatting tools"
+                } else {
+                    "More formatting tools"
+                })
+                .fill(if tools.more { t.tint } else { t.bg })
+                .px(7.)
+                .min_w(44.)
+                .min_h(44.),
             )
-            .label(if tools.more {
-                "Hide formatting tools"
-            } else {
-                "More formatting tools"
-            })
-            .fill(if tools.more { t.tint } else { t.bg })
-            .px(7.)
-            .min_w(38.),
-        )
-        .child(el().w(1.).h(18.).fill(t.line))
-        .child(mode)
+            .child(el().w(1.).h(18.).fill(t.line))
+            .child(mode)
     }
 
     fn extra(self, t: Theme, live: bool) -> El {
@@ -318,6 +333,23 @@ impl Field {
             ("outdent", "Outdent", ""),
         ] {
             bar = bar.child(self.button(t, command));
+        }
+        for (ch, name, rgb) in markdown::COLORS {
+            bar = bar.child(
+                t.action(format!("md-{name}"), "●", move |s, tx| {
+                    let (edit, _) = (self.access)(s);
+                    let (a, b) = edit.range();
+                    let value = format!("=={ch}{}==", edit.selected());
+                    format::replace(edit, a..b, &value);
+                    edit.set_selection(a + 2 + ch.len_utf8(), b + 2 + ch.len_utf8());
+                    tx.focus(self.key, false);
+                    Ok(())
+                })
+                .min_h(44.)
+                .w(44.)
+                .fill(Color::srgb(rgb).alpha(0.45))
+                .label(format!("{name} highlight")),
+            );
         }
         bar
     }
@@ -394,7 +426,7 @@ impl Field {
             .w_full()
             .gap(6.)
             .child(self.toolbar(t, tools))
-            .child(self.content(t, edit, tools, names, 340.))
+            .child(self.content(t, edit, tools, Default::default(), names, 340.))
     }
 
     pub(super) fn content<'a>(
@@ -402,6 +434,7 @@ impl Field {
         t: Theme,
         edit: &TextEdit,
         tools: &Tools,
+        actions: markdown::Actions,
         names: impl Iterator<Item = (&'a str, Option<&'a str>)>,
         height: f32,
     ) -> El {
@@ -414,7 +447,7 @@ impl Field {
                     .max_h(height + 38.)
                     .scroll(ScrollSpec::default())
                     .pr(12.)
-                    .child(preview(t, &edit.text).key("md-rendered"))
+                    .child(preview(t, &edit.text, actions).key("md-rendered"))
                     .scroll_bar_styled(t.scrollbar()),
             );
         }
@@ -583,7 +616,7 @@ impl Field {
                     .min_w(230.)
                     .grow(1.)
                     .padding(12.)
-                    .child(preview(t, &edit.text).key("md-live-preview"))
+                    .child(preview(t, &edit.text, actions).key("md-live-preview"))
                     .scroll_bar_styled(t.scrollbar()),
             );
         }

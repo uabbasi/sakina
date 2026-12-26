@@ -90,6 +90,40 @@ symbol!(
 );
 symbol!(NEXT, r#"<path d="M9 5l7 7-7 7"/>"#);
 
+symbol!(CLOSE, r#"<path d="M6 6l12 12M18 6L6 18"/>"#);
+symbol!(
+    PLUG,
+    r#"<path d="M9 2v5m6-5v5M6 7h12v3a6 6 0 0 1-12 0zM12 16v6"/>"#
+);
+symbol!(
+    DATA,
+    r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>"#
+);
+pub(super) fn settings_icon(section: Settings, t: Theme, selected: bool) -> El {
+    let glyph = match section {
+        Settings::General => &SETTINGS,
+        Settings::Notebook => &NOTES,
+        Settings::Day => &TODAY,
+        Settings::Sources => &FILES,
+        Settings::Connections => &PLUG,
+        Settings::Pages => &SIDEBAR,
+        Settings::Data => &DATA,
+    };
+    icon(glyph, 18.).color(if selected { t.accent } else { t.quiet })
+}
+pub(super) fn close_panel(t: Theme) -> El {
+    tool(
+        t,
+        "settings-close",
+        "Close settings",
+        &CLOSE,
+        false,
+        close_settings,
+    )
+    .w(44.)
+    .h(44.)
+}
+
 fn glyph(page: Page) -> &'static Icon {
     match page {
         Page::Today => &TODAY,
@@ -206,6 +240,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| {
             select(s, tx, Page::Settings);
             if s.page == Page::Settings && s.upgrade_draft.is_none() && s.preview.is_none() {
+                s.panel.detail = true;
                 s.settings = Settings::General;
                 s.onboarding.choosing = !s.demo && !s.onboarding.damaged();
                 tx.scroll_to_instant(scroll_key(s), 0., 0.);
@@ -491,6 +526,16 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
     s.more_open = false;
+    if page == Page::Settings
+        && !matches!(s.page, Page::Sources | Page::Settings)
+        && s.preview.is_none()
+    {
+        s.panel.from = Some(s.page);
+        s.panel.notice = std::mem::take(&mut s.notice);
+        s.page = Page::Settings;
+        s.settings = Settings::General;
+        return;
+    }
     if notes::blank(s) {
         if let Err(e) = notes::finish(s) {
             s.notice = e;

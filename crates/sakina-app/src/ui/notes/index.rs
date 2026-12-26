@@ -31,7 +31,7 @@ impl Row {
     fn new(path: String, note: &Note) -> Self {
         let mut row = Self {
             path,
-            body: note.body.to_lowercase(),
+            body: markdown::visible(&note.body).to_lowercase(),
             sections: OnceLock::new(),
             vector: OnceLock::new(),
             properties: vec![],
@@ -68,6 +68,7 @@ impl Row {
                 }
             }
         }
+        markdown::collect_tags(&row.body, &mut row.tags);
         row
     }
 }
@@ -162,6 +163,16 @@ impl Index {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
             return (0..self.rows.len().min(limit)).collect();
+        }
+        if query.starts_with('#') && !query.contains(char::is_whitespace) {
+            return self
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.tags.iter().any(|tag| tag.starts_with(&query)))
+                .map(|(i, _)| i)
+                .take(limit)
+                .collect();
         }
         let needle = Finder::new(&query);
         let matches = |text: &str| needle.find(text.as_bytes()).is_some();

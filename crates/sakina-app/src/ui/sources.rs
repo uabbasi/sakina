@@ -164,7 +164,7 @@ fn stage(s: &mut State, kind: Source, bytes: &[u8]) -> Outcome {
                 .collect(),
         ),
         Source::Canvas => Draft::Canvas(
-            inputs::parse_canvas(bytes, zone, s.input.text.trim())?,
+            inputs::parse_canvas(bytes, zone, s.panel.school.text.trim())?,
             None,
         ),
         Source::Trello => Draft::Trello(inputs::parse_trello(bytes, zone)?, None),
@@ -286,7 +286,7 @@ fn commit(s: &mut State) -> Outcome {
         }
         Ok(())
     })?;
-    s.input = TextEdit::default();
+    s.panel.school = TextEdit::default();
     s.notice = if clearing {
         "Removed the local copy."
     } else {
@@ -301,7 +301,7 @@ fn pick(t: Theme, kind: Source, key: &'static str, label: &'static str) -> El {
         if s.demo {
             return Err("Exit the example to import.".into());
         }
-        if kind == Source::Canvas && s.input.text.trim().is_empty() {
+        if kind == Source::Canvas && s.panel.school.text.trim().is_empty() {
             return Err("Enter the Canvas school host first.".into());
         }
         let ticket = uuid::Uuid::new_v4();
@@ -638,7 +638,9 @@ fn course_brief(s: &State, t: Theme, rows: &[&Assignment]) -> El {
 fn canvas(s: &State, t: Theme) -> El {
     let store = &s.data.sources;
     let mut c=t.card().child(t.heading("Courses")).child(t.small("Enter the school host and choose its Canvas calendar export. Sakina checks assignment links against this host."))
-        .child(t.input(s,"school.instructure.com"))
+        .child(text_input(&s.panel.school,TextStyle::new(16.,450.)).key("canvas-host").label("Canvas school host")
+              .placeholder("school.instructure.com",t.quiet).h(46.).w_full().px(12.).radius(10.).fill(t.bg).color(t.ink)
+              .on_edit(|s:&mut State| &mut s.panel.school))
         .child(pick(t,Source::Canvas,"canvas-import","Choose Canvas (.ics)"));
     let courses: BTreeMap<_, _> = store
         .assignments
@@ -989,13 +991,13 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 fn live(s: &State, t: Theme) -> El {
     let mut c=t.card().child(t.heading("Canvas and Trello"))
         .child(t.small("Paste a Canvas Calendar Feed link, a Trello calendar link or a public Trello board URL. Sakina requests one preview. After approval you can refresh the feed until you close the app. Keep personal calendar links private."))
-        .child(text_input(&s.body,TextStyle::new(16.,450.)).secure().key("source-address").label("Private feed link")
+        .child(text_input(&s.panel.feed,TextStyle::new(16.,450.)).secure().key("source-address").label("Private feed link")
             .placeholder("Paste a link",t.quiet).h(46.).w_full().px(12.).radius(10.).fill(t.bg).border(1.,t.line)
-            .color(t.ink).on_edit(|s:&mut State|&mut s.body));
-    if !s.body.text.is_empty() {
-        match inputs::feed_host(s.body.text.trim()) {
+            .color(t.ink).on_edit(|s:&mut State|&mut s.panel.feed));
+    if !s.panel.feed.text.is_empty() {
+        match inputs::feed_host(s.panel.feed.text.trim()) {
             Ok(host) => {
-                let target = if inputs::trello_board_link(s.body.text.trim()).is_ok() {
+                let target = if inputs::trello_board_link(s.panel.feed.text.trim()).is_ok() {
                     "api.trello.com"
                 } else {
                     &host
@@ -1003,8 +1005,8 @@ fn live(s: &State, t: Theme) -> El {
                 c = c
                     .child(t.small(format!("Request goes to {target}.")))
                     .child(t.action("source-fetch", "Request preview", |s, tx| {
-                        let url = s.body.text.clone();
-                        s.body = TextEdit::default();
+                        let url = s.panel.feed.text.clone();
+                        s.panel.feed = TextEdit::default();
                         fetch_link(s, tx, url.trim().to_owned())
                     }));
             }
@@ -1139,7 +1141,7 @@ mod tests {
         state.input = TextEdit::new("Leave this open");
         state.edit_task(None).unwrap();
         let ics=b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:event-assignment-123\nSUMMARY:Field report [Botany]\nDTSTART;VALUE=DATE:20991215\nDESCRIPTION:Secret memo\nURL:https://canvas.example.edu/calendar?include_contexts=course_5&month=12&year=2099#assignment_123\nEND:VEVENT\nEND:VCALENDAR";
-        state.input = TextEdit::new("canvas.example.edu");
+        state.panel.school = TextEdit::new("canvas.example.edu");
         stage(&mut state, Source::Canvas, ics).unwrap();
         assert!(state.data.sources.assignments.is_empty());
         commit(&mut state).unwrap();

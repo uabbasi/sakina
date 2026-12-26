@@ -113,6 +113,7 @@ pub(in crate::ui) fn clear(s: &mut State) -> Outcome {
 }
 
 pub(crate) fn flush(s: &mut State) -> Outcome {
+    grid::sync(s);
     if s.demo || s.scripted || s.blocked || !s.enabled(Page::Notes) {
         return Ok(());
     }
@@ -137,6 +138,7 @@ pub(crate) fn flush(s: &mut State) -> Outcome {
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    grid::sync(s);
     if s.demo || s.scripted || s.blocked || !s.notebook.editing() {
         return false;
     }

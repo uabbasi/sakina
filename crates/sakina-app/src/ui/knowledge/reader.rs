@@ -458,6 +458,8 @@ pub(super) fn article(g: &Session, t: Theme, note: &Note, prose: &str) -> El {
         t,
         prose,
         markdown::Actions {
+            workspace: None,
+            max_width: 0.,
             origin: &note.path,
             line_offset: offset.unwrap_or(0),
             toggle: offset.map(|_| toggle_task as _),

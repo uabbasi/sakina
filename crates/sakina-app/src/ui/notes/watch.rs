@@ -49,6 +49,9 @@ fn apply(s: &mut State, changes: Changes) {
         .collect();
     let changed =
         !updated.is_empty() || s.notes.iter().any(|n| !changes.files.contains_key(&n.path));
+    if !changes.media.is_empty() || w.media.keys().any(|k| !changes.files.contains_key(k)) {
+        s.notebook.media = Default::default();
+    }
     w.media.retain(|path, _| changes.files.contains_key(path));
     w.queue
         .retain(|path| changes.files.get(path) == w.files.get(path));

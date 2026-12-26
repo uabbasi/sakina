@@ -63,26 +63,29 @@ pub(in crate::ui) fn note_links<'a>(
     origin: &'a str,
 ) -> impl Iterator<Item = String> + 'a {
     let mut images = 0;
-    parser(source).filter_map(move |event| {
-        match event {
-            Event::Start(Tag::Image { .. }) => images += 1,
-            Event::End(TagEnd::Image) => images -= 1,
-            Event::Start(Tag::Link {
-                link_type,
-                dest_url,
-                ..
-            }) if images == 0 => {
-                let mut target = destination(origin, link_type, &dest_url)?;
-                if let Some(at) = target.find('#') {
-                    target.truncate(at);
+    parser(&visible(source))
+        .filter_map(move |event| {
+            match event {
+                Event::Start(Tag::Image { .. }) => images += 1,
+                Event::End(TagEnd::Image) => images -= 1,
+                Event::Start(Tag::Link {
+                    link_type,
+                    dest_url,
+                    ..
+                }) if images == 0 => {
+                    let mut target = destination(origin, link_type, &dest_url)?;
+                    if let Some(at) = target.find('#') {
+                        target.truncate(at);
+                    }
+                    return (!target.is_empty() && !sakina_storage::is_attachment(&target))
+                        .then_some(target);
                 }
-                return (!target.is_empty() && !sakina_storage::is_attachment(&target))
-                    .then_some(target);
+                _ => {}
             }
-            _ => {}
-        }
-        None
-    })
+            None
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 pub(in crate::ui) fn heading_offset(source: &str, target: &str) -> Option<usize> {

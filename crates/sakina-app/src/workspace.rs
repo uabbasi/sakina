@@ -71,6 +71,8 @@ pub struct Data {
     pub timer_menu: bool,
     #[serde(default)]
     pub timer_notifications: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict_breaks: bool,
     pub light: bool,
     pub vault: Option<PathBuf>,
     #[serde(default)]
@@ -117,6 +119,7 @@ impl Default for Data {
             timer_menu: false,
             timer_widget: false,
             timer_notifications: false,
+            strict_breaks: false,
             light: false,
             vault: None,
             apple_notes: None,
@@ -225,6 +228,7 @@ pub struct State {
     pub selected: Option<usize>,
     pub(crate) library: crate::ui::notes::Library,
     pub(crate) settings: crate::ui::Settings,
+    pub(crate) panel: crate::ui::Panel,
     pub(crate) map: Option<crate::ui::network::Map>,
     pub(crate) notebook: crate::ui::notes::Session,
     pub activities: Vec<String>,
@@ -363,6 +367,7 @@ impl State {
             selected: None,
             library: Default::default(),
             settings: Default::default(),
+            panel: Default::default(),
             map: None,
             notebook: Default::default(),
             activities: vec![],
@@ -1134,6 +1139,7 @@ impl State {
         Ok(())
     }
     pub fn navigate(&mut self, page: Page) {
+        self.panel = Default::default();
         self.settings = Default::default();
         self.map = None;
         self.more_open = false;

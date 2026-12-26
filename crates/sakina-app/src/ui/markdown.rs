@@ -1,5 +1,4 @@
-//! Selectable, native Markdown. The reader has no file or network access.
-//! Inline links address a callback, never the system browser or an image loader.
+//! Selectable native Markdown. Only notebook views can request media.
 use super::*;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use rune::{Link, Span, TextDecoration};
@@ -9,7 +8,11 @@ use std::ops::Range;
 type Toggle = fn(&mut State, usize) -> Outcome;
 type Follow = fn(&mut State, &str) -> Outcome;
 
+mod extensions;
+pub(super) use extensions::{COLORS, collect_tags, visible};
+use extensions::{color, tags};
 mod links;
+pub(super) mod math;
 use links::destination;
 pub(super) use links::{heading_offset, note_links};
 
@@ -152,11 +155,12 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
                         break;
                     }
                     let (left, right) = (a + r.start, a + r.end);
+                    let (n, tint) = color(&text[left + 2..right - 2]);
                     marks
                         .spans
-                        .push(Span::new(left, right).bg(t.accent.alpha(0.25), 2.));
+                        .push(Span::new(left, right).bg(tint.unwrap_or(t.accent).alpha(0.31), 2.));
                     if right <= active.start || left > active.end {
-                        marks.hidden.extend([left..left + 2, right - 2..right]);
+                        marks.hidden.extend([left..left + 2 + n, right - 2..right]);
                     }
                 }
                 continue;
@@ -245,11 +249,12 @@ fn callout(raw: &str) -> Option<(String, usize)> {
 }
 
 pub(super) fn preview(source: &str) -> String {
+    let source = visible(&source[..source.floor_char_boundary(8192)]);
     let mut out = String::new();
     let mut skip = 0;
     let mut literal = false;
     let mut callout_end = 0;
-    for (event, r) in parser(&source[..source.floor_char_boundary(8192)]).into_offset_iter() {
+    for (event, r) in parser(&source).into_offset_iter() {
         match event {
             Event::Start(
                 Tag::MetadataBlock(_)
@@ -277,7 +282,10 @@ pub(super) fn preview(source: &str) -> String {
                     r.start > 0 && source.as_bytes()[r.start - 1] == b'\\',
                 ) {
                     out.push_str(&value[cursor..pair.start]);
-                    out.push_str(&value[pair.start + 2..pair.end - 2]);
+                    out.push_str(
+                        &value[pair.start + 2 + color(&value[pair.start + 2..pair.end - 2]).0
+                            ..pair.end - 2],
+                    );
                     cursor = pair.end;
                 }
                 out.push_str(&value[cursor..]);
@@ -318,7 +326,7 @@ pub(super) fn preview(source: &str) -> String {
 
 /// Count tasks in the same places the reader can show checkboxes.
 pub(super) fn progress(source: &str) -> (usize, usize) {
-    parser(source).fold((0, 0), |(checked, total), event| match event {
+    parser(&visible(source)).fold((0, 0), |(checked, total), event| match event {
         Event::TaskListMarker(done) => (checked + usize::from(done), total + 1),
         _ => (checked, total),
     })
@@ -327,17 +335,25 @@ pub(super) fn progress(source: &str) -> (usize, usize) {
 /// Only a real parser-identified task can be changed. Preserve the author's
 /// exact list prefix, whitespace, trailing Markdown and line endings.
 pub(super) fn toggled(source: &str, line: usize) -> Option<String> {
-    let start = source
-        .split_inclusive('\n')
-        .take(line)
-        .map(str::len)
-        .sum::<usize>();
-    let end = start + source.get(start..)?.lines().next()?.len();
-    for (event, range) in parser(source).into_offset_iter() {
+    let clean = visible(source);
+    let line_start = |s: &str| {
+        s.split_inclusive('\n')
+            .take(line)
+            .map(str::len)
+            .sum::<usize>()
+    };
+    let start = line_start(&clean);
+    let end = start + clean.get(start..)?.lines().next()?.len();
+    for (event, range) in parser(&clean).into_offset_iter() {
         if let Event::TaskListMarker(done) = event
             && range.start >= start
             && range.end <= end
         {
+            let original = line_start(source);
+            if &clean[start..range.end] != source[original..].get(..range.end - start)? {
+                return None;
+            }
+            let range = original + range.start - start..original + range.end - start;
             // Pulldown includes extra whitespace before the opening bracket.
             let marker = source.get(range.clone())?.trim_start();
             if marker.len() != 3 || !marker.starts_with('[') || !marker.ends_with(']') {
@@ -414,6 +430,8 @@ pub(super) fn notes(t: Theme, source: &str, toggle: Option<Toggle>, follow: Foll
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Actions<'a> {
+    pub workspace: Option<&'a State>,
+    pub max_width: f32,
     pub origin: &'a str,
     pub line_offset: usize,
     pub toggle: Option<Toggle>,
@@ -423,6 +441,9 @@ pub(super) struct Actions<'a> {
 enum Target {
     Local(String),
     Footnote(String),
+    Tag(String),
+    Web(String),
+    Remote(String),
 }
 
 #[derive(Default)]
@@ -436,6 +457,9 @@ struct Block {
     quote: bool,
     code: bool,
     language: Option<Lang>,
+    diagram: bool,
+    pending: Vec<String>,
+    images: Vec<(Range<usize>, rune::InlineImage)>,
     tags: Vec<(String, usize)>,
     shifts: Vec<(Range<usize>, f32)>,
     indent: usize,
@@ -472,13 +496,14 @@ pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
 impl Block {
     // Only style literal, attribute-free pairs inside this block. Never execute HTML.
     fn inline_tag(&mut self, raw: &str, t: Theme) -> bool {
-        if raw.len() > 7 {
+        if raw.len() > 9 {
             return false;
         }
         let tag = raw.to_ascii_lowercase();
         match tag.as_str() {
             "<br>" | "<br/>" | "<br />" => self.words.push('\n'),
-            "<sub>" | "<sup>" | "<kbd>" | "<mark>" | "<u>" | "<del>" | "<s>" => {
+            "<b>" | "<strong>" | "<i>" | "<em>" | "<code>" | "<ins>" | "<sub>" | "<sup>"
+            | "<kbd>" | "<mark>" | "<u>" | "<del>" | "<s>" => {
                 self.tags.push((tag, self.words.len()))
             }
             _ => {
@@ -505,7 +530,10 @@ impl Block {
                     }
                     "kbd>" => span.mono().bg(t.tint, 3.).weight(600.),
                     "mark>" => span.bg(t.accent.alpha(0.25), 2.),
-                    "u>" => span.underline(t.ink),
+                    "u>" | "ins>" => span.underline(t.ink),
+                    "b>" | "strong>" => span.weight(710.),
+                    "i>" | "em>" => span.italic(),
+                    "code>" => span.mono().bg(t.tint, 2.),
                     _ => {
                         self.strikes.push(TextDecoration::strikethrough(a..b));
                         return true;
@@ -541,6 +569,26 @@ impl Block {
                 _ => continue,
             };
             self.spans.push(style);
+        }
+    }
+
+    fn prose(&mut self, value: &str, inline: &Inline, t: Theme, escaped: bool) {
+        let base = self.words.len();
+        self.push(value, inline, false, t);
+        if inline.link.is_some() || inline.image > 0 {
+            return;
+        }
+        for r in tags(value) {
+            if r.start == 0 && escaped {
+                continue;
+            }
+            let range = base + r.start..base + r.end;
+            self.spans.push(
+                Span::new(range.start, range.end)
+                    .color(t.accent)
+                    .weight(600.),
+            );
+            self.links.push((range, Target::Tag(value[r].into())));
         }
     }
 
@@ -613,9 +661,22 @@ impl Block {
             .selectable(true)
             .wrap_anywhere()
             .w_full();
-        if let Some(follow) = actions.follow
-            && !self.links.is_empty()
-        {
+        for (range, pixels) in self.images {
+            content = content.inline_image(range, pixels);
+        }
+        if !self.pending.is_empty() {
+            content = content
+                .key(format!("media-{}-{}", *link_index, self.pending[0]))
+                .on_visible(move |s: &mut State, visible, tx| {
+                    if visible {
+                        for name in &self.pending {
+                            notes::media::request(s, name, tx, false);
+                        }
+                    }
+                });
+        }
+        let follow = actions.follow;
+        if (follow.is_some() || actions.workspace.is_some()) && !self.links.is_empty() {
             let first = *link_index;
             let mut targets = Vec::new();
             for (range, target) in self.links {
@@ -635,8 +696,18 @@ impl Block {
                         return;
                     };
                     match target {
+                        Target::Tag(tag) => notes::show_tag(s, tag, tx),
+                        Target::Remote(url) => notes::media::request(s, url, tx, true),
+                        Target::Web(url) => {
+                            if tx.open_url_redacted(url).is_err() {
+                                s.notice = "Could not open this link.".into();
+                            }
+                        }
                         Target::Footnote(key) => tx.scroll_into_view(key.clone()),
                         Target::Local(name) => {
+                            let Some(follow) = follow else {
+                                return;
+                            };
                             s.notice = follow(s, name).err().unwrap_or_default();
                             if s.notice.is_empty() {
                                 tx.scroll_to_instant(scroll_key(s), 0., 0.);
@@ -699,6 +770,8 @@ impl Block {
 /// Show only the first three list items from today's note. Keep the
 /// original line numbers so tapping uses the same checked write as Notes.
 pub(super) fn priorities(t: Theme, source: &str, toggle: Toggle) -> El {
+    let clean = visible(source);
+    let source = clean.as_ref();
     let mut items = col().w_full();
     let mut shown = 0;
     let mut line = 0;
@@ -779,6 +852,9 @@ fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &s
 /// Keep the tree flat for nested lists and quotes. Very large or adversarial
 /// input still has a selectable plain source view, with no partial rendering.
 pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
+    let clean = visible(source);
+    let rich = extensions::footnotes(&clean);
+    let source = rich.as_ref();
     let plain = || t.body(source).wrap_anywhere().selectable(true);
     if source.len() > 256 * 1024 {
         return plain();
@@ -801,8 +877,22 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
     let mut definition = 0;
     let mut callout_end = 0;
     let mut highlighter = None;
+    let formulas = math::Cache::default();
+    let math = actions
+        .workspace
+        .map_or(&formulas, |s| &s.notebook.formulas);
+    let mut equations = 0;
+    let mut skip_image = 0;
     let mut footnotes = std::collections::HashMap::new();
     for (event, range) in parser(source).into_offset_iter() {
+        if skip_image > 0 {
+            match event {
+                Event::Start(Tag::Image { .. }) => skip_image += 1,
+                Event::End(TagEnd::Image) => skip_image -= 1,
+                _ => (),
+            }
+            continue;
+        }
         if blocks > 2048 || block.spans.len() > 4096 || block.strikes.len() > 4096 {
             return plain();
         }
@@ -828,6 +918,24 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 block.quote = quotes > 0;
                 if block.code && block.words.ends_with('\n') {
                     block.words.pop();
+                }
+                if block.diagram && block.words.len() <= 16384 {
+                    let mut style = rune_mermaid::DiagramStyle::neutral(t.bg.luminance() < 0.4);
+                    style.text = t.ink;
+                    style.surface = t.bg;
+                    style.node_fill = t.card;
+                    let style = style.max_items(256);
+                    if let Some(diagram) = rune_mermaid::render(&block.words, &style) {
+                        page = page.child(
+                            row()
+                                .w_full()
+                                .scroll_x()
+                                .child(diagram)
+                                .scroll_bar_styled(t.scrollbar().horizontal()),
+                        );
+                        block = Block::default();
+                        continue;
+                    }
                 }
                 if block.language.is_some() {
                     block.syntax(t, &mut highlighter);
@@ -904,6 +1012,27 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
             }
             Event::End(TagEnd::Table) => {
                 if let Some(rows) = grid.take() {
+                    if let Some(s) = actions.workspace
+                        && (s.notebook.editing() || actions.toggle.is_some())
+                    {
+                        let line =
+                            actions.line_offset + lines.partition_point(|i| *i < range.start);
+                        page = page.child(
+                            row().child(
+                                t.action(
+                                    format!("edit-table-{line}"),
+                                    "Edit table",
+                                    move |s, tx| {
+                                        notes::grid::open(s, line)?;
+                                        tx.blur();
+                                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                                        Ok(())
+                                    },
+                                )
+                                .min_h(44.),
+                            ),
+                        );
+                    }
                     page = page.child(
                         row()
                             .key(format!("md-table-{}", range.start))
@@ -966,8 +1095,11 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     && let Some(lang) = info.split_whitespace().next().filter(|v| v.len() <= 32)
                 {
                     blocks += 1;
+                    block.diagram = lang.eq_ignore_ascii_case("mermaid");
                     block.language = Lang::from_name(lang);
-                    page = page.child(labelled(lang, 12., 600., t.quiet).pl(10.));
+                    if !block.diagram {
+                        page = page.child(labelled(lang, 12., 600., t.quiet).pl(10.));
+                    }
                 }
                 block.code = true;
             }
@@ -983,6 +1115,73 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 link_type,
                 ..
             }) => {
+                if let Some(s) = actions.workspace
+                    && !s.demo
+                    && inline.image == 0
+                    && inline.link.is_none()
+                {
+                    let remote = notes::media::remote(&dest_url);
+                    let local = destination(actions.origin, link_type, &dest_url).filter(|path| {
+                        sakina_storage::is_attachment(path)
+                            && !path.to_lowercase().ends_with(".pdf")
+                    });
+                    if let Some(key) = remote.as_ref().map(ToString::to_string).or(local) {
+                        let raw = &source[range.clone()];
+                        let alt = raw
+                            .trim_start_matches("![")
+                            .trim_start_matches('[')
+                            .split(']')
+                            .next()
+                            .unwrap_or("")
+                            .replace("\\|", "|");
+                        let caption = if alt.is_empty() {
+                            "Image"
+                        } else {
+                            alt.as_str()
+                        };
+                        let start = block.words.len();
+                        let cached = s.notebook.media.images.get(&key);
+                        let target = if let Some(Some(pixels)) = cached {
+                            block.words.push_str(caption);
+                            let max = if table.is_some() {
+                                98.
+                            } else {
+                                actions.max_width
+                            };
+                            block.images.push((
+                                start..block.words.len(),
+                                notes::media::inline(pixels, caption, max),
+                            ));
+                            if remote.is_none() && actions.follow.is_some() {
+                                Some(Target::Local(key))
+                            } else {
+                                None
+                            }
+                        } else if let Some(url) = remote {
+                            block.words.push_str(if cached.is_some() {
+                                "Retry image · "
+                            } else {
+                                "Load image · "
+                            });
+                            block.words.push_str(url.host_str().unwrap_or_default());
+                            Some(Target::Remote(key))
+                        } else {
+                            if cached.is_none() {
+                                block.pending.push(key.clone());
+                            }
+                            block.words.push_str("Open · ");
+                            block.words.push_str(caption);
+                            actions.follow.map(|_| Target::Local(key))
+                        };
+                        if let Some(target) = target {
+                            let end = block.words.len();
+                            block.spans.push(Span::new(start, end).color(t.accent));
+                            block.links.push((start..end, target));
+                        }
+                        skip_image = 1;
+                        continue;
+                    }
+                }
                 inline.image += 1;
                 if inline.image == 1
                     && inline.link.is_none()
@@ -1017,6 +1216,12 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 ..
             }) if inline.image == 0 => {
                 inline.link = destination(actions.origin, link_type, &dest_url)
+                    .or_else(|| {
+                        actions
+                            .workspace
+                            .and_then(|_| notes::media::web(&dest_url))
+                            .map(|url| url.to_string())
+                    })
                     .map(|target| (block.words.len(), target));
             }
             Event::End(TagEnd::Link) if inline.image == 0 => {
@@ -1024,20 +1229,48 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     if start == block.words.len() {
                         block.words.push_str(&target);
                     }
-                    block
-                        .links
-                        .push((start..block.words.len(), Target::Local(target)));
+                    block.links.push((
+                        start..block.words.len(),
+                        if target.starts_with("https://") || target.starts_with("http://") {
+                            Target::Web(target)
+                        } else {
+                            Target::Local(target)
+                        },
+                    ));
                 }
             }
             Event::InlineHtml(ref value) if block.inline_tag(value, t) => {}
-            Event::Code(value) | Event::InlineHtml(value) | Event::InlineMath(value) => {
-                block.push(&value, &inline, true, t)
-            }
-            Event::DisplayMath(value) => {
-                if !block.words.is_empty() {
+            Event::Code(value) | Event::InlineHtml(value) => block.push(&value, &inline, true, t),
+            Event::InlineMath(ref value) | Event::DisplayMath(ref value) => {
+                let display = matches!(event, Event::DisplayMath(_));
+                let source = value.trim();
+                if display && !block.words.is_empty() && !block.words.ends_with('\n') {
                     block.words.push('\n');
                 }
-                block.push(value.trim(), &inline, true, t);
+                equations += 1;
+                if equations <= 48
+                    && let Some(image) = math.get(
+                        source,
+                        display,
+                        t.bg.luminance() < 0.4,
+                        if table.is_some() {
+                            98.
+                        } else if actions.max_width > 0. {
+                            actions.max_width
+                        } else {
+                            244.
+                        },
+                    )
+                {
+                    let start = block.words.len();
+                    block.words.push_str(source);
+                    block.images.push((start..block.words.len(), image));
+                    if display && start == 0 {
+                        block.align = rune::Align::Center;
+                    }
+                } else {
+                    block.push(source, &inline, true, t);
+                }
             }
             Event::Text(_) if range.end <= callout_end => {}
             Event::Text(value) if !block.code => {
@@ -1051,17 +1284,32 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     value,
                     range.start > 0 && source.as_bytes()[range.start - 1] == b'\\',
                 ) {
-                    block.push(&value[cursor..r.start], &inline, false, t);
+                    block.prose(
+                        &value[cursor..r.start],
+                        &inline,
+                        t,
+                        source[..range.start].ends_with('\\'),
+                    );
                     let start = block.words.len();
-                    block.push(&value[r.start + 2..r.end - 2], &inline, false, t);
-                    block
-                        .spans
-                        .push(Span::new(start, block.words.len()).bg(t.accent.alpha(0.25), 2.));
+                    let (n, tint) = color(&value[r.start + 2..r.end - 2]);
+                    block.prose(&value[r.start + 2 + n..r.end - 2], &inline, t, false);
+                    block.spans.push(
+                        Span::new(start, block.words.len())
+                            .bg(tint.unwrap_or(t.accent).alpha(0.31), 2.),
+                    );
                     cursor = r.end;
                 }
-                block.push(&value[cursor..], &inline, false, t);
+                block.prose(
+                    &value[cursor..],
+                    &inline,
+                    t,
+                    source[..range.start].ends_with('\\'),
+                );
             }
             Event::Text(value) | Event::Html(value) => block.push(&value, &inline, false, t),
+            Event::SoftBreak if actions.workspace.is_some_and(|s| s.data.strict_breaks) => {
+                block.words.push(' ')
+            }
             Event::SoftBreak | Event::HardBreak if !block.words.is_empty() => {
                 block.words.push('\n')
             }

@@ -150,6 +150,7 @@ fn all_phone_sections_are_reachable_without_gestures() {
         ("nav-search", Page::Search),
         ("nav-settings", Page::Settings),
         ("settings-Sources", Page::Sources),
+        ("settings-close", Page::Search),
         ("nav-today", Page::Today),
     ] {
         if rt.find(key).is_none() {
@@ -180,6 +181,9 @@ fn sources_is_a_settings_tab_and_the_tour_only_shows_sample_records() {
         assert_eq!(rt.state.page, Page::Sources);
         assert_eq!(rt.find("tour-pdf").is_some(), demo);
         assert_eq!(rt.find("source-address").is_some(), !demo);
+        if width < 760. {
+            tap(&mut rt, "settings-back");
+        }
         assert_eq!(rt.find("settings-Connections").is_none(), demo);
         tap(&mut rt, "settings-General");
         assert_eq!(rt.state.page, Page::Settings);
@@ -433,6 +437,7 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         if !graph {
             assert!(rt.find("nav-more").is_none());
             tap(&mut rt, "nav-settings");
+            tap(&mut rt, "settings-General");
             assert!(rt.find("appearance").is_some());
             continue;
         }
@@ -441,6 +446,8 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             assert!(rt.state.more_open);
             assert!(rt.find("nav-menu").is_some());
             assert!(rt.find("input").is_none());
+            rt.key(Key::Text("blocked by More".into()).into());
+            rt.frame(0.02);
             if key == "escape" {
                 rt.key(KeyEvent::from(Key::Escape));
                 rt.frame(0.02);
@@ -541,5 +548,49 @@ fn dismissal_tells_you_what_changed_and_can_be_undone_at_both_sizes() {
         tap(&mut rt, "restore");
         assert!(rt.find("dismissed-today").is_none());
         assert_eq!(rt.state.plan.step.as_ref().unwrap().task.id, first.task.id);
+    }
+}
+
+#[test]
+fn settings_panel_keeps_the_draft_and_respects_safe_areas() {
+    for (width, height) in [(320., 568.), (393., 852.), (1120., 780.)] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Notes);
+        let mut rt = Runtime::new(s, view, (width, height), Env::new(true, 2.));
+        rt.set_safe_area([36., 0., 22., 0.]);
+        rt.frame(0.);
+        tap(&mut rt, "new-note");
+        rt.key(Key::Text("A private draft".into()).into());
+        rt.frame(0.1);
+        if rt.find("nav-more").is_some() {
+            tap(&mut rt, "nav-more");
+        }
+        tap(&mut rt, "nav-settings");
+        assert!(rt.find("settings-panel").is_some());
+        assert!(rt.find("body").is_some());
+        let (x, y) = rt.find("settings-close").unwrap();
+        assert!(x <= width - 22. && y >= 58. && y < height - 22., "{x}, {y}");
+        tap(&mut rt, "settings-Notes");
+        assert!(rt.find("refresh").is_none());
+        rt.set_keyboard_inset(212.);
+        rt.frame(0.2);
+        let (_, y) = rt.find("settings-close").unwrap();
+        assert!(y >= 58. && y < height - 212.);
+        rt.set_keyboard_inset(0.);
+        rt.frame(0.2);
+        tap(&mut rt, "strict-breaks");
+        assert!(rt.state.data.strict_breaks);
+        assert!(State::open(root.path()).unwrap().data.strict_breaks);
+        if width < 760. {
+            tap(&mut rt, "settings-back");
+            tap(&mut rt, "settings-close");
+        } else {
+            rt.key(Key::Escape.into());
+            rt.frame(0.1);
+        }
+        assert!(rt.find("settings-panel").is_none());
+        assert_eq!(rt.state.page, Page::Notes);
+        assert_eq!(rt.state.body.text, "A private draft");
     }
 }

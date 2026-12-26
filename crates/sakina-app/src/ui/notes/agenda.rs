@@ -65,13 +65,14 @@ fn parse(notes: &[&Note], offset: usize) -> Vec<Item> {
         }
         let mut line = 0;
         let mut last = 0;
-        for (ev, r) in markdown::parser(&n.body).into_offset_iter() {
+        let body = markdown::visible(&n.body);
+        for (ev, r) in markdown::parser(&body).into_offset_iter() {
             let Event::TaskListMarker(done) = ev else {
                 continue;
             };
-            line += memchr::memchr_iter(b'\n', &n.body.as_bytes()[last..r.end]).count();
+            line += memchr::memchr_iter(b'\n', &body.as_bytes()[last..r.end]).count();
             last = r.end;
-            let raw = n.body[r.end..].lines().next().unwrap_or("").trim();
+            let raw = body[r.end..].lines().next().unwrap_or("").trim();
             if raw.is_empty() {
                 continue;
             }
