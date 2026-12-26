@@ -42,10 +42,12 @@ fn optional_invitation_records_nothing_until_join_and_can_be_cleared() {
     assert!(rt.state.pilot.sharing.is_none());
     assert!(!poll(&mut rt.state, &mut Tx::default()));
     assert!(rt.state.pilot.sending.is_none());
+    tap(&mut rt, "pilot-about");
     tap(&mut rt, "pilot-review");
     assert!(rt.find("pilot-export").is_some());
     tap(&mut rt, "pilot-close");
     assert!(rt.state.pilot.preview.is_none());
+    tap(&mut rt, "pilot-about");
     tap(&mut rt, "pilot-stop");
     assert!(!rt.state.pilot.data.enabled());
     assert!(!welcome(dir.path()).pilot.data.enabled());

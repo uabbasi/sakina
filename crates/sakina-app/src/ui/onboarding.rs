@@ -47,7 +47,9 @@ pub(crate) struct Session {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) selected_person: usize,
     pub(super) choosing: bool,
-    pub(super) naming: bool,
+    begun: bool,
+    options: bool,
+    naming: bool,
     original: Option<Vec<u8>>,
     damaged: bool,
     pub(super) selection: Option<uuid::Uuid>,
@@ -102,6 +104,8 @@ impl Session {
         }
     }
     pub(crate) fn leave(&mut self) {
+        self.begun = false;
+        self.options = false;
         self.choosing = false;
         self.naming = false;
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -202,6 +206,8 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     }
     s.source_draft = None;
     s.input = if step == Step::Name {
+        s.onboarding.begun = true;
+        s.onboarding.options = true;
         s.onboarding.naming = !s.onboarding.profile.name.is_empty();
         TextEdit::new(s.onboarding.profile.name.clone())
     } else {
@@ -255,13 +261,18 @@ pub(crate) fn resume_name(s: &mut State, look: Look, draft: String) {
     }
     s.navigate(Page::Welcome);
     s.onboarding.profile.step = Step::Name;
+    s.onboarding.begun = true;
     s.onboarding.show_look(look);
     s.onboarding.naming = !draft.is_empty() || !s.onboarding.profile.name.is_empty();
     s.input = TextEdit::new(draft);
 }
 
 pub(super) fn take_tour(s: &mut State) -> Outcome {
-    if s.moment.has_draft() || s.preview.is_some() || s.upgrade_draft.is_some() {
+    if s.moment.has_draft()
+        || s.preview.is_some()
+        || s.upgrade_draft.is_some()
+        || (s.page == Page::Welcome && !s.body.text.is_empty())
+    {
         return Err("Finish or discard the current draft before opening the sample.".into());
     }
     s.measure(Milestone::SampleOpened);
@@ -352,7 +363,24 @@ fn without_ai(s: &mut State, page: Page) -> Outcome {
     finish(s, page)
 }
 
-pub(super) fn write_note(s: &mut State, tx: &mut Tx) -> Outcome {
+pub(super) fn begin(s: &mut State, tx: &mut Tx) {
+    if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
+        s.onboarding.begun = true;
+        s.onboarding.options = true;
+    } else if s.library.saved.pending {
+        open_note(s, tx);
+    } else {
+        s.onboarding.begun = true;
+        tx.focus("first-title", true);
+    }
+}
+
+fn open_note(s: &mut State, tx: &mut Tx) {
+    s.notice = write_note(s, tx).err().unwrap_or_default();
+}
+
+fn write_note(s: &mut State, tx: &mut Tx) -> Outcome {
+    let title = s.body.text.trim().to_owned();
     // Only a fresh workspace gets the offline default. Reopening Welcome
     // must never replace someone's existing assistant settings.
     if s.raw.is_none() && s.onboarding.original.is_none() {
@@ -363,81 +391,129 @@ pub(super) fn write_note(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.library.saved.pending {
         return notes::recovery::resume(s);
     }
-    notes::compose(s, "", "")?;
-    tx.focus("input", true);
+    notes::compose(s, &title, "")?;
+    tx.focus(if title.is_empty() { "input" } else { "body" }, true);
     Ok(())
 }
 
-pub(super) fn local_start(s: &State) -> Page {
+fn local_start(s: &State) -> Page {
     [Page::Today, Page::Notes, Page::Tasks, Page::Daybook]
         .into_iter()
         .find(|page| s.enabled(*page))
         .unwrap_or(Page::Settings)
 }
 
+pub(super) fn first_note(s: &State, t: Theme) -> El {
+    // The assistant name uses input. Keep the title separate until the editor opens.
+    col()
+        .w_full()
+        .gap(16.)
+        .child(
+            t.look
+                .display("What would you like to remember?", 29., t.ink),
+        )
+        .child(
+            text_input(&s.body, TextStyle::new(18., 480.))
+                .key("first-title")
+                .single_line()
+                .label("Note title")
+                .placeholder("Note title", t.quiet)
+                .w_full()
+                .h(52.)
+                .px(14.)
+                .py(13.)
+                .radius(t.look.rounding())
+                .fill(t.card)
+                .border(1., t.line)
+                .color(t.ink)
+                .on_edit(|s: &mut State| &mut s.body)
+                .on_submit(open_note),
+        )
+        .child(
+            t.action("welcome-write", "Start writing", write_note)
+                .min_h(48.)
+                .w_full(),
+        )
+}
+
 fn options(s: &State, t: Theme) -> El {
-    let description = match t.look {
-        Look::Still => {
-            "Still uses soft colors and open space. The sample follows a neighborhood dinner."
-        }
-        Look::Pace => {
-            "Pace uses bold headings and compact lists. The sample follows a product launch."
-        }
-        Look::Folio => {
-            "Folio uses book-style type and a weekly view. The sample follows a biology student."
-        }
-    };
     let mut panel = col()
+        .instant_changes()
         .w_full()
         .gap(12.)
-        .child(t.heading("Appearance"))
-        .child(t.small("Choose how notes and Today look. You can change this later in Settings."))
-        .child(look::looks(t, true))
-        .child(t.body(description))
-        .child(t.button("welcome-example", "Preview sample notebook", take_tour))
-        .child(el().w_full().h(1.).fill(t.line))
-        .child(t.heading("Optional setup"))
-        .child(t.small(
-            "Connect a folder or calendar, or add an assistant to answer questions about your day.",
-        ));
+        .child(t.look.display("Setup options", 26., t.ink))
+        .child(
+            t.button("welcome-example", "Explore a sample notebook", take_tour)
+                .w_full(),
+        )
+        .child(
+            t.button(
+                "welcome-look",
+                format!("Appearance   ·   {}", t.look.label()),
+                |s| {
+                    s.onboarding.choosing = !s.onboarding.choosing;
+                    Ok(())
+                },
+            )
+            .w_full()
+            .fill(t.card),
+        );
+    if s.onboarding.choosing {
+        let description = match t.look {
+            Look::Still => {
+                "Still uses soft colors and open space. The sample follows a neighborhood dinner."
+            }
+            Look::Pace => {
+                "Pace uses bold headings and compact lists. The sample follows a product launch."
+            }
+            Look::Folio => {
+                "Folio uses book-style type and a weekly view. The sample follows a biology student."
+            }
+        };
+        panel = panel
+            .child(look::looks(t, true))
+            .child(t.small(description));
+    }
     if s.onboarding.naming {
-        panel = panel.child(
+        panel = panel.child(t.small("An assistant can answer questions about your notes. You can choose a name or keep using local search.")).child(
             t.input(s, "Assistant name · optional")
                 .single_line()
                 .on_submit(submit_name),
         );
     } else {
         panel = panel.child(
-            t.action("welcome-name", "Name your assistant", |s, tx| {
+            t.action("welcome-name", "Personal assistant", |s, tx| {
                 s.onboarding.naming = true;
                 tx.focus("input", tx.by_keys());
                 Ok(())
             })
-            .fill(t.bg),
+            .w_full()
+            .fill(t.card),
         );
     }
-    panel = panel
-        .child(
-            t.action(
-                "welcome-next",
-                if s.onboarding.naming {
-                    "Save and continue"
-                } else {
-                    "Set up connections"
-                },
-                |s, tx| {
-                    submit_name(s, tx);
-                    Ok(())
-                },
-            )
-            .w_full(),
+    panel = panel.child(
+        t.action(
+            "welcome-next",
+            if s.onboarding.naming {
+                "Save and continue"
+            } else {
+                "Set up connections"
+            },
+            |s, tx| {
+                submit_name(s, tx);
+                Ok(())
+            },
         )
-        .child(
+        .w_full(),
+    );
+    if s.onboarding.naming {
+        panel = panel.child(
             t.button("welcome-without-ai", "Use without AI", |s| {
                 without_ai(s, local_start(s))
             })
             .fill(t.bg),
         );
+    }
     if !s.demo && !s.scripted && can_join(s) {
         panel = panel.child(pilot::invite(s, t).fill(t.bg));
     }
@@ -777,26 +853,34 @@ fn ready(s: &State, t: Theme) -> El {
 
 pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let step = s.onboarding.profile.step;
-    let mut header = row().w_full().center_y().justify_between().child(
-        t.look
-            .display("Sakina", 23., t.ink)
-            .key("welcome-title")
-            .w(104.),
-    );
+    let mut header = row()
+        .w_full()
+        .min_h(44.)
+        .center_y()
+        .justify_between()
+        .child(
+            t.look
+                .display("Sakina", 23., t.ink)
+                .key("welcome-title")
+                .w(104.),
+        );
     #[cfg(target_os = "macos")]
     {
-        header = if compact && (step != Step::Name || s.onboarding.choosing) {
+        header = if compact && (step != Step::Name || s.onboarding.options) {
             header.pt(16.)
         } else {
             header.pl(MAC_TITLE_INSET - if compact { 16. } else { 30. })
         };
     }
-    let landing = step == Step::Name && !s.onboarding.choosing;
-    if step == Step::Name {
+    let landing = step == Step::Name && !s.onboarding.begun;
+    let can_write =
+        step == Step::Name && !landing && s.enabled(Page::Notes) && (s.demo || s.vault_ready());
+    let writing = can_write && !s.onboarding.options;
+    if can_write && s.body.text.is_empty() {
         header = header.child(
             t.action(
                 "welcome-options",
-                if landing {
+                if writing {
                     "Setup options"
                 } else {
                     "‹  Back"
@@ -804,7 +888,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 |s, tx| {
                     tx.blur();
                     s.pilot.leave();
-                    s.onboarding.choosing = !s.onboarding.choosing;
+                    s.onboarding.options = !s.onboarding.options;
                     Ok(())
                 },
             )
@@ -822,7 +906,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         };
         header = header.child(next(t, "welcome-back", "Back", prev));
     }
-    if !landing && step != Step::Ready && !composing {
+    if !landing && !writing && step != Step::Ready && !composing {
         let skip = t.button(
             "welcome-skip",
             if step == Step::Name {
@@ -861,13 +945,13 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let mut body = col()
         .w_full()
         .max_w(match (step, compact) {
-            (Step::Name, false) if landing => 1010.,
+            (Step::Name, false) if landing || writing => 1010.,
             (Step::Name, false) => 500.,
             (Step::Name, true) => 490.,
             _ => 680.,
         })
         .gap(16.);
-    if step != Step::Name || landing {
+    if step != Step::Name || landing || writing {
         body = body.child(pilot::stop_sharing(s, t));
     }
     if !s.notice.is_empty() {
@@ -933,7 +1017,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             .card()
             .child(t.body("This step isn’t available here. You can keep going."))
             .child(next(t, "welcome-ready", "Continue", Step::Ready)),
-        Step::Name if landing => look::welcome(s, t, compact, height),
+        Step::Name if landing || writing => look::welcome(s, t, compact, height, writing),
         Step::Name => options(s, t),
         Step::Connect => connect(s, t),
         Step::Notes if s.enabled(Page::Notes) => files::page(s, t),
@@ -964,7 +1048,9 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         .child(header)
         .child(
             col()
-                .key(if landing {
+                .key(if writing {
+                    "first-note".to_owned()
+                } else if landing {
                     "welcome".to_owned()
                 } else {
                     format!("setup-{step:?}")
@@ -974,7 +1060,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 .grow(1.)
                 .min_h(0.)
                 .items_center()
-                .pt(if landing && !compact {
+                .pt(if (landing || writing) && !compact {
                     ((height - 650.) * 0.36).max(12.)
                 } else {
                     12.

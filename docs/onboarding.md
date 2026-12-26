@@ -2,24 +2,24 @@
 
 Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start with familiar people on iPhone](apple-activity.md). From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
-Choose **Write a note** to start. Type a title, press Return and write a few lines. Choose **Task** to add a checkbox. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
+Choose **Get started**. Type a title and press Return or choose **Start writing** to open the editor. Write a few lines. Choose **Task** to add a checkbox. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
 
-To try Sakina without saving a note, choose **Explore a sample notebook**. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
+To try Sakina without saving a note, choose **Get started → Setup options → Explore a sample notebook** before typing a title. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
 
 The tour opens a fictional notebook. Try **Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Still, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
 
 ## Setup options
 
-Open **Setup options** if you want to personalize Sakina before writing. Choose **Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and use Daybook without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
+After **Get started**, open **Setup options** while the title is empty. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and use Daybook without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
 
-1. [Pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. You can choose **Name your assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Set up connections** or **Skip setup**. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
+1. Open **Appearance** to [pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. You can choose **Personal assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Set up connections** or **Skip setup**. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
 4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
 
 ## Make your first day
 
-From Welcome, choose **Setup options → Set up connections**. You can start either way.
+From Welcome, choose **Get started → Setup options → Set up connections**. You can start either way.
 
 - **See who keeps coming up.** Connect a calendar. On iPhone or Mac, choose **Check 30 days of Apple Calendar**. With a Google connection on Mac or Linux, choose **Find people with Google**. You can include Gmail Sent by allowing Gmail metadata in Advanced. Tap a name to compare invitations and outgoing messages over time. You can [review how the suggestions work](personal-knowledge-graph/README.md#people-you-see-often).
 - **Mail and Messages** lets you [bring in a sender list, choose email files or check Mac activity](apple-activity.md).

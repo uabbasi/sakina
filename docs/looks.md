@@ -1,6 +1,6 @@
 # Three ways to open Sakina
 
-In the [native preview](onboarding.md), open **Setup options**, select a look and choose [Preview sample notebook](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → General → Change look**. The screenshots show earlier versions of the examples.
+In the [native preview](onboarding.md), choose **Get started → Setup options → Appearance**, select a look and choose [Explore a sample notebook](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → General → Change look**. The screenshots show earlier versions of the examples.
 
 | Look | Whose day you try | Reading style |
 | --- | --- | --- |
@@ -12,13 +12,13 @@ The reader takes cues from [Bear’s editor](https://bear.app/faq/how-to-use-bea
 
 ## Still
 
-Choose **Preview sample notebook**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Nadia’s tip for the soup.
+Choose **Explore a sample notebook**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Nadia’s tip for the soup.
 
 ![Still opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
 
 ## Pace
 
-Choose **Preview sample notebook**. There are 25 minutes before the launch review. Pick **Add to plan** to spend 15 of them on the invite page.
+Choose **Explore a sample notebook**. There are 25 minutes before the launch review. Pick **Add to plan** to spend 15 of them on the invite page.
 
 | Welcome | Today |
 | --- | --- |
@@ -26,7 +26,7 @@ Choose **Preview sample notebook**. There are 25 minutes before the launch revie
 
 ## Folio
 
-Choose **Preview sample notebook**. Pick a date to see what’s due. Look for time to prepare before biology lab. The planner works without an AI account.
+Choose **Explore a sample notebook**. Pick a date to see what’s due. Look for time to prepare before biology lab. The planner works without an AI account.
 
 | Welcome | Today |
 | --- | --- |

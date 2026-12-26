@@ -1,6 +1,6 @@
 # Write a note, plan a day
 
-Choose **Write a note** to start a new local notebook without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes, Tasks and Daybook work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
+Choose **Get started**, type a note title and press Return. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes, Tasks and Daybook work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
 
 ## A daily list
 

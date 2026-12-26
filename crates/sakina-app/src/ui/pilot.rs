@@ -257,14 +257,23 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn invite(s: &State, t: Theme) -> El {
-    if s.pilot.data.enabled() {
-        return settings(s, t);
+    let enrolled = s.pilot.data.enabled();
+    if !s.pilot.details && s.pilot.sharing.is_none() {
+        return t.button(
+            "pilot-about",
+            if enrolled {
+                "Setup study"
+            } else {
+                "Help improve setup · Optional"
+            },
+            |s| {
+                s.pilot.details = true;
+                Ok(())
+            },
+        );
     }
-    if !s.pilot.details {
-        return t.button("pilot-about", "Help improve setup · Optional", |s| {
-            s.pilot.details = true;
-            Ok(())
-        });
+    if enrolled {
+        return settings(s, t);
     }
     let mut card=t.card().child(t.heading("Help us see where setup gets hard"))
         .child(t.body("For eight days, count setup steps and useful actions and measure time between them. Your notes, answers, names and account details stay out. A random study ID links your reports."))

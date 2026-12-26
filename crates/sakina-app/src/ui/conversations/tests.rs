@@ -90,6 +90,7 @@ fn open(root: &std::path::Path) -> Runtime<State> {
     onboarding::first_run(&mut s);
     let mut rt = Runtime::new(s, crate::ui::view, (393., 820.), Env::new(true, 1.));
     rt.frame(0.);
+    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     tap(&mut rt, "welcome-conversations");

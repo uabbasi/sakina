@@ -180,7 +180,10 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
     bar
 }
 
-pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
+pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: bool) -> El {
+    if writing && compact {
+        return onboarding::first_note(s, t);
+    }
     let look = t.look;
     let title = match look {
         Look::Still => "Room to\nbreathe.",
@@ -231,91 +234,56 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
     } else {
         24.
     };
-    let can_write = s.enabled(Page::Notes) && (s.demo || s.vault_ready());
-    let action = if !can_write {
-        "Open Sakina"
-    } else if s.library.saved.pending {
-        "Resume draft"
+    let panel = if writing {
+        onboarding::first_note(s, t)
     } else {
-        "Write a note"
-    };
-    let primary = row()
-        .key(if can_write {
-            "welcome-write"
+        let action = if s.library.saved.pending {
+            "Resume draft"
         } else {
-            "welcome-open"
-        })
-        .label(action)
-        .role("button")
-        .focusable(true)
-        .center()
-        .gap(12.)
-        .w_full()
-        .h(52.)
-        .radius(look.rounding())
-        .fill(t.accent)
-        .hover(t.ink.alpha(0.12))
-        .press(t.ink.alpha(0.22))
-        .child(labelled(action, 17., 650., t.bg))
-        .child(labelled("→", 21., 580., t.bg))
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            s.notice.clear();
-            let next = if can_write {
-                onboarding::write_note(s, tx)
-            } else {
-                onboarding::finish(s, onboarding::local_start(s))
-            };
-            if let Err(error) = next {
-                s.notice = error;
-            }
-        });
-    let center = rune::Align::Center;
-    let heading = look.display(
-        "Notes and tasks in one place",
-        if compact { 23. } else { 31. },
-        t.ink,
-    );
-    let detail = text("Add a checklist to any note. Your to-dos show up together in Tasks.")
-        .font(
-            TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
-                22.
-            } else {
-                26.
-            }),
-        )
-        .color(t.quiet)
-        .w_full()
-        .wrap()
-        .align(center);
-    let mut start = col().w_full().gap(10.).child(primary);
-    if s.raw.is_none() && can_write {
-        start = start.child(
-            t.small("Saved on this device. No account needed.")
-                .align(center),
-        );
-    }
-    let panel = col()
-        .w_full()
-        .gap(gap)
-        .child(
-            col()
-                .w_full()
-                .gap(10.)
-                .child(heading.align(center))
-                .child(detail),
-        )
-        .child(start)
-        .child(
-            t.button(
-                "welcome-example",
-                "Explore a sample notebook",
-                onboarding::take_tour,
-            )
+            "Get started"
+        };
+        let primary = row()
+            .key("welcome-start")
+            .label(action)
+            .role("button")
+            .focusable(true)
+            .center()
+            .gap(12.)
             .w_full()
-            .min_h(46.)
-            .fill(t.bg)
-            .border(1., t.line),
+            .h(52.)
+            .radius(look.rounding())
+            .fill(t.accent)
+            .hover(t.ink.alpha(0.12))
+            .press(t.ink.alpha(0.22))
+            .child(labelled(action, 17., 650., t.bg))
+            .child(labelled("→", 21., 580., t.bg))
+            .on_press(onboarding::begin);
+        let center = rune::Align::Center;
+        let heading = look.display(
+            "A notebook that\ngrows with you.",
+            if compact { 25. } else { 34. },
+            t.ink,
         );
+        let detail=text("Write down your ideas. When you’re ready, turn on your assistant and ask, “What did we decide last time?”")
+        .font(TextStyle::new(if compact {16.} else {18.},450.).lh(if compact {22.}else{26.}))
+        .color(t.quiet).w_full().wrap().align(center);
+        col()
+            .w_full()
+            .gap(gap)
+            .child(
+                col()
+                    .w_full()
+                    .gap(12.)
+                    .child(heading.align(center))
+                    .child(detail),
+            )
+            .child(
+                col().w_full().gap(12.).child(primary).child(
+                    t.small("Your notes live on your device, in files you own.")
+                        .align(center),
+                ),
+            )
+    };
     if compact {
         col().w_full().gap(gap).child(art.w_full()).child(panel)
     } else {
