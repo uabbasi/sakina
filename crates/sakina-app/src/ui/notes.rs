@@ -1508,6 +1508,118 @@ mod tests {
     }
 
     #[test]
+    fn markdown_scroll_trackpad_reaches_overflowing_pages() {
+        use rune::{GesturePhase, WheelEvent};
+        for page in [
+            Page::Today,
+            Page::Notes,
+            Page::Tasks,
+            Page::Search,
+            Page::Settings,
+        ] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.example();
+            s.navigate(page);
+            if page == Page::Search {
+                s.input = TextEdit::new("a");
+            }
+            let key = scroll_key(&s);
+            let mut rt = Runtime::new(s, view, (920., 340.), Env::new(true, 1.));
+            rt.frame(0.);
+            let max = rt.scroll_max_f64(&key).unwrap().1;
+            for (phase, dy) in [
+                (GesturePhase::Began, -3.),
+                (GesturePhase::Moved, -85.),
+                (GesturePhase::Ended, 0.),
+            ] {
+                rt.wheel_event(
+                    WheelEvent::new(0., dy)
+                        .at(550., 205.)
+                        .precise(true)
+                        .phase(phase),
+                );
+                rt.frame(0.02);
+            }
+            let pos = rt.scroll_offset_f64(&key).unwrap().1;
+            assert!(pos > 0., "{page:?} {pos} of {max}");
+            rt.key(Key::PageDown.into());
+            rt.frame(0.45);
+            assert!(
+                rt.scroll_offset_f64(&key).unwrap().1 > pos,
+                "{page:?} PageDown"
+            );
+        }
+    }
+
+    #[test]
+    fn markdown_scroll_split_table_uses_both_axes_without_moving_the_source() {
+        let root = tempdir().unwrap();
+        let s = State::open(root.path()).unwrap();
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "today-note");
+        let body = format!(
+            "A | B | C | D | E | F\n--|--|--|--|--|--\n{}",
+            "Mint | 1 | 2 | 3 | 4 | 5\n".repeat(40)
+        );
+        rt.state.body = TextEdit::new(&body);
+        rt.state.body.set_caret(0);
+        rt.invalidate();
+        rt.frame(0.05);
+        tap(&mut rt, "md-more");
+        tap(&mut rt, "md-live");
+        let (x, y) = rt.find("md-split").unwrap();
+        let table = "md-table-0";
+        assert!(rt.scroll_max_f64(table).unwrap().0 > 100.);
+        rt.wheel_xy(x, y, -110., 0.);
+        rt.frame(0.15);
+        assert!(rt.scroll_offset_f64(table).unwrap().0 > 50.);
+        rt.wheel(x, y, -210.);
+        rt.frame(0.15);
+        assert!(rt.scroll_offset_f64("md-split").unwrap().1 > 100.);
+        assert_eq!(rt.scroll_offset_f64("body").unwrap().1, 0.);
+        assert_eq!(rt.state.body.text, body);
+    }
+
+    #[test]
+    fn markdown_scroll_long_daily_note_and_preview() {
+        for size in [(1120., 780.), (393., 852.)] {
+            let root = tempdir().unwrap();
+            let s = State::open(root.path()).unwrap();
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            rt.frame(0.);
+            tap(&mut rt, "today-note");
+            rt.key(Key::Text("Water\n\n- [ ] Check the garden\n".repeat(80)).into());
+            rt.frame(0.05);
+            let source = rt.state.body.text.clone();
+            let pos = |rt: &Runtime<State>, key: &str| rt.scroll_offset_f64(key).unwrap().1;
+            if size.0 > 760. {
+                assert_eq!(rt.scroll_max_f64(&scroll_key(&rt.state)).unwrap().1, 0.);
+            }
+            let max = rt.scroll_max_f64("body").unwrap().1;
+            let top = pos(&rt, "body");
+            assert!(
+                max > 1500. && top > max - 220.,
+                "{size:?}: caret {top} of {max}"
+            );
+            rt.wheel(size.0 * 0.6, 410., 270.);
+            rt.frame(0.1);
+            assert!(
+                pos(&rt, "body") < top - 100.,
+                "wheel did not move {:?}",
+                pos(&rt, "body")
+            );
+            assert_eq!(rt.state.body.text, source);
+            tap(&mut rt, "md-preview");
+            let before = pos(&rt, "md-rendered");
+            rt.wheel(size.0 * 0.6, 410., -270.);
+            rt.frame(0.1);
+            assert!(pos(&rt, "md-rendered") > before + 100.);
+        }
+    }
+
+    #[test]
     fn daily_note_reopens_and_conflicts_retain_the_draft_and_the_file() {
         let root = tempdir().unwrap();
         let s = State::open(root.path()).unwrap();

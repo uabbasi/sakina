@@ -3,6 +3,7 @@ use rune::{
     Color, Cx, El, FileDialogOptions, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
     el, row, text, text_input,
 };
+use rune_kit_core::{ScrollBar, ScrollBarStyle};
 use sakina_planner::meeting_passages;
 use std::sync::LazyLock;
 
@@ -79,6 +80,12 @@ struct Theme {
     line: Color,
 }
 impl Theme {
+    fn scrollbar(self) -> ScrollBarStyle {
+        ScrollBarStyle::native(self.quiet.alpha(0.48), self.quiet)
+            .inside()
+            .always_visible()
+    }
+
     fn new(light: bool) -> Self {
         let [bg, card, ink, quiet, accent, tint, line] = if light {
             [
@@ -311,7 +318,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(16.)
         .px(pad)
         .pt(if compact { 8. } else { 18. })
-        .pb(42.);
+        .pb(if s.page == Page::Notes && s.notebook.editing() {
+            8.
+        } else {
+            42.
+        });
     if !s.notice.is_empty() {
         content = content.child(t.body(&s.notice));
     }
@@ -365,7 +376,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         };
         content = content.child(page);
     }
-    layout = layout.child(content);
+    layout = layout.child(content.scroll_bar_styled(t.scrollbar()));
     root = root.child(layout);
     if let Some(tabs) = tabs {
         root = root.child(tabs.bar(s, t));

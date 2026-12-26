@@ -3,6 +3,7 @@
 use super::*;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use rune::{Link, Span, TextDecoration};
+use rune_highlights::{Highlighter, Lang};
 use std::ops::Range;
 
 type Toggle = fn(&mut State, usize) -> Outcome;
@@ -434,6 +435,9 @@ struct Block {
     heading: usize,
     quote: bool,
     code: bool,
+    language: Option<Lang>,
+    tags: Vec<(String, usize)>,
+    shifts: Vec<(Range<usize>, f32)>,
     indent: usize,
     bullet: Option<String>,
     task: Option<(usize, bool)>,
@@ -466,6 +470,80 @@ pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
 }
 
 impl Block {
+    // Only style literal, attribute-free pairs inside this block. Never execute HTML.
+    fn inline_tag(&mut self, raw: &str, t: Theme) -> bool {
+        if raw.len() > 7 {
+            return false;
+        }
+        let tag = raw.to_ascii_lowercase();
+        match tag.as_str() {
+            "<br>" | "<br/>" | "<br />" => self.words.push('\n'),
+            "<sub>" | "<sup>" | "<kbd>" | "<mark>" | "<u>" | "<del>" | "<s>" => {
+                self.tags.push((tag, self.words.len()))
+            }
+            _ => {
+                let Some(name) = tag.strip_prefix("</") else {
+                    return false;
+                };
+                let Some((open, start)) = self.tags.last() else {
+                    return false;
+                };
+                if &open[1..] != name {
+                    return false;
+                }
+                let (a, b) = (*start, self.words.len());
+                self.tags.pop();
+                if a == b {
+                    return true;
+                }
+                let span = Span::new(a, b);
+                let span = match name {
+                    "sup>" | "sub>" => {
+                        self.shifts
+                            .push((a..b, if name == "sup>" { 5. } else { -3. }));
+                        span.size(12.)
+                    }
+                    "kbd>" => span.mono().bg(t.tint, 3.).weight(600.),
+                    "mark>" => span.bg(t.accent.alpha(0.25), 2.),
+                    "u>" => span.underline(t.ink),
+                    _ => {
+                        self.strikes.push(TextDecoration::strikethrough(a..b));
+                        return true;
+                    }
+                };
+                self.spans.push(span);
+            }
+        }
+        true
+    }
+
+    fn syntax(&mut self, t: Theme, highlighter: &mut Option<Highlighter>) {
+        let Some(language) = self.language else {
+            return;
+        };
+        // Bound rich layout for generated code and keep unknown languages as source.
+        if self.words.len() > 32 * 1024 || cfg!(target_arch = "wasm32") {
+            return;
+        }
+        let tokens = highlighter
+            .get_or_insert_with(Highlighter::new)
+            .highlight(language, &self.words);
+        if tokens.len() > 2048 {
+            return;
+        }
+        for (r, token) in tokens {
+            let span = Span::new(r.start, r.end);
+            let style = match token.name().split('.').next().unwrap_or_default() {
+                "comment" => span.italic().color(t.quiet),
+                "keyword" | "type" | "operator" => span.weight(670.).color(t.accent),
+                "function" | "constructor" => span.weight(680.),
+                "number" | "string" | "constant" | "boolean" => span.color(t.accent),
+                _ => continue,
+            };
+            self.spans.push(style);
+        }
+    }
+
     fn push(&mut self, value: &str, marks: &Inline, mono: bool, t: Theme) {
         let start = self.words.len();
         self.words.push_str(value);
@@ -530,6 +608,7 @@ impl Block {
             .align(self.align)
             .color(if checked { t.quiet } else { t.ink })
             .spans(self.spans)
+            .span_baseline_offsets(self.shifts)
             .text_decorations(self.strikes)
             .selectable(true)
             .wrap_anywhere()
@@ -721,6 +800,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
     let mut grid = None;
     let mut definition = 0;
     let mut callout_end = 0;
+    let mut highlighter = None;
     let mut footnotes = std::collections::HashMap::new();
     for (event, range) in parser(source).into_offset_iter() {
         if blocks > 2048 || block.spans.len() > 4096 || block.strikes.len() > 4096 {
@@ -748,6 +828,9 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 block.quote = quotes > 0;
                 if block.code && block.words.ends_with('\n') {
                     block.words.pop();
+                }
+                if block.language.is_some() {
+                    block.syntax(t, &mut highlighter);
                 }
                 if in_cell {
                     block.align = match alignments.get(column) {
@@ -821,7 +904,15 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
             }
             Event::End(TagEnd::Table) => {
                 if let Some(rows) = grid.take() {
-                    page = page.child(row().w_full().scroll_x().child(rows));
+                    page = page.child(
+                        row()
+                            .key(format!("md-table-{}", range.start))
+                            .w_full()
+                            .scroll_x()
+                            .pb(10.)
+                            .child(rows)
+                            .scroll_bar_styled(t.scrollbar().horizontal()),
+                    );
                 }
             }
             Event::Start(Tag::TableHead | Tag::TableRow) => {
@@ -875,6 +966,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     && let Some(lang) = info.split_whitespace().next().filter(|v| v.len() <= 32)
                 {
                     blocks += 1;
+                    block.language = Lang::from_name(lang);
                     page = page.child(labelled(lang, 12., 600., t.quiet).pl(10.));
                 }
                 block.code = true;
@@ -937,6 +1029,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                         .push((start..block.words.len(), Target::Local(target)));
                 }
             }
+            Event::InlineHtml(ref value) if block.inline_tag(value, t) => {}
             Event::Code(value) | Event::InlineHtml(value) | Event::InlineMath(value) => {
                 block.push(&value, &inline, true, t)
             }

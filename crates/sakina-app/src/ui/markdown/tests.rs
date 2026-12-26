@@ -339,3 +339,41 @@ fn footnotes_and_relative_links_do_not_open_external_urls() {
     assert!(rt.find("md-link-3").is_none());
     assert!(rt.take_url_requests().is_empty());
 }
+
+#[test]
+fn table_line_breaks_and_safe_inline_formats_leave_other_html_literal() {
+    let mut rt = Runtime::new(
+        (),
+        |_, _| {
+            render(
+                Theme::new(false),
+                "Name | Formula\n--- | ---\nWater<br>Ice | H<sub>2</sub>O\n\n<kbd>Tab</kbd> <mark>key</mark> x<sup>2</sup> <u>name</u> <del>old</del> <a href=\"https://example.org\">link</a>",
+            )
+        },
+        (390., 820.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    for label in [
+        "Water\nIce",
+        "H2O",
+        "Tab key x2 name old <a href=\"https://example.org\">link</a>",
+    ] {
+        assert!(labels.iter().any(|s| s == label), "{labels:?}");
+    }
+    assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
+fn language_fences_use_rune_highlighting_without_rewriting_source() {
+    let source = "let message = \"héllo\"; // 世界";
+    let mut block = Block {
+        words: source.into(),
+        language: Lang::from_name("rust"),
+        ..Default::default()
+    };
+    block.syntax(Theme::new(true), &mut None);
+    assert_eq!(block.words, source);
+    assert!(block.spans.len() >= 3);
+}

@@ -184,11 +184,154 @@ pub(super) fn list_key(edit: &mut TextEdit, tab: bool, shift: bool) -> bool {
     true
 }
 
+fn table(edit: &mut TextEdit) {
+    let (a, b) = edit.range();
+    let nl = if edit.text.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let columns = edit
+        .selected()
+        .lines()
+        .map(|line| line.split('\t').count())
+        .max()
+        .unwrap_or(2)
+        .clamp(2, 128);
+    let mut value = String::new();
+    if a > 0 && !edit.text[..a].ends_with('\n') {
+        value.push_str(nl);
+    }
+    let start = a + value.len() + 2;
+    for column in 1..=columns {
+        value.push_str(&format!("| Column {column} "));
+    }
+    value.push('|');
+    value.push_str(nl);
+    value.push_str(&"| --- ".repeat(columns));
+    value.push('|');
+    for row in edit.selected().lines().chain((a == b).then_some("")) {
+        value.push_str(nl);
+        let mut fields = row.splitn(columns, '\t');
+        for _ in 0..columns {
+            value.push_str("| ");
+            value.push_str(
+                &fields
+                    .next()
+                    .unwrap_or("")
+                    .replace('\\', "\\\\")
+                    .replace('|', "\\|"),
+            );
+            value.push(' ');
+        }
+        value.push('|');
+    }
+    value.push_str(nl);
+    if b < edit.text.len() && !edit.text[b..].starts_with(['\r', '\n']) {
+        value.push_str(nl);
+    }
+    replace(edit, a..b, &value);
+    edit.set_selection(start, start + "Column 1".len());
+}
+
+// Continue an explicit pipe row only at its end. A blank row or Shift-Return
+// lets the user leave the table without manufacturing more empty cells.
+pub(super) fn table_return(edit: &mut TextEdit) -> bool {
+    use pulldown_cmark::{Event, Tag};
+    let (a, b) = edit.range();
+    if a != b || !edit.text[..a].ends_with('|') {
+        return false;
+    }
+    let bounds = line(&edit.text, a);
+    let row = &edit.text[bounds.clone()];
+    if !row.starts_with('|')
+        || !edit.text[a..bounds.end].trim().is_empty()
+        || row.trim_matches(['|', ' ', '\t', '\r']).is_empty()
+    {
+        return false;
+    }
+    let mut columns = 0;
+    for (event, r) in markdown::parser(&edit.text).into_offset_iter() {
+        if r.start > bounds.start {
+            break;
+        }
+        match event {
+            Event::Start(Tag::Table(cols)) => columns = cols.len(),
+            Event::Start(Tag::TableRow)
+                if r.start == bounds.start && (1..=128).contains(&columns) =>
+            {
+                let nl = if row.ends_with('\r') || edit.text.contains("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                let insert = format!("{nl}|{}", "  |".repeat(columns));
+                edit.insert(&insert);
+                edit.set_caret(a + nl.len() + 2);
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+// Use the parser's actual cells, so escaped pipes, separators and code fences
+// never masquerade as cell boundaries. Leave Tab at the edges for focus travel.
+pub(super) fn table_tab(edit: &mut TextEdit, back: bool) -> Option<bool> {
+    use pulldown_cmark::{Event, Tag, TagEnd};
+    let (a, b) = edit.range();
+    if !edit.text[line(&edit.text, a)].contains('|') {
+        return None;
+    }
+    let mut previous = None;
+    let mut next = false;
+    for (event, r) in markdown::parser(&edit.text).into_offset_iter() {
+        match event {
+            Event::Start(Tag::TableCell) if !r.is_empty() => {
+                let raw = &edit.text[r.clone()];
+                let trimmed = raw.trim();
+                let start = if trimmed.is_empty() {
+                    r.start + raw.chars().next()?.len_utf8()
+                } else {
+                    r.end - raw.trim_start().len()
+                };
+                let cell = (start, start + trimmed.len());
+                if next {
+                    edit.set_selection(cell.0, cell.1);
+                    return Some(true);
+                }
+                if r.start <= a && b <= r.end {
+                    if back {
+                        if let Some((start, end)) = previous {
+                            edit.set_selection(start, end);
+                            return Some(true);
+                        }
+                        return Some(false);
+                    }
+                    next = true;
+                }
+                previous = Some(cell);
+            }
+            Event::End(TagEnd::Table) => {
+                if next {
+                    break;
+                }
+                previous = None;
+            }
+            _ if r.start > b && !next => break,
+            _ => {}
+        }
+    }
+    next.then_some(false)
+}
+
 pub(super) fn apply(edit: &mut TextEdit, action: &str) {
     if edit.preedit().is_some() || edit.has_extra_carets() {
         return;
     }
     match action {
+        "table" => table(edit),
         "undo" => edit.undo(),
         "redo" => edit.redo(),
         prefix if prefix.ends_with(' ') || prefix.is_empty() => block(edit, prefix),
@@ -327,6 +470,44 @@ mod tests {
             e.set_caret(text.len());
             assert!(!list_key(&mut e, false, false));
         }
+    }
+
+    #[test]
+    fn table_from_selection_navigates_real_cells_and_undo_preserves_prose() {
+        let text = "Before\r\nBasil\t12\r\n水 | mint\t3\r\nAfter";
+        let mut e = TextEdit::new(text);
+        e.set_selection(8, text.find("After").unwrap());
+        apply(&mut e, "table");
+        assert_eq!(e.selected(), "Column 1");
+        for cell in ["Column 2", "Basil", "12", "水 \\| mint", "3"] {
+            assert_eq!(table_tab(&mut e, false), Some(true));
+            assert_eq!(e.selected(), cell);
+        }
+        assert_eq!(table_tab(&mut e, false), Some(false));
+        assert_eq!(table_tab(&mut e, true), Some(true));
+        assert_eq!(e.selected(), "水 \\| mint");
+        assert!(e.text.ends_with(" |\r\n\r\nAfter"));
+        e.undo();
+        assert_eq!(e.text, text);
+        let mut e = TextEdit::new("~~~\n| foo | bar |\n| --- | --- |\n~~~");
+        e.set_caret(7);
+        assert_eq!(table_tab(&mut e, false), None);
+    }
+
+    #[test]
+    fn continue_a_pipe_table_but_leave_a_blank_row_and_fenced_examples_alone() {
+        let mut e = TextEdit::new("Mint\t3\tShade");
+        e.set_selection(0, e.text.len());
+        apply(&mut e, "table");
+        assert!(e.text.starts_with("| Column 1 | Column 2 | Column 3 |"));
+        e.set_caret(e.text.trim_end().len());
+        assert!(table_return(&mut e));
+        assert!(e.text.ends_with("|  |  |  |\n"));
+        e.set_caret(e.text.trim_end().len());
+        assert!(!table_return(&mut e));
+        let mut e = TextEdit::new("~~~\n| a | b |\n|---|---|\n| 1 | 2 |");
+        e.set_caret(e.text.len());
+        assert!(!table_return(&mut e));
     }
 
     #[test]

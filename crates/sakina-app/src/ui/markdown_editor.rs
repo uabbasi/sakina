@@ -168,6 +168,8 @@ impl Field {
             return false;
         }
         match ev.key {
+            Key::Enter if !ev.mods.shift && format::table_return(edit) => true,
+            Key::Tab if let Some(moved) = format::table_tab(edit, ev.mods.shift) => moved,
             Key::Tab
                 if !ev.mods.shift
                     && format::unfinished(edit).is_none()
@@ -303,6 +305,7 @@ impl Field {
                 .min_h(40.),
             );
         for command in [
+            ("table", "Table", "table"),
             ("undo", "Undo", "undo"),
             ("redo", "Redo", "redo"),
             ("number", "Number", "1. "),
@@ -406,12 +409,18 @@ impl Field {
         if tools.preview {
             return content.child(
                 col()
-                    .key("md-rendered")
+                    .key("md-read")
                     .w_full()
-                    .child(preview(t, &edit.text)),
+                    .max_h(height + 38.)
+                    .scroll(ScrollSpec::default())
+                    .pr(12.)
+                    .child(preview(t, &edit.text).key("md-rendered"))
+                    .scroll_bar_styled(t.scrollbar()),
             );
         }
+        let mut height = height;
         if tools.more {
+            height = (height - 46.).max(180.);
             content = content.child(self.extra(t, tools.live));
             if tools.finding {
                 content = content.child(self.search(t, tools));
@@ -468,7 +477,8 @@ impl Field {
             .key(self.key)
             .label("Note body")
             .placeholder("Start writing…", t.quiet)
-            .h(height)
+            .min_h(height)
+            .wrap_anywhere()
             .w_full()
             .color(t.ink)
             .smart_quotes(false)
@@ -508,7 +518,16 @@ impl Field {
             edit.set_selection(anchor, focus);
             tx.focus(self.key, false);
         });
-        let mut writing = col().w(250.).min_w(230.).grow(1.).gap(4.).child(field);
+        // The input must measure its full text for Rune to scroll to the caret.
+        let viewport = col()
+            .key("md-write")
+            .w_full()
+            .h(height)
+            .scroll(ScrollSpec::default())
+            .pr(12.)
+            .child(field)
+            .scroll_bar_styled(t.scrollbar());
+        let mut writing = col().w(250.).min_w(230.).grow(1.).gap(4.).child(viewport);
         if offer_link {
             writing = writing.child(suggestions);
         } else {
@@ -557,12 +576,15 @@ impl Field {
         if tools.live {
             panes = panes.child(
                 col()
-                    .key("md-live-preview")
+                    .key("md-split")
+                    .max_h(height + 38.)
+                    .scroll(ScrollSpec::default())
                     .w(250.)
                     .min_w(230.)
                     .grow(1.)
                     .padding(12.)
-                    .child(preview(t, &edit.text)),
+                    .child(preview(t, &edit.text).key("md-live-preview"))
+                    .scroll_bar_styled(t.scrollbar()),
             );
         }
         content.child(panes)

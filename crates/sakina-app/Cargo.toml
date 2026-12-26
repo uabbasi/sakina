@@ -19,6 +19,8 @@ rten = { version = "0.28", default-features = false, features = ["onnx_format"] 
 serde_yaml_ng = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db" }
+rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db", default-features = false }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db" }
 chrono = "0.4"
 chrono-tz = "0.10"
 iana-time-zone = "0.1"

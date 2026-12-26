@@ -70,7 +70,13 @@ Dappled light
 : Sunlight filtered through leaves.
 ```
 
-Wide tables scroll sideways. A colon at either end of a column separator sets alignment. Footnotes are numbered by first appearance. In a saved note, click a reference to move to its definition in the displayed section. Fenced code shows the language label. Inline and display math show the TeX source in a fixed-width font. HTML stays literal and remote content stays offline.
+Choose **••• → Table** for a two-column table. To start with data, select lines of tab-separated text first. The first heading is selected for you. Press Tab or Shift-Tab to move through the cells. Press Return just after the closing pipe of a filled data row to add a row. Shift-Return inserts a plain line break. Type `\|` for a literal pipe or `<br>` for a line break inside a cell.
+
+Use **Read** or **Split preview** to see the grid. A colon at either end of a column separator sets alignment. Scroll sideways over a wide table or drag its bottom scrollbar. Vertical scrolling still moves through the note. The source and preview scroll independently. Scrollbars appear when content overflows. Page Up and Page Down also work on long pages.
+
+Footnotes are numbered by first appearance. In a saved note, click a reference to move to its definition in the displayed section. For code, put a language name such as `rust` or `python` after the opening fence. The native reader highlights recognized languages on blocks up to 32 KiB and 2,048 tokens. Larger blocks and unknown languages keep their plain code styling.
+
+Inline and display math show the TeX source in a fixed-width font. For simple formulas try `H<sub>2</sub>O` and `x<sup>2</sup>`. The reader also styles attribute-free inline `<mark>`, `<kbd>`, `<u>`, `<s>` and `<del>` pairs. Other HTML stays literal. No scripts execute or remote images load.
 
 Write `[Mint](Herbs/Mint.md#first-harvest)` to follow a path relative to this note. Use `%20` for spaces. Reference links such as `[Mint][plant]` with a separate `[plant]: Herbs/Mint.md` definition work too. The note map and linked mentions include both these links and wiki links. Only visible notebook files are available.
 
