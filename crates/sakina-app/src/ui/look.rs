@@ -264,7 +264,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: 
             if compact { 25. } else { 34. },
             t.ink,
         );
-        let detail = text("It starts with your notes.\nSakina can become a personal AI assistant that knows what matters to you.")
+        let detail = text("A place for your thoughts.\nA partner for everything else.")
             .font(
                 TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
                     22.
@@ -288,7 +288,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: 
             )
             .child(
                 col().w_full().gap(12.).child(primary).child(
-                    t.small("Your notes live on your device, in files you own.")
+                    t.small("Private by default. Yours by design.")
                         .align(center),
                 ),
             )
