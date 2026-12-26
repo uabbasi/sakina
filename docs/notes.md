@@ -4,7 +4,7 @@ Choose **Get started** and start writing in Notes. The title is optional. Your n
 
 ## A daily list
 
-Choose **Start today’s note**. Type your first priority and press Return to continue the list. Press Return on an empty item to finish the list. Save the note. Today shows your progress and up to three checklist items. Checking a box updates the original Markdown file. Choose **Open today’s note** to come back to it. A new day gets its own file when you save it.
+Choose **Start today’s note**. After a restart, choose **Resume today’s note** to continue your unsaved draft. If you left a different note unfinished, choose **Resume draft** to review it before starting another. Type your first priority and press Return to continue the list. Press Return on an empty item to finish the list. Save the note. Today shows your progress and up to three checklist items. Checking a box updates the original Markdown file. Choose **Open today’s note** to come back to it. A new day gets its own file when you save it.
 
 Open **Tasks → From notes** to see checklist items across visible Markdown files. Click a title to open its source. Checking a writable item updates its original line. Dated items come first. A reminder here is a label, with no system alert or calendar event. On Apple devices, selected Apple Reminders can also appear read-only. Apple Notes is separate and is not imported.
 

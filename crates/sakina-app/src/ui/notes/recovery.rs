@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub(in crate::ui) struct Saved {
     pub(in crate::ui) pending: bool,
+    pub(super) pending_path: Option<String>,
     pub(super) marks: Vec<String>,
     draft: Option<Vec<u8>>,
     revision: Option<(u64, u64)>,
@@ -42,6 +43,16 @@ pub(crate) fn load(s: &mut State) {
     match s.storage.read(&key(s, "draft", "")) {
         Ok(raw) => {
             saved.pending = raw.as_deref().is_some_and(|b| b != b"null");
+            // Identify the draft once, not on every frame of Today. Unreadable
+            // recovery data must still block creation of a replacement draft.
+            if let Some(bytes) = raw.as_deref()
+                && let Ok(copy) = serde_json::from_slice::<Copy>(bytes)
+            {
+                saved.pending_path = Some(match copy.original {
+                    Some((path, _)) => path,
+                    None => format!("{}.md", copy.title),
+                });
+            }
             saved.draft = raw;
         }
         Err(_) => s.notice = "Could not read draft storage.".into(),
@@ -187,6 +198,10 @@ pub(in crate::ui) fn resume(s: &mut State) -> Outcome {
         }
     } else {
         compose(s, &copy.title, &copy.body)?;
+        // Keep the title editable if another app has since created this file.
+        if copy.title == daily_title(s) && local(s, &format!("{}.md", copy.title)).is_none() {
+            daily_editor(s);
+        }
     }
     Ok(())
 }

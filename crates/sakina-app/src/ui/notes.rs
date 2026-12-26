@@ -580,22 +580,60 @@ fn new_note(s: &mut State, tx: &mut Tx) -> Outcome {
     Ok(())
 }
 
+const DAILY_TEMPLATE: &str = "## Priorities\n\n- [ ] \n\n## Notes\n\n";
+
+fn daily_editor(s: &mut State) {
+    s.notebook.daily = Some(s.display(s.now, "%A, %B %-d"));
+    let caret = if s.body.text == DAILY_TEMPLATE {
+        DAILY_TEMPLATE.find("\n\n## Notes").unwrap()
+    } else {
+        s.body.text.len()
+    };
+    s.body.set_caret(caret);
+}
+
 fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
+    if s.library.saved.pending {
+        if s.page != Page::Notes {
+            s.navigate(Page::Notes);
+        }
+        recovery::resume(s)?;
+        tx.focus("body", true);
+        return Ok(());
+    }
     let title = daily_title(s);
     if let Some(i) = local(s, &format!("{title}.md")) {
         open(s, i)
     } else {
-        const FIRST: &str = "## Priorities\n\n- [ ] ";
-        compose(s, &title, &format!("{FIRST}\n\n## Notes\n\n"))?;
-        s.notebook.daily = Some(s.display(s.now, "%A, %B %-d"));
-        s.body.set_caret(FIRST.len());
+        compose(s, &title, DAILY_TEMPLATE)?;
+        daily_editor(s);
         tx.focus("body", true);
         Ok(())
     }
 }
 
 pub(super) fn today(s: &State, t: Theme) -> El {
-    let index = local(s, &format!("{}.md", daily_title(s)));
+    let path = format!("{}.md", daily_title(s));
+    let index = local(s, &path);
+    if s.library.saved.pending {
+        let today = s.library.saved.pending_path.as_deref() == Some(path.as_str());
+        let label = if today {
+            "Resume today’s note"
+        } else {
+            "Resume draft"
+        };
+        let mut card =
+            col()
+                .w_full()
+                .gap(6.)
+                .child(row().child(t.action("today-note", label, daily)));
+        if !today {
+            card = card.child(
+                t.small("Save or discard your unfinished draft before starting another note."),
+            );
+        }
+        return card;
+    }
     let label = if index.is_some() {
         "Open today’s note"
     } else {
@@ -603,6 +641,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
     };
     let mut line = row()
         .w_full()
+        .flex_wrap()
         .gap(8.)
         .child(t.action("today-note", label, daily))
         .child(t.action("today-blank", "New note", new_note));
@@ -1764,6 +1803,80 @@ mod tests {
                 "{size:?} lost scroll position"
             );
             assert_eq!(source, rt.state.body.text);
+        }
+    }
+
+    #[test]
+    fn today_resumes_a_daily_draft_after_restart_on_phone_and_desktop() {
+        for size in [(320., 568.), (1120., 780.)] {
+            let dir = tempdir().unwrap();
+            let mut first = State::open(dir.path()).unwrap();
+            let name = daily_title(&first);
+            let body = "A rewritten daily note\n\n- [ ] Keep this 🍋";
+            compose(&mut first, &name, body).unwrap();
+            recovery::flush(&mut first).unwrap();
+            let mut rt = Runtime::new(
+                State::open(dir.path()).unwrap(),
+                view,
+                size,
+                Env::new(true, 1.),
+            );
+            tap(&mut rt, "today-note");
+            assert_eq!(rt.state.page, Page::Notes, "{}", rt.state.notice);
+            assert!(rt.state.body.focused && rt.state.notebook.daily.is_some());
+            assert_eq!(rt.state.input.text, name);
+            assert_eq!(rt.state.body.text, body);
+            assert!(rt.state.notes.is_empty());
+            rt.key(Key::Text(" today".into()).into());
+            rt.frame(0.1);
+            tap(&mut rt, "create");
+            let saved = State::open(dir.path()).unwrap();
+            assert_eq!(saved.notes.len(), 1);
+            assert_eq!(saved.notes[0].path, format!("{name}.md"));
+            assert!(saved.notes[0].body.contains(&format!("{body} today")));
+            assert!(!saved.library.saved.pending);
+        }
+    }
+
+    #[test]
+    fn today_resumes_other_drafts_without_replacing_them_or_an_existing_file() {
+        for is_daily in [false, true] {
+            let dir = tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            let name = if is_daily {
+                daily_title(&s)
+            } else {
+                "Shopping".into()
+            };
+            compose(&mut s, &name, "Unfinished").unwrap();
+            recovery::flush(&mut s).unwrap();
+            let path = s.vault().join(format!("{name}.md"));
+            std::fs::write(&path, "External version").unwrap();
+            let mut rt = Runtime::new(
+                State::open(dir.path()).unwrap(),
+                view,
+                (393., 852.),
+                Env::new(true, 2.),
+            );
+            rt.frame(0.);
+            let label = if is_daily {
+                "Resume today’s note"
+            } else {
+                "Resume draft"
+            };
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|e| e.text.as_deref() == Some(label))
+            );
+            assert!(rt.find("today-blank").is_none());
+            tap(&mut rt, "today-note");
+            assert_eq!(rt.state.body.text, "Unfinished");
+            assert_eq!(rt.state.input.text, name);
+            assert!(rt.find("input").is_some());
+            tap(&mut rt, "create");
+            assert!(rt.state.notebook.editing());
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "External version");
         }
     }
 
