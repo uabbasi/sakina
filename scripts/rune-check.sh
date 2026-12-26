@@ -3,6 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
+# Headless scenes bypass the desktop picker, even when the native backend is missing.
+cargo tree --locked -p sakina-app -e normal --prefix none -f '{p} {f}' |
+    grep -E '^rune-shell .*native-file-dialog' >/dev/null || {
+        echo "Enable Rune's native-file-dialog feature for Sakina file pickers." >&2
+        exit 1
+    }
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --locked --all-features
 python3 scripts/test-google-client.py

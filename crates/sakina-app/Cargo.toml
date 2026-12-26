@@ -18,7 +18,7 @@ ocrs = { version = "0.14", default-features = false, features = ["onnx"] }
 rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
 serde_yaml_ng = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db", features = ["native-file-dialog"] }
 rune-mermaid = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db" }
 latex-rust = { version = "3.1.0", features = ["png"] }
 rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db", default-features = false }
