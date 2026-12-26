@@ -769,7 +769,7 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
 }
 
 pub(in crate::ui) fn sample_person(s: &mut State) -> Outcome {
-    sample_entity(s, "Jamie Lee")
+    sample_entity(s, "Nadia Rahman")
 }
 
 pub(in crate::ui) fn sample_entity(s: &mut State, name: &str) -> Outcome {
@@ -813,7 +813,7 @@ fn seed(folder: &TempDir, graph: &Graph, change: Change, look: Look) -> Outcome<
     sample::graph_files(folder, &story)?;
     let graph = Graph::open(folder.path())?;
     let tip = look::sample_tip(look);
-    let id = graph.lookup("Jamie Lee")?.id.clone();
+    let id = graph.lookup("Nadia Rahman")?.id.clone();
     let body = format!(
         "{}\n\n{tip}\n\nSee [[{}]] with [[Mira Chen]].",
         graph.editable_body(&id)?,

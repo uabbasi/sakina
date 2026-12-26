@@ -585,12 +585,12 @@ fn phone_reader_keeps_the_day_after_a_save_and_can_reopen_the_source() {
 }
 
 #[test]
-fn scripted_jamie_note_returns_to_the_correct_day_then_back_to_the_tour() {
+fn scripted_nadia_note_returns_to_the_correct_day_then_back_to_the_tour() {
     let app = tempdir().unwrap();
     let mut s = State::open(app.path()).unwrap();
     s.scripted = true;
     tour_person(&mut s);
-    assert_eq!(s.knowledge.current().unwrap().name, "Jamie Lee");
+    assert_eq!(s.knowledge.current().unwrap().name, "Nadia Rahman");
     let mut rt = Runtime::new(s, view, (320., 640.), Env::new(true, 1.));
     rt.frame(0.);
     let (x, y) = rt.find("knowledge-jot").unwrap();
@@ -604,7 +604,7 @@ fn scripted_jamie_note_returns_to_the_correct_day_then_back_to_the_tour() {
     assert!(rt.state.demo && rt.state.onboarding.preview_people);
     assert!(rt.find("sample-look").is_some());
     tap(&mut rt, "nav-knowledge");
-    assert_eq!(rt.state.knowledge.current().unwrap().name, "Jamie Lee");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Nadia Rahman");
     tap(&mut rt, "tour-checklist");
     assert!(rt.find("sample-look").is_some());
     tap(&mut rt, "personal");

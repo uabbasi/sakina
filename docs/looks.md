@@ -1,10 +1,18 @@
 # Three ways to open Sakina
 
-In the [native preview](onboarding.md), tap a look and choose [Take a tour](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → Change look**. These screenshots use the built-in examples.
+In the [native preview](onboarding.md), tap a look and choose [Take a tour](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → General → Change look**. The screenshots show earlier versions of the examples.
+
+| Look | Whose day you try | Reading style |
+| --- | --- | --- |
+| Still | Mina Shah is organizing a neighborhood supper. Follow the shopping list into the kitchen timeline. | Relaxed spacing and soft contrast |
+| Pace | Rafi Costa leads a product team at Relay. Compare an invitation experiment with the signup results. | Compact lines and bold headings |
+| Folio | Iris Bell studies field biology. Follow observations about ants and aphids into a greenhouse survey. | Serif text on paper tones |
+
+The reader takes cues from [Bear’s editor](https://bear.app/faq/how-to-use-bears-editor/) and [Obsidian callouts](https://obsidian.md/help/callouts). Try a quote starting with `> [!TIP]`. The map borrows the focused neighborhood from [Obsidian’s local graph](https://obsidian.md/help/plugins/graph) and the habit of navigating around one active idea from [TheBrain](https://help.thebrain.com/iphone/). Each connection names its relationship. Following a link puts that item in the center.
 
 ## Still
 
-Choose **Take a tour**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Jamie’s tip for the soup.
+Choose **Take a tour**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Nadia’s tip for the soup.
 
 ![Still opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
 
@@ -26,8 +34,8 @@ Choose **Take a tour**. Pick a date to see what’s due. Look for time to prepar
 
 ## Follow a name
 
-On iPhone, Mac or Linux, open the checklist in your tour and scroll down to **Familiar faces**. Pick a name to compare calendar invitations, sent mail and [Messages activity](apple-activity.md). Jamie appears on 11 different days. Four of those dates include both invitations and sent mail. On two dates you and Jamie both sent messages.
+On iPhone, Mac or Linux, open the checklist in your tour and scroll down to **Familiar faces**. Pick a name to compare calendar invitations, sent mail and [Messages activity](apple-activity.md). Nadia appears on 11 different days. Four of those dates include both invitations and sent mail. On two dates you and Nadia both sent messages.
 
-![A biology lab checklist with a link to Jamie and a view of recent contacts](looks/people.jpg)
+![A biology lab checklist with a link to Nadia and a view of recent contacts](looks/people.jpg)
 
-Tap **Jamie Lee** in the checklist to read a tip. Try **Add a line**, then follow the date back to your day. Changes stay in the sample. To keep your own [Personal Knowledge Graph](personal-knowledge-graph/README.md), leave the example and [connect a source or start with a local note](onboarding.md#make-your-first-day).
+Tap **Nadia Rahman** in the checklist to read a tip. Try **Add a line**, then follow the date back to your day. Changes stay in the sample. To keep your own [Personal Knowledge Graph](personal-knowledge-graph/README.md), leave the example and [connect a source or start with a local note](onboarding.md#make-your-first-day).

@@ -16,10 +16,11 @@ fn attachment_path(path: &str) -> bool {
             .all(|p| !p.is_empty() && !p.starts_with('.'))
 }
 
-fn parser(source: &str) -> Parser<'_> {
+pub(super) fn parser(source: &str) -> Parser<'_> {
     Parser::new_ext(
         source,
-        Options::ENABLE_TASKLISTS
+        Options::ENABLE_GFM
+            | Options::ENABLE_TASKLISTS
             | Options::ENABLE_WIKILINKS
             | Options::ENABLE_TABLES
             | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
@@ -83,7 +84,7 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
                 let marks = raw.bytes().take_while(|&c| c == b'#').count();
                 (
                     span.weight(730.)
-                        .size(if level as usize == 1 { 21. } else { 18. }),
+                        .size(if level as usize == 1 { 24. } else { 19. }),
                     marks + usize::from(raw.as_bytes().get(marks) == Some(&b' ')),
                     0,
                 )
@@ -313,6 +314,22 @@ struct Inline {
     link: Option<(usize, String)>,
 }
 
+pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
+    if heading > 0 {
+        let size = [0., 32., 24., 20., 18., 16., 15.][heading];
+        return t.look.display_style(size).lh(size * 1.24);
+    }
+    match t.look {
+        Look::Still => TextStyle::new(16.5, 420.).lh(26.),
+        Look::Pace => TextStyle::new(15.5, 465.).lh(22.),
+        Look::Folio => TextStyle::new(18., 430.)
+            .family(rune::Family::Named(
+                "Iowan Old Style, Georgia, Liberation Serif, DejaVu Serif",
+            ))
+            .lh(28.),
+    }
+}
+
 impl Block {
     fn push(&mut self, value: &str, marks: &Inline, mono: bool, t: Theme) {
         let start = self.words.len();
@@ -343,6 +360,23 @@ impl Block {
     }
 
     fn view(mut self, t: Theme, actions: Actions, link_index: &mut usize) -> El {
+        let when = if self.task.is_some() || self.bullet.is_some() {
+            notes::agenda::schedule(&self.words).and_then(|(title, when)| {
+                let end = title.len();
+                if self.links.iter().any(|(r, _)| r.end > end)
+                    || !self.spans.is_empty()
+                    || !self.strikes.is_empty()
+                {
+                    return None;
+                }
+                Some((end, when))
+            })
+        } else {
+            None
+        };
+        if let Some((end, _)) = when {
+            self.words.truncate(end);
+        }
         let checked = self.task.is_some_and(|(_, done)| done);
         if checked && !self.words.is_empty() {
             self.strikes
@@ -350,11 +384,8 @@ impl Block {
         }
         let body = if self.code {
             TextStyle::new(14., 450.).mono().lh(21.)
-        } else if self.heading > 0 {
-            let size = [0., 27., 22., 19., 17., 16., 15.][self.heading];
-            TextStyle::new(size, 660.).lh(size + 7.)
         } else {
-            TextStyle::new(16., 430.).lh(24.)
+            type_style(t, self.heading)
         };
         let task = self
             .task
@@ -405,8 +436,10 @@ impl Block {
         if self.quote {
             content = row()
                 .w_full()
-                .gap(12.)
-                .child(el().w(3.).radius(2.).fill(t.accent))
+                .px(14.)
+                .py(11.)
+                .border_sides([0., 0., 0., 3.], t.accent)
+                .fill(t.tint.alpha(0.42))
                 .child(content.w(0.).grow(1.).min_w(0.));
         }
         let mut line = row().w_full().pl(16. * self.indent.min(5) as f32);
@@ -420,8 +453,24 @@ impl Block {
                     .pt(2.),
             );
         }
-        if self.heading > 0 {
-            line = line.pt(6.);
+        if self.heading > 1 {
+            line = line.pt(if t.look == Look::Pace { 9. } else { 15. }).pb(2.);
+        } else if self.heading == 1 {
+            line = line.pb(5.);
+            if t.look == Look::Folio {
+                line = line.border_sides([0., 0., 1., 0.], t.line);
+            }
+        }
+        if let Some((_, when)) = when {
+            content = col().gap(3.).py(4.).child(content).child(
+                row().child(
+                    labelled(when.label(), 12., 600., t.accent)
+                        .px(7.)
+                        .py(3.)
+                        .radius(5.)
+                        .fill(t.tint),
+                ),
+            );
         }
         line.child(content.w(0.).min_w(0.).grow(1.))
     }
@@ -515,7 +564,9 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions) -> El {
         return plain();
     }
     let lines: Vec<usize> = source.match_indices('\n').map(|(i, _)| i).collect();
-    let mut page = col().w_full().gap(7.);
+    let mut page = col()
+        .w_full()
+        .gap(if t.look == Look::Pace { 5. } else { 8. });
     let mut block = Block::default();
     let mut inline = Inline::default();
     let mut lists = vec![];
@@ -568,7 +619,16 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions) -> El {
         }
         match event {
             Event::Start(Tag::Heading { level, .. }) => block.heading = level as usize,
-            Event::Start(Tag::BlockQuote(_)) => quotes += 1,
+            Event::Start(Tag::BlockQuote(kind)) => {
+                if let Some(kind) = kind {
+                    page = page.child(
+                        labelled(format!("{kind:?}").to_uppercase(), 12., 670., t.accent)
+                            .pt(10.)
+                            .pl(15.),
+                    );
+                }
+                quotes += 1;
+            }
             Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
             Event::Start(Tag::List(first)) => lists.push(first),
             Event::End(TagEnd::List(_)) => {

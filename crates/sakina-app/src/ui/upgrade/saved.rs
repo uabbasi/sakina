@@ -447,6 +447,7 @@ mod tests {
         let mut state =
             State::open(&home.join("Library/Application Support/org.sakina.rune")).unwrap();
         state.navigate(Page::Settings);
+        state.settings = crate::ui::Settings::Data;
         state
     }
     fn files(home: &Path) -> PathBuf {

@@ -700,8 +700,8 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     }
     if s.demo {
         c = c
-            .child(t.button("sample-question", "Find Jamie’s note", |s| {
-                s.input = TextEdit::new("Jamie");
+            .child(t.button("sample-question", "Find Nadia’s note", |s| {
+                s.input = TextEdit::new("Nadia");
                 Ok(())
             }))
             .child(t.small("Sample data only. No model calls or activity saved."));

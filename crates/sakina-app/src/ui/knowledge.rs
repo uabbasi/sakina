@@ -17,6 +17,7 @@ pub(super) mod start;
 pub(super) use contacts::contact_entry;
 mod edit;
 mod reader;
+pub(super) use reader::map_directory;
 #[cfg(test)]
 mod tests;
 mod writing;
@@ -306,7 +307,7 @@ pub(crate) fn tour_day(s: &mut State) {
 pub(crate) fn tour_person(s: &mut State) {
     tour_day(s);
     if s.notice.is_empty()
-        && let Err(err) = s.knowledge.follow("Jamie Lee")
+        && let Err(err) = s.knowledge.follow("Nadia Rahman")
     {
         s.notice = err;
     }
@@ -416,6 +417,12 @@ fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> E
             refresh(s);
             Ok(())
         }));
+    if session.current().is_some()
+        && session.draft.is_none()
+        && matches!(session.pane, Pane::Profile | Pane::Note | Pane::Browse)
+    {
+        actions = actions.child(network::button(t));
+    }
     if session.pane != Pane::Write {
         actions = actions.child(t.button("knowledge-close", "Close", |s| {
             s.assistant = Default::default();
@@ -450,6 +457,11 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         }
         return welcome(s, t);
     };
+    if s.map.is_some()
+        && let Some(n) = session.current()
+    {
+        return reader::map(s, t, width, n);
+    }
     let compact = width < 760. || reader::on_tour(s);
     let mut page = col().w_full().gap(15.);
     if compact {

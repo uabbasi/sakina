@@ -666,8 +666,8 @@ pub(super) fn example_people(s: &State) -> Vec<Person> {
     let mut mail = vec![];
     for (name, address, invites, sent) in [
         (
-            "Jamie Lee",
-            "jamie@example.org",
+            "Nadia Rahman",
+            "nadia@example.org",
             &[0, 4, 7, 13, 14, 21, 28][..],
             &[0, 3, 4, 5, 7, 15, 21, 25][..],
         ),
@@ -707,8 +707,8 @@ pub(super) fn example_people(s: &State) -> Vec<Person> {
         ]
         .into_iter()
         .map(|(ago, sent)| Interaction {
-            address: "jamie@example.org".into(),
-            name: "Jamie Lee".into(),
+            address: "nadia@example.org".into(),
+            name: "Nadia Rahman".into(),
             day: date - chrono::Days::new(ago),
             sent,
         })
@@ -735,7 +735,7 @@ pub(super) fn example(s: &State, t: Theme) -> El {
         .min_h(44.);
     let (question, ready) = match t.look {
         Look::Still => (
-            "When does Jamie add the lemon?",
+            "When does Nadia add the lemon?",
             "Groceries sorted. Time to cook.",
         ),
         Look::Pace => (
@@ -743,7 +743,7 @@ pub(super) fn example(s: &State, t: Theme) -> El {
             "Ready for the first demo.",
         ),
         Look::Folio => (
-            "What was Jamie’s revision trick?",
+            "What was Nadia’s revision trick?",
             "Field kit ready. Time for lab.",
         ),
     };

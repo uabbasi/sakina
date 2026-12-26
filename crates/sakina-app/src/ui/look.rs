@@ -65,7 +65,15 @@ impl Look {
     }
 
     pub(super) fn display(self, words: impl Into<String>, size: f32, ink: Color) -> El {
-        let style = match self {
+        text(words.into())
+            .font(self.display_style(size))
+            .color(ink)
+            .w_full()
+            .wrap()
+    }
+
+    pub(super) fn display_style(self, size: f32) -> TextStyle {
+        match self {
             Self::Still => TextStyle::new(size, 520.).tracking(-size * 0.035),
             Self::Pace => TextStyle::new(size, 850.)
                 .tracking(-size * 0.045)
@@ -75,8 +83,7 @@ impl Look {
                     "Iowan Old Style, Georgia, Liberation Serif, DejaVu Serif",
                 ))
                 .tracking(-size * 0.025),
-        };
-        text(words.into()).font(style).color(ink).w_full().wrap()
+        }
     }
 
     pub(super) fn heading(self, words: impl Into<String>, ink: Color) -> El {
@@ -179,7 +186,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
         Look::Still => (
             "Room to\nbreathe.",
             "Dinner for six.",
-            "The market closes in 25 minutes. Check your list and find Jamie’s tip for the soup.",
+            "The market closes in 25 minutes. Check your list and find Nadia’s tip for the soup.",
         ),
         Look::Pace => (
             "MAKE A\nMOVE.",
@@ -189,7 +196,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
         Look::Folio => (
             "The week ahead.",
             "Your study planner",
-            "Biology lab in 25 minutes. Pack your kit and find Jamie’s study tip.",
+            "Biology lab in 25 minutes. Pack your kit and find Nadia’s study tip.",
         ),
     };
     let art_h = if compact {
@@ -359,10 +366,10 @@ pub(super) fn sample_tip(look: Look) -> &'static str {
             "**Save the lemon for last.** Take the soup off the heat, squeeze in a lemon and scatter fresh mint over each bowl."
         }
         Look::Pace => {
-            "**A link, no password.** Jamie tried signing up on the train. Switching apps to find a code lost the whole form."
+            "**A link, no password.** Nadia tried signing up on the train. Switching apps to find a code lost the whole form."
         }
         Look::Folio => {
-            "**Draw it from memory.** Jamie folds the page over, sketches the food web, then checks each missing arrow in a different color."
+            "**Draw it from memory.** Nadia folds the page over, sketches the food web, then checks each missing arrow in a different color."
         }
     }
 }
@@ -373,8 +380,8 @@ pub(crate) fn sample(s: &mut State, look: Look) {
     }
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     s.notes.push(sakina_planner::Note {
-        path: "Jamie Lee.md".into(),
-        body: format!("# Jamie Lee\n\n{}", sample_tip(look)),
+        path: "Nadia Rahman.md".into(),
+        body: format!("# Nadia Rahman\n\n{}", sample_tip(look)),
         modified: s.now,
     });
     if look == Look::Still {
@@ -387,14 +394,14 @@ pub(crate) fn sample(s: &mut State, look: Look) {
             "Ship the invite page",
             "Call two beta testers",
             "Send the launch recap",
-            "Launch review · [[Jamie Lee]] is bringing our first customer.\n\n- [x] Publish the landing page\n- [ ] Test the signup on mobile\n- [ ] Send the first invite",
+            "Launch review · [[Nadia Rahman]] is bringing our first customer.\n\n- [x] Publish the landing page\n- [ ] Test the signup on mobile\n- [ ] Send the first invite",
         ),
         Look::Folio => (
             "Biology lab",
             "Pack my field kit",
             "Review organic chemistry",
             "Submit the lab report",
-            "Meet [[Jamie Lee]] at the **greenhouse**.\n\n- [x] Print the field guide\n- [ ] Pack my lab notebook\n- [ ] Label the sample jars",
+            "Meet [[Nadia Rahman]] at the **greenhouse**.\n\n- [x] Print the field guide\n- [ ] Pack my lab notebook\n- [ ] Label the sample jars",
         ),
     };
     let event = &mut s.data.events[0];
@@ -542,7 +549,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                                 .wrap(),
                         )
                         .child(t.small(if s.demo {
-                            "6:00 pm  ·  Jamie is bringing bread".into()
+                            "6:00 pm  ·  Nadia is bringing bread".into()
                         } else {
                             detail
                         })),

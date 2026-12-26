@@ -327,6 +327,8 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         s.navigate(Page::Settings);
         let mut rt = Runtime::new(s, view, viewport, Env::new(false, 1.));
         rt.frame(0.);
+        tap(&mut rt, "settings-Pages");
+        rt.frame(0.3);
         tap(&mut rt, "plugin-notes");
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());

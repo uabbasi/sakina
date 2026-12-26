@@ -142,6 +142,89 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     }))
 }
 
+pub(in crate::ui) fn map_directory(s: &State, t: Theme) -> El {
+    let count = s.knowledge.graph.current_notes().count();
+    go(t, "map-all", format!("Browse all {count}"), |s| {
+        s.map = None;
+        s.knowledge.all_notes = true;
+        s.knowledge.search = TextEdit::default();
+        s.knowledge.show(Pane::Browse);
+        Ok(())
+    })
+}
+
+pub(super) fn map(s: &State, t: Theme, width: f32, n: &Note) -> El {
+    let g = &s.knowledge;
+    let mut relations = std::collections::HashMap::new();
+    for edge in g.graph.related(&n.id) {
+        relations.insert(edge.to, edge.relation);
+    }
+    for (other, label) in browse::links(g, n) {
+        relations
+            .entry(other.id.clone())
+            .or_insert_with(|| label.to_owned());
+    }
+    let mut nodes: Vec<_> = g
+        .graph
+        .current_notes()
+        .filter_map(|other| {
+            let relation = relations.remove(&other.id)?;
+            let kind = if other.person || other.owner {
+                "Person"
+            } else if other.date.is_some() {
+                "Day"
+            } else if other.path.starts_with("Groups/") {
+                "Group"
+            } else if other.path.starts_with("Concepts/") {
+                "Concept"
+            } else if other.path.starts_with("Places/") {
+                "Place"
+            } else {
+                "Note"
+            };
+            Some(network::Node {
+                id: other.id.clone(),
+                label: day_title(other),
+                kind,
+                relation,
+            })
+        })
+        .collect();
+    // Show several kinds on the first page, even on a small phone.
+    nodes.sort_by(|a, b| a.label.cmp(&b.label));
+    let mut seen = std::collections::HashMap::new();
+    nodes.sort_by_cached_key(|v| {
+        let count = seen.entry(v.kind).or_insert(0);
+        *count += 1;
+        (
+            *count,
+            match v.kind {
+                "Person" => 0,
+                "Concept" => 1,
+                "Place" => 2,
+                "Note" => 3,
+                _ => 4,
+            },
+        )
+    });
+    network::view(
+        s,
+        t,
+        width,
+        &day_title(n),
+        nodes,
+        |s, id| s.knowledge.follow(id),
+        if g.trail.is_empty() {
+            None
+        } else {
+            Some(|s| {
+                let id = s.knowledge.trail.last().ok_or(GONE)?.clone();
+                s.knowledge.follow(&id)
+            })
+        },
+    )
+}
+
 fn header(s: &State, t: Theme) -> El {
     let g = &s.knowledge;
     let mut bar = row().w_full().center_y().justify_between();
@@ -169,7 +252,12 @@ fn header(s: &State, t: Theme) -> El {
                 .wrap(),
         );
     }
-    bar.child(to(t, "knowledge-browse", "Browse", Pane::Browse))
+    bar.child(network::button(t).fill(t.bg)).child(to(
+        t,
+        "knowledge-browse",
+        "Browse",
+        Pane::Browse,
+    ))
 }
 
 pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
@@ -228,7 +316,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     let date = day(note);
     let links = browse::links(g, note);
     let is_first_day = tour && note.path == format!("Days/{}.md", s.day());
-    if is_first_day || (tour && note.name == "Jamie Lee") {
+    if is_first_day || (tour && note.name == "Nadia Rahman") {
         page = page.child(familiar::progress(t, 3));
     }
     let title = t
@@ -261,7 +349,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
                 .wrap_anywhere(),
         );
     }
-    if is_first_day && links.iter().any(|(n, _)| n.name == "Jamie Lee") {
+    if is_first_day && links.iter().any(|(n, _)| n.name == "Nadia Rahman") {
         page = page.child(t.body("Your calendar and notes for the day, together."));
     }
     let prose = browse::prose(note);
@@ -279,8 +367,8 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
         {
             if !rest.is_empty() {
                 page = page.child(article(g, t, note, rest));
-            } else if tour && note.name == "Jamie Lee" {
-                page = page.child(t.body("What would you like to remember about Jamie?"));
+            } else if tour && note.name == "Nadia Rahman" {
+                page = page.child(t.body("What would you like to remember about Nadia?"));
             }
             if editable {
                 page = page.child(writing::actions(t, note));
@@ -295,7 +383,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
                         .child(done),
                 );
             }
-            if tour && note.name == "Jamie Lee" {
+            if tour && note.name == "Nadia Rahman" {
                 page = page.child(go(t, "tour-sources", "Explore sources  →", |s| {
                     s.navigate(Page::Sources);
                     Ok(())

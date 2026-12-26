@@ -8,6 +8,7 @@ pub(super) struct Viewer {
     page: usize,
     total: usize,
     image: Option<Pixels>,
+    whole_page: bool,
     requests: mpsc::Sender<usize>,
     frames: mpsc::Receiver<Outcome<Frame>>,
 }
@@ -77,11 +78,7 @@ pub(super) fn image_frame(data: Vec<u8>) -> Outcome<Frame> {
     })
 }
 
-pub(in crate::ui) fn open(s: &mut State, path: &str) -> Outcome {
-    open_page(s, path, 0)
-}
-
-pub(super) fn open_page(s: &mut State, path: &str, initial: usize) -> Outcome {
+pub(in crate::ui) fn open_page(s: &mut State, path: &str, initial: usize) -> Outcome {
     open_inner(s, path, initial, false)
 }
 
@@ -149,6 +146,7 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
         page: initial,
         total: 0,
         image: None,
+        whole_page: false,
         requests,
         frames,
     });
@@ -184,7 +182,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 impl Viewer {
-    pub(super) fn view(&self, t: Theme) -> El {
+    pub(super) fn view(&self, t: Theme, width: f32, window_height: f32) -> El {
         let mut bar = row()
             .w_full()
             .center_y()
@@ -195,7 +193,12 @@ impl Viewer {
                 Ok(())
             }));
         if self.total > 1 && self.image.is_some() {
-            bar = bar.child(t.small(format!("{} of {}", self.page + 1, self.total)));
+            bar = bar.child(labelled(
+                format!("{} of {}", self.page + 1, self.total),
+                14.,
+                500.,
+                t.quiet,
+            ));
             for (key, label, page) in [
                 ("prev-page", "Previous", self.page.checked_sub(1)),
                 ("next-page", "Next", Some(self.page + 1)),
@@ -211,13 +214,37 @@ impl Viewer {
                 }
             }
         }
+        if self.image.is_some() && width >= 760. {
+            bar = bar.child(t.button(
+                "page-fit",
+                if self.whole_page {
+                    "Fit width"
+                } else {
+                    "Whole page"
+                },
+                |s| {
+                    let v = s.notebook.viewer.as_mut().ok_or("Preview closed.")?;
+                    v.whole_page = !v.whole_page;
+                    Ok(())
+                },
+            ));
+        }
         col()
             .w_full()
             .gap(10.)
             .child(bar)
             .child(t.small(&self.name).wrap_anywhere())
             .child(match &self.image {
-                Some(img) => el().w_full().h(580.).pixels_fit(img, SurfaceFit::Fit),
+                Some(img) => {
+                    let (w, h) = img.size();
+                    let available = width - if width < 760. { 32. } else { 280. };
+                    let height = if self.whole_page && width >= 760. {
+                        (window_height - 200.).max(120.)
+                    } else {
+                        (available * h as f32 / w as f32).clamp(1., 1440.)
+                    };
+                    el().w_full().h(height).pixels_fit(img, SurfaceFit::Fit)
+                }
                 None => t.body("Loading preview…"),
             })
     }

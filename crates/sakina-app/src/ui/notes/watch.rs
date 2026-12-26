@@ -87,6 +87,9 @@ fn apply(s: &mut State, changes: Changes) {
     s.library.tabs.retain(|p| w.files.contains_key(p));
     if s.page == Page::Notes {
         s.selected = selected.and_then(|p| local(s, &p));
+        if s.selected.is_none() {
+            s.map = None;
+        }
     }
 
     s.notebook.versions.clear();
@@ -176,7 +179,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         || s.scripted
         || s.notebook.editing()
         || !s.vault_ready()
-        || !matches!(s.page, Page::Notes | Page::Ask | Page::Today)
+        || !matches!(s.page, Page::Notes | Page::Ask | Page::Today | Page::Tasks)
     {
         return false;
     }
@@ -279,7 +282,7 @@ pub(crate) fn sample(s: &mut State) {
     let guide = sample::story(s.onboarding.look());
     s.library.watch.media.insert(
         guide.file.to_owned(),
-        extract(guide.file, guide.pdf.to_vec()),
+        guide.text.lines().map(str::to_owned).collect(),
     );
 }
 
@@ -291,9 +294,28 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.example();
-        assert_eq!(matches(&s, "spoonful")[0].1, 1);
-        let guide = sample::story(Look::Still);
-        let pdf = hayro::hayro_syntax::Pdf::new(guide.pdf.to_vec()).unwrap();
+        assert_eq!(matches(&s, "sourdough")[0].1, 1);
+        for look in [Look::Still, Look::Pace, Look::Folio] {
+            let guide = sample::story(look);
+            let pdf = hayro::hayro_syntax::Pdf::new(guide.pdf.to_vec()).unwrap();
+            let page =
+                attachment::pdf_frame(&pdf, &hayro::RenderCache::new(), guide.page - 1).unwrap();
+            assert_eq!(page.pages, guide.text.lines().count());
+            assert!(
+                page.rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[0] < 140)
+                    .count()
+                    > 1000
+            );
+        }
+        // Stable, high-contrast fixture. The tour readings have their own text layers.
+        let pdf = hayro::hayro_syntax::Pdf::new(
+            include_bytes!("../../../tests/fixtures/ocr.pdf").to_vec(),
+        )
+        .unwrap();
         let page = attachment::pdf_frame(&pdf, &hayro::RenderCache::new(), 0).unwrap();
         let text = ocr(page).unwrap().to_lowercase();
         assert!(text.contains("market") && text.contains("lemons"), "{text}");
@@ -316,7 +338,7 @@ mod tests {
         apply(&mut s, delta);
         assert_eq!(matches(&s, "test.pdf").len(), 2);
         let bytes = folder.indexed_attachment("test.pdf").unwrap();
-        assert!(extract("test.pdf", bytes)[1].contains("spoonful"));
+        assert!(extract("test.pdf", bytes)[1].contains("sourdough"));
         std::fs::remove_file(vault.join("test.pdf")).unwrap();
         let delta = folder.changes(&s.library.watch.files).unwrap();
         assert!(delta.media.is_empty());

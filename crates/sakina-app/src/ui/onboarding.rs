@@ -414,6 +414,7 @@ fn next_stage(s: &State, t: Theme) -> El {
 pub(super) fn google_options(s: &mut State) {
     if s.onboarding.damaged {
         s.navigate(Page::Settings);
+        s.settings = Settings::Connections;
         return;
     }
     s.navigate(Page::Welcome);

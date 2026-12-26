@@ -7,6 +7,7 @@ use std::{collections::HashMap, sync::OnceLock};
 pub(crate) struct Index {
     pub(super) rows: Vec<std::sync::Arc<Row>>,
     incoming: Vec<OnceLock<Vec<usize>>>,
+    pub(super) tasks: OnceLock<Vec<agenda::Item>>,
     targets: HashMap<String, Option<usize>>,
 }
 
@@ -38,55 +39,65 @@ impl Row {
             tags: vec![],
             start: 0,
         };
-        let mut lines = note.body.split_inclusive('\n');
-        if !note.body.starts_with("---") || lines.next().is_none_or(|l| l.trim_end() != "---") {
-            return row;
-        }
-        let mut end = 0;
-        for line in lines {
-            end += line.len();
-            if end > 65536 {
-                break;
-            }
-            if line.trim_end() == "---" {
-                let head = note.body.find('\n').unwrap() + 1;
-                if let Ok(props) = serde_yaml_ng::from_str::<
-                    std::collections::BTreeMap<String, serde_yaml_ng::Value>,
-                >(&note.body[head..head + end - line.len()])
-                {
-                    row.start = head + end;
-                    for (key, v) in props {
-                        let values: Vec<String> = v
-                            .as_sequence()
-                            .map_or(std::slice::from_ref(&v), Vec::as_slice)
-                            .iter()
-                            .filter_map(|v| {
-                                serde_yaml_ng::to_string(v)
-                                    .ok()
-                                    .map(|s| v.as_str().unwrap_or(s.trim()).to_string())
-                            })
-                            .collect();
-                        row.properties.push((key.clone(), values.join(", ")));
-                        for value in values {
-                            let value = value.trim().to_lowercase();
-                            if value.is_empty() {
-                                continue;
-                            }
-                            match key.to_lowercase().as_str() {
-                                "tags" | "tag" => {
-                                    row.tags.push(format!("#{}", value.trim_start_matches('#')))
-                                }
-                                "aliases" | "alias" => row.aliases.push(value),
-                                _ => {}
-                            }
+        if let Some((start, props)) = properties(&note.body) {
+            row.start = start;
+            for (key, v) in props {
+                let values: Vec<String> = v
+                    .as_sequence()
+                    .map_or(std::slice::from_ref(&v), Vec::as_slice)
+                    .iter()
+                    .filter_map(|v| {
+                        serde_yaml_ng::to_string(v)
+                            .ok()
+                            .map(|s| v.as_str().unwrap_or(s.trim()).to_string())
+                    })
+                    .collect();
+                row.properties.push((key.clone(), values.join(", ")));
+                for value in values {
+                    let value = value.trim().to_lowercase();
+                    if value.is_empty() {
+                        continue;
+                    }
+                    match key.to_lowercase().as_str() {
+                        "tags" | "tag" => {
+                            row.tags.push(format!("#{}", value.trim_start_matches('#')))
                         }
+                        "aliases" | "alias" => row.aliases.push(value),
+                        _ => {}
                     }
                 }
-                break;
             }
         }
         row
     }
+}
+
+pub(in crate::ui) fn properties(
+    body: &str,
+) -> Option<(
+    usize,
+    std::collections::BTreeMap<String, serde_yaml_ng::Value>,
+)> {
+    if !body.starts_with("---") {
+        return None;
+    }
+    let mut lines = body.split_inclusive('\n');
+    let first = lines.next()?;
+    if first.trim_end() != "---" {
+        return None;
+    }
+    let mut end = first.len();
+    for line in lines {
+        if end + line.len() - first.len() > 65536 {
+            break;
+        }
+        if line.trim_end() == "---" {
+            let values = serde_yaml_ng::from_str(&body[first.len()..end]).ok()?;
+            return Some((end + line.len(), values));
+        }
+        end += line.len();
+    }
+    None
 }
 
 impl Index {
@@ -210,6 +221,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_and_reader_share_valid_header_boundaries() {
+        let body = "---\r\ntags: [field, plants]\r\n---\r\n# Garden";
+        let (start, props) = properties(body).unwrap();
+        assert_eq!(&body[start..], "# Garden");
+        assert_eq!(props.len(), 1);
+        assert!(properties("---\ntext\n---\nmore").is_none());
+        assert!(properties("---\ntitle: hi").is_none());
+    }
+
+    #[test]
     fn aliases_and_heading_links_preserve_source_offsets() {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
@@ -323,6 +344,17 @@ mod tests {
             "Rune results frame (CPU) median={:?} p95={:?}",
             frames[22], frames[41]
         );
+        rt.state.navigate(Page::Tasks);
+        for label in ["first", "warm"] {
+            let start = Instant::now();
+            rt.invalidate();
+            rt.frame(0.02);
+            println!(
+                "Rune Tasks {label} {:?} for {} checkboxes",
+                start.elapsed(),
+                super::index(&rt.state).tasks.get().unwrap().len()
+            );
+        }
         if std::env::var_os("SAKINA_BENCH_MEANING").is_some() {
             for label in ["first", "warm"] {
                 let start = Instant::now();

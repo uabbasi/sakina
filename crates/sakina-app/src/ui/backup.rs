@@ -376,6 +376,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut state = State::open(dir.path()).unwrap();
         state.navigate(Page::Settings);
+        state.settings = crate::ui::Settings::Data;
         let original = state.data.journal.clone();
         accept(&mut state, Reply::Download(SAMPLE.to_vec())).unwrap();
         let mut rt = Runtime::new(state, view, (390., 900.), Env::new(false, 1.));

@@ -37,6 +37,7 @@ mod nav;
 pub(crate) mod notes;
 pub(crate) mod sample;
 use look::Look;
+mod network;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
@@ -276,11 +277,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let pages = plugins::pages(s);
     let tabs = compact.then(|| nav::Tabs::new(&pages, assistant::search_only(s)));
+    // Leave the top-left corner free for the Mac window buttons.
+    let header = nav::header(s, t);
+    #[cfg(target_os = "macos")]
+    let header = header.pl(84.);
     let (mut layout, content) = if let Some(tabs) = &tabs {
         root = root
             .pt(top + 2.)
             .pb(bottom.max(cx.keyboard_inset()).max(4.))
-            .child(nav::header(s, t));
+            .child(header);
         if tabs.open(s) {
             return root.child(tabs.menu(s, t)).child(tabs.bar(s, t));
         }
@@ -289,7 +294,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             col().w_full().min_h(0.).grow(1.),
         )
     } else {
-        root = root.child(nav::header(s, t).px(30.).h(54.));
+        root = root.child(header.pr(30.).h(54.));
         (
             row()
                 .w_full()
@@ -332,7 +337,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact),
             Page::Tasks => tasks(s, t),
-            Page::Notes => notes::page(s, t),
+            Page::Notes => notes::page(s, t, width, height),
             Page::Ask => {
                 let page = assistant::ask(s, t, s.onboarding.name());
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -792,6 +797,9 @@ fn tasks(s: &State, t: Theme) -> El {
             c = c.child(t.body(&item.title));
         }
     }
+    if s.enabled(Page::Notes) {
+        c = c.child(notes::agenda::view(s, t));
+    }
     if !s.demo {
         c = c.child(t.files(FileKind::Tasks, "tasks"));
     }
@@ -858,88 +866,222 @@ fn notes_folder(s: &State, t: Theme) -> El {
     folder
 }
 
+#[derive(Default, Clone, Copy, PartialEq)]
+pub(crate) enum Settings {
+    #[default]
+    General,
+    Notebook,
+    Day,
+    Connections,
+    Pages,
+    Data,
+}
+
 fn settings(s: &State, t: Theme) -> El {
-    let mut actions = row().w_full().gap(8.).child(t.button(
-        "appearance",
-        if t.look.light(s.data.light) {
-            "Use dark theme"
-        } else {
-            "Use light theme"
-        },
-        |s| {
-            s.update(|d, _| {
-                d.light = !d.light;
+    use Settings::*;
+    let mut head = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(t.look.display("Settings", 31., t.ink).w(0.).grow(1.));
+    if !s.demo && s.settings != General {
+        head = head.child(
+            t.button("example", nav::EXAMPLE, onboarding::take_tour)
+                .fill(t.bg),
+        );
+    }
+    let mut tabs = row().gap(4.).w_full().flex_wrap();
+    for (section, label) in [
+        (General, "General"),
+        (Notebook, "Notes"),
+        (Day, "Today"),
+        (Connections, "Connections"),
+        (Pages, "Pages"),
+        (Data, "Data"),
+    ] {
+        if s.demo && !matches!(section, General | Day) {
+            continue;
+        }
+        tabs = tabs.child(
+            t.action(format!("settings-{label}"), label, move |s, tx| {
+                tx.blur();
+                s.onboarding.selection = None;
+                s.settings = section;
+                tx.scroll_to_instant(scroll_key(s), 0., 0.);
                 Ok(())
             })
-        },
-    ));
-    if !s.demo && !s.onboarding.damaged() {
-        actions = actions.child(t.button(
-            "looks",
-            if s.onboarding.choosing {
-                "Done"
-            } else {
-                "Change look"
-            },
-            |s| {
-                s.onboarding.choosing = !s.onboarding.choosing;
-                Ok(())
-            },
-        ));
+            .fill(if s.settings == section { t.tint } else { t.bg })
+            .px(10.),
+        );
     }
     let mut c = col()
-        .gap(14.)
+        .instant_changes()
+        .max_w(760.)
         .w_full()
-        .child(t.heading("Settings"))
-        .child(actions);
-    if s.onboarding.choosing {
-        c = c.child(col().w_full().max_w(520.).child(look::switcher(t)));
-    }
-    c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
-    if !s.demo {
-        c = c.child(onboarding::revisit(s, t));
-    }
-    c = c.child(plugins::settings(s, t));
-    if !s.demo {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if s.enabled(Page::Ask) || s.data.chatgpt.is_some() {
-            c = c.child(chatgpt::settings(s, t));
+        .gap(18.)
+        .child(head)
+        .child(tabs)
+        .child(el().h(1.).w_full().fill(t.line));
+    match s.settings {
+        General => {
+            let mut actions = row().flex_wrap().gap(8.).child(t.button(
+                "appearance",
+                if t.look.light(s.data.light) {
+                    "Use dark theme"
+                } else {
+                    "Use light theme"
+                },
+                |s| {
+                    s.update(|d, _| {
+                        d.light = !d.light;
+                        Ok(())
+                    })
+                },
+            ));
+            if !s.demo && !s.onboarding.damaged() {
+                actions = actions.child(t.button(
+                    "looks",
+                    if s.onboarding.choosing {
+                        "Done"
+                    } else {
+                        "Change look"
+                    },
+                    |s| {
+                        s.onboarding.choosing = !s.onboarding.choosing;
+                        Ok(())
+                    },
+                ));
+            }
+
+            let mut look = t.card().child(t.heading("Appearance")).child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(14.)
+                    .flex_wrap()
+                    .child(
+                        col()
+                            .w(0.)
+                            .min_w(136.)
+                            .grow(1.)
+                            .gap(4.)
+                            .child(t.look.display(t.look.label(), 27., t.ink))
+                            .child(t.small(match t.look {
+                                Look::Still => "Open spacing and soft contrast",
+                                Look::Pace => "Compact type and bold headings",
+                                Look::Folio => "Serif text and paper tones",
+                            })),
+                    )
+                    .child(actions),
+            );
+            if s.onboarding.choosing {
+                look = look.child(look::switcher(t));
+            }
+            c = c.child(look);
+            if s.demo {
+                let story = sample::story(t.look);
+                c=c.child(t.heading(story.owner)).child(t.body(story.role))
+                    .child(t.small("Tour changes are temporary. Exit the tour to choose a notes folder or connect your own accounts."));
+            } else {
+                c = c.child(onboarding::revisit(s, t));
+            }
+            c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
         }
-        c = c.child(pilot::settings(s, t));
-        let folder = notes_folder(s, t);
-        c = c
-            .child(upgrade::upgrade(s, t))
-            .child(folder)
-            .child(t.button("refresh", "Reload local data", reload))
-            .child(today_settings(s, t))
-            .child(modules::settings(s, t))
-            .child(backup::settings(s, t));
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        {
-            c = c.child(paired::settings(s, t));
+        Notebook => {
+            c=c.child(notes_folder(s,t))
+              .child(t.small("Markdown changes refresh automatically. Drafts, bookmarks and earlier versions stay in local app storage."))
+              .child(row().child(t.button("refresh","Reload local data",reload)));
+        }
+        Day => {
+            c = c.child(today_settings(s, t));
+        }
+        Pages => {
+            c = c
+                .child(plugins::settings(s, t))
+                .child(modules::settings(s, t));
+        }
+        Connections => {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                c = c.child(apple::settings(s, t)).child(timer::settings(s, t));
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                c = c
+                    .child(google::settings(s, t))
+                    .child(phone::settings(s, t))
+                    .child(coach::settings(s, t));
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "ios"))]
+            {
+                c = c.child(knowledge::contact_entry(s, t));
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            {
+                c = c.child(paired::settings(s, t));
+            }
             #[cfg(target_os = "android")]
             {
                 c = c.child(android::settings(s, t));
             }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if s.enabled(Page::Ask) || s.data.chatgpt.is_some() {
+                c = c.child(chatgpt::settings(s, t));
+            }
         }
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        {
-            c = c.child(apple::settings(s, t)).child(timer::settings(s, t));
-        }
-        #[cfg(target_os = "ios")]
-        {
-            c = c.child(knowledge::contact_entry(s, t));
-        }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
+        Data => {
             c = c
-                .child(google::settings(s, t))
-                .child(knowledge::contact_entry(s, t))
-                .child(phone::settings(s, t))
-                .child(coach::settings(s, t));
+                .child(backup::settings(s, t))
+                .child(upgrade::upgrade(s, t))
+                .child(pilot::settings(s, t));
         }
     }
     c
+}
+
+fn preference(
+    t: Theme,
+    key: String,
+    label: &str,
+    on: bool,
+    action: impl Fn(&mut State) -> Outcome + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(format!("{label} · {}", if on { "On" } else { "Off" }))
+        .focusable(true)
+        .center_y()
+        .w_full()
+        .min_h(46.)
+        .px(5.)
+        .gap(12.)
+        .radius(7.)
+        .hover(t.tint)
+        .child(
+            labelled(label, 16., 500., t.ink)
+                .w(0.)
+                .grow(1.)
+                .wrap_anywhere(),
+        )
+        .child(labelled(if on { "On" } else { "Off" }, 13., 500., t.quiet))
+        .child(
+            row()
+                .w(42.)
+                .h(25.)
+                .center_y()
+                .pl(if on { 20. } else { 3. })
+                .radius(13.)
+                .fill(if on { t.accent } else { t.line })
+                .child(
+                    el().size(19., 19.)
+                        .radius(10.)
+                        .fill(if on { t.bg } else { t.quiet }),
+                ),
+        )
+        .on_press(move |s: &mut State| {
+            s.notice = action(s).err().unwrap_or_default();
+        })
 }
 
 fn today_settings(s: &State, t: Theme) -> El {
@@ -951,22 +1093,18 @@ fn today_settings(s: &State, t: Theme) -> El {
         ("suggest", "Suggestions", r.suggest),
         ("prep", "Meeting preparation", r.prep),
     ] {
-        c = c.child(t.button(
-            format!("today-{key}"),
-            format!("{label} · {}", if on { "On" } else { "Off" }),
-            move |s| {
-                s.update(|d, _| {
-                    let setting = match key {
-                        "calendar" => &mut d.rhythm.calendar,
-                        "tasks" => &mut d.rhythm.tasks,
-                        "suggest" => &mut d.rhythm.suggest,
-                        _ => &mut d.rhythm.prep,
-                    };
-                    *setting = !*setting;
-                    Ok(())
-                })
-            },
-        ));
+        c = c.child(preference(t, format!("today-{key}"), label, on, move |s| {
+            s.update(|d, _| {
+                let setting = match key {
+                    "calendar" => &mut d.rhythm.calendar,
+                    "tasks" => &mut d.rhythm.tasks,
+                    "suggest" => &mut d.rhythm.suggest,
+                    _ => &mut d.rhythm.prep,
+                };
+                *setting = !*setting;
+                Ok(())
+            })
+        }));
     }
     c.child(t.small(format!(
         "Morning brief at {:02}:{:02} local time",

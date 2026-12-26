@@ -43,10 +43,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     {
         let id = plugin.id;
         let installed = features.installed(id);
-        let action = if installed { "Turn off" } else { "Turn on" };
-        list = list.child(t.button(
+        list = list.child(preference(
+            t,
             format!("plugin-{id}"),
-            format!("{action} {}", plugin.title),
+            plugin.title,
+            installed,
             move |s| s.set_plugin(id, !installed),
         ));
         if installed && !features.enabled(id) {

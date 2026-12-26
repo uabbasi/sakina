@@ -2,6 +2,7 @@
 //! catalog only. A draft always retains its original path and exact source.
 use super::*;
 use sakina_planner::Note;
+pub(super) mod agenda;
 pub(crate) mod attachment;
 #[cfg(test)]
 mod benchmark;
@@ -17,6 +18,7 @@ pub(crate) struct Library {
 }
 pub(crate) mod meaning;
 pub(crate) use index::Index;
+pub(super) use index::properties;
 use index::{index, title};
 
 enum Draft {
@@ -31,6 +33,7 @@ pub(crate) struct Session {
     panel: Option<desk::Panel>,
     folder: String,
     versions: Vec<recovery::Version>,
+    properties: bool,
     viewer: Option<attachment::Viewer>,
     query: TextEdit,
     trail: Vec<String>,
@@ -53,6 +56,7 @@ impl Session {
         self.viewer = None;
         self.panel = None;
         self.versions.clear();
+        self.properties = false;
         self.limit = 0;
         self.related = None;
     }
@@ -103,6 +107,13 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         || ev.mods.shift
         || !s.enabled(Page::Notes)
     {
+        return false;
+    }
+    if s.map.is_some() {
+        if ev.key == rune::Key::Escape {
+            s.map = None;
+            return true;
+        }
         return false;
     }
     if s.page != Page::Notes {
@@ -701,9 +712,134 @@ fn section_bar(t: Theme, pos: usize, count: usize, side: &str) -> El {
     bar
 }
 
-pub(super) fn page(s: &State, t: Theme) -> El {
+fn metadata(s: &State, t: Theme, values: &[(String, String)]) -> El {
+    let expanded = s.notebook.properties;
+    let mut bar = row().w_full().gap(6.).flex_wrap().center_y().child(
+        t.button(
+            "show-properties",
+            format!(
+                "{}  Properties  ·  {}",
+                if expanded { "⌄" } else { "›" },
+                values.len()
+            ),
+            |s| {
+                s.notebook.properties = !s.notebook.properties;
+                Ok(())
+            },
+        )
+        .fill(t.bg)
+        .min_h(36.)
+        .px(3.),
+    );
+    if !expanded {
+        for (key, value) in values {
+            if matches!(key.to_lowercase().as_str(), "tag" | "tags") {
+                for tag in value
+                    .split(", ")
+                    .take(4)
+                    .filter(|tag| !tag.is_empty() && tag.chars().count() <= 24)
+                {
+                    let q = format!("#{}", tag.trim_start_matches('#'));
+                    bar = bar.child(
+                        t.button(format!("tag-{}", tag), q.clone(), move |s| {
+                            switch(s);
+                            s.notebook.query = TextEdit::new(&q);
+                            Ok(())
+                        })
+                        .min_h(32.)
+                        .px(9.)
+                        .radius(12.),
+                    );
+                }
+            }
+        }
+        return bar;
+    }
+    col()
+        .w_full()
+        .gap(3.)
+        .child(bar)
+        .children(values.iter().map(|(key, value)| {
+            row()
+                .w_full()
+                .gap(10.)
+                .py(7.)
+                .border_sides([1., 0., 0., 0.], t.line)
+                .child(labelled(key, 14., 520., t.quiet).w(96.).wrap_anywhere())
+                .child(
+                    labelled(value, 15., 460., t.ink)
+                        .w(0.)
+                        .grow(1.)
+                        .wrap_anywhere()
+                        .selectable(true),
+                )
+        }))
+}
+
+fn map(s: &State, t: Theme, width: f32, selected: usize, note: &Note) -> El {
+    let idx = index(s);
+    let mut neighbors = std::collections::BTreeMap::new();
+    for &i in idx.backlinks(s, selected) {
+        neighbors.insert(i, "Links here");
+    }
+    for event in markdown::parser(&note.body) {
+        if let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link {
+            link_type: pulldown_cmark::LinkType::WikiLink { .. },
+            dest_url,
+            ..
+        }) = event
+            && let Ok(i) = idx.resolve(dest_url.split('#').next().unwrap_or_default())
+            && i != selected
+        {
+            neighbors
+                .entry(i)
+                .and_modify(|label| {
+                    if *label == "Links here" {
+                        *label = "Both ways"
+                    }
+                })
+                .or_insert("In this note");
+        }
+    }
+    let nodes = neighbors
+        .into_iter()
+        .filter_map(|(i, relation)| {
+            let n = s.visible_notes().nth(i)?;
+            Some(network::Node {
+                id: n.path.clone(),
+                label: title(&n.path).into(),
+                relation: relation.into(),
+                kind: if n.path.starts_with("Concepts/") {
+                    "Concept"
+                } else if n.path.starts_with("Places/") {
+                    "Place"
+                } else {
+                    "Note"
+                },
+            })
+        })
+        .collect();
+    network::view(
+        s,
+        t,
+        width,
+        title(&note.path),
+        nodes,
+        desk::open_path,
+        if s.notebook.trail.is_empty() {
+            None
+        } else {
+            Some(|s| {
+                travel(s, false);
+                Ok(())
+            })
+        },
+    )
+}
+
+pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     if let Some(viewer) = &s.notebook.viewer {
-        return viewer.view(t);
+        return viewer.view(t, width, height);
     }
     let mut page = col().instant_changes().w_full().max_w(860.).gap(16.);
     if let Some(draft) = &s.notebook.draft {
@@ -735,6 +871,12 @@ pub(super) fn page(s: &State, t: Theme) -> El {
                 .child(t.small("Your last draft was saved locally."))
                 .child(t.button("resume-draft", "Resume draft", recovery::resume)),
         );
+    }
+    if s.map.is_some()
+        && let Some(i) = s.selected
+        && let Some(note) = s.visible_notes().nth(i)
+    {
+        return map(s, t, width, i, note);
     }
     page = page.child(desk::nav(s, t));
     if let Some(panel) = s.notebook.panel {
@@ -776,6 +918,7 @@ pub(super) fn page(s: &State, t: Theme) -> El {
         )
         .px(7.),
     );
+    bar = bar.child(network::button(t));
     let writable = s.selected.is_some_and(|i| i < s.notes.len());
     if writable {
         bar = bar
@@ -797,11 +940,7 @@ pub(super) fn page(s: &State, t: Theme) -> El {
             Ok(())
         }));
     } else if !row.properties.is_empty() {
-        let mut props = t.card().child(t.small("Properties"));
-        for (key, value) in &row.properties {
-            props = props.child(t.small(format!("{key}   ·   {value}")).wrap_anywhere());
-        }
-        page = page.child(props);
+        page = page.child(metadata(s, t, &row.properties));
     }
     if !note.body[row.start..].trim_start().starts_with("# ") {
         page = page.child(
@@ -900,6 +1039,26 @@ mod tests {
     }
 
     #[test]
+    fn map_navigates_links_and_returns_to_the_source() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Garden", "See [[Bird]]").unwrap();
+        s.write_note("Bird", "Robin").unwrap();
+        s.navigate(Page::Notes);
+        let start = local(&s, "Garden.md").unwrap();
+        open(&mut s, start).unwrap();
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "open-map");
+        tap(&mut rt, "neighbor-0");
+        assert_eq!(rt.state.selected, local(&rt.state, "Bird.md"));
+        tap(&mut rt, "map-back");
+        tap(&mut rt, "map-read");
+        assert_eq!(rt.state.selected, Some(start));
+        assert!(rt.state.map.is_none());
+    }
+
+    #[test]
     fn local_attachment_can_open_and_close_without_leaving_the_note() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
@@ -919,6 +1078,8 @@ mod tests {
             std::thread::yield_now();
         }
         rt.invalidate();
+        tap(&mut rt, "page-fit");
+        assert!(rt.state.notebook.viewer.is_some());
         tap(&mut rt, "close-file");
         assert!(rt.state.notebook.viewer.is_none());
         assert_eq!(rt.state.selected, Some(0));

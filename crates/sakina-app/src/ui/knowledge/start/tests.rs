@@ -226,7 +226,7 @@ fn fictional_discovery_to_real_links_never_touches_personal_files() {
         assert_eq!(s.page, Page::Knowledge, "{}", s.notice);
         let day = day_note(s).unwrap();
         let person = s.knowledge.current().unwrap();
-        assert_eq!(person.name, "Jamie Lee");
+        assert_eq!(person.name, "Nadia Rahman");
         assert!(person.body.contains("lemon"));
         assert!(s.knowledge.graph.timeline(&person.id).contains(&day));
         assert!(person.body.contains("Gmail"));
@@ -309,16 +309,16 @@ fn renaming_keeps_the_selection_but_requires_a_new_match() {
     demo.example();
     let people = familiar::example_people(&demo);
     let mut pick = Selection::default();
-    rename(&mut pick, &people[0], "Jamie".to_owned()).unwrap();
+    rename(&mut pick, &people[0], "Nadia".to_owned()).unwrap();
     assert!(pick.picked.is_empty());
     let row = frequent(people[0].clone(), &pick.names);
     pick.picked.push(row.clone());
     pick.links.push((row.clone(), "some-id".into()));
     assert!(rename(&mut pick, &people[0], "".to_owned()).is_err());
     assert!(pick.picked[0] == row && pick.links.len() == 1);
-    rename(&mut pick, &people[0], "Jamie Lee".to_owned()).unwrap();
+    rename(&mut pick, &people[0], "Nadia Rahman".to_owned()).unwrap();
     assert!(pick.links.is_empty());
-    assert_eq!(person_name(&pick.picked[0]), Some("Jamie Lee"));
+    assert_eq!(person_name(&pick.picked[0]), Some("Nadia Rahman"));
     assert!(pick.picked[0] == frequent(people[0].clone(), &pick.names));
 }
 
@@ -348,7 +348,7 @@ fn welcome_to_edited_person_and_back_needs_no_account_or_personal_graph() {
                 .contains("- [x] Pack my lab notebook")
         );
         tap(&mut rt, "sample-look");
-        assert_eq!(rt.state.knowledge.current().unwrap().name, "Jamie Lee");
+        assert_eq!(rt.state.knowledge.current().unwrap().name, "Nadia Rahman");
         assert!(
             rt.state
                 .knowledge
@@ -385,9 +385,22 @@ fn each_tour_connects_the_project_people_and_sources() {
         sample_person(&mut s).unwrap();
         let g = &s.knowledge.graph;
         assert!(g.issues.is_empty(), "{:?}", g.issues);
-        assert!((20..=40).contains(&g.current_notes().count()));
+        let count = g.current_notes().count();
+        println!(
+            "{} graph: {count} entities, {} mentions",
+            theme.label(),
+            g.mentions.len()
+        );
+        assert!((30..=50).contains(&count));
         assert!(g.connections.len() >= 13);
         let story = sample::story(theme);
+        for (name, _) in story.concepts {
+            let concept = g.lookup(name).unwrap();
+            assert!(g.mentions.iter().filter(|m| m.from == concept.id).count() >= 3);
+        }
+        for place in story.places {
+            assert!(g.lookup(place).is_ok());
+        }
         super::super::reader::follow_link(&mut s, story.project).unwrap();
         super::super::reader::follow_link(&mut s, story.notes[0].0).unwrap();
         super::super::reader::follow_link(&mut s, "Mira Chen").unwrap();

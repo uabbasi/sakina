@@ -6,7 +6,16 @@ Choose **Use without AI** on the welcome screen or in Settings. Today, local Sea
 
 Choose **Start today’s note**. Type your first priority and press Return to continue the list. Press Return on an empty item to finish the list. Save the note. Today shows your progress and up to three checklist items. Checking a box updates the original Markdown file. Choose **Open today’s note** to come back to it. A new day gets its own file when you save it.
 
-A checklist belongs to the note. Use **Tasks** for a separate to-do with a due date or a suggestion for your day plan.
+Open **Tasks → From notes** to see checklist items across visible Markdown files. Click a title to open its source. Checking a writable item updates its original line. Dated items come first. A reminder here is a label, with no system alert or calendar event. On Apple devices, selected Apple Reminders can also appear read-only. Apple Notes is separate and is not imported.
+
+```markdown
+## Saturday
+- [ ] Reserve a table due 2027-01-08
+- [ ] Pick up bread @2027-01-09 16:30
+- [ ] Call the host ⏰ 2027-01-09 17:00
+```
+
+Use 📅 for a due date or ⏳ for a scheduled date. End the line with a date and optional 24-hour time. Use the separate **Add task** control for day planning.
 
 ## A notebook you can take with you
 
@@ -41,6 +50,8 @@ You can open these files in a Markdown editor such as Obsidian. In Today, Notes 
 
 **Files** lists folders, Markdown and supported attachments. Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
 
+In a saved note, select **Properties** to expand the fields or select a tag to find related notes. **Map** shows resolved wiki links and backlinks. Select a neighbor to follow it, **Back** to retrace your steps or the center to read the note.
+
 Put YAML properties between lines of three dashes at the top of a file. Edit them in the source. For example, add `aliases: [Garden]` and `tags: [biology, fieldwork]` to a note with a heading named **Mint**. Search for `#fieldwork` or follow `[[Garden#Mint]]`. Use `[[#Mint]]` in the same note. Aliases must be unique.
 
 ### Recovery
@@ -49,7 +60,7 @@ After a brief pause in typing, on focus loss and at normal quit, Sakina saves a 
 
 ### Attachments
 
-Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. Use `[[Paper.pdf#page=3]]` to open a specific page.
+Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. On desktop, choose **Whole page** for an overview and **Fit width** to read. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. Use `[[Paper.pdf#page=3]]` to open a specific page.
 
 Notes and Search match filenames, embedded PDF text and words recognized locally in images. Open a result to jump to the first matching PDF page. Up to 12 matching attachments appear at once. The index builds in memory each session. PDF extraction stops after 1,500 pages or 4 MiB of text per file. Encrypted or scanned pages may have no searchable text. Image recognition can miss words. Related-idea ranking applies to Markdown.
 

@@ -1,70 +1,97 @@
-"""Original CC0 sample documents. Rebuild with uv run --with reportlab scripts/tour-guides.py."""
+"""Rebuild offline readings from pinned public-domain downloads (see assets/tour/README.md)."""
 from pathlib import Path
-from reportlab.pdfgen.canvas import Canvas
+import hashlib
+import sys
+
+import pymupdf
 from reportlab.lib.colors import HexColor
+from reportlab.pdfgen.canvas import Canvas
 
 OUT = Path(__file__).resolve().parents[1] / "crates/sakina-app/assets/tour"
-GUIDES = [
-    ("Still", "A table for six", "#19493E", "#E09445", "A menu built around one pot.",
-     [("16:45", "Market", "Mint, lemons, red lentils"), ("17:10", "Kitchen", "Start the onions and cumin"), ("17:45", "Table", "Set out six bowls and warm the bread")],
-     "The last squeeze", "Try a spoonful before you add the lemon.",
-     [("01", "Taste", "Put a little soup in two small cups."), ("02", "Compare", "Squeeze a few drops of lemon into just one."), ("03", "Finish", "Let everyone choose. Pass mint and lemon wedges.")]),
-    ("Pace", "The missing invite", "#213454", "#F9734A", "A field report from a fictional launch.",
-     [("120", "Opened", "People who followed the invite"), ("84", "Started", "People who reached the form"), ("42", "Joined", "People who made it to the workspace")],
-     "Where did they go?", "Half the people who start the form leave it.",
-     [("01", "Replay", "Jamie switched apps to find the code."), ("02", "Inspect", "Returning to the browser cleared the form."), ("03", "Test", "Keep the draft and compare completion rates.")]),
-    ("Folio", "The greenhouse web", "#273D32", "#AF593D", "Follow the energy in a miniature ecosystem.",
-     [("01", "Mint", "The plant captures sunlight."), ("02", "Aphids", "Sap feeds a colony under the leaves."), ("03", "Ladybirds", "Larvae hunt among the aphids.")],
-     "A field sketch", "Which arrows will you remember tomorrow?",
-     [("01", "Observe", "Find a leaf with several visitors."), ("02", "Draw", "Draw each arrow from food to consumer."), ("03", "Recall", "Close the guide and sketch the web from memory.")]),
+for source, title, digest in [
+    ("methods", "18F method cards", "16c273cbbd6a09870305907640b57f51587c8a0ed73c0f2174c837abc88e4a53"),
+    ("aphids", "Aphid family trees", "22d27510bf372ec7e05dfd8886ed4f230f3bdf98323d6f837ae0bb9655f43612"),
+]:
+    data = (Path(sys.argv[1]) / f"{source}.pdf").read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"Unexpected download for {title}")
+    (OUT / f"{title}.pdf").write_bytes(data)
+
+# Original CC0 tasting booklet. Each page doubles as a printable kitchen card.
+cards = [
+    ("A table for six", "One pot of red lentils. Two finishes. Six opinions.", [
+        ("01", "Start with the same soup", "Keep the lemon on the side until the tasting."),
+        ("02", "Put out twelve small cups", "Give each guest a pair labelled A and B."),
+        ("03", "Keep a little mystery", "Ask one person to pour and another to collect votes.")],
+     "Can you taste a difference before you know what changed?"),
+    ("Market basket", "For six bowls and a little extra for tasting.", [
+        ("PANTRY", "Red lentils and stock", "2 cups split red lentils, 8 cups vegetable stock, olive oil."),
+        ("MARKET", "Onion, garlic and cumin", "1 large onion, 3 garlic cloves, 2 teaspoons ground cumin."),
+        ("FINISH", "Lemon, mint and sourdough", "2 lemons, a handful of mint and the loaf from Nadia.")],
+     "Choose a heavy pot with room for the lentils to expand."),
+    ("Build the base", "Twenty minutes of simmering, with a few minutes to spare.", [
+        ("01", "Soften the onion", "Dice it. Stir with 2 tablespoons of oil until translucent."),
+        ("02", "Bloom the cumin", "Add crushed garlic and cumin. Stir for half a minute."),
+        ("03", "Simmer until tender", "Stir in stock and rinsed lentils. Skim and stir as needed.")],
+     "Blend a third of the soup and stir it back for a thicker bowl."),
+    ("The last hour", "A little preparation makes time for conversation.", [
+        ("16:50", "Put the pot on", "Rinse the lentils while the onions soften."),
+        ("17:20", "Set out the tasting cups", "Label six pairs and put out pencils. Keep the soup warm."),
+        ("17:45", "Cut the lemons", "Set aside a teaspoon of juice. Cut the rest into wedges.")],
+     "At six, tear the bread and bring everyone to the table."),
+    ("The lemon test", "Give both cups the same amount of soup.", [
+        ("A", "Taste the base", "Ladle a small portion into each of the six A cups."),
+        ("B", "Change one thing", "Add a few drops of lemon to each B cup and stir."),
+        ("SWAP", "Reverse the order", "Half the table starts with B. Wait to compare opinions.")],
+     "Add mint after the vote so everyone is judging the lemon."),
+    ("Around the table", "Circle your pick, then write one detail you noticed.", [
+        ("A", "I prefer the plain soup", "What tasted fuller or more balanced?"),
+        ("B", "I prefer the lemon finish", "What changed in the first spoonful or the aftertaste?"),
+        ("TIE", "I would try it again", "Next time, what would you change?")],
+     "Keep the winning version in the kitchen notebook."),
 ]
-for theme, title, ink, accent, sub, steps, back, question, prompts in GUIDES:
-    c = Canvas(str(OUT / (title + ".pdf")), pagesize=(480, 620), invariant=True)
-    c.setTitle(title)
-    c.setAuthor("Sakina - CC0 1.0")
-    for number, (name, intro, rows) in enumerate([(title, sub, steps), (back, question, prompts)], 1):
-        def label(x, y, text, size=13, font="Helvetica", color=ink):
-            c.setFillColor(HexColor(color))
-            c.setFont(font, size)
-            c.drawString(x, y, text)
-        c.setFillColor(HexColor("#FBF6EA"))
-        c.rect(0, 0, 480, 620, stroke=0, fill=1)
-        label(36, 578, "SAKINA     /     "+theme.upper()+"      +      FIELD NOTES", 10, "Helvetica-Bold")
-        label(407, 578, f"0{number} / 02", 10)
-        c.setStrokeColor(HexColor(ink))
-        c.line(36, 562, 444, 562)
-        label(35, 504, name, 37, "Helvetica-Bold" if theme == "Pace" else "Times-Bold")
-        label(36, 475, intro, 15)
-        c.setFillColor(HexColor(ink))
-        c.roundRect(36, 326, 408, 120, 10, fill=1, stroke=0)
-        c.setStrokeColor(HexColor("#FBF6EA"))
-        c.setFillColor(HexColor(accent))
-        c.setLineWidth(2)
-        if theme == "Still":
-            for x in (135, 240, 345):
-                c.circle(x, 386, 42, fill=0)
-                c.circle(x, 386, 33, fill=1)
-                c.arc(x-22, 364, x+22, 408, 0, 150)
-        elif theme == "Pace":
-            for i, w in enumerate((305, 214, 107)):
-                c.roundRect(58, 411-i*35, w, 17, 4, fill=1, stroke=0)
-                label(382, 413-i*35, ("120", "84", "42")[i], 14, "Helvetica-Bold", "#FBF6EA")
-        else:
-            for i, x in enumerate((104, 240, 376)):
-                c.circle(x, 397, 22, fill=1)
-                label(x-26, 349, ("   MINT", " APHIDS", "LADYBIRD")[i], 10, "Helvetica-Bold", "#FBF6EA")
-                if i < 2:
-                    c.line(x+34, 397, x+100, 397)
-                    for diff in (-6, 6):
-                        c.line(x+100, 397, x+91, 397+diff)
-        for i, (key, topic, caption) in enumerate(rows):
-            y = 278-i*72
-            label(36, y, key, 16, "Helvetica-Bold", accent)
-            label(113, y, topic, 18, "Helvetica-Bold")
-            label(113, y-23, caption)
-        c.setStrokeColor(HexColor(ink))
-        c.setLineWidth(1)
-        c.line(36, 75, 444, 75)
-        label(36, 45, "Sakina  /  CC0 1.0     Free to copy, share and adapt.", 10)
-        c.showPage()
-    c.save()
+c = Canvas(str(OUT / "Supper for six.pdf"), pagesize=(480, 620), invariant=True)
+c.setTitle("Supper for six")
+c.setAuthor("Sakina / CC0 1.0")
+ink, muted, orange = "#163E36", "#405E55", "#A44121"
+
+
+def label(x, y, words, font="Helvetica", size=13, color=ink):
+    assert x + c.stringWidth(words, font, size) <= 451, words
+    c.setFillColor(HexColor(color))
+    c.setFont(font, size)
+    c.drawString(x, y, words)
+
+
+for number, (title, intro, rows, footer) in enumerate(cards, 1):
+    c.setFillColor(HexColor("#FFFCF1"))
+    c.rect(0, 0, 480, 620, fill=1, stroke=0)
+    label(32, 580, "NEIGHBORHOOD SUPPER    /    KITCHEN NOTES", "Helvetica-Bold", 10)
+    label(404, 580, f"0{number} / 06", "Helvetica-Bold", 10)
+    # A cross section of a lemon, one highlighted segment per card.
+    for j in range(6):
+        c.setFillColor(HexColor("#E97840" if j == number - 1 else "#F6DA71"))
+        c.wedge(378, 478, 446, 546, j * 60 + 3, 54, stroke=0, fill=1)
+    label(32, 500, title, "Times-Bold", 35)
+    label(32, 460, intro, size=14, color=muted)
+    c.setStrokeColor(HexColor("#C2D0BC"))
+    for i, (tag, name, detail) in enumerate(rows):
+        y = 423 - i * 105
+        c.line(32, y, 448, y)
+        label(32, y - 32, tag, "Helvetica-Bold", 10, orange)
+        label(104, y - 32, name, "Times-Bold", 20)
+        label(104, y - 59, detail, size=12, color=muted)
+        if number == 6:
+            c.line(104, y - 88, 448, y - 88)
+    c.setFillColor(HexColor("#E1EDDB"))
+    c.roundRect(32, 53, 416, 51, 9, stroke=0, fill=1)
+    label(45, 74, footer, "Helvetica-Bold", 12)
+    label(32, 23, "SAKINA     /     CC0 1.0", "Helvetica", 9, muted)
+    c.showPage()
+c.save()
+
+for title, count in [("Supper for six", 6), ("18F method cards", 34), ("Aphid family trees", 10)]:
+    with pymupdf.open(OUT / f"{title}.pdf") as doc:
+        pages = [" ".join(p.get_text().split()).lower() for p in doc]
+        assert len(pages) == count and any(pages)
+        (OUT / f"{title}.txt").write_text("\n".join(pages) + "\n", encoding="utf-8")

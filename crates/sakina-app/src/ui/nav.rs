@@ -352,8 +352,12 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         && s.demo
         && (!s.knowledge.attached() || (s.page == Page::Today && s.onboarding.preview_people))
     {
-        // The Graph tab and the guided action should open the same sample.
-        s.notice = knowledge::start::sample_person(s).err().unwrap_or_default();
+        let guided = s.page == Page::Today && s.onboarding.preview_people;
+        if guided {
+            s.notice = knowledge::start::sample_person(s).err().unwrap_or_default();
+        } else {
+            s.notice = sample::show_project(s).err().unwrap_or_default();
+        }
         return;
     }
     if s.page != page {

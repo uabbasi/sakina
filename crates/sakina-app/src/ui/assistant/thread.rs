@@ -736,11 +736,11 @@ mod tests {
         s.example();
         s.navigate(Page::Ask);
         assert!(
-            Origin::Notes("Jamie".into())
+            Origin::Notes("Nadia".into())
                 .read(&s)
                 .unwrap()
                 .text
-                .contains("Jamie")
+                .contains("Nadia")
         );
         let today = Origin::Today.read(&s).unwrap();
         assert!(today.text.contains("Market closes"));

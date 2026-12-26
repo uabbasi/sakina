@@ -337,11 +337,11 @@ mod tests {
         s.example();
         assert!(entries(&s, "").contains(&(false, "Notebook/".into())));
         assert_eq!(entries(&s, "Notebook/").len(), 4);
-        open_path(&mut s, "Inbox/From Jamie.md").unwrap();
+        open_path(&mut s, "Inbox/From Nadia.md").unwrap();
         open_path(&mut s, "Dinner for six.md").unwrap();
-        open_path(&mut s, "Inbox/From Jamie.md").unwrap();
+        open_path(&mut s, "Inbox/From Nadia.md").unwrap();
         assert_eq!(s.library.tabs.len(), 2);
-        close(&mut s, "Inbox/From Jamie.md");
+        close(&mut s, "Inbox/From Nadia.md");
         assert_eq!(current(&s), Some("Dinner for six.md"));
         s.notebook.command = TextEdit::new("HIST");
         assert_eq!(commands(&s), ["Version history"]);

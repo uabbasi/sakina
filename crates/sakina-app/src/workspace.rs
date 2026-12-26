@@ -221,6 +221,8 @@ pub struct State {
     pub month: Option<String>,
     pub selected: Option<usize>,
     pub(crate) library: crate::ui::notes::Library,
+    pub(crate) settings: crate::ui::Settings,
+    pub(crate) map: Option<usize>,
     pub(crate) notebook: crate::ui::notes::Session,
     pub activities: Vec<String>,
     pub mood: String,
@@ -356,6 +358,8 @@ impl State {
             month: None,
             selected: None,
             library: Default::default(),
+            settings: Default::default(),
+            map: None,
             notebook: Default::default(),
             activities: vec![],
             mood: String::new(),
@@ -753,11 +757,11 @@ impl State {
         });
         s.tasks.push(Task {
             due: Some(start + 30 * 3600000),
-            ..Task::new("recipe", "Send Jamie the soup recipe")
+            ..Task::new("recipe", "Send Nadia the soup recipe")
         });
         s.notes.push(Note {
             path: "Dinner for six.md".into(),
-            body: "# Dinner for six\n\n[[Jamie Lee]] is bringing bread at **six**. We’re making lentil soup.\n\n- [x] Red lentils\n- [ ] Two lemons\n- [ ] Fresh mint\n".into(),
+            body: "# Dinner for six\n\n[[Nadia Rahman]] is bringing bread at **six**. We’re making lentil soup.\n\n- [x] Red lentils\n- [ ] Two lemons\n- [ ] Fresh mint\n".into(),
             modified: s.now,
         });
         s.data.ai.route = sakina_assistant::Route::Paused;
@@ -1123,6 +1127,8 @@ impl State {
         Ok(())
     }
     pub fn navigate(&mut self, page: Page) {
+        self.settings = Default::default();
+        self.map = None;
         self.more_open = false;
         #[cfg(any(target_os = "ios", target_os = "android"))]
         self.paired.dismiss_review();

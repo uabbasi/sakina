@@ -18,15 +18,19 @@ You have 25 minutes before lab. Choose **Add to plan** to reserve 15 minutes. Tr
 
 Choose **Check my field kit**. Check off the notebook and jars. Watch the count change. **Edit this list** lets you add another item or change the text. Choose **Save note** to return.
 
-<a href="#jamies-note"><img width="345" src="looks/phone-people.png" alt="A working checklist with Jamie’s name in the lab note."></a>
+<a href="#nadias-note"><img width="345" src="looks/phone-people.png" alt="A working checklist with Nadia’s name in the lab note."></a>
 
-## Jamie’s note
+## Nadia’s note
 
-Tap **Jamie Lee** or **What was Jamie’s revision trick?** to read a study tip. Try **Add a line**, write “Bring the field guide to lab,” then **Review changes** and **Save changes**. Choose **My list** to return to the checklist or **Back to day** to see the connections.
+Tap **Nadia Rahman** or **What was Nadia’s revision trick?** to read a study tip. Try **Add a line**, write “Bring the field guide to lab,” then **Review changes** and **Save changes**. Choose **My list** to return to the checklist or **Back to day** to see the connections.
 
-<a href="#your-day-in-the-graph"><img width="345" src="looks/phone-tour-person.png" alt="Jamie’s note with a study tip, the option to add a line and a link back to the day."></a>
+<a href="#your-day-in-the-graph"><img width="345" src="looks/phone-tour-person.png" alt="Nadia’s note with a study tip, the option to add a line and a link back to the day."></a>
 
 ## Your day in the graph
+
+On Mac, iOS or Linux, choose **Knowledge graph** from the main tour, or use **Explore** in Sources. Select an idea such as **Sampling effort** and follow it to a person or place. Choose the center to read the note. Use **Browse all 38** to search the whole example, including the eight concepts and five places. **Notes → Map** also follows links in ordinary Markdown, including on Android.
+
+In **Sources**, open the reading and turn a page. For Folio, look at the branching tree on page four. How is it different from the arrows in your food web?
 
 The day links to the people and the lab. Follow a name to see what you saved. **Finish tour** on a person or **Exit tour** anywhere discards the sample.
 

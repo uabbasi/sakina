@@ -65,6 +65,38 @@ pub(super) fn notes(s: &State, t: Theme, key: &'static str, save: fn(&mut State)
     )
 }
 
+fn preview(t: Theme, source: &str) -> El {
+    let Some((start, props)) = notes::properties(source) else {
+        return markdown::render(t, source);
+    };
+    let mut bar = row()
+        .gap(6.)
+        .w_full()
+        .flex_wrap()
+        .center_y()
+        .child(labelled(
+            format!("Properties  ·  {}", props.len()),
+            13.,
+            530.,
+            t.quiet,
+        ));
+    for key in props.keys().take(4) {
+        bar = bar.child(
+            labelled(key, 13., 510., t.accent)
+                .wrap_anywhere()
+                .fill(t.tint)
+                .px(8.)
+                .py(4.)
+                .radius(9.),
+        );
+    }
+    col()
+        .w_full()
+        .gap(10.)
+        .child(bar)
+        .child(markdown::render(t, &source[start..]))
+}
+
 impl Field {
     fn save(self, s: &mut State, tx: &mut Tx) {
         s.notice.clear();
@@ -322,7 +354,7 @@ impl Field {
                 col()
                     .key("md-rendered")
                     .w_full()
-                    .child(markdown::render(t, &edit.text)),
+                    .child(preview(t, &edit.text)),
             );
         }
         if tools.more {
@@ -378,7 +410,7 @@ impl Field {
         } else {
             None
         };
-        let field = text_input(edit, TextStyle::new(16., 430.).lh(24.))
+        let field = text_input(edit, markdown::type_style(t, 0))
             .key(self.key)
             .label("Note body")
             .placeholder("Write a note…", t.quiet)
@@ -458,7 +490,7 @@ impl Field {
                     .min_w(230.)
                     .grow(1.)
                     .padding(12.)
-                    .child(markdown::render(t, &edit.text)),
+                    .child(preview(t, &edit.text)),
             );
         }
         content.child(panes)
