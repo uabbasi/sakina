@@ -1307,7 +1307,7 @@ mod tests {
         assert!(rt.find("quick-switch").is_none());
         rt.state.body = TextEdit::new("# Garden\n\nUnsaved herbs");
         let draft = rt.state.body.text.clone();
-        for key in ["files", "nav-search", "nav-sources"] {
+        for key in ["files", "nav-search"] {
             tap(&mut rt, key);
             assert!(rt.state.notebook.editing() && !files_open(&rt.state));
             assert_eq!(rt.state.body.text, draft);
@@ -1324,7 +1324,7 @@ mod tests {
             let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
             rt.frame(0.);
             let mut left = if cfg!(target_os = "macos") { 64. } else { -12. };
-            for key in ["files", "nav-search", "nav-sources"] {
+            for key in ["files", "nav-search"] {
                 let (x, y) = rt.find(key).unwrap();
                 assert!(x >= left + 36. && x < width && y < 32., "{key} at {x}, {y}");
                 left = x;
@@ -1344,8 +1344,7 @@ mod tests {
             assert!(rt.find("source-0").is_some());
             tap(&mut rt, "nav-ask");
             assert!(rt.state.input.text.is_empty());
-            tap(&mut rt, "nav-sources");
-            assert_eq!(rt.state.page, Page::Sources);
+            assert!(rt.find("nav-sources").is_none());
         }
     }
 

@@ -6,7 +6,7 @@ Choose **Get started** and write a few lines. Select **Untitled** to add a title
 
 To try Sakina without saving a note, choose **Get started → Setup options → Explore a sample notebook** before you start writing. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
 
-The tour opens a fictional notebook. Try **Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Still, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
+The tour opens a fictional notebook. Try **Settings → Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Still, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
 
 ## Setup options
 
@@ -51,7 +51,7 @@ Google sign-in ends when you quit unless you opt into **Keep me signed in on thi
 
 **Android.** Use **Read today’s calendar** for visible calendars syncing to the phone. The connection lasts for this session. On iPhone and Android, add a Google account in device settings to make its calendars available. Direct Google OAuth is desktop only.
 
-**Availability.** Before accepting a time suggestion, check for missing meetings or duplicates from overlapping calendars. In **Sources**, confirm coverage only if all of today's commitments are included. This expires at midnight. The browser and CLI cannot use private device calendar rows to plan time.
+**Availability.** Before accepting a time suggestion, check for missing meetings or duplicates from overlapping calendars. In **Settings → Sources**, confirm coverage only if all of today's commitments are included. This expires at midnight. The browser and CLI cannot use private device calendar rows to plan time.
 
 ## Bring a few things with you
 

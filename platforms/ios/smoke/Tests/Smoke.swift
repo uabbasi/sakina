@@ -83,13 +83,15 @@ final class Smoke: XCTestCase {
             app.buttons["nav-close"].tap()
             XCTAssertTrue(app.buttons["accept"].exists)
         }
-        for section in ["search", "knowledge", "sources", "settings", "today"] {
+        for section in ["search", "knowledge", "settings", "today"] {
             visit(section, in: app)
             XCTAssertTrue(app.buttons["personal"].exists)
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        visit("sources", in: app)
-        XCTAssertTrue(app.buttons["nav-sources"].isHittable)
+        XCTAssertFalse(app.buttons["nav-sources"].exists)
+        visit("settings", in: app)
+        app.buttons["settings-Sources"].tap()
+        XCTAssertTrue(app.buttons["tour-pdf"].waitForExistence(timeout: 3))
     }
 }

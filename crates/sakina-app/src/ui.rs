@@ -219,7 +219,7 @@ fn scroll_key(s: &State) -> String {
         "scroll-upgrade-review".to_owned()
     } else if s.page == Page::Notes {
         format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
-    } else if nav::current(s) != s.page {
+    } else if s.page == Page::Today && nav::current(s) != s.page {
         "scroll-sample-people".to_owned()
     } else {
         format!("scroll-{:?}", s.page)
@@ -358,11 +358,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             Page::Daybook => daybook::journal(s, t),
             Page::Finance => finance::overview(s, t),
-            Page::Sources => sources::sources(s, t),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
             Page::Settings if s.upgrade_draft.is_some() => upgrade::upgrade(s, t),
-            Page::Settings => settings(s, t),
+            Page::Settings | Page::Sources => settings(s, t),
         };
         content = content.child(page);
     }
@@ -880,6 +879,7 @@ pub(crate) enum Settings {
     General,
     Notebook,
     Day,
+    Sources,
     Connections,
     Pages,
     Data,
@@ -887,12 +887,18 @@ pub(crate) enum Settings {
 
 fn settings(s: &State, t: Theme) -> El {
     use Settings::*;
+    // Keep the Sources page boundary for import reviews and pending requests.
+    let active = if s.page == Page::Sources {
+        Sources
+    } else {
+        s.settings
+    };
     let mut head = row()
         .w_full()
         .center_y()
         .justify_between()
         .child(t.look.display("Settings", 31., t.ink).w(0.).grow(1.));
-    if !s.demo && s.settings != General {
+    if !s.demo && active != General && active != Sources {
         head = head.child(
             t.button("example", nav::EXAMPLE, onboarding::take_tour)
                 .fill(t.bg),
@@ -903,22 +909,32 @@ fn settings(s: &State, t: Theme) -> El {
         (General, "General"),
         (Notebook, "Notes"),
         (Day, "Today"),
+        (Sources, "Sources"),
         (Connections, "Connections"),
         (Pages, "Pages"),
         (Data, "Data"),
     ] {
-        if s.demo && !matches!(section, General | Day) {
+        if (s.demo && !matches!(section, General | Day | Sources))
+            || (section == Sources && !s.enabled(Page::Sources))
+        {
             continue;
         }
         tabs = tabs.child(
             t.action(format!("settings-{label}"), label, move |s, tx| {
                 tx.blur();
                 s.onboarding.selection = None;
-                s.settings = section;
+                if section == Sources {
+                    nav::select(s, tx, Page::Sources);
+                } else {
+                    if s.page == Page::Sources {
+                        nav::select(s, tx, Page::Settings);
+                    }
+                    s.settings = section;
+                }
                 tx.scroll_to_instant(scroll_key(s), 0., 0.);
                 Ok(())
             })
-            .fill(if s.settings == section { t.tint } else { t.bg })
+            .fill(if active == section { t.tint } else { t.bg })
             .px(10.),
         );
     }
@@ -930,7 +946,8 @@ fn settings(s: &State, t: Theme) -> El {
         .child(head)
         .child(tabs)
         .child(el().h(1.).w_full().fill(t.line));
-    match s.settings {
+    match active {
+        Sources => c = c.child(sources::sources(s, t)),
         General => {
             let mut actions = row().flex_wrap().gap(8.).child(t.button(
                 "appearance",

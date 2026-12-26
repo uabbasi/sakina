@@ -148,8 +148,8 @@ fn all_phone_sections_are_reachable_without_gestures() {
         ("nav-knowledge", Page::Knowledge),
         ("nav-ask", Page::Ask),
         ("nav-search", Page::Search),
-        ("nav-sources", Page::Sources),
         ("nav-settings", Page::Settings),
+        ("settings-Sources", Page::Sources),
         ("nav-today", Page::Today),
     ] {
         if rt.find(key).is_none() {
@@ -164,6 +164,30 @@ fn all_phone_sections_are_reachable_without_gestures() {
         assert_eq!(rt.state.page, page);
     }
 }
+#[test]
+fn sources_is_a_settings_tab_and_the_tour_only_shows_sample_records() {
+    for (width, demo) in [(1120., false), (1120., true), (320., true)] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        if demo {
+            s.example();
+        }
+        let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.find("nav-sources").is_none() && rt.find("settings-Sources").is_none());
+        tap(&mut rt, "nav-settings");
+        tap(&mut rt, "settings-Sources");
+        assert_eq!(rt.state.page, Page::Sources);
+        assert_eq!(rt.find("tour-pdf").is_some(), demo);
+        assert_eq!(rt.find("source-address").is_some(), !demo);
+        assert_eq!(rt.find("settings-Connections").is_none(), demo);
+        tap(&mut rt, "settings-General");
+        assert_eq!(rt.state.page, Page::Settings);
+        assert!(rt.find("appearance").is_some());
+        assert!(rt.take_url_requests().is_empty());
+    }
+}
+
 #[test]
 fn module_grants_survive_restart_without_exposing_examples_or_unknown_sources() {
     use sakina_model::Kind;
@@ -348,6 +372,7 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         tap(&mut rt, "plugin-notes");
         assert!(!rt.state.notice.is_empty());
         assert!(rt.find("nav-today").is_none());
+        assert!(rt.find("settings-Sources").is_none());
         assert!(rt.find("example").is_some());
         assert!(rt.find("nav-notes").is_none());
         tap(&mut rt, "plugin-notes");

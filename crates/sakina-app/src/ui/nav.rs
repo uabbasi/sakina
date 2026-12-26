@@ -81,10 +81,6 @@ symbol!(
     r#"<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>"#
 );
 symbol!(
-    SOURCES,
-    r#"<path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>"#
-);
-symbol!(
     SETTINGS,
     r#"<circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/><path d="M3 7h2.5M11 7h10M3 17h10m5.5 0H21"/>"#
 );
@@ -105,8 +101,7 @@ fn glyph(page: Page) -> &'static Icon {
         Page::Tasks => &TASKS,
         Page::Notes => &NOTES,
         Page::Finance => &FINANCE,
-        Page::Sources => &SOURCES,
-        Page::Settings => &SETTINGS,
+        Page::Sources | Page::Settings => &SETTINGS,
         Page::Welcome => unreachable!(),
     }
 }
@@ -190,7 +185,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         "nav-settings",
         "Settings",
         &SETTINGS,
-        s.page == Page::Settings,
+        current(s) == Page::Settings,
         |s, tx| select(s, tx, Page::Settings),
     );
     let theme = row()
@@ -313,16 +308,6 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
             ))
             .child(tool(t, "nav-search", "Search", &SEARCH, searching, search));
     }
-    if s.enabled(Page::Sources) {
-        header = header.child(tool(
-            t,
-            "nav-sources",
-            "Sources",
-            &SOURCES,
-            s.page == Page::Sources,
-            |s, tx| select(s, tx, Page::Sources),
-        ));
-    }
     if !compact && let Some(bar) = notes::toolbar(s, t) {
         header = header.child(bar);
     }
@@ -399,7 +384,7 @@ impl Tabs {
                 t,
                 None,
                 "More",
-                open || self.more.iter().any(|(p, _)| *p == s.page),
+                open || self.more.iter().any(|(p, _)| *p == current(s)),
             ));
         }
         bar
@@ -431,7 +416,7 @@ impl Tabs {
                     })),
             );
         for &(page, name) in &self.more {
-            let active = page == s.page;
+            let active = page == current(s);
             list = list.child(rule(0.5, t.line).w_full()).child(
                 row()
                     .key(format!("nav-{}", page.key()))
@@ -492,6 +477,9 @@ fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
 }
 
 pub(super) fn current(s: &State) -> Page {
+    if s.page == Page::Sources {
+        return Page::Settings;
+    }
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if s.demo && s.page == Page::Today && s.onboarding.preview_people {
         return Page::Knowledge;
