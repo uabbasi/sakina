@@ -115,7 +115,7 @@ pub(super) fn switcher(t: Theme) -> El {
     looks(t, false)
 }
 
-fn looks(t: Theme, welcome: bool) -> El {
+pub(super) fn looks(t: Theme, welcome: bool) -> El {
     let mut bar = if welcome {
         row().w_full().gap(4.)
     } else {
@@ -339,7 +339,10 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
                 ),
         );
     }
-    panel = panel.child(looks(t, true)).child(copy).child(controls);
+    if compact {
+        panel = panel.child(looks(t, true));
+    }
+    panel = panel.child(copy).child(controls);
     if !s.demo && !s.scripted && onboarding::can_join(s) {
         panel = panel.child(
             col()

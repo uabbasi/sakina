@@ -253,6 +253,10 @@ pub const RELATIONS: &[&str] = &[
     "Doctor is",
     "Therapist is",
     "Appointment with",
+    "Part of",
+    "Explores",
+    "Meets at",
+    "Cites",
 ];
 use markdown::{Role, insertion};
 use std::collections::{BTreeMap, BTreeSet};
@@ -306,6 +310,10 @@ fn inverse(p: &str) -> &str {
         "Doctor is" => "Doctor of",
         "Therapist is" => "Therapist of",
         "Appointment with" => "Appointment",
+        "Part of" => "Includes",
+        "Explores" => "Explored by",
+        "Meets at" => "Meeting place for",
+        "Cites" => "Cited by",
         _ => p,
     }
 }
@@ -321,9 +329,39 @@ fn key(from: &str, relation: &str, to: &str) -> (String, String, String) {
     }
 }
 
-/// Keep the generated history filename available in structured output.
-/// The owner sees the action and date when browsing the note list.
 impl Note {
+    pub const KINDS: &[&str] = &[
+        "Person", "Group", "Place", "Project", "Concept", "Source", "Event", "Day", "Note",
+    ];
+
+    /// Display classification only. A type tag never grants person or owner status.
+    pub fn kind(&self) -> &'static str {
+        if self.person || self.owner {
+            return "Person";
+        }
+        for tag in &self.tags {
+            if let Some((prefix, value)) = tag.split_once('/')
+                && prefix.eq_ignore_ascii_case("type")
+                && let Some(kind) = Self::KINDS.iter().find(|k| k.eq_ignore_ascii_case(value))
+            {
+                return kind;
+            }
+        }
+        match area(&self.path).as_str() {
+            "groups" => "Group",
+            "places" => "Place",
+            "projects" | "plans" => "Project",
+            "concepts" => "Concept",
+            "sources" | "references" => "Source",
+            "events" => "Event",
+            _ if self.date.as_deref() == Some(&self.name) => "Day",
+            "days" | "health" if self.date.is_some() => "Event",
+            _ => "Note",
+        }
+    }
+
+    /// Keep the generated history filename available in structured output.
+    /// The owner sees the action and date when browsing the note list.
     pub fn location(&self) -> String {
         if generated_history(&self.path) {
             let action = self

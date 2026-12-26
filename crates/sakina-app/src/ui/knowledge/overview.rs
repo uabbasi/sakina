@@ -23,7 +23,7 @@ impl Layout {
             .map(|n| Point {
                 id: n.id.clone(),
                 name: reader::day_title(n),
-                kind: reader::kind(n),
+                kind: n.kind(),
                 degree: 0,
                 at: [0.; 2],
             })
@@ -128,37 +128,137 @@ fn arrange(points: &mut [Point], edges: &BTreeSet<(usize, usize)>) {
     }
 }
 
+pub(in crate::ui) fn controls(s: &State, t: Theme) -> El {
+    let mut controls = row().key("graph-controls").gap(8.).center_y();
+    if let Some(id) = s.knowledge.trail.last() {
+        let id = id.clone();
+        controls = controls.child(
+            t.button("graph-back", "‹  Back", move |s| s.knowledge.follow(&id))
+                .fill(t.bg),
+        );
+    }
+    controls.child(reader::map_directory(s, t))
+}
+
+fn pick(s: &mut State, tx: &mut Tx, id: &str) {
+    if s.knowledge.selected.as_deref() == Some(id) {
+        s.map = None;
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    } else {
+        s.notice = s.knowledge.follow(id).err().unwrap_or_default();
+    }
+}
+
+fn inspector(s: &State, t: Theme, n: &Note) -> El {
+    let mut links = reader::neighbors(&s.knowledge, n);
+    links.sort_by(|a, b| (&a.relation, &a.label).cmp(&(&b.relation, &b.label)));
+    let mut details = t
+        .card()
+        .key(format!("details-{}", n.id))
+        .padding(14.)
+        .gap(10.)
+        .child(
+            row()
+                .center_y()
+                .gap(7.)
+                .child(
+                    el().size(10., 10.)
+                        .radius(5.)
+                        .fill(network::color(t, n.kind())),
+                )
+                .child(labelled(n.kind(), 13., 600., t.quiet)),
+        )
+        .child(
+            t.look
+                .display(reader::day_title(n), 21., t.ink)
+                .w_full()
+                .wrap_anywhere(),
+        );
+    let preview = markdown::preview(&n.body);
+    if !preview.is_empty() {
+        details = details.child(t.body(preview).key("graph-preview").wrap_anywhere());
+    }
+    if s.demo {
+        let story = sample::story(s.onboarding.look());
+        if n.path == format!("Sources/{}.md", story.file.trim_end_matches(".pdf")) {
+            details = details.child(t.button(
+                "graph-pdf",
+                format!("Open PDF   ·   p. {}", story.page),
+                move |s| notes::attachment::open_page(s, story.file, story.page - 1),
+            ));
+        }
+    }
+    details = details
+        .child(
+            row()
+                .gap(6.)
+                .flex_wrap()
+                .child(
+                    t.action("map-read", "Open note", |s, tx| {
+                        s.map = None;
+                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                        Ok(())
+                    })
+                    .px(9.),
+                )
+                .child(
+                    t.button("graph-local", "Direct links", |s| {
+                        s.map = Some(network::Map::Local(0));
+                        Ok(())
+                    })
+                    .px(9.),
+                ),
+        )
+        .child(el().w_full().h(1.).fill(t.line))
+        .child(t.small(format!("Connections   ·   {}", links.len())));
+    for (i, link) in links.into_iter().enumerate() {
+        details = details.child(browse::item(
+            t,
+            format!("graph-relation-{i}"),
+            link.label,
+            format!("{}   ·   {}", link.relation, link.kind),
+            false,
+            move |g| g.follow(&link.id),
+        ));
+    }
+    details
+}
+
 pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
     let g = &s.knowledge;
     let layout = g.layout.get_or_init(|| Layout::new(&g.graph));
     let points = &layout.points;
     let focus = points.iter().position(|p| p.id == n.id);
-    let w = (width - if width < 760. { 34. } else { 282. }).clamp(260., 1250.);
-    let small = w < 580.;
-    let h = if small {
-        444.
+    let outer = (width - if width < 760. { 34. } else { 282. }).clamp(260., 1460.);
+    let side = outer >= 760.;
+    let w = if side { outer - 276. } else { outer };
+    let small = outer < 580.;
+    let h = if side {
+        530.
+    } else if small {
+        388.
     } else {
-        (w * 0.60).clamp(435., 514.)
+        430.
     };
-    let mut head = row()
-        .w_full()
-        .center_y()
-        .flex_wrap()
-        .gap(8.)
-        .child(
-            t.look
-                .display("Whole graph", if small { 21. } else { 26. }, t.ink)
-                .min_w(134.)
-                .w(0.)
-                .grow(1.),
-        )
-        .child(reader::map_directory(s, t));
-    if let Some(id) = g.trail.last() {
-        let id = id.clone();
-        head = head.child(t.button("graph-back", "‹  Back", move |s| s.knowledge.follow(&id)));
+    let mut head = row().w_full().gap(6.).center_y().flex_wrap().child(
+        t.look
+            .display("Whole graph", if small { 21. } else { 26. }, t.ink)
+            .min_w(130.)
+            .w(0.)
+            .grow(1.),
+    );
+    if width < 760. || cfg!(target_os = "ios") {
+        head = head.child(controls(s, t));
+    } else {
+        head = head.child(labelled(
+            format!("{} items   ·   {} links", points.len(), layout.edges.len()),
+            14.,
+            500.,
+            t.quiet,
+        ));
     }
     let mut legend = row().w_full().gap(12.).center_y().flex_wrap();
-    for kind in ["Person", "Concept", "Place", "Group", "Note", "Day"] {
+    for &kind in Note::KINDS {
         if points.iter().any(|p| p.kind == kind) {
             legend = legend.child(
                 row()
@@ -236,9 +336,7 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
                         .fill(color)
                         .border(2., if selected { t.ink } else { t.card }),
                 )
-                .on_press(move |s: &mut State| {
-                    s.notice = s.knowledge.follow(&id).err().unwrap_or_default();
-                }),
+                .on_press(move |s: &mut State, tx: &mut Tx| pick(s, tx, &id)),
         );
     }
     // Place captions in free space, starting with the selected note and hubs.
@@ -254,6 +352,10 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
             (x - len / 2., y - 34.),
             (x + 15., y - 10.),
             (x - len - 15., y - 10.),
+            (x + 9., y + 9.),
+            (x - len - 9., y + 9.),
+            (x + 9., y - 29.),
+            (x - len - 9., y - 29.),
         ] {
             let left = left.clamp(2., w - len - 2.);
             if top < 1.
@@ -269,9 +371,7 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
             plot = plot.child(
                 row()
                     .key(format!("graph-label-{i}"))
-                    .on_press(move |s: &mut State| {
-                        s.notice = s.knowledge.follow(&id).err().unwrap_or_default()
-                    })
+                    .on_press(move |s: &mut State, tx: &mut Tx| pick(s, tx, &id))
                     .hover(t.tint)
                     .absolute(left, top)
                     .size(len, 20.)
@@ -288,48 +388,32 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
             break;
         }
     }
-    let mut details = (if small { col() } else { row().center_y() })
-        .w_full()
-        .gap(8.)
-        .child(
-            (if small {
-                col().w_full()
-            } else {
-                col().w(0.).min_w(0.).grow(1.)
-            })
-            .gap(4.)
-            .child(
-                labelled(reader::day_title(n), 17., 640., t.ink)
-                    .w_full()
-                    .wrap_anywhere(),
-            )
-            .child(t.small(format!(
-                "{}   ·   {} direct links   ·   {} total links",
-                reader::kind(n),
-                focus.map_or(0, |i| points[i].degree),
-                layout.edges.len()
-            ))),
-        );
-    details = details.child(
-        row()
-            .gap(8.)
-            .child(t.button("graph-local", "Direct links", |s| {
-                s.map = Some(network::Map::Local(0));
-                Ok(())
-            }))
-            .child(t.button("map-read", "Open note", |s| {
+    let details = if focus.is_some() {
+        inspector(s, t, n)
+    } else {
+        t.card()
+            .child(t.small("Choose a current item to see its connections."))
+            .child(t.button("map-read", "Return to note", |s| {
                 s.map = None;
                 Ok(())
-            })),
-    );
+            }))
+    };
+    let body = if side {
+        row()
+            .w_full()
+            .gap(12.)
+            .child(plot)
+            .child(details.w(264.).h(h).scroll(ScrollSpec::default()))
+    } else {
+        col().w_full().gap(10.).child(plot).child(details)
+    };
     col()
-        .w(w)
+        .w(outer)
         .gap(10.)
         .instant_changes()
         .child(head)
         .child(legend)
-        .child(plot)
-        .child(details)
+        .child(body)
 }
 
 #[cfg(test)]

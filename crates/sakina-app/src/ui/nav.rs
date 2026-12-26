@@ -165,7 +165,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         .children(links)
 }
 
-pub(super) fn header(s: &State, t: Theme) -> El {
+pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     let wordmark = t.look.display("Sakina", 24., t.ink).w(112.);
     let mut header = row().w_full().px(18.).h(48.).center_y().justify_between();
     if s.demo {
@@ -175,12 +175,24 @@ pub(super) fn header(s: &State, t: Theme) -> El {
             480.,
             t.quiet,
         )));
-        header = header.child(link(t, "personal", EXIT, exit_sample));
     } else {
         header = header.child(wordmark);
-        if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
-            header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
+    }
+    if !compact {
+        if let Some(bar) = notes::toolbar(s, t) {
+            header = header.child(bar);
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if s.page == Page::Knowledge && s.map == Some(network::Map::Whole) {
+            header = header.child(knowledge::overview::controls(s, t));
+        }
+    }
+    if s.demo {
+        header = header.child(link(t, "personal", EXIT, exit_sample));
+    } else if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
+        header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
+    } else {
+        header = header.child(el().w(88.));
     }
     header
 }

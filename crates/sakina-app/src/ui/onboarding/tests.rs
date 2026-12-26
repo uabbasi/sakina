@@ -49,6 +49,11 @@ fn the_tour_and_setup_are_visible_before_typing_or_connecting() {
                     .unwrap()
             };
             assert!(element("welcome-art").rect[3] >= height * 0.35);
+            #[cfg(target_os = "macos")]
+            assert!(element("welcome-title").rect[0] >= MAC_TITLE_INSET);
+            if width >= 760. {
+                assert!(element("look-Still").rect[1] < element("welcome-art").rect[1]);
+            }
             let tour = element("welcome-example");
             assert_eq!(tour.label.as_deref(), Some(nav::EXAMPLE));
             assert!(tour.rect[1] + tour.rect[3] <= element("welcome-next").rect[1]);

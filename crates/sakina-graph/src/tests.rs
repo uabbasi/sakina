@@ -51,6 +51,39 @@ fn example_round_trip() {
     );
 }
 #[test]
+fn graph_types_and_direction_come_from_markdown() {
+    let graph = read(&[
+        (
+            "Projects/Supper.md",
+            "## Connections\n- Cites [[Recipe]]\n- Explores [[Acidity]]\n",
+        ),
+        (
+            "Notes/Recipe.md",
+            "---\ntags: [type/source]\n---\nSee [[Acidity]].",
+        ),
+        ("Concepts/Acidity.md", ""),
+        ("Days/2026-10-08.md", ""),
+        ("Days/Supper party.md", "---\ndate: 2026-10-08\n---\n"),
+        ("Notes/Journal.md", "---\ndate: 2026-10-08\n---\n"),
+    ]);
+    assert!(graph.issues.is_empty(), "{:?}", graph.issues);
+    for (name, kind) in [
+        ("Recipe", "Source"),
+        ("Supper", "Project"),
+        ("Acidity", "Concept"),
+        ("2026-10-08", "Day"),
+        ("Supper party", "Event"),
+        ("Journal", "Note"),
+    ] {
+        assert_eq!(graph.lookup(name).unwrap().kind(), kind);
+    }
+    let links = graph.related(&graph.lookup("Recipe").unwrap().id);
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].relation, "Cited by");
+    assert_eq!(graph.mentions.len(), 1);
+}
+
+#[test]
 fn only_authored_connections() {
     let graph = read(&[
         (

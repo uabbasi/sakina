@@ -704,11 +704,23 @@ fn ready(s: &State, t: Theme) -> El {
 
 pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let step = s.onboarding.profile.step;
-    let mut header = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(t.look.display("Sakina", 26., t.ink).w(104.));
+    let mut header = row().w_full().center_y().justify_between().child(
+        t.look
+            .display("Sakina", 23., t.ink)
+            .key("welcome-title")
+            .w(104.),
+    );
+    #[cfg(target_os = "macos")]
+    {
+        header = if compact && step != Step::Name {
+            header.pt(16.)
+        } else {
+            header.pl(MAC_TITLE_INSET - if compact { 16. } else { 30. })
+        };
+    }
+    if !compact && step == Step::Name {
+        header = header.child(look::looks(t, true).w(338.));
+    }
     let composing = step == Step::Moment && s.moment.has_draft();
     if step != Step::Name && !composing {
         let prev = match step {

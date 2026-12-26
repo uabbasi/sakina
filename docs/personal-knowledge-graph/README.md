@@ -51,6 +51,12 @@ In [your own note](example/Me.md) you wrote `- Parent of [[Sam Rivera]]`. In Sak
 
 **The Markdown files are your Personal Knowledge Graph.** You can close Sakina, change a connection in Obsidian, and reopen Sakina. Sakina reads the changed line. You can take the entire folder to another app, read it offline, and keep using it if Sakina disappears.
 
+## Types and relationships
+
+The map recognizes people, groups, places, projects, concepts, sources, events, days and general notes. Use folders such as Projects, Sources or Places, or put a tag such as `tags: [type/concept]` in YAML front matter. The first recognized type tag overrides the folder for display, except for the owner and people. A type tag alone never creates a contact.
+
+Under **Connections**, write one link per line. For example, a project can say `- Cites [[Field guide]]` and the guide then shows **Cited by**. Other pairs include **Part of / Includes**, **Explores / Explored by** and **Meets at / Meeting place for**. Ordinary links stay separate from these statements.
+
 ## What the notes tell you
 
 [Robin](example/People/Robin%20Park.md) works at [Harbor School](example/Groups/Harbor%20School.md). Sam goes there. Robin sent the invitation to [science night](example/Days/Science%20night.md).

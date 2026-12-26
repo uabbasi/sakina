@@ -8,6 +8,8 @@ Choose **Take a tour** on the welcome screen, in Today or in Settings. These scr
 
 <a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and the option to use Sakina without AI."></a>
 
+On desktop, choose a look in the top bar. In Today, Tasks, Search and Notes, **Quick switch** opens the note finder. Notes keeps Back and Forward in the same bar when available.
+
 ## Today
 
 You have 25 minutes before lab. Choose **Add to plan** to reserve 15 minutes. Try **Remove from plan**, **Dismiss** and **Undo**. Dismiss sets aside the suggestion for today. The task stays on your list.
@@ -28,7 +30,7 @@ Tap **Nadia Rahman** or **What was Nadia’s revision trick?** to read a study t
 
 ## Your day in the graph
 
-On Mac, iOS or Linux, choose **Knowledge graph** from the main tour, or use **Explore** in Sources. **Whole graph** shows all 38 items. Select any dot or label to highlight its links while keeping the rest of the network visible. **Direct links** names the relationships around your selection. Switch back with **Whole graph** or choose **Open note** to read it. Use **Browse all 38** to search the whole example, including the eight concepts and five places. **Notes → Map** also follows links in ordinary Markdown, including on Android.
+On Mac, iOS or Linux, choose **Knowledge graph** from the main tour, or use **Explore** in Sources. **Whole graph** shows 39 items. Select a dot or label to see an excerpt and follow named connections without leaving the map. Select it again to open the note. Try the project’s **Cites** link, open the PDF at the cited page and use **Back** to return. Choose **Direct links** for a close-up. **Browse all 39** searches by name, file, type or tag. **Notes → Map** also follows links in ordinary Markdown, including on Android.
 
 In **Sources**, open the reading and turn a page. For Folio, look at the branching tree on page four. How is it different from the arrows in your food web?
 

@@ -483,7 +483,7 @@ pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
         "Groups",
         group,
         format!(
-            "We meet at [[{place}]] to work on [[{project}]].\n\n## Connections\n\n- Works on [[{project}]]"
+            "We meet at [[{place}]] to work on [[{project}]].\n\n## Connections\n\n- Works on [[{project}]]\n- Meets at [[{place}]]"
         ),
     )?;
     write(
@@ -491,12 +491,19 @@ pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
         place,
         format!("Meeting point for [[{group}]]. [[Theo Banks]] will open the room."),
     )?;
+    let source = story.file.trim_end_matches(".pdf");
     write(
-        "Notes",
+        "Sources",
+        source,
+        format!("{} · page {}\n\n{}", story.topic, story.page, story.source),
+    )?;
+    write(
+        "Projects",
         project,
         format!(
-            "{}\n\n[[Nadia Rahman]] asked us to compare notes.\n\n{}",
+            "{}\n\n[[Nadia Rahman]] asked us to compare notes.\n\n## Connections\n\n- Cites [[{source}]]\n- Explores [[{}]]\n\n## Notes\n\n{}",
             story.question,
+            story.concepts[0].0,
             story
                 .notes
                 .iter()
@@ -525,7 +532,7 @@ pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
             "Notes",
             title,
             format!(
-                "{body}\n\nFrom [[{name}]] at [[{site}]]. Compare [[{topic}]] and [[{second}]].\n\nSee [[{project}]] and [[{}]].",
+                "{body}\n\nFrom [[{name}]] at [[{site}]]. Compare [[{topic}]] and [[{second}]].\n\nSee [[{}]].\n\n## Connections\n\n- Part of [[{project}]]\n- Explores [[{topic}]]",
                 story.notes[(i + 1) % 4].0
             ),
         )?;

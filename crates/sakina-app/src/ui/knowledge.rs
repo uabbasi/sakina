@@ -16,7 +16,7 @@ mod contacts;
 pub(super) mod start;
 pub(super) use contacts::contact_entry;
 mod edit;
-mod overview;
+pub(super) mod overview;
 mod reader;
 #[cfg(test)]
 mod tests;

@@ -682,7 +682,7 @@ fn whole_graph_keeps_distant_links_and_selection_across_views() {
         .current_notes()
         .map(|n| n.id.clone())
         .collect();
-    assert_eq!(ids.len(), 38);
+    assert_eq!(ids.len(), 39);
     let far = rt
         .state
         .knowledge
@@ -695,10 +695,26 @@ fn whole_graph_keeps_distant_links_and_selection_across_views() {
         "graph-node-{}",
         ids.iter().position(|id| id == &far).unwrap()
     );
+    tap(&mut rt, "graph-relation-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().kind(), "Source");
+    tap(&mut rt, "graph-pdf");
+    assert_eq!(rt.state.page, Page::Notes);
+    tap(&mut rt, "close-file");
+    assert_eq!(rt.state.map, Some(network::Map::Whole));
+    tap(&mut rt, "graph-back");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, selected);
     let location = rt.find(&far_key).unwrap();
     tap(&mut rt, &far_key);
     assert_eq!(rt.state.knowledge.current().unwrap().id, far);
     assert_eq!(rt.find(&far_key).unwrap(), location);
+    assert!(rt.find("graph-preview").is_some());
+    tap(&mut rt, "graph-relation-0");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, "Next visit");
+    tap(&mut rt, "graph-back");
+    assert_eq!(rt.state.knowledge.current().unwrap().id, far);
+    tap(&mut rt, &far_key);
+    assert!(rt.state.map.is_none());
+    tap(&mut rt, "open-map");
     tap(&mut rt, "graph-back");
     assert_eq!(rt.state.knowledge.current().unwrap().name, selected);
     tap(&mut rt, "graph-local");

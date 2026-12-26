@@ -228,6 +228,9 @@ fn scroll_key(s: &State) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+const MAC_TITLE_INSET: f32 = 96.;
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = s.onboarding.look().theme(s.data.light);
     let (width, height) = cx.window_size();
@@ -278,9 +281,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let pages = plugins::pages(s);
     let tabs = compact.then(|| nav::Tabs::new(&pages, assistant::search_only(s)));
     // Leave the top-left corner free for the Mac window buttons.
-    let header = nav::header(s, t);
+    let header = nav::header(s, t, compact);
     #[cfg(target_os = "macos")]
-    let header = header.pl(84.);
+    let header = header.pl(MAC_TITLE_INSET);
     let (mut layout, content) = if let Some(tabs) = &tabs {
         root = root
             .pt(top + 2.)

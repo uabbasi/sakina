@@ -142,22 +142,6 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     }))
 }
 
-pub(super) fn kind(other: &Note) -> &'static str {
-    if other.person || other.owner {
-        "Person"
-    } else if other.date.is_some() {
-        "Day"
-    } else if other.path.starts_with("Groups/") {
-        "Group"
-    } else if other.path.starts_with("Concepts/") {
-        "Concept"
-    } else if other.path.starts_with("Places/") {
-        "Place"
-    } else {
-        "Note"
-    }
-}
-
 pub(super) fn map_directory(s: &State, t: Theme) -> El {
     let count = s.knowledge.graph.current_notes().count();
     go(t, "map-all", format!("Browse all {count}"), |s| {
@@ -169,30 +153,36 @@ pub(super) fn map_directory(s: &State, t: Theme) -> El {
     })
 }
 
-pub(super) fn map(s: &State, t: Theme, width: f32, n: &Note) -> El {
-    let g = &s.knowledge;
+pub(super) fn neighbors(g: &Session, n: &Note) -> Vec<network::Node> {
     let mut relations = std::collections::HashMap::new();
     for edge in g.graph.related(&n.id) {
-        relations.insert(edge.to, edge.relation);
+        relations
+            .entry(edge.to)
+            .or_insert_with(Vec::new)
+            .push(edge.relation);
     }
     for (other, label) in browse::links(g, n) {
         relations
             .entry(other.id.clone())
-            .or_insert_with(|| label.to_owned());
+            .or_insert_with(|| vec![label.to_owned()]);
     }
-    let mut nodes: Vec<_> = g
-        .graph
+    g.graph
         .current_notes()
         .filter_map(|other| {
-            let relation = relations.remove(&other.id)?;
+            let relation = relations.remove(&other.id)?.join(", ");
             Some(network::Node {
                 id: other.id.clone(),
                 label: day_title(other),
-                kind: kind(other),
+                kind: other.kind(),
                 relation,
             })
         })
-        .collect();
+        .collect()
+}
+
+pub(super) fn map(s: &State, t: Theme, width: f32, n: &Note) -> El {
+    let g = &s.knowledge;
+    let mut nodes = neighbors(g, n);
     // Show several kinds on the first page, even on a small phone.
     nodes.sort_by(|a, b| a.label.cmp(&b.label));
     let mut seen = std::collections::HashMap::new();

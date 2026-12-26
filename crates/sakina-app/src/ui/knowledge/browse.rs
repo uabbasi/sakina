@@ -116,8 +116,10 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
             }) && (query.is_empty()
                 || n.name.to_lowercase().contains(&query)
                 || n.path.to_lowercase().contains(&query)
+                || n.kind().to_lowercase().contains(&query)
                 || n.aliases
                     .iter()
+                    .chain(&n.tags)
                     .any(|name| name.to_lowercase().contains(&query)))
         })
         .collect();
@@ -134,8 +136,8 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
         .child(
             text_input(&s.search, TextStyle::new(15., 450.))
                 .key("knowledge-search")
-                .label("Find by name or file")
-                .placeholder("Find by name or file", t.quiet)
+                .label("Find by name, type, tag or file")
+                .placeholder("Find by name, type, tag or file", t.quiet)
                 .h(40.)
                 .w_full()
                 .px(12.)
@@ -158,7 +160,7 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
         let caption = if n.owner {
             format!("Me   ·   {}", n.path)
         } else {
-            n.location()
+            format!("{}   ·   {}", n.kind(), n.location())
         };
         list = list.child(item(
             t,

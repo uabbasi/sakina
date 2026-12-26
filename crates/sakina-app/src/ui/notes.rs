@@ -98,6 +98,85 @@ impl Session {
     }
 }
 
+fn history(s: &State, t: Theme) -> El {
+    let mut bar = row().gap(4.).center_y();
+    for (key, label, forward) in [
+        (
+            "back",
+            if s.notebook.trail.is_empty() {
+                "‹  All notes"
+            } else {
+                "‹  Back"
+            },
+            false,
+        ),
+        ("forward", "Forward  ›", true),
+    ] {
+        if (forward && !s.notebook.forward.is_empty()) || (!forward && s.selected.is_some()) {
+            bar = bar.child(
+                t.action(key, label, move |s, tx| {
+                    travel(s, forward);
+                    tx.blur();
+                    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                    Ok(())
+                })
+                .fill(t.bg)
+                .px(7.),
+            );
+        }
+    }
+    bar
+}
+
+fn can_enter(s: &State) -> bool {
+    matches!(s.page, Page::Tasks | Page::Today | Page::Ask)
+        && s.input.text.is_empty()
+        && s.body.text.is_empty()
+}
+
+pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
+    if cfg!(any(target_os = "ios", target_os = "android"))
+        || s.map.is_some()
+        || has_draft(s)
+        || s.preview.is_some()
+        || !s.enabled(Page::Notes)
+        || s.library.saved.pending
+        || s.notebook.viewer.is_some()
+        || (s.page != Page::Notes && !can_enter(s))
+    {
+        return None;
+    }
+    let mut bar = row().key("notes-toolbar").gap(8.).center_y();
+    if s.page == Page::Notes {
+        bar = bar.child(history(s, t));
+    }
+    let hint = if cfg!(target_os = "macos") {
+        "⌘O"
+    } else {
+        "Ctrl+O"
+    };
+    Some(
+        bar.child(
+            t.action(
+                "quick-switch",
+                format!("Quick switch     {hint}"),
+                |s, tx| {
+                    if s.page != Page::Notes {
+                        nav::select(s, tx, Page::Notes);
+                    }
+                    if s.page == Page::Notes && !has_draft(s) {
+                        quick_switch(s, tx);
+                    }
+                    Ok(())
+                },
+            )
+            .label("Quick switch notes")
+            .fill(t.card)
+            .border(1., t.line),
+        ),
+    )
+}
+
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.blocked
         || s.more_open
@@ -117,11 +196,7 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         return false;
     }
     if s.page != Page::Notes {
-        if !(ev.is_command('o') || ev.is_command('p'))
-            || !matches!(s.page, Page::Tasks | Page::Today | Page::Ask)
-            || !s.input.text.is_empty()
-            || !s.body.text.is_empty()
-        {
+        if !(ev.is_command('o') || ev.is_command('p')) || !can_enter(s) {
             return false;
         }
         nav::select(s, tx, Page::Notes);
@@ -134,7 +209,7 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     }
     if s.notebook.viewer.is_some() {
         if ev.key == rune::Key::Escape || ev.is_command('[') {
-            s.notebook.viewer = None;
+            attachment::close(s);
             return true;
         }
         return false;
@@ -155,10 +230,11 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
         return true;
     }
-    let (result, field) = if ev.is_command('o') {
-        switch(s);
-        (Ok(()), "notes-search")
-    } else if ev.is_command('n') {
+    if ev.is_command('o') {
+        quick_switch(s, tx);
+        return true;
+    }
+    let (result, field) = if ev.is_command('n') {
         (compose(s, "", ""), "input")
     } else if ev.is_command('e') && s.selected.is_some() {
         (edit(s), "body")
@@ -171,6 +247,13 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     }
     s.notice = result.err().unwrap_or_default();
     true
+}
+
+fn quick_switch(s: &mut State, tx: &mut Tx) {
+    switch(s);
+    s.notice.clear();
+    tx.focus("notes-search", true);
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
 
 fn switch(s: &mut State) {
@@ -885,26 +968,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     let Some(note) = s.selected.and_then(|i| s.visible_notes().nth(i)) else {
         return page.child(library(s, t));
     };
-    let mut bar = row().w_full().gap(4.).center_y().child(
-        t.button(
-            "back",
-            if s.notebook.trail.is_empty() {
-                "All notes"
-            } else {
-                "Back"
-            },
-            |s| {
-                travel(s, false);
-                Ok(())
-            },
-        )
-        .px(7.),
-    );
-    if !s.notebook.forward.is_empty() {
-        bar = bar.child(t.button("forward", "Forward", |s| {
-            travel(s, true);
-            Ok(())
-        }));
+    let mut bar = row().w_full().gap(4.).center_y();
+    if width < 760. || cfg!(any(target_os = "ios", target_os = "android")) {
+        bar = bar.child(history(s, t));
     }
     bar = bar.child(
         t.button(
@@ -1036,6 +1102,26 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.02);
+    }
+
+    #[test]
+    fn toolbar_switches_notes_and_respects_drafts() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Garden", "Herbs").unwrap();
+        s.navigate(Page::Today);
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        tap(&mut rt, "quick-switch");
+        assert_eq!(rt.state.page, Page::Notes);
+        let i = local(&rt.state, "Garden.md").unwrap();
+        tap(&mut rt, &format!("note-{i}"));
+        tap(&mut rt, "back");
+        assert!(rt.state.selected.is_none());
+        tap(&mut rt, "forward");
+        assert_eq!(rt.state.selected, Some(i));
+        tap(&mut rt, "edit-note");
+        rt.frame(0.2);
+        assert!(rt.find("quick-switch").is_none());
     }
 
     #[test]
