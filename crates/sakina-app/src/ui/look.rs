@@ -264,9 +264,18 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: 
             if compact { 25. } else { 34. },
             t.ink,
         );
-        let detail=text("Write down your ideas. When you’re ready, turn on your assistant and ask, “What did we decide last time?”")
-        .font(TextStyle::new(if compact {16.} else {18.},450.).lh(if compact {22.}else{26.}))
-        .color(t.quiet).w_full().wrap().align(center);
+        let detail = text("See how the people, places, and ideas in your notes connect.")
+            .font(
+                TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
+                    22.
+                } else {
+                    26.
+                }),
+            )
+            .color(t.quiet)
+            .w_full()
+            .wrap()
+            .align(center);
         col()
             .w_full()
             .gap(gap)
