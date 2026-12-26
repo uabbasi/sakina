@@ -6,7 +6,7 @@ use sakina_assistant::Route;
 use sakina_storage::Storage;
 use serde::{Deserialize, Serialize};
 
-mod files;
+pub(in crate::ui) mod files;
 #[cfg(test)]
 mod tests;
 

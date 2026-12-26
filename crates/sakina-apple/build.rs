@@ -17,6 +17,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/Bridge.swift");
     println!("cargo:rerun-if-changed=src/People.swift");
     println!("cargo:rerun-if-changed=src/Sent.swift");
+    println!("cargo:rerun-if-changed=src/Notes.swift");
     println!("cargo:rerun-if-changed=src/Contacts.swift");
     println!("cargo:rerun-if-changed=src/Bookmarks.swift");
     println!("cargo:rerun-if-changed=src/Timer.swift");
@@ -61,6 +62,7 @@ fn main() {
             "src/Bridge.swift",
             "src/People.swift",
             "src/Sent.swift",
+            "src/Notes.swift",
             "src/Contacts.swift",
             "src/Bookmarks.swift",
             "src/Timer.swift",

@@ -10,10 +10,12 @@ mod benchmark;
 pub(in crate::ui) mod desk;
 pub(super) mod grid;
 mod index;
+pub(crate) mod reader;
 pub(crate) mod recovery;
 pub(crate) mod watch;
 #[derive(Default)]
 pub(crate) struct Library {
+    pub(in crate::ui) reader: Option<reader::Reader>,
     watch: watch::Monitor,
     pub(in crate::ui) saved: recovery::Saved,
     tabs: Vec<String>,
@@ -218,6 +220,7 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
 
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.panel.from.is_some()
+        || s.library.reader.is_some()
         || s.blocked
         || s.more_open
         || s.preview.is_some()
@@ -661,6 +664,11 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 }
 
 pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {
+    if let Some(reader) = s.library.reader.as_mut() {
+        reader.selected = None;
+        reader.query = TextEdit::new(tag);
+        return;
+    }
     if s.page != Page::Notes || s.notebook.editing() {
         return;
     }
@@ -807,6 +815,35 @@ pub(super) fn submit(s: &mut State, tx: &mut Tx) {
     }
 }
 
+fn result_row(t: Theme, note: &Note) -> El {
+    let mut item = col()
+        .w_full()
+        .py(12.)
+        .gap(4.)
+        .role("button")
+        .focusable(true)
+        .label(note.path.clone())
+        .hover(t.tint)
+        .press(t.line)
+        .child(
+            labelled(title(&note.path), 17., 620., t.ink)
+                .w_full()
+                .wrap_anywhere(),
+        );
+    if let Some((folder, _)) = note.path.rsplit_once('/') {
+        item = item.child(t.small(folder).wrap_anywhere());
+    }
+    let teaser = markdown::preview(&note.body);
+    if !teaser.is_empty() {
+        item = item.child(
+            labelled(teaser, 15., 420., t.quiet)
+                .w_full()
+                .wrap_anywhere(),
+        );
+    }
+    item
+}
+
 pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
     let query = s.notebook.query(s);
     let limit = s.notebook.limit.max(40);
@@ -852,10 +889,7 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
     }));
     for (pos, &i) in hits.iter().take(limit).enumerate() {
         let note = s.visible_notes().nth(i).unwrap();
-        let mut item = col()
-            .w_full()
-            .py(12.)
-            .gap(4.)
+        let item = result_row(t, note)
             .key(if matches!(s.page, Page::Ask | Page::Search) {
                 format!("source-{pos}")
             } else {
@@ -869,28 +903,7 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
                 } else {
                     t.bg
                 },
-            )
-            .role("button")
-            .focusable(true)
-            .label(note.path.clone())
-            .hover(t.tint)
-            .press(t.line)
-            .child(
-                labelled(title(&note.path), 17., 620., t.ink)
-                    .w_full()
-                    .wrap_anywhere(),
             );
-        if let Some((folder, _)) = note.path.rsplit_once('/') {
-            item = item.child(t.small(folder).wrap_anywhere());
-        }
-        let teaser = markdown::preview(&note.body);
-        if !teaser.is_empty() {
-            item = item.child(
-                labelled(teaser, 15., 420., t.quiet)
-                    .w_full()
-                    .wrap_anywhere(),
-            );
-        }
         list = list
             .child(item.on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.blur();
@@ -919,6 +932,10 @@ fn section_bar(t: Theme, pos: usize, count: usize, side: &str) -> El {
         if let Some(i) = next.filter(|&i| i < count) {
             bar = bar.child(
                 t.action(format!("section-{side}-{label}"), label, move |s, tx| {
+                    if let Some(reader) = s.library.reader.as_mut() {
+                        reader.section = i;
+                        return Ok(());
+                    }
                     s.notebook.section = i;
                     s.notebook.anchor = None;
                     tx.scroll_to_instant(scroll_key(s), 0., 0.);
@@ -1369,7 +1386,7 @@ mod tests {
     use super::*;
     use rune::{Env, Key, Runtime};
     use tempfile::tempdir;
-    fn tap(rt: &mut Runtime<State>, key: &str) {
+    pub(super) fn tap(rt: &mut Runtime<State>, key: &str) {
         rt.frame(0.15);
         let (x, y) = rt
             .find(key)

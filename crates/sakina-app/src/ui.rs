@@ -287,6 +287,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.page == Page::Welcome {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
+    if let Some(reader) = &s.library.reader {
+        return root
+            .pt(top + if cfg!(target_os = "macos") { 38. } else { 12. })
+            .px(pad)
+            .center()
+            .child(reader.view(s, t));
+    }
     let pages = plugins::pages(s);
     let tabs = compact.then(|| nav::Tabs::new(&pages));
     // Leave the top-left corner free for the Mac window buttons.
@@ -709,6 +716,17 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     if !s.demo {
         if !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready() {
             day = day.child(notes::today(s, t));
+            #[cfg(not(target_os = "android"))]
+            if !s.scripted && s.data.vault.is_none() {
+                day = day.child(
+                    row()
+                        .flex_wrap()
+                        .gap(8.)
+                        .center_y()
+                        .child(notes::reader::choose(t))
+                        .child(labelled("Read-only preview", 13., 450., t.quiet)),
+                );
+            }
         }
         day = day.child(moment::today(s, t));
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -870,35 +888,37 @@ fn notes_folder(s: &State, t: Theme) -> El {
                 None => "App folder · Notes".into(),
             }))
             .child(t.small("Sakina reads Markdown here and writes new notes and Sakina Tasks.md."))
-            .child(t.action("choose-folder", "Choose folder", |s, tx| {
-                let ticket = uuid::Uuid::new_v4();
-                let page = s.page;
-                s.onboarding.selection = Some(ticket);
-                tx.open_folder(
-                    FileDialogOptions::default(),
-                    move |s: &mut State, result, _| {
-                        if s.page != page
-                            || s.onboarding.selection != Some(ticket)
-                            || s.demo
-                            || s.blocked
-                            || s.scripted
-                        {
-                            return;
-                        }
-                        s.onboarding.selection = None;
-                        match result {
-                            Ok(Some(path)) => {
-                                if let Err(e) = s.switch_folder(Some(path)) {
-                                    s.notice = e;
-                                }
+            .child(
+                t.action("choose-folder", "Choose writable folder", |s, tx| {
+                    let ticket = uuid::Uuid::new_v4();
+                    let page = s.page;
+                    s.onboarding.selection = Some(ticket);
+                    tx.open_folder(
+                        FileDialogOptions::default(),
+                        move |s: &mut State, result, _| {
+                            if s.page != page
+                                || s.onboarding.selection != Some(ticket)
+                                || s.demo
+                                || s.blocked
+                                || s.scripted
+                            {
+                                return;
                             }
-                            Err(e) => s.notice = message(e),
-                            _ => {}
-                        }
-                    },
-                );
-                Ok(())
-            }));
+                            s.onboarding.selection = None;
+                            match result {
+                                Ok(Some(path)) => {
+                                    if let Err(e) = s.switch_folder(Some(path)) {
+                                        s.notice = e;
+                                    }
+                                }
+                                Err(e) => s.notice = message(e),
+                                _ => {}
+                            }
+                        },
+                    );
+                    Ok(())
+                }),
+            );
         if s.data.vault.is_some() {
             folder = folder.child(t.button(
                 "default-folder",
@@ -1239,7 +1259,8 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                     })
                 },
             ))
-            .child(t.small("Join lines within paragraphs unless they end in two spaces."));
+            .child(t.small("Join lines within paragraphs unless they end in two spaces."))
+            .child(notes::reader::settings(s, t));
     }
     if editing && !matches!(active, General | Day) && !(s.demo && active == Sources) {
         return c.child(t.body("Save your draft to change these settings."));

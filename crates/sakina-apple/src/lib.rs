@@ -11,6 +11,34 @@ pub mod people;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod sent;
 
+/// Called on a worker only after an explicit request. Never forward script errors containing text.
+#[cfg(target_os = "macos")]
+pub fn selected_notes() -> std::result::Result<Vec<(String, String)>, &'static str> {
+    unsafe extern "C" {
+        fn sakina_notes_selection(bytes: *mut u8, capacity: usize) -> isize;
+    }
+    static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = READING
+        .try_lock()
+        .map_err(|_| "Apple Notes is still responding. Try again shortly.")?;
+    let mut bytes = vec![0; 4 * 1024 * 1024];
+    // SAFETY: Swift copies at most capacity bytes before returning and retains no pointer.
+    let result = unsafe { sakina_notes_selection(bytes.as_mut_ptr(), bytes.len()) };
+    let failed = "Could not read Apple Notes. Select a note and try again.";
+    match result {
+        -600 | -90003 => Err("Open Apple Notes and select an unlocked note first."),
+        -90002 => Err("Select fewer notes (up to 50 and 4 MB of text)."),
+        -1743 | -1744 => Err(
+            "Access denied. Check System Settings → Privacy & Security → Automation → Sakina Rune.",
+        ),
+        -1712 => Err("Apple Notes timed out. Try a smaller selection."),
+        n if n > 0 && n as usize <= bytes.len() => {
+            serde_json::from_slice(&bytes[..n as usize]).map_err(|_| failed)
+        }
+        _ => Err(failed),
+    }
+}
+
 #[derive(Clone)]
 pub enum Read {
     Calendar,

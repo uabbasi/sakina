@@ -8,6 +8,14 @@ To try Sakina without saving a note, choose **Get started → Setup options → 
 
 The tour opens a fictional notebook. Try **Settings → Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Still, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
 
+## Preview your notes
+
+On Mac, choose **Today → Open Obsidian vault** or **Settings → Notes → Open Obsidian vault**. Choose the folder that contains your Markdown files. Search by title, text, alias or #tag and follow links. Close the preview to return to your workspace. Reopen it to pick up changes. This temporary index excludes attachments and stays out of the assistant, backups and tasks.
+
+Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose writable folder** is a separate action that changes where Sakina saves notes and tasks.
+
+On Mac, select up to 50 notes in Apple Notes, then choose **Settings → Notes → Preview selected notes**. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
+
 ## Setup options
 
 After **Get started**, open **Setup options** while the editor is empty. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and browse files without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.

@@ -4,9 +4,9 @@ use super::*;
 use mailparse::MailHeaderMap;
 use std::io::{BufRead, BufReader, Read};
 
-pub(super) struct Import {
-    title: String,
-    body: String,
+pub(in crate::ui) struct Import {
+    pub(in crate::ui) title: String,
+    pub(in crate::ui) body: String,
 }
 
 fn read_mail(reader: impl Read) -> Outcome<Import> {
@@ -50,7 +50,7 @@ fn read_mail(reader: impl Read) -> Outcome<Import> {
     })
 }
 
-fn read_note(filename: &str, reader: impl Read) -> Outcome<Import> {
+pub(in crate::ui) fn read_note(filename: &str, reader: impl Read) -> Outcome<Import> {
     const LIMIT: u64 = 256 * 1024;
     let mut body = String::new();
     reader

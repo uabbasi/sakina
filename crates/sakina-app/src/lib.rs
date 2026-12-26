@@ -27,7 +27,8 @@ pub fn start() {
                     return locked;
                 }
             }
-            let atlas = ui::notes::recovery::poll(s, tx)
+            let atlas = ui::notes::reader::poll(s, tx)
+                | ui::notes::recovery::poll(s, tx)
                 | ui::finance::poll(s, tx)
                 | ui::notes::watch::poll(s, tx);
             let atlas = atlas

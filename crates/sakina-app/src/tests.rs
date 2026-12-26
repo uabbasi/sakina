@@ -572,6 +572,10 @@ fn settings_panel_keeps_the_draft_and_respects_safe_areas() {
         let (x, y) = rt.find("settings-close").unwrap();
         assert!(x <= width - 22. && y >= 58. && y < height - 22., "{x}, {y}");
         tap(&mut rt, "settings-Notes");
+        #[cfg(not(target_os = "android"))]
+        assert!(rt.find("preview-vault").is_some());
+        #[cfg(target_os = "macos")]
+        assert!(rt.find("apple-selection").is_some());
         assert!(rt.find("refresh").is_none());
         rt.set_keyboard_inset(212.);
         rt.frame(0.2);

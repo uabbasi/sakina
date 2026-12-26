@@ -36,7 +36,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSContactsUsageDescription</key><string>Choose a contact to review, or match recent email addresses and phone numbers to names in the contacts you allow.</string>
-<key>NSAppleEventsUsageDescription</key><string>When you ask, Sakina checks dates, senders and direct recipients in Mail’s Sent mailbox to suggest people. It skips message text and attachments.</string>
+<key>NSAppleEventsUsageDescription</key><string>On request, Sakina previews the text of selected Apple Notes or checks dates, senders and direct recipients in Sent Mail. It skips attachments and email bodies.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan, meeting preparation and, when you ask, suggestions from recent invitations.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>Sakina uses the reminders you choose for your task list.</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -64,6 +64,7 @@ cp Native/Sakina.entitlements "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.automation.apple-events bool true' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events array' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.apple.mail' "$rights"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:1 string com.apple.Notes' "$rights"
 plutil -lint "$rights"
 codesign --sign - --entitlements "$rights" "$app"
 codesign --verify --deep --strict "$app"

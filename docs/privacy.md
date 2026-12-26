@@ -4,7 +4,9 @@ Sakina starts on your Mac. The Sakina app does not send your notes, prompts, ans
 
 ## Local notebook
 
-In the native preview, opening a filesystem notebook lets Sakina scan eligible Markdown, PDF, JPEG, PNG and WebP files under that folder. It checks for changes automatically. Attachment text stays in memory. [Local OCR models](../crates/sakina-app/assets/ocr/README.md) recognize words in images. Search and OCR work without a language model or network connection.
+**Read-only previews.** [Open Obsidian vault](onboarding.md#preview-your-notes) reads eligible Markdown into a temporary search index. Sakina does not save a bookmark for this preview or change your working folder. On Mac, **Preview selected notes** uses Automation, which grants control of Apple Notes. The fixed script reads only selected unlocked notes' titles and plain text. On mobile you choose an exported file. These previews stay out of Sakina's tasks, backups and assistant. Closing a preview drops its contents. macOS can remember Automation approval until you revoke it.
+
+In the native preview, choosing a writable filesystem notebook lets Sakina scan eligible Markdown, PDF, JPEG, PNG and WebP files under that folder. It checks for changes automatically. Attachment text stays in memory. [Local OCR models](../crates/sakina-app/assets/ocr/README.md) recognize words in images. Search and OCR work without a language model or network connection.
 
 Bookmarks, the latest unfinished note and up to ten prior versions per note are stored in app storage, separate from the Markdown folder. They can contain sensitive text and can remain after you switch folders, move or delete a note. They may be included in device backups. Cancel a draft to discard its recovery copy. Tour files are temporary and use fictional data.
 

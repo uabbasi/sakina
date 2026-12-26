@@ -117,10 +117,10 @@ private struct SentWindow {
 
 // Require an installed application with an explanation for the prompt.
 // The system returns procNotFound when Mail is closed. Never launch it here.
-private func mailAccess(prompt: Bool) -> Int {
+func automationAccess(_ bundle: String, prompt: Bool) -> Int {
     guard Bundle.main.object(forInfoDictionaryKey: "NSAppleEventsUsageDescription") != nil
         else { return -90001 }
-    let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.mail")
+    let target = NSAppleEventDescriptor(bundleIdentifier: bundle)
     return withExtendedLifetime(target) {
         guard let address = target.aeDesc else { return -600 }
         return Int(AEDeterminePermissionToAutomateTarget(
@@ -130,7 +130,7 @@ private func mailAccess(prompt: Bool) -> Int {
 
 @_cdecl("sakina_mail_permitted")
 public func sakinaMailPermitted() -> Bool {
-    autoreleasepool { mailAccess(prompt: false) == 0 }
+    autoreleasepool { automationAccess("com.apple.mail", prompt: false) == 0 }
 }
 
 // Rust serializes this entry point and keeps the buffer alive on a worker.
@@ -140,7 +140,7 @@ public func sakinaMailPermitted() -> Bool {
 public func sakinaMailScan(_ output: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Int {
     autoreleasepool {
         let started = ProcessInfo.processInfo.systemUptime
-        let status = mailAccess(prompt: true)
+        let status = automationAccess("com.apple.mail", prompt: true)
         guard status == 0 else { return status }
         guard ProcessInfo.processInfo.systemUptime - started < 30 else { return -1712 }
         let zone = TimeZone.current
@@ -155,7 +155,7 @@ public func sakinaMailScan(_ output: UnsafeMutablePointer<UInt8>, _ capacity: In
         }
         guard zone == TimeZone.current, let preview = window.preview(reply),
               let data = try? JSONEncoder().encode(preview), data.count <= capacity else { return 0 }
-        let final = mailAccess(prompt: false)
+        let final = automationAccess("com.apple.mail", prompt: false)
         guard final == 0 else { return final }
         data.copyBytes(to: output, count: data.count)
         return data.count
