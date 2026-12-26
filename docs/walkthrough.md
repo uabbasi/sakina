@@ -1,14 +1,14 @@
 # Take a tour of Sakina
 
-Choose **Take a tour** on the welcome screen, in Today or in Settings. These screens show the native Rune app at phone width. Tap a screenshot here to advance. In the app you can edit the sample without connecting an account or using AI.
+Choose **Explore a sample notebook** on the welcome screen or **Take a tour** in Today or Settings. These screens show the native Rune app at phone width. Tap a screenshot here to advance. In the app you can edit the sample without connecting an account or using AI.
 
 ## Choose a look
 
-**Still** helps you shop for dinner, **Pace** gets you ready for your first customer and **Folio** starts on campus. Choose **Folio** to follow along.
+**Still** helps you shop for dinner, **Pace** gets you ready for your first customer and **Folio** starts on campus. For this walkthrough, choose **Setup options → Folio → Preview sample notebook**.
 
-<a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and the option to use Sakina without AI."></a>
+<a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and options to write a note or explore a sample notebook."></a>
 
-On desktop, choose a look in the top bar. In Today, Tasks, Search and Notes, **Quick switch** opens the note finder. Notes keeps Back and Forward in the same bar when available.
+On desktop, In Today, Tasks, Search and Notes, **Quick switch** opens the note finder. Notes keeps Back and Forward in the same bar when available.
 
 ## Today
 

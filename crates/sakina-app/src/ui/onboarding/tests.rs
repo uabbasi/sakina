@@ -37,44 +37,48 @@ fn the_tour_and_setup_are_visible_before_typing_or_connecting() {
         );
         rt.set_safe_area([top, 0., bottom, 0.]);
         rt.frame(0.);
-        for look in [Look::Still, Look::Pace, Look::Folio] {
+        for key in [
+            "welcome-name",
+            "welcome-skip",
+            "welcome-without-ai",
+            "welcome-next",
+            "pilot-about",
+            "look-Still",
+            "input",
+        ] {
+            assert!(rt.find(key).is_none(), "unexpected {key}");
+        }
+        let elements = rt.elements();
+        let element = |key: &str| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                .unwrap()
+        };
+        #[cfg(target_os = "macos")]
+        assert!(element("welcome-title").rect[0] >= MAC_TITLE_INSET);
+        assert!(element("welcome-art").rect[3] >= height * 0.35);
+        assert_eq!(
+            element("welcome-example").label.as_deref(),
+            Some("Explore a sample notebook")
+        );
+        for key in ["welcome-write", "welcome-example", "welcome-options"] {
+            let control = element(key);
+            let [x, y, w, h] = control.rect;
+            assert!(control.focusable && !control.disabled);
+            assert!(
+                x >= 0. && x + w <= width && y >= top && y + h <= height - bottom && h >= 44.,
+                "{key} at {:?} on {width} by {height}",
+                control.rect
+            );
+        }
+        tap(&mut rt, "welcome-options");
+        assert!(rt.find("pilot-about").is_some());
+        for look in [Look::Pace, Look::Folio, Look::Still] {
             tap(&mut rt, &format!("look-{}", look.label()));
             assert_eq!(rt.state.onboarding.look(), look);
-            assert!(rt.find("input").is_none());
-            let elements = rt.elements();
-            let element = |key: &str| {
-                elements
-                    .iter()
-                    .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-                    .unwrap()
-            };
-            assert!(element("welcome-art").rect[3] >= height * 0.35);
-            #[cfg(target_os = "macos")]
-            assert!(element("welcome-title").rect[0] >= MAC_TITLE_INSET);
-            if width >= 760. {
-                assert!(element("look-Still").rect[1] < element("welcome-art").rect[1]);
-            }
-            let tour = element("welcome-example");
-            assert_eq!(tour.label.as_deref(), Some(nav::EXAMPLE));
-            assert!(tour.rect[1] + tour.rect[3] <= element("welcome-next").rect[1]);
-            for key in [
-                "welcome-example",
-                "welcome-next",
-                "welcome-name",
-                "welcome-skip",
-                "welcome-without-ai",
-            ] {
-                let control = element(key);
-                let [x, y, w, h] = control.rect;
-                assert!(control.focusable && !control.disabled);
-                assert!(
-                    x >= 0. && x + w <= width && y >= top && y + h <= height - bottom && h >= 44.,
-                    "{key} at {:?} on {width} by {height}",
-                    control.rect
-                );
-            }
         }
-        assert!(rt.find("pilot-about").is_some());
+        tap(&mut rt, "welcome-options");
         assert!(!dir.path().join(KEY).exists());
         tap(&mut rt, "welcome-example");
         assert!(rt.state.demo);
@@ -84,9 +88,60 @@ fn the_tour_and_setup_are_visible_before_typing_or_connecting() {
 }
 
 #[test]
+fn first_note_opens_a_local_draft_and_feeds_tasks() {
+    for width in [360., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        tap(&mut rt, "welcome-write");
+        assert_eq!(rt.state.page, Page::Notes, "{}", rt.state.notice);
+        assert_eq!(rt.state.data.ai.route, Route::Paused);
+        assert!(rt.state.input.focused);
+        assert!(rt.state.notes.is_empty());
+        rt.key(Key::Text("Weekend".into()).into());
+        rt.key(Key::Enter.into());
+        rt.frame(0.05);
+        rt.key(Key::Text("- [ ] Return the library books".into()).into());
+        rt.frame(0.05);
+        tap(&mut rt, "create");
+        assert_eq!(rt.state.notes.len(), 1, "{}", rt.state.notice);
+        if rt.find("nav-tasks").is_none() {
+            tap(&mut rt, "nav-more");
+        }
+        tap(&mut rt, "nav-tasks");
+        assert!(rt.find("note-check-0").is_some());
+        assert!(rt.take_url_requests().is_empty());
+        assert!(!dir.path().join("study.json").exists());
+        let next = start(dir.path(), width);
+        assert_eq!(next.state.page, Page::Today);
+        assert_eq!(next.state.data.ai.route, Route::Paused);
+    }
+}
+
+#[test]
+fn writing_from_welcome_preserves_existing_settings_and_pending_work() {
+    let dir = tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    assistant::route(&mut s, Route::LocalFirst).unwrap();
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-write");
+    assert_eq!(rt.state.data.ai.route, Route::LocalFirst);
+    rt.state.input = TextEdit::new("Unfinished");
+    rt.state.body = TextEdit::new("Before reopening");
+    notes::recovery::flush(&mut rt.state).unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    resume_name(&mut s, Look::Still, String::new());
+    let mut rt = Runtime::new(s, super::super::view, (1120., 780.), Env::new(true, 1.));
+    rt.frame(0.);
+    tap(&mut rt, "welcome-write");
+    assert_eq!(rt.state.body.text, "Before reopening");
+    assert!(rt.state.notebook.editing());
+}
+
+#[test]
 fn opening_the_tour_cannot_discard_an_unsaved_thought() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 393.);
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-skip");
     tap(&mut rt, "nav-today");
     assert!(rt.find("example").is_some());
@@ -106,6 +161,7 @@ fn opening_the_tour_cannot_discard_an_unsaved_thought() {
 fn settings_also_opens_the_tour_without_changing_the_profile() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-skip");
     let profile = std::fs::read(dir.path().join(KEY)).unwrap();
     if rt.find("nav-more").is_some() {
@@ -125,6 +181,7 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.page, Page::Welcome);
         assert!(!dir.path().join(KEY).exists());
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-name");
         rt.frame(0.02);
         assert!(rt.state.input.focused);
@@ -148,6 +205,7 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         assert_eq!(rt.state.input.text, "Sol");
         rt.state.input = TextEdit::new("Juno");
         rt.frame(0.02);
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-skip");
         assert_eq!(State::open(dir.path()).unwrap().onboarding.name(), "Juno");
     }
@@ -164,6 +222,7 @@ fn no_provider_or_name_required_and_sample_is_isolated() {
     assert_eq!(rt.state.page, Page::Welcome);
     assert!(!rt.state.demo);
     assert!(rt.state.data.events.is_empty());
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-skip");
     assert_eq!(rt.state.page, Page::Ask);
     assert_eq!(rt.state.onboarding.name(), "Your assistant");
@@ -201,6 +260,7 @@ fn bad_names_and_stale_writes_never_replace_the_profile() {
     a.state.input = TextEdit::new("Sun");
     finish(&mut a.state, Page::Today).unwrap();
     b.state.input = TextEdit::new("Old");
+    tap(&mut b, "welcome-options");
     tap(&mut b, "welcome-skip");
     assert_eq!(b.state.page, Page::Welcome);
     tap(&mut b, "welcome-exit");
@@ -228,6 +288,7 @@ fn google_review_can_bypass_a_damaged_welcome_profile() {
 fn advanced_google_setup_is_available_without_a_client_or_network() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     tap(&mut rt, "google-options");
     assert_eq!(rt.state.onboarding.profile.step, Step::Google);
@@ -301,6 +362,7 @@ fn configured_shortcut_requests_calendar_once_in_the_browser() {
     }
 
     let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     assert!(rt.take_url_requests().is_empty());
     tap(&mut rt, "welcome-google");
@@ -387,6 +449,9 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
                 .unwrap();
             serde_json::from_str::<serde_json::Value>(&json).unwrap()
         };
+        assert!(rt.find("pilot").is_none());
+        tap(&mut rt, "welcome-options");
+        assert!(rt.find("pilot-review").is_some());
         if !skip {
             tap(&mut rt, "welcome-next");
             rt = start(app.path(), 1120.);
@@ -404,6 +469,7 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
 fn a_draft_stays_in_setup_until_saved_or_explicitly_discarded() {
     let app = tempdir().unwrap();
     let mut rt = start(app.path(), 393.);
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     tap(&mut rt, "welcome-moment");
     tap(&mut rt, "moment-input");
@@ -424,6 +490,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         let mut rt = start(dir.path(), width);
         assert!(rt.find("welcome-moment").is_none());
         assert_eq!(rt.state.onboarding.look(), Look::Still);
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "look-Pace");
         assert_eq!(rt.state.onboarding.look(), Look::Pace);
         assert!(!dir.path().join(KEY).exists());
@@ -433,6 +500,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         tap(&mut rt, "personal");
         assert_eq!(rt.state.onboarding.look(), Look::Pace);
         assert!(rt.state.tasks.is_empty());
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "look-Folio");
         tap(&mut rt, "welcome-example");
         assert_eq!(rt.state.plan.next.as_ref().unwrap().title, "Biology lab");
@@ -442,6 +510,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         tap(&mut rt, "personal");
         assert_eq!(rt.state.onboarding.week_day, 0);
         assert!(!dir.path().join(KEY).exists());
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-next");
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
@@ -487,6 +556,7 @@ fn return_names_the_assistant_and_advances_once() {
     for width in [360., 1120.] {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), width);
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-name");
         rt.frame(0.02);
         rt.key(Key::Text("  Río  ".into()).into());
@@ -504,6 +574,7 @@ fn return_names_the_assistant_and_advances_once() {
 fn return_keeps_an_invalid_name_editable_and_allows_a_retry() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 393.);
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-name");
     rt.frame(0.02);
     rt.key(Key::Text("a".repeat(33)).into());
@@ -526,6 +597,7 @@ fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
     for width in [360., 1120.] {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), width);
+        tap(&mut rt, "welcome-options");
         tap(&mut rt, "look-Folio");
         tap(&mut rt, "welcome-without-ai");
         assert_eq!(rt.state.page, Page::Today, "{}", rt.state.notice);
@@ -585,6 +657,7 @@ fn without_ai_cannot_bypass_a_stale_workspace_revision() {
     let mut rt = start(dir.path(), 393.);
     let mut other = State::open(dir.path()).unwrap();
     assistant::route(&mut other, sakina_assistant::Route::LocalFirst).unwrap();
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-without-ai");
     assert_eq!(rt.state.page, Page::Welcome);
     assert!(!rt.state.notice.is_empty());
@@ -600,6 +673,7 @@ fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 1120.);
     rt.state.set_plugin("today", false).unwrap();
+    tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-without-ai");
     assert_eq!(rt.state.page, Page::Notes);
     tap(&mut rt, "nav-settings");

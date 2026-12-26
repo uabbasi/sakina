@@ -1,6 +1,6 @@
 # Three ways to open Sakina
 
-In the [native preview](onboarding.md), tap a look and choose [Take a tour](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → General → Change look**. The screenshots show earlier versions of the examples.
+In the [native preview](onboarding.md), open **Setup options**, select a look and choose [Preview sample notebook](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → General → Change look**. The screenshots show earlier versions of the examples.
 
 | Look | Whose day you try | Reading style |
 | --- | --- | --- |
@@ -12,13 +12,13 @@ The reader takes cues from [Bear’s editor](https://bear.app/faq/how-to-use-bea
 
 ## Still
 
-Choose **Take a tour**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Nadia’s tip for the soup.
+Choose **Preview sample notebook**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Nadia’s tip for the soup.
 
 ![Still opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
 
 ## Pace
 
-Choose **Take a tour**. There are 25 minutes before the launch review. Pick **Add to plan** to spend 15 of them on the invite page.
+Choose **Preview sample notebook**. There are 25 minutes before the launch review. Pick **Add to plan** to spend 15 of them on the invite page.
 
 | Welcome | Today |
 | --- | --- |
@@ -26,7 +26,7 @@ Choose **Take a tour**. There are 25 minutes before the launch review. Pick **Ad
 
 ## Folio
 
-Choose **Take a tour**. Pick a date to see what’s due. Look for time to prepare before biology lab. The planner works without an AI account.
+Choose **Preview sample notebook**. Pick a date to see what’s due. Look for time to prepare before biology lab. The planner works without an AI account.
 
 | Welcome | Today |
 | --- | --- |

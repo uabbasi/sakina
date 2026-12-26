@@ -180,30 +180,15 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
     bar
 }
 
-pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: El) -> El {
+pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let look = t.look;
-    let (title, intro, detail) = match look {
-        Look::Still => (
-            "Room to\nbreathe.",
-            "Dinner for six.",
-            "The market closes in 25 minutes. Check your list and find Nadia’s tip for the soup.",
-        ),
-        Look::Pace => (
-            "MAKE A\nMOVE.",
-            "Ready for launch?",
-            "Launch review in 25 minutes. What can you finish before the call?",
-        ),
-        Look::Folio => (
-            "The week ahead.",
-            "Your study planner",
-            "Biology lab in 25 minutes. Pack your kit and find Nadia’s study tip.",
-        ),
+    let title = match look {
+        Look::Still => "Room to\nbreathe.",
+        Look::Pace => "MAKE A\nMOVE.",
+        Look::Folio => "The week ahead.",
     };
     let art_h = if compact {
-        // Leave room for the tour above the fold. Opening the name field adds
-        // one 46-point control and its 7-point gap below the preview.
-        let reserve = 418. + if s.onboarding.naming { 53. } else { 0. };
-        (height - reserve).min(height * 0.42).clamp(225., 420.)
+        (height * 0.36).clamp(184., 395.)
     } else {
         (height * 0.68).clamp(415., 560.)
     };
@@ -246,111 +231,91 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, connect: 
     } else {
         24.
     };
-    let mut panel = col().w_full().gap(gap);
-    let mut copy = col().w_full().gap(10.);
-    if !compact {
-        copy = copy.child(look.display(intro, 33., t.ink).align(rune::Align::Center));
-    }
-    copy = copy.child(
-        text(detail)
-            .font(
-                TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
-                    23.
-                } else {
-                    26.
-                }),
-            )
-            .color(t.quiet)
-            .w_full()
-            .wrap()
-            .align(rune::Align::Center),
-    );
-    let tour = row()
-        .w_full()
-        .key("welcome-example")
+    let can_write = s.enabled(Page::Notes) && (s.demo || s.vault_ready());
+    let action = if !can_write {
+        "Open Sakina"
+    } else if s.library.saved.pending {
+        "Resume draft"
+    } else {
+        "Write a note"
+    };
+    let primary = row()
+        .key(if can_write {
+            "welcome-write"
+        } else {
+            "welcome-open"
+        })
+        .label(action)
         .role("button")
-        .label(nav::EXAMPLE)
+        .focusable(true)
         .center()
         .gap(12.)
-        .focusable(true)
-        .fill(t.accent)
+        .w_full()
+        .h(52.)
         .radius(look.rounding())
-        .h(55.)
+        .fill(t.accent)
         .hover(t.ink.alpha(0.12))
         .press(t.ink.alpha(0.22))
-        .child(labelled(nav::EXAMPLE, 17., 670., t.bg))
+        .child(labelled(action, 17., 650., t.bg))
         .child(labelled("→", 21., 580., t.bg))
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            tx.blur();
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             s.notice.clear();
-            if let Err(error) = onboarding::take_tour(s) {
+            let next = if can_write {
+                onboarding::write_note(s, tx)
+            } else {
+                onboarding::finish(s, onboarding::local_start(s))
+            };
+            if let Err(error) = next {
                 s.notice = error;
             }
         });
-    let action = if s.onboarding.naming {
-        "Save and continue"
-    } else {
-        "Get started"
-    };
-    let connect = connect
-        .label(action)
-        .h(46.)
-        .px(14.)
-        .radius(look.rounding())
-        .hover(t.tint)
-        .child(labelled(action, 15., 620., t.ink));
-    let mut controls = col().w_full().gap(7.).child(tour).child(
-        t.button(
-            "welcome-without-ai",
-            "Use without AI",
-            onboarding::without_ai,
-        )
-        .w_full()
-        .min_h(46.)
-        .radius(look.rounding()),
+    let center = rune::Align::Center;
+    let heading = look.display(
+        "Notes and tasks in one place",
+        if compact { 23. } else { 31. },
+        t.ink,
     );
-    if s.onboarding.naming {
-        controls = controls
-            .child(
-                t.input(s, "Assistant name · optional")
-                    .single_line()
-                    .on_submit(onboarding::submit_name),
-            )
-            .child(connect.fill(t.card));
-    } else {
-        controls = controls.child(
-            row()
-                .w_full()
-                .center()
-                .gap(5.)
-                .child(connect.w(0.).grow(1.))
-                .child(el().w(1.).h(18.).fill(t.line))
-                .child(
-                    t.action("welcome-name", "Name your assistant", |s, tx| {
-                        s.onboarding.naming = true;
-                        tx.focus("input", tx.by_keys());
-                        Ok(())
-                    })
-                    .fill(t.bg)
-                    .min_h(46.)
-                    .px(4.)
-                    .w(0.)
-                    .grow(1.3),
-                ),
+    let detail = text("Add a checklist to any note. Your to-dos show up together in Tasks.")
+        .font(
+            TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
+                22.
+            } else {
+                26.
+            }),
+        )
+        .color(t.quiet)
+        .w_full()
+        .wrap()
+        .align(center);
+    let mut start = col().w_full().gap(10.).child(primary);
+    if s.raw.is_none() && can_write {
+        start = start.child(
+            t.small("Saved on this device. No account needed.")
+                .align(center),
         );
     }
-    if compact {
-        panel = panel.child(looks(t, true));
-    }
-    panel = panel.child(copy).child(controls);
-    if !s.demo && !s.scripted && onboarding::can_join(s) {
-        panel = panel.child(
+    let panel = col()
+        .w_full()
+        .gap(gap)
+        .child(
             col()
                 .w_full()
-                .items_center()
-                .child(pilot::invite(s, t).fill(t.bg)),
+                .gap(10.)
+                .child(heading.align(center))
+                .child(detail),
+        )
+        .child(start)
+        .child(
+            t.button(
+                "welcome-example",
+                "Explore a sample notebook",
+                onboarding::take_tour,
+            )
+            .w_full()
+            .min_h(46.)
+            .fill(t.bg)
+            .border(1., t.line),
         );
-    }
     if compact {
         col().w_full().gap(gap).child(art.w_full()).child(panel)
     } else {
@@ -542,7 +507,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                             t.look
                                 .display(
                                     if s.demo {
-                                        "Dinner for six".into()
+                                        "Mina’s dinner for six".into()
                                     } else {
                                         date
                                     },
@@ -567,10 +532,11 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                         .font(TextStyle::new(13., 560.).mono().tracking(1.))
                         .color(t.quiet),
                 )
-                .child(
-                    t.look
-                        .display("ON DECK", if compact { 36. } else { 46. }, t.ink),
-                );
+                .child(t.look.display(
+                    if s.demo { "RAFI’S LAUNCH" } else { "ON DECK" },
+                    if compact { 36. } else { 46. },
+                    t.ink,
+                ));
             if s.data.rhythm.tasks {
                 panel = panel.child(labelled(
                     format!("{} due today    /    {open} open", s.plan.due.len()),
@@ -612,12 +578,13 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
                         .center_y()
                         .gap(14.)
                         .w_full()
-                        .child(
-                            col().w(0.).grow(1.).gap(6.).child(t.small(date)).child(
-                                t.look
-                                    .display("My week", if compact { 29. } else { 40. }, t.ink),
+                        .child(col().w(0.).grow(1.).gap(6.).child(t.small(date)).child(
+                            t.look.display(
+                                if s.demo { "Iris’s week" } else { "My week" },
+                                if compact { 29. } else { 40. },
+                                t.ink,
                             ),
-                        )
+                        ))
                         .child(
                             el().w(if compact { 132. } else { 246. })
                                 .h(if compact { 108. } else { 117. })

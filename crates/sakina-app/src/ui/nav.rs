@@ -170,7 +170,7 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     let mut header = row().w_full().px(18.).h(48.).center_y().justify_between();
     if s.demo {
         header = header.child(col().child(wordmark).child(labelled(
-            "Changes stay in this sample",
+            "Sample · Edits reset on exit",
             11.,
             480.,
             t.quiet,

@@ -325,7 +325,7 @@ pub(super) fn open(s: &mut State, i: usize) -> Outcome {
     Ok(())
 }
 
-fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
+pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
     recovery::available(s)?;
     if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
         return Err("Choose a notes folder first.".into());
