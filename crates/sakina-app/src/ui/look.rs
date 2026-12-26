@@ -264,7 +264,7 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: 
             if compact { 25. } else { 34. },
             t.ink,
         );
-        let detail = text("See how the people, places, and ideas in your notes connect.")
+        let detail = text("It starts with your notes.\nSakina can become a personal AI assistant that knows what matters to you.")
             .font(
                 TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
                     22.
