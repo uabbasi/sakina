@@ -47,7 +47,7 @@ pub(crate) struct Session {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) selected_person: usize,
     pub(super) choosing: bool,
-    begun: bool,
+    pub(super) first_note: bool,
     options: bool,
     naming: bool,
     original: Option<Vec<u8>>,
@@ -104,7 +104,7 @@ impl Session {
         }
     }
     pub(crate) fn leave(&mut self) {
-        self.begun = false;
+        self.first_note = false;
         self.options = false;
         self.choosing = false;
         self.naming = false;
@@ -190,12 +190,7 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     }
     next.step = step;
     next.complete |= complete;
-    let bytes = serde_json::to_vec(&next).map_err(message)?;
-    s.storage
-        .replace(KEY, s.onboarding.original.as_deref(), &bytes)
-        .map_err(|_| "Setup couldn’t be saved. Reopen Sakina to check for changes.")?;
-    s.onboarding.original = Some(bytes);
-    s.onboarding.profile = next;
+    persist(s, next)?;
     s.onboarding.leave();
     s.moment.leave();
     s.pilot.leave();
@@ -206,7 +201,6 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     }
     s.source_draft = None;
     s.input = if step == Step::Name {
-        s.onboarding.begun = true;
         s.onboarding.options = true;
         s.onboarding.naming = !s.onboarding.profile.name.is_empty();
         TextEdit::new(s.onboarding.profile.name.clone())
@@ -261,14 +255,14 @@ pub(crate) fn resume_name(s: &mut State, look: Look, draft: String) {
     }
     s.navigate(Page::Welcome);
     s.onboarding.profile.step = Step::Name;
-    s.onboarding.begun = true;
+    s.onboarding.options = true;
     s.onboarding.show_look(look);
     s.onboarding.naming = !draft.is_empty() || !s.onboarding.profile.name.is_empty();
     s.input = TextEdit::new(draft);
 }
 
 pub(super) fn take_tour(s: &mut State) -> Outcome {
-    if s.moment.has_draft()
+    if has_draft(s)
         || s.preview.is_some()
         || s.upgrade_draft.is_some()
         || (s.page == Page::Welcome && !s.body.text.is_empty())
@@ -363,36 +357,71 @@ fn without_ai(s: &mut State, page: Page) -> Outcome {
     finish(s, page)
 }
 
+fn persist(s: &mut State, next: Profile) -> Outcome {
+    let bytes = serde_json::to_vec(&next).map_err(message)?;
+    s.storage
+        .replace(KEY, s.onboarding.original.as_deref(), &bytes)
+        .map_err(|_| "Setup couldn’t be saved. Reopen Sakina to check for changes.")?;
+    s.onboarding.original = Some(bytes);
+    s.onboarding.profile = next;
+    Ok(())
+}
+
 pub(super) fn begin(s: &mut State, tx: &mut Tx) {
     if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
-        s.onboarding.begun = true;
         s.onboarding.options = true;
-    } else if s.library.saved.pending {
-        open_note(s, tx);
-    } else {
-        s.onboarding.begun = true;
-        tx.focus("first-title", true);
+        return;
     }
+    s.notice = open_editor(s, tx).err().unwrap_or_default();
 }
 
-fn open_note(s: &mut State, tx: &mut Tx) {
-    s.notice = write_note(s, tx).err().unwrap_or_default();
-}
-
-fn write_note(s: &mut State, tx: &mut Tx) -> Outcome {
-    let title = s.body.text.trim().to_owned();
-    // Only a fresh workspace gets the offline default. Reopening Welcome
-    // must never replace someone's existing assistant settings.
-    if s.raw.is_none() && s.onboarding.original.is_none() {
-        without_ai(s, Page::Notes)?;
-    } else {
-        finish(s, Page::Notes)?;
-    }
+fn open_editor(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.library.saved.pending {
-        return notes::recovery::resume(s);
+        if s.raw.is_none() && s.onboarding.original.is_none() {
+            without_ai(s, Page::Notes)?;
+        } else {
+            finish(s, Page::Notes)?;
+        }
+        notes::recovery::resume(s)?;
+    } else {
+        s.onboarding.profile.name = name(&s.input.text)?;
+        notes::compose(s, "", "")?;
+        s.onboarding.first_note = !s.demo && !s.scripted;
     }
-    notes::compose(s, &title, "")?;
-    tx.focus(if title.is_empty() { "input" } else { "body" }, true);
+    tx.focus("body", true);
+    Ok(())
+}
+
+// Opening an empty editor must still allow a sample tour without committing
+// a profile. Persist only on Save or when leaving for the user's workspace.
+pub(super) fn accept_notebook(s: &mut State) -> Outcome {
+    if !s.onboarding.first_note {
+        return Ok(());
+    }
+    if s.blocked
+        || s.onboarding.damaged
+        || s.storage.read(KEY).map_err(message)? != s.onboarding.original
+    {
+        return Err("Setup changed. Copy your draft before reopening Sakina.".into());
+    }
+    if s.raw.is_none() && s.onboarding.original.is_none() {
+        assistant::route(s, Route::Paused)?;
+    }
+    let mut profile = s.onboarding.profile.clone();
+    profile.step = Step::Connect;
+    profile.complete = true;
+    persist(s, profile)?;
+    s.onboarding.first_note = false;
+    s.measure(Milestone::SetupComplete);
+    Ok(())
+}
+
+pub(super) fn setup_options(s: &mut State) -> Outcome {
+    if !s.onboarding.first_note || !notes::blank(s) {
+        return Err("Save your note before opening setup.".into());
+    }
+    notes::recovery::clear(s)?;
+    resume_name(s, s.onboarding.look(), s.onboarding.profile.name.clone());
     Ok(())
 }
 
@@ -401,39 +430,6 @@ fn local_start(s: &State) -> Page {
         .into_iter()
         .find(|page| s.enabled(*page))
         .unwrap_or(Page::Settings)
-}
-
-pub(super) fn first_note(s: &State, t: Theme) -> El {
-    // The assistant name uses input. Keep the title separate until the editor opens.
-    col()
-        .w_full()
-        .gap(16.)
-        .child(
-            t.look
-                .display("What would you like to remember?", 29., t.ink),
-        )
-        .child(
-            text_input(&s.body, TextStyle::new(18., 480.))
-                .key("first-title")
-                .single_line()
-                .label("Note title")
-                .placeholder("Note title", t.quiet)
-                .w_full()
-                .h(52.)
-                .px(14.)
-                .py(13.)
-                .radius(t.look.rounding())
-                .fill(t.card)
-                .border(1., t.line)
-                .color(t.ink)
-                .on_edit(|s: &mut State| &mut s.body)
-                .on_submit(open_note),
-        )
-        .child(
-            t.action("welcome-write", "Start writing", write_note)
-                .min_h(48.)
-                .w_full(),
-        )
 }
 
 fn options(s: &State, t: Theme) -> El {
@@ -872,28 +868,14 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             header.pl(MAC_TITLE_INSET - if compact { 16. } else { 30. })
         };
     }
-    let landing = step == Step::Name && !s.onboarding.begun;
-    let can_write =
-        step == Step::Name && !landing && s.enabled(Page::Notes) && (s.demo || s.vault_ready());
-    let writing = can_write && !s.onboarding.options;
-    if can_write && s.body.text.is_empty() {
+    let landing = step == Step::Name && !s.onboarding.options;
+    if step == Step::Name && !landing && s.enabled(Page::Notes) && (s.demo || s.vault_ready()) {
         header = header.child(
-            t.action(
-                "welcome-options",
-                if writing {
-                    "Setup options"
-                } else {
-                    "‹  Back"
-                },
-                |s, tx| {
-                    tx.blur();
-                    s.pilot.leave();
-                    s.onboarding.options = !s.onboarding.options;
-                    Ok(())
-                },
-            )
+            t.action("welcome-back", "‹  Notes", |s, tx| {
+                tx.blur();
+                open_editor(s, tx)
+            })
             .fill(t.bg)
-            .px(6.)
             .min_h(44.),
         );
     }
@@ -906,7 +888,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         };
         header = header.child(next(t, "welcome-back", "Back", prev));
     }
-    if !landing && !writing && step != Step::Ready && !composing {
+    if !landing && step != Step::Ready && !composing {
         let skip = t.button(
             "welcome-skip",
             if step == Step::Name {
@@ -945,13 +927,13 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let mut body = col()
         .w_full()
         .max_w(match (step, compact) {
-            (Step::Name, false) if landing || writing => 1010.,
+            (Step::Name, false) if landing => 1010.,
             (Step::Name, false) => 500.,
             (Step::Name, true) => 490.,
             _ => 680.,
         })
         .gap(16.);
-    if step != Step::Name || landing || writing {
+    if step != Step::Name || landing {
         body = body.child(pilot::stop_sharing(s, t));
     }
     if !s.notice.is_empty() {
@@ -1017,7 +999,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             .card()
             .child(t.body("This step isn’t available here. You can keep going."))
             .child(next(t, "welcome-ready", "Continue", Step::Ready)),
-        Step::Name if landing || writing => look::welcome(s, t, compact, height, writing),
+        Step::Name if landing => look::welcome(s, t, compact, height),
         Step::Name => options(s, t),
         Step::Connect => connect(s, t),
         Step::Notes if s.enabled(Page::Notes) => files::page(s, t),
@@ -1048,9 +1030,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         .child(header)
         .child(
             col()
-                .key(if writing {
-                    "first-note".to_owned()
-                } else if landing {
+                .key(if landing {
                     "welcome".to_owned()
                 } else {
                     format!("setup-{step:?}")
@@ -1060,7 +1040,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 .grow(1.)
                 .min_h(0.)
                 .items_center()
-                .pt(if (landing || writing) && !compact {
+                .pt(if landing && !compact {
                     ((height - 650.) * 0.36).max(12.)
                 } else {
                     12.

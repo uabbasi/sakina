@@ -616,7 +616,7 @@ pub(super) fn route_button(s: &State, t: Theme, key: &str, label: &str, mode: Ro
 }
 
 pub(super) fn search_only(s: &State) -> bool {
-    s.data.ai.route == Route::Paused
+    s.data.ai.route == Route::Paused || (s.onboarding.first_note && s.raw.is_none())
 }
 
 pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {

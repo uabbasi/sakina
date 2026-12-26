@@ -1,6 +1,6 @@
 # Write a note, plan a day
 
-Choose **Get started**, type a note title and press Return. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes, Tasks and Daybook work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
+Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes, Tasks and Daybook work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
 
 ## A daily list
 
@@ -19,11 +19,11 @@ Use 📅 for a due date or ⏳ for a scheduled date. End the line with a date an
 
 ## A notebook you can take with you
 
-Open **Notes** (look in **More** if it’s missing from the phone bar). Search by title or text, open a note and choose **Edit**. A new note takes its filename and first heading from its title. Type `[[` to find another note. Tab accepts the first suggestion. Use a folder path such as `[[Classes/Biology]]` to distinguish two notes with the same name.
+Open **Notes** (look in **More** if it’s missing from the phone bar). Search by title or text, open a note and choose **Edit**. A new note takes its filename and first heading from its title. Leave **Untitled** alone to use the date instead. If that name is taken, Sakina adds a number. Type `[[` to find another note. Tab accepts the first suggestion. Use a folder path such as `[[Classes/Biology]]` to distinguish two notes with the same name.
 
 ![A native editor with the source of a packing list](looks/writing.jpg)
 
-While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. **More** offers a split preview, find and replace, undo, redo, headings, lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save note** before leaving. On a keyboard use Command on Mac or Control on other desktops.
+While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. Click a checkbox in the editor to toggle the task. Undo restores the original Markdown. In long notes the editor limits formatting near the cursor and can show the raw checkbox syntax. Choose **•••** for split preview, find and replace, undo, redo, numbered lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save** before leaving. On a keyboard use Command on Mac or Control on other desktops.
 
 After three letters, look below the editor for a word suggestion. Press Tab or click the suggestion to insert the remaining letters. Suggestions favor nearby words in the same draft, then check a bundled English word list. Undo removes the suffix. Use Tab on an empty list item to indent it.
 
@@ -56,7 +56,7 @@ Put YAML properties between lines of three dashes at the top of a file. Edit the
 
 ### Recovery
 
-After a brief pause in typing, on focus loss and at normal quit, Sakina saves a private local draft. Open Notes after a restart to resume it. If the original changed, the draft opens as a new copy. **Cancel** discards the draft. **History** shows up to ten previous versions for that path from edits made in Sakina, including checklist changes. Open one to review, then **Save note** to restore it or **Cancel** to leave the file alone. External edits do not create versions.
+After a brief pause in typing, on focus loss and at normal quit, Sakina saves a private local draft. Open Notes after a restart to resume it. If the original changed, the draft opens as a new copy. To leave with unsaved changes, choose **Notes** or **Back**, then **Keep writing** or **Discard**. **History** shows up to ten previous versions for that path from edits made in Sakina, including checklist changes. Open one to review, then **Save** to restore it or **Back** to leave the file alone. External edits do not create versions.
 
 ### Attachments
 

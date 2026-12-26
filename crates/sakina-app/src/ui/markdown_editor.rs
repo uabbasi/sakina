@@ -1,14 +1,36 @@
 //! Shared Markdown source editor. The caller owns the text and the save
 //! operation. Suggestions and editing state never cross folder boundaries.
 use super::*;
-use rune::{Key, KeyEvent};
+use rune::{Icon, Key, KeyEvent, icon};
+
+nav::symbol!(
+    HEADING,
+    r#"<path d="M3 5v14M13 5v14M3 12h10M17 13a2.2 2.2 0 014 1c0 2-4 3-4 5h4"/>"#
+);
+nav::symbol!(
+    BOLD,
+    r#"<path stroke-width="2.8" d="M7 4h6a4 4 0 010 8H7zm0 8h7a4 4 0 010 8H7z"/>"#
+);
+nav::symbol!(ITALIC, r#"<path d="M10 5h9M5 19h9M15 5L9 19"/>"#);
+nav::symbol!(
+    TASK,
+    r#"<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7 12l3 3 7-7"/>"#
+);
+nav::symbol!(
+    LIST,
+    r#"<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/>"#
+);
+nav::symbol!(
+    LINK,
+    r#"<path d="M9 15l6-6M10 7l3-3a5 5 0 017 7l-3 3M14 17l-3 3a5 5 0 01-7-7l3-3"/>"#
+);
 mod format;
 mod keys;
 
 #[derive(Default)]
 pub(crate) struct Tools {
     preview: bool,
-    live: bool,
+    pub(super) live: bool,
     more: bool,
     keys: keys::Keys,
     finding: bool,
@@ -51,18 +73,12 @@ pub(super) struct Field {
     pub save: fn(&mut State) -> Outcome,
 }
 
-pub(super) fn notes(s: &State, t: Theme, key: &'static str, save: fn(&mut State) -> Outcome) -> El {
+pub(super) fn notebook(save: fn(&mut State) -> Outcome) -> Field {
     Field {
-        key,
+        key: "body",
         access: |s| (&mut s.body, &mut s.markdown_editor),
         save,
     }
-    .view(
-        t,
-        &s.body,
-        &s.markdown_editor,
-        s.visible_notes().map(|note| (note.path.as_str(), None)),
-    )
 }
 
 fn preview(t: Theme, source: &str) -> El {
@@ -180,13 +196,13 @@ impl Field {
         .min_h(40.)
     }
 
-    fn toolbar(self, t: Theme, tools: &Tools) -> El {
-        let mut bar = row().w_full().center_y().gap(3.).scroll_x().child(
-            t.action(
+    pub(super) fn toolbar(self, t: Theme, tools: &Tools) -> El {
+        let mode = t
+            .action(
                 "md-preview",
                 if tools.preview { "Write" } else { "Read" },
                 move |s, tx| {
-                    let (_, tools) = (self.access)(s);
+                    let tools = (self.access)(s).1;
                     tools.preview = !tools.preview;
                     if !tools.preview {
                         tx.focus(self.key, false);
@@ -194,33 +210,61 @@ impl Field {
                     Ok(())
                 },
             )
-            .px(10.)
-            .min_h(40.),
-        );
+            .fill(t.bg)
+            .px(7.);
+        let mut bar = row().w_full().center_y().scroll_x();
         if tools.preview {
-            return bar;
+            return bar.child(mode);
         }
-        for command in [
-            ("bold", "Bold", "**"),
-            ("italic", "Italic", "*"),
-            ("task", "Task", "- [ ] "),
-            ("link", "Link", "[["),
+        for (id, label, glyph, token) in [
+            ("heading", "Heading", &HEADING, "## "),
+            ("bold", "Bold", &BOLD, "**"),
+            ("italic", "Italic", &ITALIC, "*"),
+            ("task", "Checklist", &TASK, "- [ ] "),
+            ("bullets", "Bulleted list", &LIST, "- "),
+            ("link", "Link to note", &LINK, "[["),
         ] {
-            bar = bar.child(self.button(t, command));
+            bar = bar.child(
+                row()
+                    .key(format!("md-{id}"))
+                    .label(label)
+                    .help(label)
+                    .role("button")
+                    .focusable(true)
+                    .w(38.)
+                    .h(42.)
+                    .center()
+                    .radius(8.)
+                    .hover(t.tint)
+                    .press(t.accent.alpha(0.2))
+                    .child(icon(glyph, 19.).color(t.ink))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        format::apply((self.access)(s).0, token);
+                        tx.focus(self.key, false);
+                    }),
+            );
         }
         bar.child(
             t.button(
                 "md-more",
-                if tools.more { "Less" } else { "More" },
+                if tools.more { "Less" } else { "•••" },
                 move |s| {
                     let tools = (self.access)(s).1;
                     tools.more = !tools.more;
                     Ok(())
                 },
             )
+            .label(if tools.more {
+                "Hide formatting tools"
+            } else {
+                "More formatting tools"
+            })
+            .fill(if tools.more { t.tint } else { t.bg })
             .px(7.)
-            .min_h(40.),
+            .min_w(38.),
         )
+        .child(el().w(1.).h(18.).fill(t.line))
+        .child(mode)
     }
 
     fn extra(self, t: Theme, live: bool) -> El {
@@ -261,8 +305,6 @@ impl Field {
         for command in [
             ("undo", "Undo", "undo"),
             ("redo", "Redo", "redo"),
-            ("heading", "Heading", "## "),
-            ("bullets", "Bullets", "- "),
             ("number", "Number", "1. "),
             ("quote", "Quote", "> "),
             ("code", "Code", "`"),
@@ -336,6 +378,7 @@ impl Field {
         panel
     }
 
+    #[cfg(any(test, target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) fn view<'a>(
         self,
         t: Theme,
@@ -343,12 +386,22 @@ impl Field {
         tools: &Tools,
         names: impl Iterator<Item = (&'a str, Option<&'a str>)>,
     ) -> El {
-        let mut content = col()
-            .key("md-editor")
-            .instant_changes()
-            .gap(6.)
+        col()
             .w_full()
-            .child(self.toolbar(t, tools));
+            .gap(6.)
+            .child(self.toolbar(t, tools))
+            .child(self.content(t, edit, tools, names, 340.))
+    }
+
+    pub(super) fn content<'a>(
+        self,
+        t: Theme,
+        edit: &TextEdit,
+        tools: &Tools,
+        names: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+        height: f32,
+    ) -> El {
+        let mut content = col().key("md-editor").instant_changes().gap(6.).w_full();
         if tools.preview {
             return content.child(
                 col()
@@ -413,13 +466,9 @@ impl Field {
         let field = text_input(edit, markdown::type_style(t, 0))
             .key(self.key)
             .label("Note body")
-            .placeholder("Write a note…", t.quiet)
-            .h(340.)
+            .placeholder("Start writing…", t.quiet)
+            .h(height)
             .w_full()
-            .padding(13.)
-            .radius(10.)
-            .fill(t.bg)
-            .border(1., t.line)
             .color(t.ink)
             .smart_quotes(false)
             .smart_dashes(false)
@@ -437,7 +486,27 @@ impl Field {
                 self.key(s, ev, tx)
             })
             .on_submit(move |s: &mut State, tx| self.save(s, tx));
-        let field = markdown::live(field, edit, t);
+        let field = markdown::live(field, edit, t).on_link(move |s: &mut State, id, tx| {
+            let Some(at) = id
+                .strip_prefix("check-")
+                .and_then(|id| id.parse::<usize>().ok())
+            else {
+                return;
+            };
+            let edit = (self.access)(s).0;
+            let Some(marker) = edit.text.get(at.saturating_sub(1)..at + 2) else {
+                return;
+            };
+            let value = match marker {
+                "[ ]" => "x",
+                "[x]" | "[X]" => " ",
+                _ => return,
+            };
+            let (anchor, focus) = (edit.anchor, edit.focus);
+            format::replace(edit, at..at + 1, value);
+            edit.set_selection(anchor, focus);
+            tx.focus(self.key, false);
+        });
         let mut writing = col().w(250.).min_w(230.).grow(1.).gap(4.).child(field);
         if offer_link {
             writing = writing.child(suggestions);
@@ -474,7 +543,9 @@ impl Field {
                     edit.text.chars().count()
                 )
             };
-            writing = writing.child(footer.child(t.small(status).w(0.).grow(1.).wrap()));
+            if !edit.text.is_empty() {
+                writing = writing.child(footer.child(t.small(status).w(0.).grow(1.).wrap()));
+            }
         }
         let mut panes = row()
             .key("md-panes")
@@ -500,6 +571,52 @@ impl Field {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn notes(s: &State, t: Theme, save: fn(&mut State) -> Outcome) -> El {
+        notebook(save).view(
+            t,
+            &s.body,
+            &s.markdown_editor,
+            s.visible_notes().map(|n| (n.path.as_str(), None)),
+        )
+    }
+    #[test]
+    fn inline_checkbox_updates_the_markdown_and_undo_restores_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = State::open(dir.path()).unwrap();
+        let src = "- [ ] Mint\n- [x] Lemons\n\n```\n- [ ] sample\n```";
+        state.body = TextEdit::new(src);
+        let mut rt = rune::Runtime::new(
+            state,
+            |s, _| notes(s, Theme::new(false), |_| Ok(())),
+            (760., 660.),
+            rune::Env::new(false, 1.),
+        );
+        rt.frame(0.);
+        let body = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("body"))
+            .unwrap();
+        let [x, y, _, _] = body.rect;
+        rt.pointer_down(x + 8., y + 13.);
+        rt.pointer_up(x + 8., y + 13.);
+        rt.frame(0.05);
+        assert_eq!(rt.state.body.text, src.replacen("[ ]", "[x]", 1));
+        rt.state.body.undo();
+        assert_eq!(rt.state.body.text, src);
+        rt.invalidate();
+        rt.frame(0.65);
+        let (second_x, second_y) = rt.find("check-14").unwrap();
+        assert!(
+            (second_x - x).abs() < 14.,
+            "checkbox drifted off the marker"
+        );
+        rt.pointer_down(second_x, second_y);
+        rt.pointer_up(second_x, second_y);
+        rt.frame(0.05);
+        assert_eq!(rt.state.body.text, src.replace("[x]", "[ ]"));
+    }
+
     #[test]
     fn tab_accepts_a_word_with_undo_and_still_indents_an_empty_item() {
         let dir = tempfile::tempdir().unwrap();
@@ -508,7 +625,7 @@ mod tests {
         s.body = TextEdit::new(src);
         let mut rt = rune::Runtime::new(
             s,
-            |s, _| notes(s, Theme::new(false), "body", |_| Ok(())),
+            |s, _| notes(s, Theme::new(false), |_| Ok(())),
             (820., 780.),
             rune::Env::new(false, 1.),
         );
@@ -546,7 +663,7 @@ mod tests {
         );
         let mut rt = rune::Runtime::new(
             s,
-            |s, _| notes(s, Theme::new(false), "body", |_| Ok(())),
+            |s, _| notes(s, Theme::new(false), |_| Ok(())),
             (860., 800.),
             rune::Env::new(false, 1.),
         );
@@ -608,7 +725,7 @@ mod tests {
             |s: &State, _: &mut Cx<State>| {
                 Theme::new(true)
                     .card()
-                    .child(notes(s, Theme::new(true), "body", |s| {
+                    .child(notes(s, Theme::new(true), |s| {
                         s.notice = s.body.text.clone();
                         Ok(())
                     }))

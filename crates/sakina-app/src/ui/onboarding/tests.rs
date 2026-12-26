@@ -19,7 +19,7 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
-fn one_action_leads_to_the_title_before_optional_setup() {
+fn one_action_opens_the_real_editor_before_optional_setup() {
     for (width, height, top, bottom) in [
         (360., 640., 24., 24.),
         (393., 852., 59., 34.),
@@ -104,22 +104,22 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), width);
         tap(&mut rt, "welcome-start");
-        rt.key(Key::Text("Weekend".into()).into());
+        assert_eq!(rt.state.page, Page::Notes);
+        assert!(rt.find("notes-write").is_some());
+        assert!(rt.state.input.text.is_empty() && rt.state.body.text.is_empty());
+        assert!(rt.state.body.focused);
+        assert!(assistant::search_only(&rt.state));
+        assert!(rt.state.notes.is_empty());
+        rt.key(Key::Text("- [ ] Return the library books".into()).into());
         rt.frame(0.05);
         assert!(rt.find("welcome-options").is_none());
         assert!(take_tour(&mut rt.state).is_err());
         assert!(!dir.path().join(KEY).exists());
-        rt.key(Key::Enter.into());
-        rt.frame(0.05);
-        assert_eq!(rt.state.page, Page::Notes, "{}", rt.state.notice);
-        assert_eq!(rt.state.input.text, "Weekend");
-        assert!(rt.state.body.focused);
-        assert_eq!(rt.state.data.ai.route, Route::Paused);
-        assert!(rt.state.notes.is_empty());
-        rt.key(Key::Text("- [ ] Return the library books".into()).into());
-        rt.frame(0.05);
+        let path = rt.state.display(rt.state.now, "%B %-d, %Y.md");
         tap(&mut rt, "create");
         assert_eq!(rt.state.notes.len(), 1, "{}", rt.state.notice);
+        assert_eq!(rt.state.notes[0].path, path);
+        assert_eq!(rt.state.data.ai.route, Route::Paused);
         if rt.find("nav-tasks").is_none() {
             tap(&mut rt, "nav-more");
         }
@@ -140,18 +140,45 @@ fn writing_from_welcome_preserves_existing_settings_and_pending_work() {
     assistant::route(&mut s, Route::LocalFirst).unwrap();
     let mut rt = start(dir.path(), 1120.);
     tap(&mut rt, "welcome-start");
-    tap(&mut rt, "welcome-write");
     assert_eq!(rt.state.data.ai.route, Route::LocalFirst);
     rt.state.input = TextEdit::new("Unfinished");
     rt.state.body = TextEdit::new("Before reopening");
     notes::recovery::flush(&mut rt.state).unwrap();
     let mut s = State::open(dir.path()).unwrap();
-    resume_name(&mut s, Look::Still, String::new());
+    first_run(&mut s);
     let mut rt = Runtime::new(s, super::super::view, (1120., 780.), Env::new(true, 1.));
     rt.frame(0.);
-    tap(&mut rt, "welcome-write");
+    tap(&mut rt, "welcome-start");
     assert_eq!(rt.state.body.text, "Before reopening");
     assert!(rt.state.notebook.editing());
+    assert_eq!(rt.state.input.text, "Unfinished");
+    assert_eq!(rt.state.data.ai.route, Route::LocalFirst);
+}
+
+#[test]
+fn empty_canvas_is_optional_and_leaving_text_requires_a_choice() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-start");
+    tap(&mut rt, "nav-today");
+    assert_eq!(rt.state.page, Page::Today);
+    assert_eq!(rt.state.data.ai.route, Route::Paused);
+    assert!(rt.state.notes.is_empty());
+    tap(&mut rt, "today-blank");
+    rt.key(Key::Text("Keep this".into()).into());
+    rt.frame(0.05);
+    tap(&mut rt, "cancel-note");
+    tap(&mut rt, "keep-writing");
+    assert_eq!(rt.state.body.text, "Keep this");
+    tap(&mut rt, "create");
+    tap(&mut rt, "back");
+    tap(&mut rt, "new-note");
+    rt.key(Key::Text("Another idea".into()).into());
+    rt.frame(0.05);
+    tap(&mut rt, "create");
+    assert_eq!(rt.state.notes.len(), 2);
+    assert!(rt.state.notes.iter().any(|n| n.path.ends_with(" (2).md")));
+    assert!(rt.state.notes.iter().any(|n| n.body.contains("Keep this")));
 }
 
 #[test]
@@ -225,7 +252,7 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         assert_eq!(rt.state.input.text, "Sol");
         rt.state.input = TextEdit::new("Juno");
         rt.frame(0.02);
-        tap(&mut rt, "welcome-options");
+        assert!(rt.find("welcome-example").is_some());
         tap(&mut rt, "welcome-skip");
         assert_eq!(State::open(dir.path()).unwrap().onboarding.name(), "Juno");
     }
@@ -244,7 +271,7 @@ fn no_provider_or_name_required_and_sample_is_isolated() {
     assert_eq!(rt.state.page, Page::Welcome);
     assert!(!rt.state.demo);
     assert!(rt.state.data.events.is_empty());
-    tap(&mut rt, "welcome-options");
+    assert!(rt.find("welcome-example").is_some());
     tap(&mut rt, "welcome-skip");
     assert_eq!(rt.state.page, Page::Ask);
     assert_eq!(rt.state.onboarding.name(), "Your assistant");
@@ -531,7 +558,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         tap(&mut rt, "personal");
         assert_eq!(rt.state.onboarding.look(), Look::Pace);
         assert!(rt.state.tasks.is_empty());
-        tap(&mut rt, "welcome-options");
+        assert!(rt.find("welcome-example").is_some());
         tap(&mut rt, "welcome-look");
         tap(&mut rt, "look-Folio");
         tap(&mut rt, "welcome-example");
@@ -542,7 +569,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         tap(&mut rt, "personal");
         assert_eq!(rt.state.onboarding.week_day, 0);
         assert!(!dir.path().join(KEY).exists());
-        tap(&mut rt, "welcome-options");
+        assert!(rt.find("welcome-example").is_some());
         tap(&mut rt, "welcome-next");
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.onboarding.look(), Look::Folio);

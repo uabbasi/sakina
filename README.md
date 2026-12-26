@@ -20,7 +20,7 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try Still, Pace or Folio](docs/looks.md). Shop for dinner, plan a launch or get ready for biology lab. Check off an item, edit the list and tap Jamie’s name to read a tip. The sample disappears when you exit.
 
-Choose **Get started**, type a note title and press Return. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. [Start a daily note](docs/notes.md), check off priorities from Today and search your Markdown files. No account or language model is required.
+Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. [Start a daily note](docs/notes.md), check off priorities from Today and search your Markdown files. No account or language model is required.
 
 For your own day, connect Apple Calendar or use your own Google Desktop client in Advanced. Check recent invitations or sent mail to see who keeps coming up. **Review my day and people** lets you save only what you choose to your [Personal Knowledge Graph](docs/personal-knowledge-graph/README.md) in plain Markdown. You can also start with a local note. [Try the optional first-week study](docs/first-week.md).
 

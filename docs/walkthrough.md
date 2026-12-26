@@ -18,7 +18,7 @@ You have 25 minutes before lab. Choose **Add to plan** to reserve 15 minutes. Tr
 
 ## Pack your field kit
 
-Choose **Check my field kit**. Check off the notebook and jars. Watch the count change. **Edit this list** lets you add another item or change the text. Choose **Save note** to return.
+Choose **Check my field kit**. Check off the notebook and jars. Watch the count change. **Edit this list** lets you add another item or change the text. Choose **Save** to return.
 
 <a href="#nadias-note"><img width="345" src="looks/phone-people.png" alt="A working checklist with Nadia’s name in the lab note."></a>
 

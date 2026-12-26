@@ -38,18 +38,41 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
     let from = text[..start].rfind('\n').map_or(0, |i| i + 1);
     let until = text[end..].find('\n').map_or(text.len(), |i| end + i);
     let marks = decorations(text, from..until, t);
+    // Rune styles use source bytes, but clickable links use displayed bytes.
+    let mut field = field.spans(marks.spans).conceal(marks.hidden.clone());
+    if !marks.boxes.is_empty() {
+        let changes: Vec<_> = marks
+            .hidden
+            .iter()
+            .map(|r| (r.clone(), 0))
+            .chain(
+                marks
+                    .boxes
+                    .iter()
+                    .map(|(r, glyph)| (r.clone(), glyph.len())),
+            )
+            .collect();
+        let map = rune::DisplayMap::from_replacements(text.len(), &changes);
+        field = field.replace_ranges(marks.boxes.iter().cloned());
+        for (range, glyph) in marks.boxes {
+            let start = map.model_to_display(range.start);
+            field = field.link(Link::new(
+                start..start + glyph.len(),
+                format!("check-{}", range.end - 2),
+            ));
+        }
+    }
     // macOS asks the checker to process the entire document on each change.
     field
         .spellcheck(!cfg!(target_os = "macos") || text.len() <= 128 * 1024)
         .spellcheck_skip(marks.skip)
-        .spans(marks.spans)
-        .conceal(marks.hidden)
 }
 
 #[derive(Default)]
 struct Decorations {
     spans: Vec<Span>,
     hidden: Vec<Range<usize>>,
+    boxes: Vec<(Range<usize>, &'static str)>,
     skip: Vec<Range<usize>>,
 }
 
@@ -80,6 +103,23 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
         let raw = &text[a..b];
         let span = Span::new(a, b);
         let (style, left, right) = match event {
+            // A truncated prefix could start inside a fenced code block.
+            Event::TaskListMarker(done) if base == 0 && raw.trim_start().len() == 3 => {
+                // Keep the Markdown intact for selection, copy, undo and the vault.
+                let start = if matches!(
+                    text.as_bytes().get(a.saturating_sub(2)..a),
+                    Some(b"- " | b"* " | b"+ ")
+                ) {
+                    a - 2
+                } else {
+                    a
+                };
+                marks.boxes.push((start..b, if done { "☑" } else { "☐" }));
+                marks
+                    .spans
+                    .push(Span::new(start, b).color(t.accent).size(20.));
+                continue;
+            }
             Event::Start(Tag::Heading { level, .. }) => {
                 let marks = raw.bytes().take_while(|&c| c == b'#').count();
                 (

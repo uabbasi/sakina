@@ -103,7 +103,7 @@ fn write(s: &mut State, bytes: Vec<u8>) -> Outcome {
     Ok(())
 }
 
-pub(super) fn clear(s: &mut State) -> Outcome {
+pub(in crate::ui) fn clear(s: &mut State) -> Outcome {
     if !s.demo && s.library.saved.draft.is_some() {
         write(s, b"null".to_vec())?;
     }

@@ -33,6 +33,8 @@ macro_rules! symbol {
     };
 }
 
+pub(super) use symbol;
+
 symbol!(
     TODAY,
     r#"<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
@@ -189,6 +191,13 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     }
     if s.demo {
         header = header.child(link(t, "personal", EXIT, exit_sample));
+    } else if s.onboarding.first_note && notes::blank(s) {
+        header = header.child(link(
+            t,
+            "welcome-options",
+            "Setup options",
+            onboarding::setup_options,
+        ));
     } else if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
         header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
     } else {
@@ -353,7 +362,12 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.blur();
     tx.instant();
     s.more_open = false;
-    if s.page != page && has_draft(s) {
+    if notes::blank(s) {
+        if let Err(e) = notes::finish(s) {
+            s.notice = e;
+            return;
+        }
+    } else if s.page != page && has_draft(s) {
         s.notice = "Save or discard your draft before leaving.".into();
         return;
     }

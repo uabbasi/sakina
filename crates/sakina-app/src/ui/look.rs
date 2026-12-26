@@ -180,10 +180,7 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
     bar
 }
 
-pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: bool) -> El {
-    if writing && compact {
-        return onboarding::first_note(s, t);
-    }
+pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let look = t.look;
     let title = match look {
         Look::Still => "Room to\nbreathe.",
@@ -234,65 +231,61 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32, writing: 
     } else {
         24.
     };
-    let panel = if writing {
-        onboarding::first_note(s, t)
+    let action = if s.library.saved.pending {
+        "Resume draft"
     } else {
-        let action = if s.library.saved.pending {
-            "Resume draft"
-        } else {
-            "Get started"
-        };
-        let primary = row()
-            .key("welcome-start")
-            .label(action)
-            .role("button")
-            .focusable(true)
-            .center()
-            .gap(12.)
-            .w_full()
-            .h(52.)
-            .radius(look.rounding())
-            .fill(t.accent)
-            .hover(t.ink.alpha(0.12))
-            .press(t.ink.alpha(0.22))
-            .child(labelled(action, 17., 650., t.bg))
-            .child(labelled("→", 21., 580., t.bg))
-            .on_press(onboarding::begin);
-        let center = rune::Align::Center;
-        let heading = look.display(
-            "A notebook that\ngrows with you.",
-            if compact { 25. } else { 34. },
-            t.ink,
-        );
-        let detail = text("A place for your thoughts.\nA partner for everything else.")
-            .font(
-                TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
-                    22.
-                } else {
-                    26.
-                }),
-            )
-            .color(t.quiet)
-            .w_full()
-            .wrap()
-            .align(center);
-        col()
-            .w_full()
-            .gap(gap)
-            .child(
-                col()
-                    .w_full()
-                    .gap(12.)
-                    .child(heading.align(center))
-                    .child(detail),
-            )
-            .child(
-                col().w_full().gap(12.).child(primary).child(
-                    t.small("Private by default. Yours by design.")
-                        .align(center),
-                ),
-            )
+        "Get started"
     };
+    let primary = row()
+        .key("welcome-start")
+        .label(action)
+        .role("button")
+        .focusable(true)
+        .center()
+        .gap(12.)
+        .w_full()
+        .h(52.)
+        .radius(look.rounding())
+        .fill(t.accent)
+        .hover(t.ink.alpha(0.12))
+        .press(t.ink.alpha(0.22))
+        .child(labelled(action, 17., 650., t.bg))
+        .child(labelled("→", 21., 580., t.bg))
+        .on_press(onboarding::begin);
+    let center = rune::Align::Center;
+    let heading = look.display(
+        "A notebook that\ngrows with you.",
+        if compact { 25. } else { 34. },
+        t.ink,
+    );
+    let detail = text("A place for your thoughts.\nA partner for everything else.")
+        .font(
+            TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
+                22.
+            } else {
+                26.
+            }),
+        )
+        .color(t.quiet)
+        .w_full()
+        .wrap()
+        .align(center);
+    let panel = col()
+        .w_full()
+        .gap(gap)
+        .child(
+            col()
+                .w_full()
+                .gap(12.)
+                .child(heading.align(center))
+                .child(detail),
+        )
+        .child(
+            col().w_full().gap(12.).child(primary).child(
+                t.small("Private by default. Yours by design.")
+                    .align(center),
+            ),
+        );
     if compact {
         col().w_full().gap(gap).child(art.w_full()).child(panel)
     } else {

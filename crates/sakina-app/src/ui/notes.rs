@@ -29,6 +29,8 @@ enum Draft {
 #[derive(Default)]
 pub(crate) struct Session {
     draft: Option<Draft>,
+    confirming_discard: bool,
+    daily: Option<String>,
     command: TextEdit,
     panel: Option<desk::Panel>,
     folder: String,
@@ -235,7 +237,7 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         return true;
     }
     let (result, field) = if ev.is_command('n') {
-        (compose(s, "", ""), "input")
+        (compose(s, "", ""), "body")
     } else if ev.is_command('e') && s.selected.is_some() {
         (edit(s), "body")
     } else {
@@ -366,8 +368,17 @@ fn edit(s: &mut State) -> Outcome {
     Ok(())
 }
 
-fn finish(s: &mut State) -> Outcome {
+pub(super) fn blank(s: &State) -> bool {
+    matches!(s.notebook.draft, Some(Draft::New))
+        && s.input.text.is_empty()
+        && s.body.text.is_empty()
+}
+
+pub(super) fn finish(s: &mut State) -> Outcome {
+    onboarding::accept_notebook(s)?;
     recovery::clear(s)?;
+    s.notebook.confirming_discard = false;
+    s.notebook.daily = None;
     s.markdown_editor.reset();
     s.body = TextEdit::default();
     s.input = TextEdit::default();
@@ -380,7 +391,30 @@ fn finish(s: &mut State) -> Outcome {
     Ok(())
 }
 
+fn default_title(s: &State) -> String {
+    let date = s.display(s.now, "%B %-d, %Y");
+    if local(s, &format!("{date}.md")).is_none() {
+        return date;
+    }
+    let paths: std::collections::HashSet<_> =
+        s.notes.iter().map(|note| note.path.as_str()).collect();
+    let mut name = date.clone();
+    let mut n = 1;
+    while paths.contains(format!("{name}.md").as_str()) {
+        n += 1;
+        name = format!("{date} ({n})");
+    }
+    name
+}
+
 fn save(s: &mut State) -> Outcome {
+    if matches!(s.notebook.draft, Some(Draft::New)) && s.input.text.trim().is_empty() {
+        if s.body.text.trim().is_empty() {
+            return Err("Write something before saving.".into());
+        }
+        s.input = TextEdit::new(default_title(s));
+    }
+    onboarding::accept_notebook(s)?;
     match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
         Draft::New => {
             let path = format!("{}.md", s.input.text.trim());
@@ -501,6 +535,12 @@ pub(super) fn tour(s: &State, t: Theme) -> El {
         }))
 }
 
+fn new_note(s: &mut State, tx: &mut Tx) -> Outcome {
+    compose(s, "", "")?;
+    tx.focus("body", true);
+    Ok(())
+}
+
 fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
     let title = daily_title(s);
     if let Some(i) = local(s, &format!("{title}.md")) {
@@ -508,6 +548,7 @@ fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
     } else {
         const FIRST: &str = "## Priorities\n\n- [ ] ";
         compose(s, &title, &format!("{FIRST}\n\n## Notes\n\n"))?;
+        s.notebook.daily = Some(s.display(s.now, "%A, %B %-d"));
         s.body.set_caret(FIRST.len());
         tx.focus("body", true);
         Ok(())
@@ -525,7 +566,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         .w_full()
         .gap(8.)
         .child(t.action("today-note", label, daily))
-        .child(t.button("today-blank", "New note", |s| compose(s, "", "")));
+        .child(t.action("today-blank", "New note", new_note));
     if let Some(note) = index.and_then(|i| s.notes.get(i)) {
         line = col()
             .w_full()
@@ -552,7 +593,7 @@ fn library(s: &State, t: Theme) -> El {
                 .center_y()
                 .justify_between()
                 .child(t.look.display("Notes", 30., t.ink).w(0.).grow(1.))
-                .child(t.button("new-note", "New note", |s| compose(s, "", ""))),
+                .child(t.action("new-note", "New note", new_note)),
         )
         .child(
             text_input(&s.notebook.query, TextStyle::new(16., 450.))
@@ -583,9 +624,13 @@ fn library(s: &State, t: Theme) -> El {
                         .px(6.),
                 )
                 .child(
-                    t.button("list-note", "Checklist", |s| compose(s, "", "- [ ] "))
-                        .fill(t.bg)
-                        .px(6.),
+                    t.action("list-note", "Checklist", |s, tx| {
+                        compose(s, "", "- [ ] ")?;
+                        tx.focus("body", true);
+                        Ok(())
+                    })
+                    .fill(t.bg)
+                    .px(6.),
                 )
                 .child(
                     t.button("notes-refresh", "Refresh", |s| {
@@ -920,32 +965,124 @@ fn map(s: &State, t: Theme, width: f32, selected: usize, note: &Note) -> El {
     )
 }
 
+fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
+    let narrow = width < 820.;
+    let compact = width < 760.;
+    let field = markdown_editor::notebook(save);
+    let close = t
+        .button(
+            "cancel-note",
+            if matches!(draft, Draft::Edit(_)) {
+                "‹  Back"
+            } else {
+                "‹  Notes"
+            },
+            |s| {
+                if blank(s)
+                    || matches!(&s.notebook.draft,Some(Draft::Edit(note)) if note.body==s.body.text)
+                {
+                    finish(s)
+                } else {
+                    s.notebook.confirming_discard = true;
+                    Ok(())
+                }
+            },
+        )
+        .fill(t.bg)
+        .px(6.);
+    let mut bar = row().center_y().gap(8.).w_full().child(close);
+    if !narrow {
+        bar = bar.child(field.toolbar(t, &s.markdown_editor).w(0.).grow(1.).center());
+    } else {
+        bar = bar.child(el().grow(1.));
+    }
+    bar = bar.child(t.button("create", "Save", save).px(20.));
+    let mut page = col()
+        .key("notes-write")
+        .instant_changes()
+        .w_full()
+        .items_center()
+        .child(bar.pb(if narrow { 0. } else { 7. }));
+    if narrow {
+        page = page.child(field.toolbar(t, &s.markdown_editor).pb(4.));
+    }
+    page = page.child(rune::rule(1., t.line).w_full());
+    if s.notebook.confirming_discard {
+        page = page.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.)
+                .flex_wrap()
+                .child(t.body("Discard unsaved changes?"))
+                .child(t.button("keep-writing", "Keep writing", |s| {
+                    s.notebook.confirming_discard = false;
+                    Ok(())
+                }))
+                .child(t.button("discard-note", "Discard", finish)),
+        );
+    }
+    let mut paper = col()
+        .w_full()
+        .max_w(if s.markdown_editor.live { 1240. } else { 740. })
+        .pt(if compact { 16. } else { 34. })
+        .gap(12.);
+    match draft {
+        Draft::New => {
+            let size = if compact { 28. } else { 36. };
+            if let Some(date) = &s.notebook.daily {
+                paper = paper
+                    .child(labelled("Daily note", 14., 600., t.accent))
+                    .child(t.look.display(date, size, t.ink));
+            } else {
+                paper = paper
+                    .child(labelled(
+                        s.display(s.now, "%A, %B %-d"),
+                        14.,
+                        540.,
+                        t.accent,
+                    ))
+                    .child(
+                        text_input(&s.input, t.look.display_style(size))
+                            .key("input")
+                            .single_line()
+                            .label("Note title, optional")
+                            .placeholder("Untitled", t.quiet)
+                            .w_full()
+                            .h(size * 1.45)
+                            .color(t.ink)
+                            .on_edit(|s: &mut State| &mut s.input)
+                            .on_submit(|_: &mut State, tx| tx.focus("body", true)),
+                    );
+            }
+        }
+        Draft::Edit(old) => paper = paper.child(t.small(&old.path).wrap_anywhere()),
+    }
+    let h = (height
+        - if compact {
+            350.
+        } else if narrow {
+            355.
+        } else {
+            306.
+        })
+    .max(180.);
+    page.child(paper.child(field.content(
+        t,
+        &s.body,
+        &s.markdown_editor,
+        s.visible_notes().map(|note| (note.path.as_str(), None)),
+        h,
+    )))
+}
+
 pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     if let Some(viewer) = &s.notebook.viewer {
         return viewer.view(t, width, height);
     }
     let mut page = col().instant_changes().w_full().max_w(860.).gap(16.);
     if let Some(draft) = &s.notebook.draft {
-        let mut heading = row()
-            .w_full()
-            .center_y()
-            .gap(8.)
-            .child(t.button("cancel-note", "Cancel", finish))
-            .child(t.button("create", "Save note", save));
-        if let Draft::Edit(old) = draft {
-            heading = heading.child(t.small(&old.path).w(0.).grow(1.).wrap_anywhere());
-        } else {
-            page = page.child(
-                t.input(s, "Note title")
-                    .py(12.)
-                    .single_line()
-                    .on_submit(|_: &mut State, tx| tx.focus("body", true)),
-            );
-        }
-        return page
-            .key("notes-write")
-            .child(heading)
-            .child(markdown_editor::notes(s, t, "body", save));
+        return editor(s, t, draft, width, height);
     }
     if s.library.saved.pending {
         return page.child(
@@ -999,7 +1136,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
         page = page.child(t.small(folder).wrap_anywhere());
     }
     let row = &index(s).rows[s.selected.unwrap()];
-    let start = s.notebook.anchor.unwrap_or(row.start);
+    let mut start = s.notebook.anchor.unwrap_or(row.start);
     if s.notebook.anchor.is_some() {
         page = page.child(t.button("show-entire", "Show entire note", |s| {
             s.notebook.anchor = None;
@@ -1008,7 +1145,20 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     } else if !row.properties.is_empty() {
         page = page.child(metadata(s, t, &row.properties));
     }
-    if !note.body[row.start..].trim_start().starts_with("# ") {
+    if s.notebook.anchor.is_none()
+        && let Some(date) = note
+            .path
+            .strip_prefix("Day ")
+            .and_then(|p| p.strip_suffix(".md"))
+        && let Ok(day) = chrono::NaiveDate::parse_from_str(date, "%F")
+        && let Some(body) = note.body[start..].strip_prefix(&format!("# Day {date}\n"))
+    {
+        start = note.body.len() - body.len();
+        page = page.child(
+            t.look
+                .display(day.format("%A, %B %-d, %Y").to_string(), 30., t.ink),
+        );
+    } else if !note.body[row.start..].trim_start().starts_with("# ") {
         page = page.child(
             t.look
                 .display(title(&note.path), 28., t.ink)
@@ -1294,11 +1444,19 @@ mod tests {
         rt.frame(0.);
         tap(&mut rt, "today-note");
         assert!(rt.state.notebook.editing());
+        assert!(rt.state.body.focused);
+        let date = rt.state.display(rt.state.now, "%A, %B %-d");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(&date))
+        );
         assert_eq!(rt.state.body.focus, "## Priorities\n\n- [ ] ".len());
         rt.key(Key::Text("Walk".into()).into());
         rt.frame(0.05);
         assert!(rt.state.body.text.contains("- [ ] Walk"));
         tap(&mut rt, "create");
+        assert!(rt.find("md-task-4").is_some());
         tap(&mut rt, "nav-today");
         tap(&mut rt, "md-task-4");
         assert!(rt.state.notes[0].body.contains("[x] Walk"));

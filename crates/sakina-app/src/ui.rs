@@ -340,7 +340,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact),
             Page::Tasks => tasks(s, t),
-            Page::Notes => notes::page(s, t, width, height),
+            Page::Notes => notes::page(
+                s,
+                t,
+                width,
+                if s.notebook.editing() {
+                    height - top - bottom.max(cx.keyboard_inset())
+                } else {
+                    height
+                },
+            ),
             Page::Ask => {
                 let page = assistant::ask(s, t, s.onboarding.name());
                 #[cfg(any(target_os = "macos", target_os = "linux"))]

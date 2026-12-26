@@ -311,7 +311,7 @@ fn run(s: &mut State, tx: &mut Tx, name: &str) -> Outcome {
         }
         "New note" | "New checklist" => {
             compose(s, "", if name == "New note" { "" } else { "- [ ] " })?;
-            tx.focus("input", true);
+            tx.focus("body", true);
         }
         "Daily note" => daily(s, tx)?,
         "Browse files" => show(s, tx, Panel::Files),

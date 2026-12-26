@@ -37,6 +37,11 @@ fn a_task_changes_one_byte_even_with_indent_unicode_and_mixed_newlines() {
 #[test]
 fn examples_in_code_metadata_and_plain_text_are_never_actions() {
     let source = "---\n- [ ] property\n---\n\n```md\n- [ ] sample\n```\n\n`- [ ] example`\n\n    * [ ] code\n\n- [ ]busy\n\n[ ] nope";
+    assert!(
+        decorations(source, 0..0, Theme::new(false))
+            .boxes
+            .is_empty()
+    );
     assert_eq!(progress(source), (0, 0));
     for n in 0..source.lines().count() {
         assert_eq!(toggled(source, n), None, "line {n}");
@@ -123,6 +128,7 @@ fn live_markdown_keeps_source_and_reveals_the_active_line() {
         spans,
         hidden,
         skip,
+        ..
     } = decorations(source, cursor..cursor, Theme::new(true));
     assert_eq!(spans.len(), 5);
     assert_eq!(
