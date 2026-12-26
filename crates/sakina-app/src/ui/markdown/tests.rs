@@ -187,3 +187,155 @@ fn large_sections_preserve_unicode_and_do_not_cut_through_code() {
         1
     );
 }
+
+#[test]
+fn extended_syntax_is_visible_in_the_native_reader() {
+    let source = "> [!tip] Night garden\n> ==Basil== and $x^2$.[^lab]\n\nPlant | Count\n:--- | ---:\nMint | 12\n\nDusk\n: After sunset\n\n~~~rust\n==literal==\n~~~\n\n[^lab]: Field journal";
+    let mut rt = Runtime::new(
+        source,
+        |s, _| render(Theme::new(false), s),
+        (360., 1200.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    for value in [
+        "TIP",
+        "Night garden\nBasil and x^2.[1]",
+        "Plant",
+        "Count",
+        "Mint",
+        "12",
+        "Dusk",
+        "After sunset",
+        "rust",
+        "==literal==",
+        "[1]",
+        "Field journal",
+    ] {
+        assert!(
+            labels.iter().any(|s| s == value),
+            "{value:?} missing from {labels:?}"
+        );
+    }
+    assert_eq!(super::preview(source), "Night garden");
+    assert_eq!(
+        super::preview(r"==Mint== and \==plain=="),
+        "Mint and ==plain=="
+    );
+}
+
+#[test]
+fn editing_prose_hides_only_markup_and_keeps_literals() {
+    let source =
+        "==café== ~~old~~ [葉](Garden.md) [map][id]\n~~~\n==code==\n~~~\n\n[id]: Map.md\n\nend";
+    let marks = decorations(source, source.len()..source.len(), Theme::new(true));
+    assert_eq!(marks.strikes.len(), 1);
+    let mut display = source.to_owned();
+    for r in marks.hidden.into_iter().rev() {
+        display.replace_range(r, "");
+    }
+    assert_eq!(
+        display,
+        "café old 葉 map\n~~~\n==code==\n~~~\n\n[id]: Map.md\n\nend"
+    );
+}
+
+#[test]
+fn relative_links_stay_in_the_visible_notebook() {
+    for bad in [
+        "../bad.md",
+        "%2E%2E/bad.md",
+        "/path.md",
+        "%2Ffile.md",
+        "file:secret.md",
+        "https://a/a.md",
+        "a%00.md",
+        "a%23b.md",
+        "a%5Cb.md",
+        ".secret.md",
+        "dir/.private/note.md",
+    ] {
+        assert_eq!(
+            destination("Index.md", LinkType::Inline, bad),
+            None,
+            "{bad}"
+        );
+    }
+    let body = "[pond][p] [next](./Leaf.md) [[Garden|alias]] ![[Image.jpg]] [a](a.pdf) \x60[[code]]\x60\n\n[p]: ../Fields/Water%20Lily.md#in-bloom";
+    assert_eq!(
+        note_links(body, "Trips/Log.md").collect::<Vec<_>>(),
+        ["Fields/Water Lily.md", "Trips/Leaf.md", "Garden"]
+    );
+    let source = "# Pond\n\n## In *bloom* {#spring}\n\n~~~\nNo ^bud\n~~~\n\nLily ^bud\n\n- tea\n- cup\n\n^list\n";
+    for name in ["spring", "in-bloom", "In bloom"] {
+        assert_eq!(heading_offset(source, name), source.find("##"));
+    }
+    assert_eq!(heading_offset(source, "^bud"), source.find("Lily"));
+    assert_eq!(heading_offset(source, "^list"), source.find("- tea"));
+}
+
+#[test]
+#[ignore = "Set SAKINA_COMMONMARK_SPEC to the CommonMark 0.31.2 spec.json"]
+fn commonmark_native_corpus() {
+    let cases: Vec<serde_json::Value> = serde_json::from_slice(
+        &std::fs::read(std::env::var_os("SAKINA_COMMONMARK_SPEC").unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cases.len(), 652);
+    for case in cases {
+        let source = case["markdown"].as_str().unwrap();
+        let mut rt = Runtime::new(
+            source.to_owned(),
+            |s: &String, _| render(Theme::new(false), s),
+            (390., 1100.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.02);
+        assert!(rt.take_url_requests().is_empty());
+        // A plain paragraph has a directly comparable text representation.
+        let html = case["html"].as_str().unwrap();
+        if let Some(text) = html
+            .strip_prefix("<p>")
+            .and_then(|s| s.strip_suffix("</p>\n"))
+            && !text.contains(['<', '&'])
+            && !source.contains("[[")
+        {
+            let labels: String = rt.elements().into_iter().filter_map(|e| e.text).collect();
+            assert_eq!(labels, text, "example {}", case["example"]);
+        }
+        let mut display = source.to_owned();
+        let marks = decorations(source, source.len()..source.len(), Theme::new(true));
+        for r in marks.hidden.into_iter().rev() {
+            display.replace_range(r, "");
+        }
+        assert_eq!(
+            sections(source)
+                .into_iter()
+                .map(|s| &source[s.bytes])
+                .collect::<String>(),
+            source
+        );
+        super::preview(source);
+    }
+}
+
+#[test]
+fn footnotes_and_relative_links_do_not_open_external_urls() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    s.body = TextEdit::new(
+        "Mint[^seed] and sage[^seed]. [](Green%20House.md#bed) [web](https://example.org)\n\n[^seed]: Seed tray",
+    );
+    let mut rt = Runtime::new(s, preview, (360., 820.), Env::new(false, 1.));
+    rt.frame(0.);
+    assert!(rt.find("md-footnote-1").is_some());
+    assert!(rt.find("md-footnote-2").is_none());
+    tap(&mut rt, "md-link-0");
+    tap(&mut rt, "md-link-1");
+    assert!(rt.state.input.text.is_empty());
+    tap(&mut rt, "md-link-2");
+    assert_eq!(rt.state.input.text, "Green House.md#bed");
+    assert!(rt.find("md-link-3").is_none());
+    assert!(rt.take_url_requests().is_empty());
+}

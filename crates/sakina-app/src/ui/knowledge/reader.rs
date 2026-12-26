@@ -458,6 +458,7 @@ pub(super) fn article(g: &Session, t: Theme, note: &Note, prose: &str) -> El {
         t,
         prose,
         markdown::Actions {
+            origin: &note.path,
             line_offset: offset.unwrap_or(0),
             toggle: offset.map(|_| toggle_task as _),
             follow: Some(follow_link),

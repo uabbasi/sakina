@@ -200,10 +200,10 @@ impl Index {
                     let body = &self.rows[i].body;
                     (i != selected
                         && (needle.find(body.as_bytes()).is_some()
-                            || row.aliases.iter().any(|a| body.contains(a)))
-                        && markdown::links_to(&note.body, |dest| {
-                            self.resolve(dest).ok() == Some(selected)
-                        }))
+                            || row.aliases.iter().any(|a| body.contains(a))
+                            || (body.contains('%') && body.contains('[')))
+                        && markdown::note_links(&note.body, &note.path)
+                            .any(|dest| self.resolve(&dest).ok() == Some(selected)))
                     .then_some(i)
                 })
                 .collect()
@@ -252,6 +252,23 @@ mod tests {
         s.notes[1].body = body.into();
         s.note_index.take();
         assert!(index(&s).resolve("pond").is_err());
+    }
+
+    #[test]
+    fn markdown_links_resolve_from_the_linking_folder_in_both_directions() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.example();
+        s.notes[0].path = "Fields/Water Lily.md".into();
+        s.notes[0].body = "# Pond\n\n## In bloom\n\nA flower ^bud".into();
+        s.notes[1].path = "Trips/Log.md".into();
+        s.notes[1].body = "[pond](../Fields/Water%20Lily.md#in-bloom)".into();
+        s.note_index.take();
+        assert!(index(&s).backlinks(&s, 0).contains(&1));
+        follow(&mut s, "Fields/Water Lily.md#in-bloom").unwrap();
+        assert_eq!(s.notebook.anchor, s.notes[0].body.find("##"));
+        follow(&mut s, "#^bud").unwrap();
+        assert_eq!(s.notebook.anchor, s.notes[0].body.find("A flower"));
     }
 
     #[test]

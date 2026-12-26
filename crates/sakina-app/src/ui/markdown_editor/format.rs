@@ -104,26 +104,46 @@ fn block(edit: &mut TextEdit, prefix: &str) {
 /// Continue checklists unchecked and increment decimal markers. Return on a
 /// blank item ends the list. Shift+Return always follows Rune's plain edit path.
 fn marker(s: &str) -> Option<(&str, String)> {
-    for p in ["- ", "* ", "+ ", "> "] {
-        if let Some(rest) = s.strip_prefix(p) {
-            if p != "> " && ["[ ] ", "[x] ", "[X] "].iter().any(|m| rest.starts_with(m)) {
-                return Some((&s[..6], format!("{p}[ ] ")));
-            }
-            return Some((p, p.to_owned()));
+    let mut rest = s;
+    while let Some(inner) = rest.strip_prefix("> ") {
+        rest = inner.trim_start_matches([' ', '\t']);
+    }
+    let quote = &s[..s.len() - rest.len()];
+    let mut next = quote.to_owned();
+    let mut length = quote.len();
+    if let Some(marker) = ["- ", "* ", "+ "].into_iter().find(|m| rest.starts_with(m)) {
+        next.push_str(marker);
+        length += marker.len();
+    } else {
+        let digits = rest.bytes().take(9).take_while(u8::is_ascii_digit).count();
+        let suffix = rest.get(digits..digits + 2);
+        if digits > 0 && matches!(suffix, Some(". " | ") ")) {
+            let number = rest[..digits].parse::<u32>().ok()?;
+            next.push_str(&format!("{}{}", number + 1, suffix?));
+            length += digits + 2;
+        } else {
+            return (!quote.is_empty()).then_some((quote, next));
         }
     }
-    let digits = s.bytes().take(9).take_while(u8::is_ascii_digit).count();
-    let number = s[..digits].parse::<u32>().ok()?;
-    let suffix = s.get(digits..digits + 2)?;
-    matches!(suffix, ". " | ") ").then(|| (&s[..digits + 2], format!("{}{suffix}", number + 1)))
+    if ["[ ] ", "[x] ", "[X] "]
+        .iter()
+        .any(|m| s[length..].starts_with(m))
+    {
+        next.push_str("[ ] ");
+        length += 4;
+    }
+    Some((&s[..length], next))
 }
 
 fn fenced(before: &str) -> bool {
-    let mut open = None;
-    for s in before.lines().map(str::trim_start) {
+    let mut open: Option<&str> = None;
+    for mut s in before.lines().map(str::trim_start) {
+        while let Some(inner) = s.strip_prefix('>') {
+            s = inner.trim_start();
+        }
         if let Some(delim) = open {
             if s.strip_prefix(delim)
-                .is_some_and(|rest| rest.trim_matches(['`', '~', ' ', '\t']).is_empty())
+                .is_some_and(|rest| rest.trim_end().trim_start_matches(&delim[..1]).is_empty())
             {
                 open = None;
             }
@@ -144,17 +164,18 @@ pub(super) fn list_key(edit: &mut TextEdit, tab: bool, shift: bool) -> bool {
         block(edit, if shift { "" } else { "  " });
         return true;
     }
-    if tab || shift || a != b || fenced(&edit.text[..bounds.start]) {
-        return false;
-    }
     let Some((prefix, next)) = marker(text) else {
         return false;
     };
+    if tab || shift || a != b || fenced(&edit.text[..bounds.start]) {
+        return false;
+    }
     if a < bounds.start + spaces.len() + prefix.len() {
         return false;
     }
     if text[prefix.len()..].trim().is_empty() {
-        replace(edit, bounds, "");
+        let end = bounds.end - usize::from(row.ends_with('\r'));
+        replace(edit, bounds.start..end, "");
     } else {
         let newline = if row.ends_with('\r') { "\r\n" } else { "\n" };
         let insertion = format!("{newline}{spaces}{next}");
@@ -280,6 +301,8 @@ mod tests {
     #[test]
     fn numbered_tasks_empty_items_and_code() {
         for (source, want) in [
+            ("9) [X] done", "9) [X] done\n10) [ ] "),
+            ("> > - [x] café", "> > - [x] café\n> > - [ ] "),
             ("  9. café", "  9. café\n  10. "),
             ("- [X] Try", "- [X] Try\n- [ ] "),
             ("> remember", "> remember\n> "),
@@ -292,11 +315,26 @@ mod tests {
             e.undo();
             assert_eq!(e.text, source);
         }
-        for text in ["```md\n- item", "    hello", "555555555555. too big", "---"] {
+        for text in [
+            "```md\n- item",
+            "> ~~~\n> - item",
+            "~~~\n~~~\x60\n- item",
+            "    hello",
+            "555555555555. too big",
+            "---",
+        ] {
             let mut e = TextEdit::new(text);
             e.set_caret(text.len());
             assert!(!list_key(&mut e, false, false));
         }
+    }
+
+    #[test]
+    fn empty_tasks_preserve_crlf() {
+        let mut e = TextEdit::new("- [ ] \r\nnext");
+        e.set_caret(6);
+        assert!(list_key(&mut e, false, false));
+        assert_eq!(e.text, "\r\nnext");
     }
 
     #[test]

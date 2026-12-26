@@ -2918,6 +2918,7 @@ dependencies = [
  "memchr",
  "ocrs",
  "pdf-extract",
+ "percent-encoding",
  "pulldown-cmark",
  "rten",
  "rune",

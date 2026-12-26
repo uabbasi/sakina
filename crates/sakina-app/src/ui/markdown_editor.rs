@@ -309,6 +309,7 @@ impl Field {
             ("quote", "Quote", "> "),
             ("code", "Code", "`"),
             ("strike", "Strike", "~~"),
+            ("highlight", "Highlight", "=="),
             ("url", "URL", "["),
             ("indent", "Indent", "  "),
             ("outdent", "Outdent", ""),

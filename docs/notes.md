@@ -46,6 +46,42 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 
 You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. The reader follows local note links and does not load remote images or open web links. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
 
+### Reading and writing Markdown
+
+Select a phrase and choose **••• → Highlight** to wrap it in `==`. Use **Strike** for `~~old text~~`. The editor reveals the markers on the active line. Highlights work within a single run of plain text. Code and escaped markers stay literal. Return continues quotes, lists and checkboxes. Shift-Return inserts a plain line break.
+
+Try this in a new note, then switch to **Read** or split preview.
+
+```markdown
+> [!tip] First light
+> Keep ==basil== near the **east window**.[^1]
+
+Plant | Pots | Light
+:--- | ---: | :---:
+Basil | 12 | Sun
+Mint | 3 | Shade
+
+- [x] Sow the basil
+- [ ] Water the mint
+
+[^1]: Six hours of morning light.
+
+Dappled light
+: Sunlight filtered through leaves.
+```
+
+Wide tables scroll sideways. A colon at either end of a column separator sets alignment. Footnotes are numbered by first appearance. In a saved note, click a reference to move to its definition in the displayed section. Fenced code shows the language label. Inline and display math show the TeX source in a fixed-width font. HTML stays literal and remote content stays offline.
+
+Write `[Mint](Herbs/Mint.md#first-harvest)` to follow a path relative to this note. Use `%20` for spaces. Reference links such as `[Mint][plant]` with a separate `[plant]: Herbs/Mint.md` definition work too. The note map and linked mentions include both these links and wiki links. Only visible notebook files are available.
+
+For a heading, use `[[Mint#First harvest]]`, or give it a stable ID with `## First harvest {#pick}` and link to `[Pick](Mint.md#pick)`. To link to a paragraph, end it with a space and `^seed` and use `[[Mint#^seed]]`. Put the ID on its own line after a list to point to the list. Follow links in a saved note. Large notes render one section at a time, so keep reference definitions and their uses together.
+
+To check compatibility, download the [CommonMark 0.31.2 examples](https://spec.commonmark.org/0.31.2/spec.json) and run the command below. It checks native rendering, source ranges, plain paragraphs and offline behavior. Sakina extends the syntax with wiki links and checklists and does not generate HTML.
+
+```sh
+SAKINA_COMMONMARK_SPEC=/path/to/spec.json cargo test --locked -p sakina-app --lib commonmark_native_corpus -- --ignored
+```
+
 ### Getting around
 
 **File explorer** in the top bar lists folders, Markdown and supported attachments. Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.

@@ -493,7 +493,7 @@ fn follow(s: &mut State, target: &str) -> Outcome {
         None
     } else {
         let note = s.visible_notes().nth(i).ok_or("Note unavailable.")?;
-        Some(markdown::heading_offset(&note.body, fragment).ok_or("Heading not found.")?)
+        Some(markdown::heading_offset(&note.body, fragment).ok_or("Heading or block not found.")?)
     };
     jump(s, i)?;
     s.notebook.anchor = offset;
@@ -943,13 +943,8 @@ fn map(s: &State, t: Theme, width: f32, selected: usize, note: &Note) -> El {
     for &i in idx.backlinks(s, selected) {
         neighbors.insert(i, "Links here");
     }
-    for event in markdown::parser(&note.body) {
-        if let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link {
-            link_type: pulldown_cmark::LinkType::WikiLink { .. },
-            dest_url,
-            ..
-        }) = event
-            && let Ok(i) = idx.resolve(dest_url.split('#').next().unwrap_or_default())
+    for dest in markdown::note_links(&note.body, &note.path) {
+        if let Ok(i) = idx.resolve(&dest)
             && i != selected
         {
             neighbors
@@ -1225,6 +1220,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 t,
                 source,
                 markdown::Actions {
+                    origin: &note.path,
                     toggle: writable.then_some(toggle),
                     follow: Some(follow),
                     line_offset: offset,
@@ -1239,6 +1235,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
             t,
             &note.body[start..],
             markdown::Actions {
+                origin: &note.path,
                 toggle: writable.then_some(toggle),
                 follow: Some(follow),
                 line_offset: note.body[..start].matches('\n').count(),
