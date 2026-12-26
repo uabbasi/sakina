@@ -16,8 +16,8 @@ mod contacts;
 pub(super) mod start;
 pub(super) use contacts::contact_entry;
 mod edit;
+mod overview;
 mod reader;
-pub(super) use reader::map_directory;
 #[cfg(test)]
 mod tests;
 mod writing;
@@ -94,6 +94,7 @@ pub(crate) struct Session {
     tour: Option<std::thread::JoinHandle<Outcome<(TempDir, Graph)>>>,
     folder: Option<Folder>,
     graph: Graph,
+    layout: std::sync::OnceLock<overview::Layout>,
     all_notes: bool,
     selected: Option<String>,
     trail: Vec<String>,
@@ -190,6 +191,7 @@ impl Session {
         })
     }
     fn replace(&mut self, graph: Graph) {
+        self.layout.take();
         self.graph = graph;
         if self.current().is_none() {
             self.trail.clear();
@@ -460,6 +462,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     if s.map.is_some()
         && let Some(n) = session.current()
     {
+        if s.map == Some(network::Map::Whole) {
+            return overview::view(s, t, width, n);
+        }
         return reader::map(s, t, width, n);
     }
     let compact = width < 760. || reader::on_tour(s);

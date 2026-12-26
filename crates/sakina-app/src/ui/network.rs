@@ -2,6 +2,24 @@
 use super::*;
 use rune::{LineCap, Shape, canvas};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Map {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    Whole,
+    Local(usize),
+}
+
+pub(super) fn color(t: Theme, kind: &str) -> Color {
+    match kind {
+        "Person" => t.accent,
+        "Concept" => Color::srgb(0xd16b88),
+        "Day" => Color::srgb(0x8391dc),
+        "Place" => Color::srgb(0xd29650),
+        "Group" => Color::srgb(0xb487cd),
+        _ => Color::srgb(0x649fc7),
+    }
+}
+
 pub(super) struct Node {
     pub id: String,
     pub label: String,
@@ -11,14 +29,18 @@ pub(super) struct Node {
 
 pub(super) fn button(t: Theme) -> El {
     t.action("open-map", "Map", |s, tx| {
-        s.map = Some(0);
+        s.map = Some(Map::Local(0));
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        if s.page == Page::Knowledge {
+            s.map = Some(Map::Whole);
+        }
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
         Ok(())
     })
     .px(8.)
 }
 
-fn shortened(name: &str, len: usize) -> String {
+pub(super) fn shortened(name: &str, len: usize) -> String {
     let mut chars = name.chars();
     let mut title: String = chars.by_ref().take(len).collect();
     if chars.next().is_some() {
@@ -47,13 +69,19 @@ pub(super) fn view(
         (426., 6)
     };
     let count = nodes.len();
-    let offset = s.map.unwrap_or_default().min(count.saturating_sub(1)) / cap * cap;
+    let offset = match s.map {
+        Some(Map::Local(offset)) => offset,
+        _ => 0,
+    }
+    .min(count.saturating_sub(1))
+        / cap
+        * cap;
     let end = (offset + cap).min(count);
     let mut top = row().w_full().center_y().gap(8.).flex_wrap();
     if let Some(back) = back {
         top = top.child(t.button("map-back", "‹  Back", move |s| {
             back(s)?;
-            s.map = Some(0);
+            s.map = Some(Map::Local(0));
             Ok(())
         }));
     }
@@ -66,7 +94,10 @@ pub(super) fn view(
     );
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if s.page == Page::Knowledge {
-        top = top.child(knowledge::map_directory(s, t));
+        top = top.child(t.button("graph-whole", "Whole graph", |s| {
+            s.map = Some(Map::Whole);
+            Ok(())
+        }));
     }
     top = top.child(t.button("map-read", "Open note", |s| {
         s.map = None;
@@ -104,13 +135,7 @@ pub(super) fn view(
             }
         };
         let pt = [w * x, h * y];
-        let color = match n.kind {
-            "Person" => t.accent,
-            "Concept" => Color::srgb(0xd16b88),
-            "Day" | "Place" => Color::srgb(0xd29650),
-            "Group" => Color::srgb(0xb487cd),
-            _ => Color::srgb(0x649fc7),
-        };
+        let color = color(t, n.kind);
         shape = shape.line(center, pt, 1.6, LineCap::Round, color.alpha(0.66));
         let dot = [
             center[0] * 0.46 + pt[0] * 0.54,
@@ -155,7 +180,7 @@ pub(super) fn view(
                 .child(labelled(shortened(&n.relation, 19), 12., 460., t.quiet))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.notice = jump(s, &id).err().unwrap_or_default();
-                    s.map = Some(0);
+                    s.map = Some(Map::Local(0));
                     tx.scroll_to_instant(scroll_key(s), 0., 0.);
                 }),
         );
@@ -196,7 +221,7 @@ pub(super) fn view(
         let mut pager = row().w_full().gap(12.).center_y();
         if offset > 0 {
             pager = pager.child(t.button("map-less", "Previous", move |s| {
-                s.map = Some(offset - cap);
+                s.map = Some(Map::Local(offset - cap));
                 Ok(())
             }));
         }
@@ -208,7 +233,7 @@ pub(super) fn view(
         ));
         if end < count {
             pager = pager.child(t.button("map-more", "Next", move |s| {
-                s.map = Some(end);
+                s.map = Some(Map::Local(end));
                 Ok(())
             }));
         }

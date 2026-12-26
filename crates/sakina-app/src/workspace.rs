@@ -222,7 +222,7 @@ pub struct State {
     pub selected: Option<usize>,
     pub(crate) library: crate::ui::notes::Library,
     pub(crate) settings: crate::ui::Settings,
-    pub(crate) map: Option<usize>,
+    pub(crate) map: Option<crate::ui::network::Map>,
     pub(crate) notebook: crate::ui::notes::Session,
     pub activities: Vec<String>,
     pub mood: String,

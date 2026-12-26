@@ -666,3 +666,52 @@ fn tab_changes_and_unavailable_folders_cannot_discard_the_draft() {
     tap(&mut rt, "nav-today");
     assert_eq!(rt.state.page, Page::Today);
 }
+
+#[test]
+fn whole_graph_keeps_distant_links_and_selection_across_views() {
+    let app = tempdir().unwrap();
+    let mut s = State::open(app.path()).unwrap();
+    s.example();
+    sample::show_project(&mut s).unwrap();
+    let mut rt = runtime(s);
+    let selected = rt.state.knowledge.current().unwrap().name.clone();
+    let ids: Vec<_> = rt
+        .state
+        .knowledge
+        .graph
+        .current_notes()
+        .map(|n| n.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 38);
+    let far = rt
+        .state
+        .knowledge
+        .graph
+        .lookup("Riley Chen")
+        .unwrap()
+        .id
+        .clone();
+    let far_key = format!(
+        "graph-node-{}",
+        ids.iter().position(|id| id == &far).unwrap()
+    );
+    let location = rt.find(&far_key).unwrap();
+    tap(&mut rt, &far_key);
+    assert_eq!(rt.state.knowledge.current().unwrap().id, far);
+    assert_eq!(rt.find(&far_key).unwrap(), location);
+    tap(&mut rt, "graph-back");
+    assert_eq!(rt.state.knowledge.current().unwrap().name, selected);
+    tap(&mut rt, "graph-local");
+    assert!(rt.find(&far_key).is_none());
+    tap(&mut rt, "graph-whole");
+    for (i, id) in ids.iter().enumerate() {
+        tap(&mut rt, &format!("graph-node-{i}"));
+        assert_eq!(&rt.state.knowledge.current().unwrap().id, id);
+    }
+    tap(&mut rt, "map-read");
+    assert!(rt.state.map.is_none());
+    tap(&mut rt, "open-map");
+    tap(&mut rt, "map-all");
+    assert!(rt.state.map.is_none());
+    assert!(rt.state.knowledge.all_notes);
+}

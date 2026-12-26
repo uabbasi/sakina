@@ -142,7 +142,23 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     }))
 }
 
-pub(in crate::ui) fn map_directory(s: &State, t: Theme) -> El {
+pub(super) fn kind(other: &Note) -> &'static str {
+    if other.person || other.owner {
+        "Person"
+    } else if other.date.is_some() {
+        "Day"
+    } else if other.path.starts_with("Groups/") {
+        "Group"
+    } else if other.path.starts_with("Concepts/") {
+        "Concept"
+    } else if other.path.starts_with("Places/") {
+        "Place"
+    } else {
+        "Note"
+    }
+}
+
+pub(super) fn map_directory(s: &State, t: Theme) -> El {
     let count = s.knowledge.graph.current_notes().count();
     go(t, "map-all", format!("Browse all {count}"), |s| {
         s.map = None;
@@ -169,23 +185,10 @@ pub(super) fn map(s: &State, t: Theme, width: f32, n: &Note) -> El {
         .current_notes()
         .filter_map(|other| {
             let relation = relations.remove(&other.id)?;
-            let kind = if other.person || other.owner {
-                "Person"
-            } else if other.date.is_some() {
-                "Day"
-            } else if other.path.starts_with("Groups/") {
-                "Group"
-            } else if other.path.starts_with("Concepts/") {
-                "Concept"
-            } else if other.path.starts_with("Places/") {
-                "Place"
-            } else {
-                "Note"
-            };
             Some(network::Node {
                 id: other.id.clone(),
                 label: day_title(other),
-                kind,
+                kind: kind(other),
                 relation,
             })
         })
@@ -437,7 +440,7 @@ fn day(note: &Note) -> Option<NaiveDate> {
         .ok()
 }
 
-fn day_title(n: &Note) -> String {
+pub(super) fn day_title(n: &Note) -> String {
     day(n)
         .map(|d| d.format("%A, %b %-d, %Y").to_string())
         .unwrap_or_else(|| n.name.clone())

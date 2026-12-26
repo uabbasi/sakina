@@ -28,7 +28,7 @@ Tap **Nadia Rahman** or **What was Nadia’s revision trick?** to read a study t
 
 ## Your day in the graph
 
-On Mac, iOS or Linux, choose **Knowledge graph** from the main tour, or use **Explore** in Sources. Select an idea such as **Sampling effort** and follow it to a person or place. Choose the center to read the note. Use **Browse all 38** to search the whole example, including the eight concepts and five places. **Notes → Map** also follows links in ordinary Markdown, including on Android.
+On Mac, iOS or Linux, choose **Knowledge graph** from the main tour, or use **Explore** in Sources. **Whole graph** shows all 38 items. Select any dot or label to highlight its links while keeping the rest of the network visible. **Direct links** names the relationships around your selection. Switch back with **Whole graph** or choose **Open note** to read it. Use **Browse all 38** to search the whole example, including the eight concepts and five places. **Notes → Map** also follows links in ordinary Markdown, including on Android.
 
 In **Sources**, open the reading and turn a page. For Folio, look at the branching tree on page four. How is it different from the arrows in your food web?
 

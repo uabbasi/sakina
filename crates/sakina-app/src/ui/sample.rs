@@ -404,7 +404,7 @@ pub(super) fn guide(s: &State, t: Theme) -> El {
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn show_project(s: &mut State) -> Outcome {
     knowledge::start::sample_entity(s, story(s.onboarding.look()).project)?;
-    s.map = Some(0);
+    s.map = Some(network::Map::Whole);
     Ok(())
 }
 
@@ -471,7 +471,7 @@ pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
         .rsplit_once("<!-- sakina-id:")
         .ok_or("Missing example identity.")?;
     let profile = format!(
-        "# {}\n\n{} · [[{}]]\n\n{}\n\n## Connections\n\n- Member of [[{}]]\n- Works on [[{}]]\n\n<!-- sakina-id:{id}",
+        "# {}\n\n{} · [[{}]]\n\n{}\n\nThis week, help [[Juniper Studio]] set up for [[Science night]] at [[Harbor School]]. Check the [[Travel fund]] before booking the family trip.\n\n## Connections\n\n- Member of [[{}]]\n- Works on [[{}]]\n\n<!-- sakina-id:{id}",
         story.owner, story.role, story.place, story.question, story.group, story.project
     );
     root.replace("Me.md", Some(&old), profile.as_bytes())

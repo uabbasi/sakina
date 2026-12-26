@@ -37,7 +37,7 @@ mod nav;
 pub(crate) mod notes;
 pub(crate) mod sample;
 use look::Look;
-mod network;
+pub(crate) mod network;
 pub(crate) mod onboarding;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) mod paired;
