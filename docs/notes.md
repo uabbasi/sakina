@@ -102,7 +102,9 @@ SAKINA_COMMONMARK_SPEC=/path/to/spec.json cargo test --locked -p sakina-app --li
 
 ### Getting around
 
-Select the **folder icon** in the top bar to browse the library. On a wide screen, folders, matches and the selected note appear side by side. On a narrow screen, open the sidebar, choose a folder, then tap **Show results**. **Back** returns from a preview. Pinned and recent folders last until you close the library.
+Select the **folder icon** in the top bar to browse the library. On a wide screen, folders, matches and the selected note appear side by side. On a narrow screen, open the sidebar, choose a folder, then tap **Show results**. **Back** returns from a preview. Scroll through the results or use **Attachments** to jump to the files below the notes. Use **Up** for the parent folder. **All notes** goes to the root and clears the search. Pinned and recent folders last until you close the library.
+
+Switch from **Folders** to **Tags** to browse all tags in the current folder and its subfolders. Expand a group to see its nested tags or type part of a name in **Filter tags** to search across groups. A number next to a tag counts notes, even when a note uses that tag more than once.
 
 Press **⌘O** on Mac or **Ctrl+O** on other desktops to focus search. Try a folder name and part of a title together, such as “orchard review”. The path below each title distinguishes identically named files. Select a folder to narrow results or **Entire vault** to broaden them. Use the arrow keys to preview notes. **Open note** takes you to a working note. [Open Obsidian vault](onboarding.md#preview-your-notes) opens a separate read-only preview.
 
@@ -118,7 +120,7 @@ After a brief pause in typing, on focus loss and at normal quit, Sakina saves a 
 
 ### Attachments
 
-Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. On desktop, choose **Whole page** for an overview and **Fit width** to read. The reader previews one PDF page at a time and supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. Use `[[Paper.pdf#page=3]]` to open a specific page.
+Open a local PDF or image from a note with a link like `![[Paper.pdf]]` or `[Map](Maps/Route.png)`. If two files have the same name, include the folder. On desktop, choose **Whole page** for an overview and **Fit width** to read. Scroll continuously through a PDF, or use the arrows around the page number. Sakina renders visible pages and keeps one neighboring page on either side. The reader also supports JPEG, PNG and WebP. Files must be in the open folder, within the scan limits and at most 32 MiB. Preview requires a filesystem-backed notebook. Use `[[Paper.pdf#page=3]]` to open a specific page.
 
 Notes and Search match filenames, embedded PDF text and words recognized locally in images. Open a result to jump to the first matching PDF page. Up to 12 matching attachments appear at once. The index builds in memory each session. PDF extraction stops after 1,500 pages or 4 MiB of text per file. Encrypted or scanned pages may have no searchable text. Image recognition can miss words. Related-idea ranking applies to Markdown.
 

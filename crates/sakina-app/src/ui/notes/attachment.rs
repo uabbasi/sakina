@@ -6,9 +6,11 @@ use std::{sync::mpsc, time::Duration};
 pub(super) struct Viewer {
     origin: Option<(Page, network::Map)>,
     name: String,
-    page: usize,
     total: usize,
-    image: Option<Pixels>,
+    visible: std::ops::Range<usize>,
+    rendering: Option<usize>,
+    images: std::collections::BTreeMap<usize, Pixels>,
+    ratio: f32,
     whole_page: bool,
     requests: mpsc::Sender<usize>,
     frames: mpsc::Receiver<Outcome<Frame>>,
@@ -156,9 +158,11 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
     *slot(s) = Some(Viewer {
         origin,
         name: path.to_owned(),
-        page: initial,
         total: 0,
-        image: None,
+        visible: initial..initial + 1,
+        rendering: Some(initial),
+        images: Default::default(),
+        ratio: 1.,
         whole_page: false,
         requests,
         frames,
@@ -170,9 +174,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some(v) = slot(s).as_mut() else {
         return false;
     };
-    if v.image.is_some() {
+    let Some(page) = v.rendering else {
         return false;
-    }
+    };
     let result = match v.frames.try_recv() {
         Ok(f) => f,
         Err(mpsc::TryRecvError::Empty) => {
@@ -183,8 +187,17 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     };
     match result {
         Ok(f) => {
+            if v.total == 0 {
+                v.ratio = f.height as f32 / f.width as f32;
+                if page > 0 {
+                    tx.scroll_key_to(format!("pdf-page-{page}"), 0.);
+                }
+            }
             v.total = f.pages;
-            v.image = Some(Pixels::from_rgba(f.width, f.height, f.rgba));
+            v.rendering = None;
+            v.images
+                .insert(page, Pixels::from_rgba(f.width, f.height, f.rgba));
+            v.request_visible(tx);
         }
         Err(e) => {
             *slot(s) = None;
@@ -206,74 +219,242 @@ pub(super) fn close(s: &mut State) {
 }
 
 impl Viewer {
+    // Only one rasterization in flight. A fast scroll can skip intermediate pages.
+    fn request_visible(&mut self, tx: &mut Tx) {
+        if self.total < 2 || self.visible.is_empty() {
+            return;
+        }
+        let start = self.visible.start.saturating_sub(1);
+        let end = (self.visible.end + 1).min(self.total);
+        self.images.retain(|i, _| (start..end).contains(i));
+        if self.rendering.is_none()
+            && let Some(i) = self
+                .visible
+                .clone()
+                .chain(start..end)
+                .find(|i| !self.images.contains_key(i))
+        {
+            self.rendering = Some(i);
+            let _ = self.requests.send(i);
+        }
+        if self.rendering.is_some() {
+            tx.wake_after(Duration::from_millis(16));
+        }
+    }
+
     pub(super) fn view(&self, s: &State, t: Theme, width: f32, window_height: f32) -> El {
-        let mut bar = row()
-            .w_full()
-            .center_y()
-            .gap(8.)
-            .flex_wrap()
-            .child(t.button("close-file", "Back", |s| {
+        let mut bar = row().w_full().center_y().gap(6.).flex_wrap();
+        if s.library.reader.is_none() {
+            bar = bar.child(t.button("close-file", "Back", |s| {
                 close(s);
                 Ok(())
             }));
-        if self.total > 1 && self.image.is_some() {
-            bar = bar.child(labelled(
-                format!("{} of {}", self.page + 1, self.total),
-                14.,
-                500.,
-                t.quiet,
-            ));
+        }
+        let first = self.visible.start;
+        if self.total > 1 {
             for (key, label, page) in [
-                ("prev-page", "Previous", self.page.checked_sub(1)),
-                ("next-page", "Next", Some(self.page + 1)),
+                ("prev-page", "‹", first.checked_sub(1)),
+                ("next-page", "›", Some(first + 1)),
             ] {
-                if let Some(i) = page.filter(|&i| i < self.total) {
-                    bar = bar.child(t.button(key, label, move |s| {
-                        let v = slot(s).as_mut().ok_or("Preview closed.")?;
-                        v.requests.send(i).map_err(|_| "Preview stopped.")?;
-                        v.image = None;
-                        v.page = i;
-                        Ok(())
-                    }));
+                if key == "next-page" {
+                    bar = bar.child(labelled(
+                        format!("{} / {}", first + 1, self.total),
+                        14.,
+                        500.,
+                        t.quiet,
+                    ));
                 }
+                let target = page.filter(|&i| i < self.total);
+                let name = if key == "prev-page" {
+                    "Previous page"
+                } else {
+                    "Next page"
+                };
+                bar = bar.child(
+                    t.action(key, label, move |_, tx| {
+                        if let Some(i) = target {
+                            tx.scroll_key_to(format!("pdf-page-{i}"), 0.);
+                        }
+                        Ok(())
+                    })
+                    .label(name)
+                    .help(name)
+                    .min_w(40.)
+                    .fill(if target.is_some() { t.tint } else { t.bg }),
+                );
             }
         }
-        if self.image.is_some() && width >= 760. {
-            bar = bar.child(t.button(
+        if self.total > 0 && (width >= 340. || self.total == 1) {
+            bar = bar.child(t.action(
                 "page-fit",
                 if self.whole_page {
                     "Fit width"
                 } else {
                     "Whole page"
                 },
-                |s| {
+                move |s, tx| {
                     let v = slot(s).as_mut().ok_or("Preview closed.")?;
                     v.whole_page = !v.whole_page;
+                    tx.scroll_key_to(format!("pdf-page-{first}"), 0.);
                     Ok(())
                 },
             ));
         }
-        col()
+        let library = s.library.reader.is_some();
+        let available = if library {
+            width
+        } else {
+            nav::content_width(s, width)
+        };
+        let height = (window_height - if library { 218. } else { 265. }).max(150.);
+        let whole = self.whole_page;
+        let page_height = move |ratio: f32| {
+            (available * ratio).clamp(80., if whole { height - 12. } else { 1440. })
+        };
+        let mut panel = col()
             .w_full()
-            .gap(10.)
+            .gap(6.)
             .child(bar)
-            .child(t.small(&self.name).wrap_anywhere())
-            .child(match &self.image {
-                Some(img) => {
-                    let (w, h) = img.size();
-                    let available = if s.library.reader.is_some() {
-                        width
-                    } else {
-                        nav::content_width(s, width)
+            .child(t.small(&self.name).wrap_anywhere());
+        if self.total == 0 {
+            return panel.child(t.body("Loading preview…"));
+        }
+        let rows = col()
+            .key("pdf-pages")
+            .w_full()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                self.total,
+                page_height(self.ratio) + 12.,
+                |_: &State, i| format!("pdf-page-{i}").into(),
+                move |s: &State, i| {
+                    let viewer = match &s.library.reader {
+                        Some(r) => r.viewer.as_ref(),
+                        None => s.notebook.viewer.as_ref(),
                     };
-                    let height = if self.whole_page && width >= 760. {
-                        (window_height - 200.).max(120.)
-                    } else {
-                        (available * h as f32 / w as f32).clamp(1., 1440.)
+                    let Some(v) = viewer else {
+                        return el();
                     };
-                    el().w_full().h(height).pixels_fit(img, SurfaceFit::Fit)
+                    let page = if let Some(image) = v.images.get(&i) {
+                        let (w, h) = image.size();
+                        el().w_full()
+                            .h(page_height(h as f32 / w as f32))
+                            .pixels_fit(image, SurfaceFit::Fit)
+                    } else {
+                        col()
+                            .center()
+                            .w_full()
+                            .h(page_height(v.ratio))
+                            .fill(t.card)
+                            .child(t.small(format!("Page {}", i + 1)))
+                    };
+                    col()
+                        .w_full()
+                        .pb(12.)
+                        .child(page.key(format!("sheet-{i}")).on_visible(
+                            move |s: &mut State, visible, tx| {
+                                if visible && let Some(v) = slot(s).as_mut() {
+                                    v.request_visible(tx);
+                                }
+                            },
+                        ))
+                },
+            )
+            .on_visible_rows(|s: &mut State, range| {
+                if range.is_empty() {
+                    return false;
                 }
-                None => t.body("Loading preview…"),
-            })
+                let Some(v) = slot(s).as_mut() else {
+                    return false;
+                };
+                v.visible = range;
+                true
+            });
+        let viewport = col()
+            .key("pdf-scroll")
+            .w_full()
+            .scroll(ScrollSpec::default())
+            .child(rows)
+            .scroll_bar_styled(t.scrollbar());
+        if library {
+            panel = panel.min_h(0.).grow(1.);
+            panel.child(viewport.min_h(0.).grow(1.))
+        } else {
+            panel.child(viewport.h(height))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::tap;
+    use super::*;
+    use rune::{Env, Runtime, WheelEvent};
+
+    #[test]
+    fn scroll_pdf_through_every_page() {
+        for (size, library) in [
+            ((393., 852.), true),
+            ((1120., 780.), true),
+            ((1120., 780.), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            s.example();
+            let file = sample::story(s.onboarding.look()).file;
+            if library {
+                reader::show(&mut s, &mut Tx::default());
+            }
+            indexed(&mut s, file, 0).unwrap();
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let settle = |rt: &mut Runtime<State>| {
+                loop {
+                    if poll(&mut rt.state, &mut Tx::default()) {
+                        rt.invalidate();
+                    }
+                    rt.frame(0.02);
+                    let v = slot(&mut rt.state).as_ref().unwrap();
+                    if v.total > 0
+                        && v.rendering.is_none()
+                        && v.visible.clone().all(|i| v.images.contains_key(&i))
+                    {
+                        break;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "visible {:?} cached {:?} rendering {:?}",
+                        v.visible,
+                        v.images.keys(),
+                        v.rendering
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            };
+            settle(&mut rt);
+            let pages = slot(&mut rt.state).as_ref().unwrap().total;
+            assert!(pages >= 2);
+            let max = rt.scroll_max_f64("pdf-scroll").unwrap().1;
+            assert!(max > 250., "{size:?} {max}");
+            let (x, y) = rt.find("pdf-scroll").unwrap();
+            for _ in 0..((max / 300.) as usize + 6) {
+                rt.wheel_event(WheelEvent::new(0., -330.).at(x, y).precise(true));
+                rt.frame(0.1);
+                settle(&mut rt);
+                if slot(&mut rt.state).as_ref().unwrap().visible.end == pages {
+                    break;
+                }
+            }
+            let v = slot(&mut rt.state).as_ref().unwrap();
+            assert_eq!(v.visible.end, pages, "{size:?} {:?}", v.visible);
+            assert!(v.images.contains_key(&(pages - 1)));
+            assert!(v.images.len() <= v.visible.len() + 2);
+            tap(&mut rt, "prev-page");
+            rt.frame(0.5);
+            settle(&mut rt);
+            assert!(slot(&mut rt.state).as_ref().unwrap().visible.start < pages - 1);
+            tap(&mut rt, if library { "reader-back" } else { "close-file" });
+            assert!(slot(&mut rt.state).is_none());
+        }
     }
 }

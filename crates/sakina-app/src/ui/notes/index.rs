@@ -71,6 +71,8 @@ impl Row {
             }
         }
         markdown::collect_tags(&row.body, &mut row.tags);
+        row.tags.sort_unstable();
+        row.tags.dedup();
         row
     }
 }

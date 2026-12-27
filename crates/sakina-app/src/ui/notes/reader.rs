@@ -20,10 +20,13 @@ pub(crate) struct Reader {
     pub(super) viewer: Option<attachment::Viewer>,
     folder: String,
     pub(super) cursor: usize,
-    limit: usize,
     folders: bool,
     hide_sidebar: bool,
+    tags_open: bool,
+    tag_search: TextEdit,
+    expanded_tags: std::collections::BTreeSet<String>,
     coverage: bool,
+    confirm_edit: bool,
     related: Option<meaning::Search>,
     cache: RefCell<Option<Matches>>,
     pinned: Vec<String>,
@@ -37,6 +40,8 @@ pub(super) struct Book {
     pub(super) folder: Option<Arc<sakina_storage::Folder>>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     lease: Option<Arc<sakina_apple::bookmark::VaultScope>>,
+    #[cfg(not(target_os = "android"))]
+    root: Option<std::path::PathBuf>,
     include: [bool; 3],
     excluded: [usize; 3],
     limited: bool,
@@ -46,9 +51,9 @@ pub(super) struct Book {
 struct Matches {
     query: String,
     folder: String,
-    notes: Vec<usize>,
+    notes: Arc<Vec<usize>>,
     folders: BTreeMap<String, usize>,
-    tags: BTreeMap<String, usize>,
+    tags: Vec<(String, usize)>,
 }
 
 fn scan(folder: Arc<sakina_storage::Folder>, include: [bool; 3]) -> Outcome<Book> {
@@ -68,6 +73,8 @@ fn scan(folder: Arc<sakina_storage::Folder>, include: [bool; 3]) -> Outcome<Book
         index: Some(Arc::new(Index::new(notes.iter()))),
         notes,
         folder: Some(folder),
+        #[cfg(not(target_os = "android"))]
+        root: None,
         include,
         excluded: preview.optional,
         limited: preview.limited,
@@ -81,7 +88,9 @@ fn scan(folder: Arc<sakina_storage::Folder>, include: [bool; 3]) -> Outcome<Book
 fn vault(path: &std::path::Path) -> Outcome<Book> {
     let folder =
         sakina_storage::Folder::open_notebook(path).map_err(|_| "Could not open this folder.")?;
-    scan(Arc::new(folder), [false; 3])
+    let mut book = scan(Arc::new(folder), [false; 3])?;
+    book.root = Some(path.to_owned());
+    Ok(book)
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
@@ -230,7 +239,6 @@ impl Reader {
         self.cursor = 0;
         self.section = 0;
         self.viewer = None;
-        self.limit = 0;
         self.related = None;
     }
 
@@ -266,8 +274,19 @@ impl Reader {
                     {
                         *folders.entry(dir.to_owned()).or_insert(0) += 1;
                     }
-                    for tag in &idx.rows[i].tags {
-                        *tags.entry(tag.clone()).or_insert(0) += 1;
+                }
+                if self.tags_open {
+                    for (i, row) in idx.rows.iter().enumerate() {
+                        if !self.folder.is_empty()
+                            && !self
+                                .note(s, i)
+                                .is_some_and(|n| n.path.starts_with(&self.folder))
+                        {
+                            continue;
+                        }
+                        for tag in &row.tags {
+                            *tags.entry(tag.clone()).or_insert(0) += 1;
+                        }
                     }
                 }
                 found
@@ -288,22 +307,17 @@ impl Reader {
             *self.cache.borrow_mut() = Some(Matches {
                 query: query.to_owned(),
                 folder: self.folder.clone(),
-                notes,
+                notes: Arc::new(notes),
                 folders,
-                tags,
+                tags: tags.into_iter().collect(),
             });
         }
         std::cell::Ref::map(self.cache.borrow(), |c| c.as_ref().unwrap())
     }
 
-    fn results(&self, s: &State) -> Vec<usize> {
+    fn results(&self, s: &State) -> Arc<Vec<usize>> {
         let hits = self.hits(s);
-        let mut ids: Vec<_> = hits
-            .notes
-            .iter()
-            .take(self.limit.max(40))
-            .copied()
-            .collect();
+        let mut ids = hits.notes.clone();
         if let Some(r) = self.related.as_ref().filter(|r| r.query == hits.query) {
             for &i in &r.hits {
                 if !ids.contains(&i)
@@ -311,7 +325,7 @@ impl Reader {
                         .note(s, i)
                         .is_some_and(|n| n.path.starts_with(&self.folder))
                 {
-                    ids.push(i);
+                    Arc::make_mut(&mut ids).push(i);
                 }
             }
         }
@@ -509,6 +523,9 @@ mod tests {
                 ..Default::default()
             });
             let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "edit-vault");
+            assert!(rt.find("confirm-edit-vault").is_none());
+            tap(&mut rt, "cancel-edit-vault");
             tap(&mut rt, "reader-search");
             rt.key(Key::Text("futura".into()).into());
             rt.frame(0.1);
@@ -710,5 +727,125 @@ mod tests {
         rt.key(Key::Enter.into());
         rt.frame(0.1);
         assert_eq!(rt.state.selected, Some(1));
+    }
+    #[test]
+    fn inbox_back_and_large_nested_tag_catalog() {
+        for size in [(320., 568.), (1120., 780.)] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            let name = "#interviews/engineering/onsite/design_feedback";
+            let mut notes: Vec<_> = (0..1200)
+                .map(|i| Note {
+                    path: format!("Inbox/Entry {i}.md"),
+                    body: format!("#work/label_{i}"),
+                    modified: 0,
+                })
+                .collect();
+            notes.push(Note {
+                path: "Reviewed.md".into(),
+                body: format!("{name} {name}"),
+                modified: 0,
+            });
+            s.set_notes(notes);
+            for i in 0..500 {
+                s.library
+                    .watch
+                    .media
+                    .insert(format!("Inbox/ref-{i}.pdf"), Vec::new());
+            }
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "files");
+            if size.0 < 960. {
+                tap(&mut rt, "library-sidebar");
+            }
+            tap(&mut rt, "dir-0");
+            assert_eq!(rt.state.library.reader.as_ref().unwrap().folder, "Inbox/");
+            if size.0 >= 960. {
+                assert_eq!(
+                    rt.state
+                        .library
+                        .reader
+                        .as_ref()
+                        .unwrap()
+                        .results(&rt.state)
+                        .len(),
+                    1200
+                );
+                assert!(rt.scroll_max_f64("reader-list").unwrap().1 > 70000.);
+                assert!(rt.find("reader-item-1199").is_none());
+                tap(&mut rt, "jump-attachments");
+                rt.frame(0.35);
+                let y = rt.find("library-file-0").expect("first attachment").1;
+                assert!(y > 30. && y < 300., "{y}");
+                assert!(rt.find("library-file-499").is_none());
+            }
+            tap(&mut rt, "reader-back");
+            assert_eq!(rt.state.library.reader.as_ref().unwrap().folder, "");
+            tap(&mut rt, "dir-0");
+            tap(&mut rt, "parent-folder");
+            tap(&mut rt, "tab-tags");
+            let r = rt.state.library.reader.as_ref().unwrap();
+            assert_eq!(r.hits(&rt.state).tags.len(), 1201);
+            assert_eq!(
+                r.hits(&rt.state).tags.first().unwrap(),
+                &(name.to_owned(), 1)
+            );
+            assert!(rt.find("library-tag-2").is_none());
+            tap(&mut rt, "library-tag-1");
+            assert!(rt.scroll_max_f64("tag-list-").unwrap().1 > 35000.);
+            tap(&mut rt, "tag-search");
+            rt.key(Key::Text("label_1199".into()).into());
+            rt.frame(0.1);
+            assert!(rt.find("library-tag-1").is_none());
+            tap(&mut rt, "library-tag-0");
+            let r = rt.state.library.reader.as_ref().unwrap();
+            assert_eq!(r.query.text, "#work/label_1199");
+            assert_eq!(r.results(&rt.state).as_slice(), [1199]);
+            tap(&mut rt, "reader-back");
+            assert!(
+                rt.state
+                    .library
+                    .reader
+                    .as_ref()
+                    .unwrap()
+                    .query
+                    .text
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn working_vault_needs_confirmation_and_writes_only_on_save() {
+        for size in [(320., 568.), (1120., 780.)] {
+            let dir = tempdir().unwrap();
+            let vault_dir = tempdir().unwrap();
+            let file = vault_dir.path().join("Map.md");
+            std::fs::write(&file, "Original").unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            let original = s.vault();
+            s.library.reader = Some(Reader {
+                book: vault(vault_dir.path()).unwrap(),
+                ..Default::default()
+            });
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "reader-item-0");
+            let (x, y) = rt.find("edit-vault").unwrap();
+            assert!(x < size.0 && y < size.1, "{size:?} {x} {y}");
+            tap(&mut rt, "edit-vault");
+            tap(&mut rt, "cancel-edit-vault");
+            assert_eq!(rt.state.vault(), original);
+            tap(&mut rt, "edit-vault");
+            tap(&mut rt, "confirm-edit-vault");
+            assert!(rt.state.library.reader.is_none(), "{}", rt.state.notice);
+            assert!(rt.state.notebook.editing());
+            assert_eq!(rt.state.body.text, "Original");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "Original");
+            rt.state.body = TextEdit::new("Revision");
+            save(&mut rt.state).unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "Revision");
+            rt.state.reload().unwrap();
+            assert_eq!(rt.state.notes[0].body, "Revision");
+        }
     }
 }

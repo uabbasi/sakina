@@ -14,6 +14,8 @@ On Mac, click the **folder icon** beside the sidebar button, then **Open Obsidia
 
 The preview is read-only. The footer shows how many notes are indexed. Click the excluded count or **Coverage** to include extra Markdown from Archive, Archives, Wiki or Templates for this preview. Private and hidden folders stay excluded. Close and reopen the preview to pick up external changes. Your working folder stays the same.
 
+To edit the originals, select a note and choose **Enable editing…** in the footer (**Edit…** on narrow screens). Check the folder path and choose **Use as working notebook**. Save or review any existing draft first. The selected note opens for editing if it belongs to the writable folder. **Save** updates the original file. Sakina remembers this folder for new notes and tasks. To cancel, choose **Keep read-only**. To change the working folder later, use **Settings → Notes**.
+
 Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose writable folder** is a separate action that changes where Sakina saves notes and tasks.
 
 On Mac, select up to 50 notes in Apple Notes, then choose **Settings → Notes → Preview selected notes**. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
