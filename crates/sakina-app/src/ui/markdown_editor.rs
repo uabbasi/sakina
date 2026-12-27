@@ -24,6 +24,42 @@ nav::symbol!(
     LINK,
     r#"<path d="M9 15l6-6M10 7l3-3a5 5 0 017 7l-3 3M14 17l-3 3a5 5 0 01-7-7l3-3"/>"#
 );
+nav::symbol!(UNDO, r#"<path d="M9 5l-6 6 6 6M3 11h11a6 6 0 016 6v2"/>"#);
+nav::symbol!(REDO, r#"<path d="M15 5l6 6-6 6M21 11H10a6 6 0 00-6 6v2"/>"#);
+nav::symbol!(
+    TABLE,
+    r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M12 9v11"/>"#
+);
+nav::symbol!(
+    NUMBER,
+    r#"<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15a2 2 0 014 0c0 1-4 4-4 4h4"/>"#
+);
+nav::symbol!(QUOTE, r#"<path d="M4 5v14M9 7h12M9 12h10M9 17h6"/>"#);
+nav::symbol!(CODE, r#"<path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/>"#);
+nav::symbol!(
+    STRIKE,
+    r#"<path d="M18 7c-1-5-12-4-11 1 0 2 3 3 5 4m4 1c5 5-5 11-11 4M3 12h18"/>"#
+);
+nav::symbol!(
+    MARK,
+    r#"<path d="M3 21h9M5 16l3-3 4 4-3 3H5zM7 12l9-9 5 5-9 9z"/>"#
+);
+nav::symbol!(
+    OUTBOUND,
+    r#"<path d="M13 4h7v7M20 4l-9 9M10 5H5v14h14v-5"/>"#
+);
+nav::symbol!(
+    INDENT,
+    r#"<path d="M3 5h18M3 19h18M12 10h9M12 14h9M3 9l4 3-4 3"/>"#
+);
+nav::symbol!(
+    OUTDENT,
+    r#"<path d="M3 5h18M3 19h18M12 10h9M12 14h9M7 9l-4 3 4 3"/>"#
+);
+nav::symbol!(
+    SPLIT,
+    r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>"#
+);
 mod format;
 mod keys;
 
@@ -31,9 +67,12 @@ mod keys;
 pub(crate) struct Tools {
     pub(super) preview: bool,
     pub(super) live: bool,
+    pub(super) focus: bool,
     more: bool,
     keys: keys::Keys,
     finding: bool,
+    slash_choice: Option<usize>,
+    slash_dismissed: bool,
     query: TextEdit,
     replacement: TextEdit,
 }
@@ -134,12 +173,51 @@ impl Field {
             }
             return true;
         }
+        if self.key == "body" && ev.is_command('f') && ev.mods.shift && !ev.mods.alt {
+            if !tx.key_repeat() {
+                tools.focus = !tools.focus;
+                tools.more = false;
+                tools.finding = false;
+            }
+            return true;
+        }
         if edit.has_extra_carets() {
             return false;
         }
         if tools.keys.handle(edit, ev) {
             return true;
         }
+        if !tools.slash_dismissed
+            && ev.mods == rune::Mods::NONE
+            && matches!(ev.key, Key::Up | Key::Down | Key::Escape | Key::Enter)
+        {
+            let matches = format::commands(edit);
+            if !matches.is_empty() {
+                let i = tools.slash_choice.unwrap_or(0).min(matches.len() - 1);
+                match ev.key {
+                    Key::Escape => {
+                        tools.slash_dismissed = true;
+                        return true;
+                    }
+                    Key::Up | Key::Down => {
+                        tools.slash_choice = Some(if ev.key == Key::Down {
+                            (i + 1) % matches.len()
+                        } else {
+                            (i + matches.len() - 1) % matches.len()
+                        });
+                        return true;
+                    }
+                    Key::Enter if tools.slash_choice.is_some() || matches.len() == 1 => {
+                        format::insert_command(edit, matches[i].1);
+                        tools.slash_choice = None;
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        tools.slash_choice = None;
+        tools.slash_dismissed = false;
         if ev.mods.alt {
             return false;
         }
@@ -153,7 +231,7 @@ impl Field {
                 ('x', true) => "- [ ] ",
                 ('f', false) => {
                     tools.finding = true;
-                    tools.more = true;
+                    tools.more = false;
                     if !edit.selected().is_empty() && !edit.selected().contains('\n') {
                         tools.query = TextEdit::new(edit.selected());
                     }
@@ -189,7 +267,12 @@ impl Field {
                 true
             }
             Key::Tab | Key::Enter => format::list_key(edit, ev.key == Key::Tab, ev.mods.shift),
-            Key::Escape if tools.finding => {
+            Key::Escape if tools.focus && !tools.finding => {
+                tools.focus = false;
+                true
+            }
+            Key::Escape if tools.more || tools.finding => {
+                tools.more = false;
                 tools.finding = false;
                 true
             }
@@ -197,18 +280,40 @@ impl Field {
         }
     }
 
-    fn button(self, t: Theme, (id, label, token): (&str, &str, &'static str)) -> El {
-        t.action(format!("md-{id}"), label, move |s, tx| {
-            format::apply((self.access)(s).0, token);
-            tx.focus(self.key, false);
-            Ok(())
-        })
-        .fill(t.card)
-        .px(9.)
-        .min_h(40.)
+    fn tool(t: Theme, id: &str, label: &str, glyph: &'static Icon) -> El {
+        let size = if cfg!(any(target_os = "ios", target_os = "android")) {
+            44.
+        } else {
+            36.
+        };
+        row()
+            .key(format!("md-{id}"))
+            .label(label)
+            .help(label)
+            .role("button")
+            .focusable(true)
+            .size(size, size)
+            .radius(7.)
+            .center()
+            .hover(t.card)
+            .press(t.tint)
+            .child(icon(glyph, 18.).color(t.ink))
     }
 
-    pub(super) fn toolbar(self, t: Theme, tools: &Tools) -> El {
+    fn format(
+        self,
+        t: Theme,
+        (id, label, glyph, token): (&str, &str, &'static Icon, &'static str),
+    ) -> El {
+        Self::tool(t, id, label, glyph).on_press(move |s: &mut State, tx: &mut Tx| {
+            let (edit, tools) = (self.access)(s);
+            format::apply(edit, token);
+            tools.more = false;
+            tx.focus(self.key, false);
+        })
+    }
+
+    pub(super) fn toolbar(self, t: Theme, tools: &Tools, compact: bool) -> El {
         let mode = t
             .action(
                 "md-preview",
@@ -216,6 +321,8 @@ impl Field {
                 move |s, tx| {
                     let tools = (self.access)(s).1;
                     tools.preview = !tools.preview;
+                    tools.more = false;
+                    tools.finding = false;
                     if !tools.preview {
                         tx.focus(self.key, false);
                     }
@@ -223,139 +330,186 @@ impl Field {
                 },
             )
             .fill(t.bg)
-            .px(7.);
-        let mut bar = row().w_full().center_y().scroll_x();
+            .px(8.);
+        let mut bar = row().key("md-toolbar").w_full().center_y();
         if tools.preview {
-            return bar.child(mode.min_h(44.));
+            return bar.child(mode);
         }
-        for (id, label, glyph, token) in [
-            ("heading", "Heading", &HEADING, "## "),
+        if !compact {
+            bar = bar.child(self.format(t, ("heading", "Heading", &HEADING, "## ")));
+        }
+        for command in [
             ("bold", "Bold", &BOLD, "**"),
             ("italic", "Italic", &ITALIC, "*"),
             ("task", "Checklist", &TASK, "- [ ] "),
-            ("bullets", "Bulleted list", &LIST, "- "),
             ("link", "Link to note", &LINK, "[["),
         ] {
-            bar = bar.child(
-                row()
-                    .key(format!("md-{id}"))
-                    .label(label)
-                    .help(label)
-                    .role("button")
-                    .focusable(true)
-                    .w(44.)
-                    .h(44.)
-                    .center()
-                    .radius(8.)
-                    .hover(t.tint)
-                    .press(t.accent.alpha(0.2))
-                    .child(icon(glyph, 19.).color(t.ink))
-                    .on_press(move |s: &mut State, tx: &mut Tx| {
-                        format::apply((self.access)(s).0, token);
-                        tx.focus(self.key, false);
-                    }),
-            );
+            bar = bar.child(self.format(t, command));
         }
-        row()
-            .w_full()
-            .center_y()
-            .child(bar.w(0.).min_w(0.).grow(1.))
-            .child(
-                t.button(
-                    "md-more",
-                    if tools.more { "Less" } else { "•••" },
-                    move |s| {
-                        let tools = (self.access)(s).1;
-                        tools.more = !tools.more;
-                        Ok(())
-                    },
-                )
-                .label(if tools.more {
-                    "Hide formatting tools"
+        if !compact {
+            bar = bar.child(self.format(t, ("bullets", "Bulleted list", &LIST, "- ")));
+        }
+        bar.child(
+            Self::tool(
+                t,
+                "more",
+                if tools.more {
+                    "Close formatting tools"
                 } else {
                     "More formatting tools"
-                })
-                .fill(if tools.more { t.tint } else { t.bg })
-                .px(7.)
-                .min_w(44.)
-                .min_h(44.),
+                },
+                &nav::MORE,
             )
-            .child(el().w(1.).h(18.).fill(t.line))
-            .child(mode)
+            .fill(if tools.more { t.tint } else { t.bg })
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                let tools = (self.access)(s).1;
+                tools.more = !tools.more;
+            }),
+        )
+        .child(el().grow(1.))
+        .child(el().w(1.).h(18.).fill(t.line))
+        .child(mode)
     }
 
-    fn extra(self, t: Theme, live: bool) -> El {
+    pub(super) fn panels(self, t: Theme, tools: &Tools, compact: bool) -> Option<El> {
+        if tools.preview || (!tools.more && !tools.finding) {
+            return None;
+        }
+        let mut panel = col().w_full().gap(8.).py(6.);
+        if tools.more {
+            panel = panel.child(self.extra(t, tools.live, compact));
+        }
+        if tools.finding {
+            panel = panel.child(self.search(t, tools));
+        }
+        Some(panel)
+    }
+
+    fn extra(self, t: Theme, live: bool, compact: bool) -> El {
         let mut bar = row()
             .key("md-extra")
             .w_full()
+            .flex_wrap()
             .center_y()
-            .gap(3.)
-            .scroll_x()
+            .gap(2.)
             .child(
-                t.action(
-                    "md-live",
+                Self::tool(
+                    t,
+                    "live",
                     if live {
                         "Hide preview"
                     } else {
                         "Split preview"
                     },
-                    move |s, tx| {
-                        let tools = (self.access)(s).1;
-                        tools.live = !tools.live;
-                        tx.focus(self.key, false);
-                        Ok(())
-                    },
+                    &SPLIT,
                 )
-                .px(9.)
-                .min_h(40.),
+                .fill(if live { t.tint } else { t.bg })
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    let tools = (self.access)(s).1;
+                    tools.live = !tools.live;
+                    tools.more = false;
+                    tx.focus(self.key, false);
+                }),
             )
             .child(
-                t.action("md-find", "Find", move |s, tx| {
-                    let tools = (self.access)(s).1;
-                    tools.finding = !tools.finding;
-                    tx.focus(if tools.finding { "md-query" } else { self.key }, false);
-                    Ok(())
-                })
-                .px(9.)
-                .min_h(40.),
+                Self::tool(t, "find", "Find and replace", &nav::SEARCH).on_press(
+                    move |s: &mut State, tx: &mut Tx| {
+                        let tools = (self.access)(s).1;
+                        tools.more = false;
+                        tools.finding = true;
+                        tx.focus("md-query", true);
+                    },
+                ),
             );
-        for command in [
-            ("table", "Table", "table"),
-            ("undo", "Undo", "undo"),
-            ("redo", "Redo", "redo"),
-            ("number", "Number", "1. "),
-            ("quote", "Quote", "> "),
-            ("code", "Code", "`"),
-            ("strike", "Strike", "~~"),
-            ("highlight", "Highlight", "=="),
-            ("url", "URL", "["),
-            ("indent", "Indent", "  "),
-            ("outdent", "Outdent", ""),
-        ] {
-            bar = bar.child(self.button(t, command));
-        }
-        for (ch, name, rgb) in markdown::COLORS {
+        if self.key == "body" {
             bar = bar.child(
-                t.action(format!("md-{name}"), "●", move |s, tx| {
-                    let (edit, _) = (self.access)(s);
-                    let (a, b) = edit.range();
-                    let value = format!("=={ch}{}==", edit.selected());
-                    format::replace(edit, a..b, &value);
-                    edit.set_selection(a + 2 + ch.len_utf8(), b + 2 + ch.len_utf8());
-                    tx.focus(self.key, false);
+                t.action("md-focus", "Focus", |s, tx| {
+                    s.markdown_editor.focus = true;
+                    s.markdown_editor.more = false;
+                    s.markdown_editor.finding = false;
+                    tx.focus("body", false);
                     Ok(())
                 })
-                .min_h(44.)
-                .w(44.)
-                .fill(Color::srgb(rgb).alpha(0.45))
-                .label(format!("{name} highlight")),
+                .help("Hide navigation while writing")
+                .fill(t.bg)
+                .min_h(36.)
+                .px(8.),
             );
         }
-        bar
+        if compact {
+            bar = bar
+                .child(self.format(t, ("heading", "Heading", &HEADING, "## ")))
+                .child(self.format(t, ("bullets", "Bulleted list", &LIST, "- ")));
+        }
+        for command in [
+            ("undo", "Undo", &UNDO, "undo"),
+            ("redo", "Redo", &REDO, "redo"),
+            ("table", "Insert table", &TABLE, "table"),
+            ("number", "Numbered list", &NUMBER, "1. "),
+            ("quote", "Quote", &QUOTE, "> "),
+            ("code", "Inline code", &CODE, "\x60"),
+            ("strike", "Strikethrough", &STRIKE, "~~"),
+            ("highlight", "Highlight", &MARK, "=="),
+            ("url", "Web link", &OUTBOUND, "["),
+            ("indent", "Indent", &INDENT, "  "),
+            ("outdent", "Outdent", &OUTDENT, ""),
+        ] {
+            bar = bar.child(self.format(t, command));
+        }
+        let mut colors = row().center_y();
+        for (ch, name, rgb) in markdown::COLORS {
+            let label = format!("{name} highlight");
+            let size = if cfg!(any(target_os = "android", target_os = "ios")) {
+                44.
+            } else {
+                29.
+            };
+            colors = colors.child(
+                row()
+                    .key(format!("md-{name}"))
+                    .size(size, size)
+                    .role("button")
+                    .focusable(true)
+                    .label(&label)
+                    .help(label)
+                    .center()
+                    .radius(6.)
+                    .hover(t.card)
+                    .press(t.tint)
+                    .child(el().size(13., 13.).radius(7.).fill(Color::srgb(rgb)))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        let (edit, tools) = (self.access)(s);
+                        if edit.preedit().is_some() || edit.has_extra_carets() {
+                            return;
+                        }
+                        let (a, b) = edit.range();
+                        let value = format!("=={ch}{}==", edit.selected());
+                        format::replace(edit, a..b, &value);
+                        edit.set_selection(a + 2 + ch.len_utf8(), b + 2 + ch.len_utf8());
+                        tools.more = false;
+                        tx.focus(self.key, false);
+                    }),
+            );
+        }
+        bar.child(colors)
     }
 
     fn search(self, t: Theme, tools: &Tools) -> El {
-        let mut panel = col().key("md-search").gap(6.).w_full();
+        let mut panel = col().key("md-search").gap(6.).w_full().child(
+            row()
+                .w_full()
+                .center_y()
+                .child(t.small("Find and replace"))
+                .child(el().grow(1.))
+                .child(
+                    Self::tool(t, "close-find", "Close find", &nav::CLOSE).on_press(
+                        move |s: &mut State, tx: &mut Tx| {
+                            (self.access)(s).1.finding = false;
+                            tx.focus(self.key, false);
+                        },
+                    ),
+                ),
+        );
         for (id, label, action, edit, replace) in [
             ("md-query", "Find in note", "Next", &tools.query, false),
             (
@@ -425,7 +579,8 @@ impl Field {
         col()
             .w_full()
             .gap(6.)
-            .child(self.toolbar(t, tools))
+            .child(self.toolbar(t, tools, true))
+            .children(self.panels(t, tools, true))
             .child(self.content(t, edit, tools, Default::default(), names, 340.))
     }
 
@@ -438,7 +593,7 @@ impl Field {
         names: impl Iterator<Item = (&'a str, Option<&'a str>)>,
         height: f32,
     ) -> El {
-        let mut content = col().key("md-editor").instant_changes().gap(6.).w_full();
+        let content = col().key("md-editor").instant_changes().gap(6.).w_full();
         if tools.preview {
             return content.child(
                 col()
@@ -452,12 +607,8 @@ impl Field {
             );
         }
         let mut height = height;
-        if tools.more {
-            height = (height - 46.).max(180.);
-            content = content.child(self.extra(t, tools.live));
-            if tools.finding {
-                content = content.child(self.search(t, tools));
-            }
+        if tools.finding {
+            height = (height - 138.).max(180.);
         }
         let mut first = None;
         let mut suggestions = row().key("md-suggestions").gap(5.).w_full().scroll_x();
@@ -501,7 +652,12 @@ impl Field {
             }
         }
         let offer_link = first.is_some();
-        let completion = if link.is_none() {
+        let commands = if tools.slash_dismissed {
+            vec![]
+        } else {
+            format::commands(edit)
+        };
+        let completion = if link.is_none() && commands.is_empty() {
             format::word(edit)
         } else {
             None
@@ -509,7 +665,7 @@ impl Field {
         let field = text_input(edit, markdown::type_style(t, 0))
             .key(self.key)
             .label("Note body")
-            .placeholder("Start writing…", t.quiet)
+            .placeholder("Start writing, or type / for commands", t.quiet)
             .min_h(height)
             .wrap_anywhere()
             .w_full()
@@ -563,6 +719,52 @@ impl Field {
         let mut writing = col().w(250.).min_w(230.).grow(1.).gap(4.).child(viewport);
         if offer_link {
             writing = writing.child(suggestions);
+        } else if !commands.is_empty() {
+            let i = tools.slash_choice.unwrap_or(0).min(commands.len() - 1);
+            let (label, token) = commands[i];
+            let mut choices = row().w_full().center_y().gap(4.);
+            if commands.len() > 1 {
+                for (id, caption, step) in [("prev", "‹", commands.len() - 1), ("next", "›", 1)]
+                {
+                    let next = (i + step) % commands.len();
+                    choices = choices.child(
+                        t.action(format!("md-command-{id}"), caption, move |s, tx| {
+                            (self.access)(s).1.slash_choice = Some(next);
+                            tx.focus(self.key, false);
+                            Ok(())
+                        })
+                        .label(if id == "prev" {
+                            "Previous command"
+                        } else {
+                            "Next command"
+                        })
+                        .fill(t.bg)
+                        .min_w(40.),
+                    );
+                }
+            }
+            writing = writing.child(
+                choices
+                    .child(
+                        t.action("md-command", format!("{label}  ↵"), move |s, tx| {
+                            let (edit, tools) = (self.access)(s);
+                            format::insert_command(edit, token);
+                            tools.slash_choice = None;
+                            tx.focus(self.key, false);
+                            Ok(())
+                        })
+                        .px(8.),
+                    )
+                    .child(el().grow(1.))
+                    .child(
+                        Self::tool(t, "dismiss-command", "Dismiss commands", &nav::CLOSE).on_press(
+                            move |s: &mut State, tx: &mut Tx| {
+                                (self.access)(s).1.slash_dismissed = true;
+                                tx.focus(self.key, false);
+                            },
+                        ),
+                    ),
+            );
         } else {
             let mut footer = row().w_full().center_y().gap(8.).min_h(34.);
             if let Some((word, _)) = completion {
@@ -580,23 +782,30 @@ impl Field {
                     .min_h(34.),
                 );
             }
-            let status = if edit.text.len() > 128 * 1024 {
-                format!("{} KiB", edit.text.len().div_ceil(1024))
+            let (sample, label) = if edit.selected().is_empty() {
+                (edit.text.as_str(), tools.keys.name())
             } else {
-                let count = edit
-                    .text
+                (edit.selected(), "Selection   ·   ")
+            };
+            let status = if sample.len() > 128 * 1024 {
+                format!("{label}{} KiB", sample.len().div_ceil(1024))
+            } else {
+                let words = sample
                     .split_whitespace()
                     .filter(|word| word.contains(char::is_alphanumeric))
                     .count();
+                let chars = sample.chars().count();
                 format!(
-                    "{}{} {}   ·   {} characters",
-                    tools.keys.name(),
-                    count,
-                    if count == 1 { "word" } else { "words" },
-                    edit.text.chars().count()
+                    "{label}{words} {}   ·   {chars} {}",
+                    if words == 1 { "word" } else { "words" },
+                    if chars == 1 {
+                        "character"
+                    } else {
+                        "characters"
+                    }
                 )
             };
-            if !edit.text.is_empty() {
+            if !edit.text.is_empty() && !tools.more {
                 writing = writing.child(footer.child(t.small(status).w(0.).grow(1.).wrap()));
             }
         }
@@ -820,5 +1029,119 @@ mod tests {
         });
         rt.frame(0.02);
         assert_eq!(rt.state.notice, "[[Class/Review]]");
+    }
+    fn tap_tool(rt: &mut rune::Runtime<State>, key: &str) {
+        rt.frame(0.1);
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.03);
+    }
+
+    #[test]
+    fn expanded_tools_fit_above_title_and_preserve_selection() {
+        for size in [(320., 650.), (393., 852.), (820., 760.), (1120., 780.)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            notes::compose(&mut s, "Title", "Fresh mint").unwrap();
+            s.body.set_selection(0, 5);
+            let mut rt = rune::Runtime::new(s, view, size, rune::Env::new(true, 1.));
+            tap_tool(&mut rt, "md-more");
+            let (_, title) = rt.find("input").unwrap();
+            for key in [
+                "md-bold",
+                "md-task",
+                "md-live",
+                "md-find",
+                "md-table",
+                "md-outdent",
+                "md-Purple",
+            ] {
+                let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} missing"));
+                assert!(
+                    x > 0. && x < size.0 && y > 0. && y < title,
+                    "{size:?} {key} {x} {y} title={title}"
+                );
+            }
+            tap_tool(&mut rt, "md-highlight");
+            assert_eq!(rt.state.body.text, "==Fresh== mint");
+            assert!(rt.find("md-extra").is_none());
+            rt.state.body.undo();
+            assert_eq!(rt.state.body.text, "Fresh mint");
+        }
+    }
+
+    #[test]
+    fn slash_commands_are_opt_in_and_undo_as_one_edit() {
+        for line in [
+            "https://example.org/table",
+            "/usr/bin",
+            "    /table",
+            "~~~\n/table",
+            "/",
+        ] {
+            let mut e = TextEdit::new(line);
+            e.set_caret(line.len());
+            if line == "/" {
+                assert!(format::commands(&e).len() > 1);
+            } else {
+                assert!(format::commands(&e).is_empty());
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let source = "Café\r\n/tab";
+        notes::compose(&mut s, "Title", source).unwrap();
+        s.body.set_caret(source.len());
+        let mut rt = rune::Runtime::new(s, view, (390., 844.), rune::Env::new(true, 1.));
+        tap_tool(&mut rt, "body");
+        rt.state.body.set_caret(source.len());
+        rt.invalidate();
+        rt.frame(0.05);
+        assert!(rt.find("md-command").is_some());
+        rt.key(Key::Enter.into());
+        rt.frame(0.02);
+        assert!(
+            rt.state
+                .body
+                .text
+                .starts_with("Café\r\n| Column 1 | Column 2 |"),
+            "{}",
+            rt.state.body.text
+        );
+        rt.state.body.undo();
+        assert_eq!(rt.state.body.text, source);
+    }
+    #[test]
+    fn focus_keeps_the_draft_and_restores_the_toolbar() {
+        for size in [(393., 852.), (1120., 780.)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            notes::compose(&mut s, "Title", "Fresh mint").unwrap();
+            s.body.set_selection(0, 5);
+            let mut rt = rune::Runtime::new(s, view, size, rune::Env::new(true, 1.));
+            tap_tool(&mut rt, "md-more");
+            tap_tool(&mut rt, "md-focus");
+            assert!(rt.find("md-toolbar").is_none());
+            assert!(rt.find("sidebar").is_none());
+            assert!(rt.find("exit-focus").is_some());
+            assert!(rt.find("create").is_some());
+            assert_eq!(rt.state.body.selected(), "Fresh");
+            rt.key(Key::Escape.into());
+            rt.frame(0.1);
+            assert!(rt.find("md-toolbar").is_some());
+            rt.key(KeyEvent {
+                key: Key::Command('f'),
+                mods: rune::Mods {
+                    cmd: true,
+                    shift: true,
+                    ..Default::default()
+                },
+            });
+            rt.frame(0.05);
+            assert!(rt.find("exit-focus").is_some());
+            tap_tool(&mut rt, "exit-focus");
+            assert_eq!(rt.state.body.text, "Fresh mint");
+        }
     }
 }

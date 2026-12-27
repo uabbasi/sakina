@@ -298,9 +298,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(reader.view(s, t, width - left - right, height - top - bottom));
     }
     let pages = plugins::pages(s);
-    let tabs = compact.then(|| nav::Tabs::new(&pages));
+    let focused = s.page == Page::Notes && s.notebook.editing() && s.markdown_editor.focus;
+    let tabs = (compact && !focused).then(|| nav::Tabs::new(&pages));
     // Leave the top-left corner free for the Mac window buttons.
-    let header = nav::header(s, t, compact);
+    let header = if focused {
+        el().h(if cfg!(target_os = "macos") { 26. } else { 0. })
+    } else {
+        nav::header(s, t, compact)
+    };
     #[cfg(target_os = "macos")]
     let header = header.pl(82.);
     let (mut layout, content) = if compact {
@@ -315,7 +320,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         root = root.pt(top).child(header.pr(20.));
         let mut row = row().w_full().grow(1.).min_h(0.);
-        if !s.sidebar_hidden {
+        if !focused && !s.sidebar_hidden {
             row = row.child(nav::sidebar(s, t, &pages));
         }
         (row, col().key("workspace").min_w(0.).grow(1.).h_full())

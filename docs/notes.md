@@ -25,6 +25,12 @@ Open **Notes** (look in **More** if it’s missing from the phone bar). Search b
 
 While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. Click a checkbox in the editor to toggle the task. Undo restores the original Markdown. In long notes the editor limits formatting near the cursor and can show the raw checkbox syntax. Choose **•••** for split preview, find and replace, undo, redo, numbered lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save** before leaving. On a keyboard use Command on Mac or Control on other desktops.
 
+Type / at the beginning of an empty line to insert a table, task, heading, list, quote, note link, numbered list or inline code. Type a few letters to narrow the choices. Tap the command, or use the arrow keys and Return. Escape keeps the text literal. Undo restores the command.
+
+**••• → Focus** hides navigation while you write. Choose **Exit focus** to return. Selecting text shows the word and character counts for just that passage.
+
+In reading view, plain headings like **## [2026-04-05] field-notes | Orchard survey** show the date and category above the title. A title that names a unique Markdown file in the current index opens that file. This changes only the display. Explicit web links in the library open in your browser when clicked.
+
 After three letters, look below the editor for a word suggestion. Press Tab or click the suggestion to insert the remaining letters. Suggestions favor nearby words in the same draft, then check a bundled English word list. Undo removes the suffix. Use Tab on an empty list item to indent it.
 
 Where supported, the system spellchecker underlines possible mistakes after you leave a word. Right-click an underline for suggestions. Spelling and word completion work without an LLM. On Mac, live spelling stops above 128 KiB because the system checker processes the whole note.
@@ -42,6 +48,7 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 | Accept a word or note suggestion | Tab |
 | Indent or outdent a list item when no suggestion is active | Tab or Shift-Tab |
 | Find text | ⌘F |
+| Toggle Focus from the note body | ⇧⌘F |
 | Save | ⌘S |
 
 You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. Selecting a web link opens it in your browser. Remote images require a separate tap. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.

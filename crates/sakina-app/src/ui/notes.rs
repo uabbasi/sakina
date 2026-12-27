@@ -1071,9 +1071,25 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
         )
         .fill(t.bg)
         .px(6.);
-    let mut bar = row().center_y().gap(8.).w_full().child(close);
-    if !narrow {
-        bar = bar.child(field.toolbar(t, &s.markdown_editor).w(0.).grow(1.).center());
+    let focused = s.markdown_editor.focus;
+    let mut bar = row().center_y().gap(8.).w_full().child(if focused {
+        t.action("exit-focus", "Exit focus", |s, tx| {
+            s.markdown_editor.focus = false;
+            tx.focus("body", false);
+            Ok(())
+        })
+        .fill(t.bg)
+    } else {
+        close
+    });
+    if !narrow && !focused {
+        bar = bar.child(
+            field
+                .toolbar(t, &s.markdown_editor, compact)
+                .w(0.)
+                .grow(1.)
+                .center(),
+        );
     } else {
         bar = bar.child(el().grow(1.));
     }
@@ -1084,10 +1100,12 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
         .w_full()
         .items_center()
         .child(bar.pb(if narrow { 0. } else { 7. }));
-    if narrow {
-        page = page.child(field.toolbar(t, &s.markdown_editor).pb(4.));
+    if narrow && !focused {
+        page = page.child(field.toolbar(t, &s.markdown_editor, compact).pb(4.));
     }
-    page = page.child(rune::rule(1., t.line).w_full());
+    page = page
+        .children(field.panels(t, &s.markdown_editor, compact))
+        .child(rune::rule(1., t.line).w_full());
     if s.notebook.confirming_discard {
         page = page.child(
             row()
@@ -1106,8 +1124,8 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     let mut paper = col()
         .w_full()
         .max_w(if s.markdown_editor.live { 1240. } else { 740. })
-        .pt(if compact { 16. } else { 34. })
-        .gap(12.);
+        .pt(if compact { 16. } else { 26. })
+        .gap(18.);
     if s.markdown_editor.preview {
         if !s.input.text.trim().is_empty() {
             paper = paper.child(
@@ -1119,7 +1137,7 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     } else {
         match draft {
             Draft::New => {
-                let size = if compact { 28. } else { 36. };
+                let size = if compact { 26. } else { 31. };
                 if let Some(date) = &s.notebook.daily {
                     paper = paper
                         .child(labelled("Daily note", 14., 600., t.accent))
@@ -1150,7 +1168,9 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
         }
     }
     let h = (height
-        - if s.markdown_editor.preview && s.input.text.is_empty() {
+        - if focused {
+            if compact { 240. } else { 258. }
+        } else if s.markdown_editor.preview && s.input.text.is_empty() {
             if narrow { 266. } else { 230. }
         } else if compact {
             350.
@@ -1305,6 +1325,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 source,
                 markdown::Actions {
                     workspace: Some(s),
+                    catalog: Some(index(s)),
                     max_width: (width - if width < 760. { 64. } else { 332. }).clamp(160., 760.),
                     origin: &note.path,
                     toggle: writable.then_some(toggle),
@@ -1322,6 +1343,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
             &note.body[start..],
             markdown::Actions {
                 workspace: Some(s),
+                catalog: Some(index(s)),
                 max_width: (width - if width < 760. { 64. } else { 332. }).clamp(160., 760.),
                 origin: &note.path,
                 toggle: writable.then_some(toggle),

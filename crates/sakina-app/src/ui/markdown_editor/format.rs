@@ -326,6 +326,57 @@ pub(super) fn table_tab(edit: &mut TextEdit, back: bool) -> Option<bool> {
     next.then_some(false)
 }
 
+const COMMANDS: [(&str, &str); 8] = [
+    ("Table", "table"),
+    ("Task", "- [ ] "),
+    ("Heading", "## "),
+    ("List", "- "),
+    ("Quote", "> "),
+    ("Link", "[["),
+    ("Numbered list", "1. "),
+    ("Code", "\x60"),
+];
+
+// Only an otherwise empty line can be a command. Never consume a URL or a selection.
+pub(super) fn commands(edit: &TextEdit) -> Vec<(&'static str, &'static str)> {
+    if edit.preedit().is_some() || edit.has_extra_carets() || edit.anchor != edit.focus {
+        return vec![];
+    }
+    let (before, after) = edit.text.split_at(edit.focus);
+    if !after.is_empty() && !after.starts_with(['\n', '\r']) {
+        return vec![];
+    }
+    let start = before.len().saturating_sub(20);
+    let tail = &before[before.ceil_char_boundary(start)..];
+    let line = tail.rsplit('\n').next().unwrap_or_default();
+    let Some(part) = line.strip_prefix('/') else {
+        return vec![];
+    };
+    if (start > 0 && line == tail)
+        || !part.bytes().all(|b| b.is_ascii_alphabetic())
+        || fenced(before)
+    {
+        return vec![];
+    }
+    let q = part.to_ascii_lowercase();
+    COMMANDS
+        .into_iter()
+        .filter(|(name, _)| name.to_ascii_lowercase().starts_with(&q))
+        .collect()
+}
+
+pub(super) fn insert_command(edit: &mut TextEdit, token: &str) {
+    if !commands(edit).iter().any(|(_, t)| *t == token) {
+        return;
+    }
+    let start = line(&edit.text, edit.focus).start;
+    edit.undo_group(|e| {
+        e.set_selection(start, e.focus);
+        e.insert("");
+        apply(e, token);
+    });
+}
+
 pub(super) fn apply(edit: &mut TextEdit, action: &str) {
     if edit.preedit().is_some() || edit.has_extra_carets() {
         return;

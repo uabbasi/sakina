@@ -459,6 +459,7 @@ pub(super) fn article(g: &Session, t: Theme, note: &Note, prose: &str) -> El {
         prose,
         markdown::Actions {
             workspace: None,
+            catalog: None,
             max_width: 0.,
             origin: &note.path,
             line_offset: offset.unwrap_or(0),

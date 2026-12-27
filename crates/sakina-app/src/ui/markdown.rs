@@ -431,6 +431,7 @@ pub(super) fn notes(t: Theme, source: &str, toggle: Option<Toggle>, follow: Foll
 #[derive(Default, Clone, Copy)]
 pub(super) struct Actions<'a> {
     pub workspace: Option<&'a State>,
+    pub catalog: Option<&'a notes::Index>,
     pub max_width: f32,
     pub origin: &'a str,
     pub line_offset: usize,
@@ -479,11 +480,11 @@ struct Inline {
 
 pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
     if heading > 0 {
-        let size = [0., 32., 24., 20., 18., 16., 15.][heading];
+        let size = [0., 30., 22., 19., 17., 16., 15.][heading];
         return t.look.display_style(size).lh(size * 1.24);
     }
     match t.look {
-        Look::Still => TextStyle::new(16.5, 420.).lh(26.),
+        Look::Still => TextStyle::new(16., 400.).lh(25.),
         Look::Pace => TextStyle::new(15.5, 465.).lh(22.),
         Look::Folio => TextStyle::new(18., 430.)
             .family(rune::Family::Named(
@@ -491,6 +492,27 @@ pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
             ))
             .lh(28.),
     }
+}
+
+// Preserve the original heading for editing, copying from source and anchor lookup.
+fn dated_entry(words: &str) -> Option<(chrono::NaiveDate, &str, &str)> {
+    let (stamp, rest) = words.strip_prefix('[')?.split_once("] ")?;
+    let (kind, title) = rest.split_once(" | ")?;
+    if stamp.len() != 10
+        || kind.is_empty()
+        || kind.len() > 48
+        || title.is_empty()
+        || !kind
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+    {
+        return None;
+    }
+    Some((
+        chrono::NaiveDate::parse_from_str(stamp, "%Y-%m-%d").ok()?,
+        kind,
+        title,
+    ))
 }
 
 impl Block {
@@ -643,7 +665,43 @@ impl Block {
             self.strikes
                 .push(TextDecoration::strikethrough(0..self.words.len()));
         }
-        let body = if self.code {
+        let mut entry = None;
+        if self.heading == 2
+            && !self.quote
+            && self.indent == 0
+            && self.bullet.is_none()
+            && self.spans.is_empty()
+            && self.links.is_empty()
+            && self.strikes.is_empty()
+            && self.images.is_empty()
+            && self.tags.is_empty()
+            && let Some((date, kind, title)) = dated_entry(&self.words)
+        {
+            entry = Some(format!("{}   ·   {kind}", date.format("%b %-d, %Y")));
+            self.words = title.to_owned();
+        }
+        let filename = entry.is_some() && self.words.to_ascii_lowercase().ends_with(".md");
+        if filename
+            && actions.follow.is_some()
+            && !self.words.contains(['#', '%'])
+            && let Some(index) = actions.catalog
+            && let Some(target) = destination("", LinkType::Inline, &self.words)
+            && let Some(path) = index.named_file(&target)
+            && !path.eq_ignore_ascii_case(actions.origin)
+        {
+            self.spans.push(
+                Span::new(0, self.words.len())
+                    .color(t.accent)
+                    .underline(t.accent),
+            );
+            self.links
+                .push((0..self.words.len(), Target::Local(target)));
+        }
+        let body = if filename {
+            TextStyle::new(15., 510.).lh(22.)
+        } else if entry.is_some() {
+            t.look.display_style(19.).lh(24.)
+        } else if self.code {
             TextStyle::new(14., 450.).mono().lh(21.)
         } else {
             type_style(t, self.heading)
@@ -743,6 +801,20 @@ impl Block {
                     .pr(6.)
                     .pt(2.),
             );
+        }
+        if let Some(meta) = entry {
+            return col()
+                .w_full()
+                .pt(8.)
+                .gap(6.)
+                .child(rune::rule(1., t.line).w_full())
+                .child(
+                    labelled(meta, 13., 520., t.quiet)
+                        .pt(7.)
+                        .selectable(true)
+                        .wrap_anywhere(),
+                )
+                .child(content);
         }
         if self.heading > 1 {
             line = line.pt(if t.look == Look::Pace { 9. } else { 15. }).pb(2.);
@@ -1217,10 +1289,12 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
             }) if inline.image == 0 => {
                 inline.link = destination(actions.origin, link_type, &dest_url)
                     .or_else(|| {
-                        actions
-                            .workspace
-                            .and_then(|_| notes::media::web(&dest_url))
-                            .map(|url| url.to_string())
+                        if actions.workspace.is_some() || actions.catalog.is_some() {
+                            notes::media::web(&dest_url)
+                        } else {
+                            None
+                        }
+                        .map(|url| url.to_string())
                     })
                     .map(|target| (block.words.len(), target));
             }

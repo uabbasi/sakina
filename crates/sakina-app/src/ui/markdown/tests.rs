@@ -377,3 +377,50 @@ fn language_fences_use_rune_highlighting_without_rewriting_source() {
     assert_eq!(block.words, source);
     assert!(block.spans.len() >= 3);
 }
+
+#[test]
+fn log_entries_preserve_duplicates_and_only_link_real_unique_notes() {
+    use sakina_planner::Note;
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    let source = "## [2026-04-05] update | Orchard survey\n\nOne.\n\n## [2026-04-05] update | Orchard survey\n\nTwo.\n\n## [2026-04-05] report | Absent.md\n\n## [2026-04-05] report | Duplicate.md\n\n## [2026-04-05] report | Plan.md\n\n## [2026-02-30] invalid | Original\n\n## An ordinary heading";
+    s.set_notes(
+        ["Log.md", "Plan.md", "A/Duplicate.md", "B/Duplicate.md"]
+            .into_iter()
+            .map(|path| Note {
+                path: path.into(),
+                body: if path == "Log.md" {
+                    source.into()
+                } else {
+                    "A new plan".into()
+                },
+                modified: 0,
+            })
+            .collect(),
+    );
+    notes::reader::show(&mut s, &mut Tx::default());
+    let mut rt = Runtime::new(s, view, (1120., 1050.), Env::new(true, 1.));
+    rt.frame(0.);
+    let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|l| l.as_str() == "Orchard survey")
+            .count(),
+        2
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|l| l == "[2026-02-30] invalid | Original")
+    );
+    assert!(labels.iter().any(|l| l == "An ordinary heading"));
+    assert!(rt.find("md-link-1").is_none());
+    tap(&mut rt, "md-link-0");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("A new plan"))
+    );
+    assert_eq!(rt.state.notes[0].body, source);
+}

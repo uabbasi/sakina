@@ -151,6 +151,14 @@ impl Index {
         index
     }
 
+    // Bare filenames in reading view must identify a real file, never just an alias.
+    pub(in crate::ui) fn named_file(&self, name: &str) -> Option<&str> {
+        let key = name.to_lowercase();
+        let i = (*self.targets.get(&key)?)?;
+        let path = &self.rows[i].path;
+        (path == &key || path.rsplit('/').next() == Some(key.as_str())).then_some(path)
+    }
+
     pub(super) fn resolve(&self, target: &str) -> Outcome<usize> {
         let mut key = target.trim().to_lowercase();
         if !key.ends_with(".md") {

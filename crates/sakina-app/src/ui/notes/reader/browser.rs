@@ -812,6 +812,7 @@ impl Reader {
                     chunk,
                     markdown::Actions {
                         origin: &n.path,
+                        catalog: Some(idx),
                         follow: Some(follow),
                         ..Default::default()
                     },
