@@ -1334,7 +1334,17 @@ impl Reader {
             };
             return panel.child(row().w_full().min_h(0.).grow(1.).center().child(content));
         }
-        if self.loading.is_none() {
+        let empty = !cfg!(target_os = "android")
+            && self.local
+            && !s.demo
+            && !s.scripted
+            && s.visible_notes().next().is_none()
+            && self.media(s).media.is_empty();
+        if self.loading.is_some() {
+            header = header.child(t.body("Opening library…").w(0.).grow(1.));
+        } else if empty {
+            header = header.child(labelled("Library", 14., 530., t.ink).grow(1.));
+        } else {
             header = header.child(nav::tool(
                 t,
                 "library-sidebar",
@@ -1386,6 +1396,8 @@ impl Reader {
                     "Library"
                 } else if small {
                     "Read only"
+                } else if self.draft_vault {
+                    "Obsidian vault  ·  Read only"
                 } else if self.book.folder.is_some() {
                     "Vault  ·  Read only"
                 } else {
@@ -1436,8 +1448,6 @@ impl Reader {
             } else {
                 header = header.child(el().grow(1.));
             }
-        } else {
-            header = header.child(t.body("Opening library…").w(0.).grow(1.));
         }
         header = header.child(nav::tool(
             t,
@@ -1458,16 +1468,34 @@ impl Reader {
             return panel.child(self.options(t));
         }
         #[cfg(not(target_os = "android"))]
-        if self.local
-            && !s.demo
-            && !s.scripted
-            && s.visible_notes().next().is_none()
-            && self.media(s).media.is_empty()
-        {
-            return panel.child(col().grow(1.).w_full().center().padding(20.).gap(14.)
-                .child(t.heading("Browse your notes"))
-                .child(t.small("Open a Markdown folder in read-only mode. Your working notebook stays here.").max_w(370.))
-                .child(choose(t)));
+        if empty {
+            let prompt = col()
+                .w_full()
+                .max_w(360.)
+                .center()
+                .gap(12.)
+                .child(icon(&nav::FILES, 32.).color(t.accent))
+                .child(
+                    t.look
+                        .display("Browse your vault", 24., t.ink)
+                        .w_full()
+                        .wrap()
+                        .align(rune::Align::Center),
+                )
+                .child(
+                    t.body("Search your notes, PDFs and images. Your files stay read-only.")
+                        .align(rune::Align::Center),
+                )
+                .child(row().w_full().center().pt(6.).child(choose(t)));
+            return panel.child(
+                col()
+                    .grow(1.)
+                    .min_h(0.)
+                    .w_full()
+                    .center()
+                    .padding(20.)
+                    .child(prompt),
+            );
         }
         let ids = self.results(s);
         let active = self

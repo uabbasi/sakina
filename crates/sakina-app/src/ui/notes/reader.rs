@@ -20,6 +20,7 @@ struct Place {
 #[derive(Default)]
 pub(crate) struct Reader {
     pub(in crate::ui) from_editor: bool,
+    draft_vault: bool,
     pub(super) anchor: Option<usize>,
     pub(super) scroll: f32,
     draft_sections: std::sync::OnceLock<Vec<markdown::Section>>,
@@ -146,7 +147,7 @@ pub(in crate::ui) fn close(s: &mut State, tx: &mut Tx) {
 // the notebook that owns saves, recovery, tasks or history.
 fn leave(s: &mut State) {
     if let Some(r) = s.library.reader.take()
-        && r.from_editor
+        && (r.from_editor || r.draft_vault)
         && !r.local
         && r.book.folder.is_some()
         && s.notebook.editing()
@@ -172,8 +173,11 @@ pub(in crate::ui) fn show(s: &mut State, tx: &mut Tx) {
     tx.blur();
     s.notice.clear();
     s.more_open = false;
+    let vault = s.notebook.link_vault.take();
     s.library.reader = Some(Reader {
-        local: true,
+        local: vault.is_none(),
+        draft_vault: vault.is_some(),
+        book: vault.map(|book| *book).unwrap_or_default(),
         ..Default::default()
     });
 }
@@ -240,6 +244,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         match result {
             Ok(book) => {
                 let selected = (book.index.is_none() && book.notes.len() == 1).then_some(0);
+                // Extra folders requested in Coverage belong only to this preview.
+                if r.draft_vault && s.notebook.editing() {
+                    s.notebook.link_vault = Some(Box::new(std::mem::take(&mut r.book)));
+                }
                 *r = Reader {
                     coverage: r.coverage,
                     book,
@@ -744,10 +752,21 @@ mod tests {
             tap(&mut rt, "md-link-0");
             tap(&mut rt, "reader-back");
             tap(&mut rt, "reader-close");
+            tap(&mut rt, "files");
+            assert!(rt.find("reader-item-0").is_some());
+            assert!(rt.find("reader-search").is_some());
+            assert!(rt.find("preview-vault").is_none());
+            tap(&mut rt, "reader-close");
             tap(&mut rt, "edit-link-1");
             assert!(rt.state.library.reader.is_some());
             tap(&mut rt, "reader-back");
             tap(&mut rt, "disconnect-links");
+            tap(&mut rt, "files");
+            assert!(rt.find("reader-search").is_none());
+            assert!(rt.find("library-sidebar").is_none());
+            let (x, _) = rt.find("preview-vault").unwrap();
+            assert!((x - size.0 / 2.).abs() < 1.);
+            tap(&mut rt, "reader-close");
             tap(&mut rt, "edit-link-1");
             choose_links(&mut rt, other.path());
             tap(&mut rt, "reader-back");
@@ -831,7 +850,14 @@ mod tests {
             r.book.notes.len(),
             now.elapsed()
         );
-        close(&mut rt.state, &mut Tx::default());
+        let count = r.book.notes.len();
+        tap(&mut rt, "reader-close");
+        tap(&mut rt, "files");
+        let library = rt.state.library.reader.as_ref().unwrap();
+        assert!(!library.local && !library.from_editor);
+        assert_eq!(library.results(&rt.state).len(), count);
+        assert!(rt.find("reader-search").is_some());
+        tap(&mut rt, "reader-close");
         let mut resolved = 0;
         let mut anchors = 0;
         for (_, target) in &links {
@@ -1237,11 +1263,10 @@ mod tests {
         std::fs::write(source.path().join("Wiki/Extra.md"), "Example").unwrap();
         std::fs::write(source.path().join("Base.md"), "First").unwrap();
         let mut s = State::open(dir.path()).unwrap();
-        s.library.reader = Some(Reader {
-            book: vault(source.path()).unwrap(),
-            ..Default::default()
-        });
+        compose(&mut s, "Draft", "[[Base]]").unwrap();
+        s.notebook.link_vault = Some(Box::new(vault(source.path()).unwrap()));
         let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 1.));
+        tap(&mut rt, "files");
         tap(&mut rt, "reader-coverage");
         tap(&mut rt, "coverage-1");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1256,7 +1281,11 @@ mod tests {
         );
         assert!(rt.state.notes.is_empty());
         tap(&mut rt, "reader-close");
-        assert_eq!(vault(source.path()).unwrap().notes.len(), 1);
+        tap(&mut rt, "files");
+        assert_eq!(
+            rt.state.library.reader.as_ref().unwrap().book.notes.len(),
+            1
+        );
         assert!(rt.state.notes.is_empty());
     }
 

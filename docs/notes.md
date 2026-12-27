@@ -29,7 +29,7 @@ While writing, move the caret to a line to see its Markdown. Nearby lines show e
 
 Click or tap a note link while writing, in **Read**, or in split preview. The linked note opens read-only above your draft. Follow another link to go deeper. Use the back and forward arrows to retrace your steps or **Return to draft** to go straight back to your writing. In a long draft, move the caret near a link to activate its formatting.
 
-If a draft links to a note outside this notebook, choose **Find in vault · Read only** and select the folder on desktop or iOS. Sakina tries the missing link again and uses that folder for other missing note links in this draft. Your original notebook is still the save destination. Choose **Disconnect** to release the folder, or save or discard the draft. The folder selection ends when Sakina quits.
+If a draft links to a note outside this notebook, choose **Find in vault · Read only** and select the folder on desktop or iOS. Sakina tries the missing link again and uses that folder for other missing note links in this draft. While this draft is open, the folder icon opens the same read-only vault. Inside Library, press **⌘O** or **Ctrl+O** to search. Your original notebook is still the save destination. Choose **Disconnect** to release the folder, or save or discard the draft. The folder selection ends when Sakina quits.
 
 Type / at the beginning of an empty line to insert a table, task, heading, list, quote, note link, numbered list or inline code. Type a few letters to narrow the choices. Tap the command, or use the arrow keys and Return. Escape keeps the text literal. Undo restores the command.
 
