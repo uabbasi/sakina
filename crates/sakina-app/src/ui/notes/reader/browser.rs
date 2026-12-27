@@ -1278,6 +1278,15 @@ impl Reader {
         if cfg!(target_os = "macos") && width >= 760. {
             header = header.pl(88.);
         }
+        if self.from_editor && self.loading.is_some() {
+            return panel
+                .center()
+                .child(t.body("Looking up the link in your vault…"))
+                .child(t.action("cancel-link-lookup", "Cancel", |s, tx| {
+                    close(s, tx);
+                    Ok(())
+                }));
+        }
         if self.from_editor {
             let heading = self
                 .selected

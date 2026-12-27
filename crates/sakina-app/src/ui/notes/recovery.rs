@@ -199,7 +199,7 @@ pub(in crate::ui) fn resume(s: &mut State) -> Outcome {
     } else {
         compose(s, &copy.title, &copy.body)?;
         // Keep the title editable if another app has since created this file.
-        if copy.title == daily_title(s) && local(s, &format!("{}.md", copy.title)).is_none() {
+        if day_label(&copy.title).is_some() && local(s, &format!("{}.md", copy.title)).is_none() {
             daily_editor(s);
         }
     }

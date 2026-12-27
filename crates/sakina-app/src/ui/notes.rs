@@ -37,6 +37,8 @@ pub(crate) struct Session {
     pub(super) formulas: markdown::math::Cache,
     grid: Option<grid::Grid>,
     draft: Option<Draft>,
+    missing_link: Option<String>,
+    link_vault: Option<Box<reader::Book>>,
     confirming_discard: bool,
     daily: Option<String>,
     command: TextEdit,
@@ -402,6 +404,8 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.input = TextEdit::default();
     s.notebook.grid = None;
     s.notebook.draft = None;
+    s.notebook.missing_link = None;
+    s.notebook.link_vault = None;
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if s.notebook.tour {
         s.navigate(Page::Today);
@@ -562,8 +566,13 @@ fn new_note(s: &mut State, tx: &mut Tx) -> Outcome {
 
 const DAILY_TEMPLATE: &str = "## Priorities\n\n- [ ] \n\n## Notes\n\n";
 
+fn day_label(title: &str) -> Option<String> {
+    let date = title.strip_prefix("Day ")?;
+    let day = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    (date == day.to_string()).then(|| day.format("%A, %B %-d").to_string())
+}
 fn daily_editor(s: &mut State) {
-    s.notebook.daily = Some(s.display(s.now, "%A, %B %-d"));
+    s.notebook.daily = day_label(&s.input.text);
     let caret = if s.body.text == DAILY_TEMPLATE {
         DAILY_TEMPLATE.find("\n\n## Notes").unwrap()
     } else {
@@ -1110,6 +1119,10 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     page = page
         .children(field.panels(t, &s.markdown_editor, compact))
         .child(rune::rule(1., t.line).w_full());
+    #[cfg(not(target_os = "android"))]
+    if let Some(links) = reader::draft_links(s, t) {
+        page = page.child(links);
+    }
     if s.notebook.confirming_discard {
         page = page.child(
             row()

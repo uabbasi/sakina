@@ -138,8 +138,21 @@ fn plain(rows: Vec<(String, String)>) -> Book {
 pub(in crate::ui) fn close(s: &mut State, tx: &mut Tx) {
     tx.blur();
     tx.instant();
-    s.library.reader = None;
+    leave(s);
     s.notice.clear();
+}
+
+// Only retain the read-only folder while this draft is open. Never switch
+// the notebook that owns saves, recovery, tasks or history.
+fn leave(s: &mut State) {
+    if let Some(r) = s.library.reader.take()
+        && r.from_editor
+        && !r.local
+        && r.book.folder.is_some()
+        && s.notebook.editing()
+    {
+        s.notebook.link_vault = Some(Box::new(r.book));
+    }
 }
 
 pub(crate) fn scene(s: &mut State) {
@@ -209,6 +222,21 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         };
         let r = s.library.reader.as_mut().unwrap();
         r.loading = None;
+        if r.from_editor {
+            s.library.reader = None;
+            if s.notebook.editing()
+                && let Some(target) = s.notebook.missing_link.take()
+            {
+                s.notice = result
+                    .and_then(|book| {
+                        s.notebook.link_vault = Some(Box::new(book));
+                        from_editor(s, &target)
+                    })
+                    .err()
+                    .unwrap_or_default();
+            }
+            return true;
+        }
         match result {
             Ok(book) => {
                 let selected = (book.index.is_none() && book.notes.len() == 1).then_some(0);
@@ -420,13 +448,28 @@ impl Reader {
 }
 
 pub(super) fn from_editor(s: &mut State, target: &str) -> Outcome {
-    s.library.reader = Some(Reader {
+    s.notebook.missing_link = None;
+    let name = target.split('#').next().unwrap_or_default();
+    let mut reader = Reader {
         local: true,
         from_editor: true,
         ..Default::default()
-    });
+    };
+    if !name.is_empty() && !sakina_storage::is_attachment(name) && index(s).lookup(name).is_none() {
+        if let Some(book) = s.notebook.link_vault.take() {
+            reader.local = false;
+            reader.book = *book;
+        } else {
+            #[cfg(not(target_os = "android"))]
+            if !s.demo && !s.scripted && !s.blocked && s.notebook.editing() {
+                s.notebook.missing_link = Some(target.to_owned());
+                return Err(format!("“{name}” isn’t in this notebook."));
+            }
+        }
+    }
+    s.library.reader = Some(reader);
     if let Err(e) = follow(s, target) {
-        s.library.reader = None;
+        leave(s);
         return Err(e);
     }
     // The first Back goes directly to the mounted editor.
@@ -483,7 +526,51 @@ fn follow(s: &mut State, target: &str) -> Outcome {
 }
 #[cfg(not(target_os = "android"))]
 pub(in crate::ui) fn choose(t: Theme) -> El {
-    t.action("preview-vault", "Open Obsidian vault", |s, tx| {
+    picker(t, false)
+}
+
+#[cfg(not(target_os = "android"))]
+pub(super) fn draft_links(s: &State, t: Theme) -> Option<El> {
+    let bar = row()
+        .key("draft-link-controls")
+        .w_full()
+        .center_y()
+        .gap(8.)
+        .flex_wrap();
+    if s.notebook.link_vault.is_some() {
+        Some(
+            bar.child(t.small("Vault links · Read only").w(0.).grow(1.))
+                .child(
+                    t.button("disconnect-links", "Disconnect", |s| {
+                        s.notebook.link_vault = None;
+                        Ok(())
+                    })
+                    .fill(t.bg),
+                ),
+        )
+    } else if s.notebook.missing_link.is_some() {
+        Some(
+            bar.child(picker(t, true)).child(
+                t.button("dismiss-link", "Dismiss", |s| {
+                    s.notebook.missing_link = None;
+                    Ok(())
+                })
+                .fill(t.bg),
+            ),
+        )
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn picker(t: Theme, for_link: bool) -> El {
+    let (key, label) = if for_link {
+        ("find-vault-link", "Find in vault · Read only")
+    } else {
+        ("preview-vault", "Open Obsidian vault")
+    };
+    t.action(key, label, move |s, tx| {
         let page = s.page;
         let ticket = uuid::Uuid::new_v4();
         s.onboarding.selection = Some(ticket);
@@ -500,7 +587,10 @@ pub(in crate::ui) fn choose(t: Theme) -> El {
             ..Default::default()
         };
         tx.open_folder(options, move |s: &mut State, result, tx| {
-            if s.onboarding.selection != Some(ticket) || s.page != page {
+            if s.onboarding.selection != Some(ticket)
+                || s.page != page
+                || (for_link && (!s.notebook.editing() || s.notebook.missing_link.is_none()))
+            {
                 return;
             }
             s.onboarding.selection = None;
@@ -522,7 +612,11 @@ pub(in crate::ui) fn choose(t: Theme) -> El {
                         ..book
                     };
                     Ok(book)
-                })
+                })?;
+                if for_link {
+                    s.library.reader.as_mut().unwrap().from_editor = true;
+                }
+                Ok(())
             };
             if let Err(e) = open() {
                 s.notice = e;
@@ -607,6 +701,161 @@ mod tests {
     use super::*;
     use rune::{Env, Key, Runtime};
     use tempfile::tempdir;
+
+    fn choose_links(rt: &mut Runtime<State>, root: &std::path::Path) {
+        tap(rt, "find-vault-link");
+        rt.resolve_file_dialog(Some(root.to_owned())).unwrap();
+        rt.frame(0.05);
+        assert!(
+            rt.state.library.reader.is_some(),
+            "Read-only folder selection failed"
+        );
+        let start = std::time::Instant::now();
+        while !poll(&mut rt.state, &mut Tx::default()) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "Vault scan timed out"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.invalidate();
+        rt.frame(0.05);
+    }
+
+    #[test]
+    fn vault_links_are_scoped_to_the_draft_and_cannot_redirect_saves() {
+        for size in [(360., 780.), (1120., 780.)] {
+            let root = tempdir().unwrap();
+            let other = tempdir().unwrap();
+            let path = other.path().join("River.md");
+            let original = "A walk. ^walk\n\n[[Park]]";
+            std::fs::write(&path, original).unwrap();
+            std::fs::write(other.path().join("Park.md"), "Trees").unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            let home = s.vault();
+            let source = "![[River#^walk]]\n\n[[Park]]";
+            compose(&mut s, "Draft", source).unwrap();
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "edit-link-0");
+            assert!(rt.state.library.reader.is_none());
+            choose_links(&mut rt, other.path());
+            assert_eq!(rt.state.library.reader.as_ref().unwrap().anchor, Some(0));
+            assert!(rt.find("edit-vault").is_none());
+            tap(&mut rt, "md-link-0");
+            tap(&mut rt, "reader-back");
+            tap(&mut rt, "reader-close");
+            tap(&mut rt, "edit-link-1");
+            assert!(rt.state.library.reader.is_some());
+            tap(&mut rt, "reader-back");
+            tap(&mut rt, "disconnect-links");
+            tap(&mut rt, "edit-link-1");
+            choose_links(&mut rt, other.path());
+            tap(&mut rt, "reader-back");
+            tap(&mut rt, "create");
+            assert_eq!(rt.state.vault(), home);
+            assert!(home.join("Draft.md").exists());
+            assert!(rt.state.notebook.link_vault.is_none());
+            assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 2);
+            assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn vault_link_recovered_day_uses_original_date() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        compose(&mut s, "Day 2024-01-01", "[[River]]").unwrap();
+        recovery::flush(&mut s).unwrap();
+        let mut rt = Runtime::new(
+            State::open(root.path()).unwrap(),
+            view,
+            (393., 852.),
+            Env::new(true, 1.),
+        );
+        tap(&mut rt, "today-note");
+        assert_eq!(
+            rt.state.notebook.daily.as_deref(),
+            Some("Monday, January 1")
+        );
+        assert_eq!(rt.state.input.text, "Day 2024-01-01");
+    }
+
+    #[test]
+    #[ignore = "Set SAKINA_BENCH_VAULT and SAKINA_BENCH_DRAFT for a read-only local check."]
+    fn vault_link_audit() {
+        let folder = std::path::PathBuf::from(std::env::var_os("SAKINA_BENCH_VAULT").unwrap());
+        let draft = std::env::var_os("SAKINA_BENCH_DRAFT").unwrap();
+        let raw = std::fs::read(&draft).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let source = data["body"].as_str().unwrap();
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        compose(&mut s, "Sample", source).unwrap();
+        s.body.set_caret(0);
+        let (_, targets) = markdown::live(
+            el(),
+            &s.body,
+            Theme::new(true),
+            markdown::Actions {
+                follow: Some(from_editor),
+                ..Default::default()
+            },
+        );
+        let links: Vec<_> = targets
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, t)| match t {
+                markdown::Target::Local(path)
+                    if !path.starts_with('#')
+                        && !sakina_storage::is_attachment(path.split('#').next().unwrap()) =>
+                {
+                    Some((i, path))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!links.is_empty());
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        tap(&mut rt, &format!("edit-link-{}", links[0].0));
+        assert!(rt.state.notebook.missing_link.is_some());
+        let now = std::time::Instant::now();
+        choose_links(&mut rt, &folder);
+        let r = rt
+            .state
+            .library
+            .reader
+            .as_ref()
+            .expect("First link did not open");
+        println!(
+            "read-only preview notes={} scan and first frame={:?}",
+            r.book.notes.len(),
+            now.elapsed()
+        );
+        close(&mut rt.state, &mut Tx::default());
+        let mut resolved = 0;
+        let mut anchors = 0;
+        for (_, target) in &links {
+            if from_editor(&mut rt.state, target).is_err() {
+                continue;
+            }
+            let r = rt.state.library.reader.as_ref().unwrap();
+            assert!(!r.local && r.from_editor && r.selected.is_some());
+            anchors += usize::from(r.anchor.is_some());
+            rt.invalidate();
+            rt.frame(0.02);
+            resolved += 1;
+            close(&mut rt.state, &mut Tx::default());
+        }
+        println!(
+            "draft links={} opened={} anchors={}",
+            links.len(),
+            resolved,
+            anchors
+        );
+        assert!(rt.state.body.text == source && rt.state.data.vault.is_none());
+        assert!(std::fs::read(draft).unwrap() == raw);
+        assert_eq!(resolved, links.len());
+    }
 
     #[test]
     fn editing_links_stack_blocks_headings_and_keep_the_draft() {

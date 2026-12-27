@@ -159,13 +159,16 @@ impl Index {
         (path == &key || path.rsplit('/').next() == Some(key.as_str())).then_some(path)
     }
 
-    pub(super) fn resolve(&self, target: &str) -> Outcome<usize> {
+    pub(super) fn lookup(&self, target: &str) -> Option<Option<usize>> {
         let mut key = target.trim().to_lowercase();
         if !key.ends_with(".md") {
             key.push_str(".md");
         }
-        match self.targets.get(&key) {
-            Some(Some(i)) => Ok(*i),
+        self.targets.get(&key).copied()
+    }
+    pub(super) fn resolve(&self, target: &str) -> Outcome<usize> {
+        match self.lookup(target) {
+            Some(Some(i)) => Ok(i),
             Some(None) => Err("Several notes match. Include the folder in the link.".into()),
             None => Err("No matching note in this folder.".into()),
         }
