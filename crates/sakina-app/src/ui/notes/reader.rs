@@ -18,6 +18,7 @@ pub(crate) struct Reader {
     pub(super) selected: Option<usize>,
     pub(super) section: usize,
     pub(super) viewer: Option<attachment::Viewer>,
+    pub(super) images: media::Cache,
     folder: String,
     pub(super) cursor: usize,
     folders: bool,
@@ -46,6 +47,7 @@ pub(super) struct Book {
     excluded: [usize; 3],
     limited: bool,
     watch: watch::Monitor,
+    attachments: std::collections::HashMap<String, Option<String>>,
 }
 
 struct Matches {
@@ -69,7 +71,18 @@ fn scan(folder: Arc<sakina_storage::Folder>, include: [bool; 3]) -> Outcome<Book
             modified: n.modified,
         })
         .collect();
+    // A bare wiki filename needs a unique match. Build this once off the UI
+    // thread instead of walking the vault again for every visible picture.
+    let mut attachments = std::collections::HashMap::new();
+    for path in preview.media.keys() {
+        let name = path.rsplit('/').next().unwrap().to_ascii_lowercase();
+        attachments
+            .entry(name)
+            .and_modify(|p| *p = None)
+            .or_insert_with(|| Some(path.clone()));
+    }
     Ok(Book {
+        attachments,
         index: Some(Arc::new(Index::new(notes.iter()))),
         notes,
         folder: Some(folder),
@@ -209,6 +222,19 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 impl Reader {
+    pub(super) fn attachment_path<'a>(&'a self, name: &'a str) -> Option<&'a str> {
+        if self.local || self.book.limited {
+            return None;
+        }
+        if name.contains('/') {
+            return self.book.watch.media.contains_key(name).then_some(name);
+        }
+        self.book
+            .attachments
+            .get(&name.to_ascii_lowercase())?
+            .as_deref()
+    }
+
     fn idx<'a>(&'a self, s: &'a State) -> Option<&'a Arc<Index>> {
         if self.local {
             Some(index(s))
@@ -235,6 +261,7 @@ impl Reader {
 
     pub(super) fn reset_selection(&mut self) {
         self.cache.get_mut().take();
+        self.images = Default::default();
         self.selected = None;
         self.cursor = 0;
         self.section = 0;
@@ -342,6 +369,9 @@ fn follow(s: &mut State, target: &str) -> Outcome {
             .strip_prefix("page=")
             .and_then(|n| n.parse::<usize>().ok())
             .unwrap_or(1);
+        if let Some(path) = r.attachment_path(name).map(str::to_owned) {
+            return attachment::indexed(s, &path, page.saturating_sub(1));
+        }
         return attachment::open_page(s, name, page.saturating_sub(1));
     }
     let i = if name.is_empty() {
@@ -364,6 +394,7 @@ fn follow(s: &mut State, target: &str) -> Outcome {
         .position(|p| p.bytes.contains(&offset))
         .unwrap_or(0);
     let r = s.library.reader.as_mut().unwrap();
+    r.images = Default::default();
     r.selected = Some(i);
     r.section = section;
     Ok(())
@@ -636,6 +667,66 @@ mod tests {
             assert!(rt.state.library.reader.is_none());
             assert_eq!(rt.state.page, Page::Today);
         }
+    }
+
+    #[test]
+    fn library_renders_pasted_images_from_only_the_preview_vault() {
+        let source = tempdir().unwrap();
+        let root = tempdir().unwrap();
+        let name = "Pasted image 20250101120000.png";
+        let note = "# Reading\n\n![[Pasted image 20250101120000.png]]\n\n![Remote](https://example.org/a.png)";
+
+        std::fs::create_dir(source.path().join("Books")).unwrap();
+        std::fs::write(source.path().join("Books/Reading.md"), note).unwrap();
+        image::RgbaImage::new(234, 350)
+            .save(source.path().join(name))
+            .unwrap();
+
+        for width in [320., 1120.] {
+            let mut s = State::open(root.path()).unwrap();
+            image::RgbaImage::new(5, 5)
+                .save(s.vault().join(name))
+                .unwrap();
+            s.library.reader = Some(Reader {
+                book: vault(source.path()).unwrap(),
+                selected: Some(0),
+                ..Default::default()
+            });
+            let mut rt = Runtime::new(s, view, (width, 790.), Env::new(true, 1.));
+            rt.frame(0.);
+            rt.frame(0.1);
+            let deadline = std::time::Instant::now() + Duration::from_secs(4);
+            while !media::poll(&mut rt.state, &mut Tx::default()) {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            let reader = rt.state.library.reader.as_ref().unwrap();
+            assert_eq!(reader.attachment_path(name), Some(name));
+            let images = &reader.images.images;
+            assert_eq!(images.len(), 1);
+            assert_eq!(images[name].as_ref().unwrap().size(), (234, 350));
+            assert!(rt.state.notebook.media.images.is_empty());
+            rt.invalidate();
+            rt.frame(0.2);
+            assert!(rt.take_url_requests().is_empty());
+            tap(&mut rt, "md-link-0");
+            assert!(rt.state.library.reader.as_ref().unwrap().viewer.is_some());
+        }
+    }
+
+    #[test]
+    fn ambiguous_image_needs_its_folder() {
+        let dir = tempdir().unwrap();
+        for folder in ["A", "B"] {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join("Cover.png"), b"").unwrap();
+        }
+        let r = Reader {
+            book: vault(dir.path()).unwrap(),
+            ..Default::default()
+        };
+        assert_eq!(r.attachment_path("cover.png"), None);
+        assert_eq!(r.attachment_path("A/Cover.png"), Some("A/Cover.png"));
     }
 
     #[test]

@@ -44,6 +44,9 @@ fn select(s: &mut State, tx: &mut Tx, i: usize) {
     tx.blur();
     let r = current(s);
     r.viewer = None;
+    if r.selected != Some(i) {
+        r.images = Default::default();
+    }
     r.selected = Some(i);
     r.section = 0;
     r.folders = false;
@@ -104,7 +107,10 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             };
             if let Some(i) = hits.get(pos) {
                 tx.scroll_into_view(format!("reader-item-{i}"));
-                current(s).cursor = pos;
+                if pos != r.cursor {
+                    current(s).images = Default::default();
+                    current(s).cursor = pos;
+                }
             }
             true
         }
@@ -168,29 +174,117 @@ fn crumbs(t: Theme, folder: &str, prefix: &str) -> El {
     bar
 }
 
-fn summary(source: &str, q: &str, row: &super::super::index::Row) -> String {
-    let source = &source[row.start..];
-    let q = q.trim();
-    if !q.is_empty()
-        && !source.contains("%%")
-        && !source.contains("<!--")
-        && let Some(i) = source.find(q)
-    {
-        let start = source.ceil_char_boundary(i.saturating_sub(42));
-        let end = source.floor_char_boundary((start + 164).min(source.len()));
-        return format!(
-            "{}{}{}",
-            if start > 0 { "…" } else { "" },
-            source[start..end]
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" "),
-            if end < source.len() { "…" } else { "" }
-        );
+// Some imported reading notes use a two-dash date block, not YAML.
+// Recognize only this shape in the reader, leaving source offsets intact.
+fn dated_header(source: &str) -> Option<(&str, &str)> {
+    let mut lines = source.splitn(4, '\n');
+    if lines.next()?.trim_end() != "--" {
+        return None;
     }
-    row.teaser
-        .get_or_init(|| markdown::preview(source).chars().take(100).collect())
-        .clone()
+    let date = lines.next()?.trim().strip_prefix("- date:")?.trim();
+    if !date.starts_with(|c: char| c.is_ascii_digit())
+        || date.len() > 48
+        || date.contains(['%', '<'])
+        || lines.next()?.trim_end() != "--"
+    {
+        return None;
+    }
+    let rest = lines.next()?.trim_start();
+    rest.starts_with("# ").then_some((date, rest))
+}
+
+fn byline(source: &str, row: &index::Row) -> String {
+    let mut author = None;
+    let mut rating = None;
+    let head = markdown::visible(&source[..source.floor_char_boundary(4096)]);
+    let fields = row
+        .properties
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .chain(
+            head.lines()
+                .filter_map(|line| line.trim().strip_prefix("- ")?.split_once(':')),
+        );
+    for (key, value) in fields {
+        let value = value.trim();
+        if key.eq_ignore_ascii_case("author") && !value.is_empty() {
+            author.get_or_insert(value);
+        } else if ["rating", "goodread_score", "goodreads_score"]
+            .iter()
+            .any(|k| key.eq_ignore_ascii_case(k))
+        {
+            let score = value.split_whitespace().next().unwrap_or("");
+            if let Ok(n) = score.trim_end_matches("/5").parse::<f32>()
+                && (0.0..=5.0).contains(&n)
+            {
+                rating.get_or_insert(score);
+            }
+        }
+    }
+    match (author, rating) {
+        (Some(name), Some(score)) => format!("{name}   ·   ★ {score}"),
+        (Some(name), None) => name.to_owned(),
+        (None, Some(score)) => format!("★ {score}"),
+        _ => String::new(),
+    }
+}
+
+// Take the matching line, never the adjacent properties. The index is lowercase
+// and comment-free, so verify byte offsets before using them in the original.
+fn excerpt(source: &str, row: &index::Row, query: &str) -> Option<String> {
+    if query.is_empty() || query.starts_with('#') || row.path.contains(query) {
+        return None;
+    }
+    let at = row.body.find(query)?;
+    let visible = markdown::visible(source);
+    let at = if visible
+        .get(at..at + query.len())
+        .is_some_and(|m| m.to_lowercase() == query)
+    {
+        at
+    } else {
+        visible.find(query)?
+    };
+    let before = &visible[..at];
+    let line = before.rsplit_once('\n').map_or(before, |(_, tail)| tail);
+    let start = line.ceil_char_boundary(line.len().saturating_sub(34));
+    let after = visible[at..].lines().next()?;
+    let text = format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        &line[start..],
+        &after[..after.floor_char_boundary(180)]
+    );
+    let text = text.trim().trim_start_matches("- ").trim();
+    if text.starts_with("![")
+        || text.starts_with('#')
+        || text.split_once(':').is_some_and(|(key, v)| {
+            v.trim().starts_with('#')
+                || ["goodread_score", "goodreads_score", "full title"]
+                    .iter()
+                    .any(|k| key.eq_ignore_ascii_case(k))
+        })
+    {
+        return None;
+    }
+    Some(text.to_owned())
+}
+
+fn matched(label: &str, query: &str, size: f32, weight: f32, ink: Color, t: Theme) -> El {
+    let text = labelled(label, size, weight, ink).w_full();
+    if !query.is_empty()
+        && let Some(at) = label.to_lowercase().find(query)
+        && label
+            .get(at..at + query.len())
+            .is_some_and(|s| s.to_lowercase() == query)
+    {
+        return text.spans(vec![
+            rune::Span::new(at, at + query.len())
+                .color(t.accent)
+                .weight(650.),
+        ]);
+    }
+    text
 }
 
 impl Reader {
@@ -675,7 +769,7 @@ impl Reader {
                 .growth(rune::GrowthSpec::default())
                 .virtual_rows(
                     ids.len(),
-                    90.,
+                    61.,
                     move |_: &State, pos| format!("reader-item-{}", keys[pos]).into(),
                     move |s: &State, pos| {
                         let i = ids[pos];
@@ -699,31 +793,48 @@ impl Reader {
                             .help(note.path.clone())
                             .focusable(true)
                             .w_full()
-                            .px(12.)
-                            .py(11.)
-                            .gap(5.)
-                            .radius(9.)
+                            .min_h(44.)
+                            .px(10.)
+                            .py(9.)
+                            .gap(4.)
+                            .radius(7.)
                             .fill(if chosen { t.tint } else { t.bg })
                             .hover(t.card)
                             .press(t.tint)
                             .child(
-                                labelled(name, 16., 610., if chosen { t.accent } else { t.ink })
-                                    .w_full()
-                                    .wrap_anywhere(),
+                                matched(
+                                    name,
+                                    &query,
+                                    15.,
+                                    570.,
+                                    if chosen { t.accent } else { t.ink },
+                                    t,
+                                )
+                                .wrap_anywhere()
+                                .max_lines(2),
                             );
                         if let Some(index) = index {
-                            if let Some((path, _)) = note.path.rsplit_once('/') {
+                            let row = &index.rows[i];
+                            let detail = row
+                                .byline
+                                .get_or_init(|| byline(&note.body[row.start..], row));
+                            if !detail.is_empty() {
+                                item = item.child(
+                                    matched(detail, &query, 13., 450., t.quiet, t).truncate(),
+                                );
+                            } else if let Some((path, _)) = note.path.rsplit_once('/') {
                                 let path = path.replace('/', "  ›  ");
                                 item = item.child(
-                                    labelled(path, 12., 460., t.quiet).w_full().wrap_anywhere(),
+                                    matched(&path, &query, 12., 450., t.quiet, t)
+                                        .truncate()
+                                        .elide_head(),
                                 );
                             }
-                            let teaser = summary(&note.body, &r.query.text, &index.rows[i]);
-                            if !teaser.is_empty() {
+                            if !detail.to_lowercase().contains(&query)
+                                && let Some(teaser) = excerpt(&note.body, row, &query)
+                            {
                                 item = item.child(
-                                    labelled(teaser, 13., 430., t.quiet)
-                                        .w_full()
-                                        .wrap_anywhere(),
+                                    matched(&teaser, &query, 13., 420., t.quiet, t).truncate(),
                                 );
                             }
                         }
@@ -745,7 +856,7 @@ impl Reader {
         list.children(file_rows)
     }
 
-    fn document(&self, s: &State, t: Theme, i: usize) -> El {
+    fn document(&self, s: &State, t: Theme, i: usize, width: f32) -> El {
         let Some(n) = self.note(s, i) else {
             return t.body("Note unavailable.");
         };
@@ -791,7 +902,7 @@ impl Reader {
         let row = &idx.rows[i];
         let body = &n.body[row.start..];
         let parts = row.sections.get_or_init(|| markdown::sections(body));
-        if !body.trim_start().starts_with("# ") {
+        if !body.trim_start().starts_with("# ") && dated_header(body).is_none() {
             page = page.child(
                 t.look
                     .display(title(&n.path), 30., t.ink)
@@ -803,7 +914,14 @@ impl Reader {
             if parts.len() > 1 {
                 page = page.child(section_bar(t, self.section, parts.len(), "reader"));
             }
-            let chunk = &body[part.bytes.clone()];
+            let mut chunk = &body[part.bytes.clone()];
+            if part.bytes.start == 0
+                && !part.plain
+                && let Some((date, text)) = dated_header(chunk)
+            {
+                page = page.child(t.small(date));
+                chunk = text;
+            }
             page = page.child(if part.plain {
                 t.body(chunk).wrap_anywhere().selectable(true)
             } else {
@@ -813,6 +931,8 @@ impl Reader {
                     markdown::Actions {
                         origin: &n.path,
                         catalog: Some(idx),
+                        library_images: (!s.demo).then_some(&self.images),
+                        max_width: (width - 52.).max(1.),
                         follow: Some(follow),
                         ..Default::default()
                     },
@@ -1151,15 +1271,15 @@ impl Reader {
                 );
             }
             if !small || details {
+                let space = if small {
+                    width
+                } else {
+                    width - list_width - if folders { sidebar_width } else { 0. }
+                };
                 let detail = if let Some(v) = &self.viewer {
-                    let space = if small {
-                        width
-                    } else {
-                        width - list_width - if folders { sidebar_width } else { 0. }
-                    };
                     v.view(s, t, space - 24., height).padding(12.)
                 } else if let Some(i) = active {
-                    self.document(s, t, i)
+                    self.document(s, t, i, space)
                 } else {
                     col()
                         .center()
@@ -1230,4 +1350,31 @@ impl Reader {
         }
         panel.child(layout).child(foot)
     }
+}
+
+#[test]
+fn library_results_keep_book_details_and_prose_separate() {
+    let note = Note {
+        path: "Nature/Orchard.md".into(),
+        body: "--\n- date: 2025-01-01 12:00 PM\n-- \n# Orchard\n\n![[Cover.png]]\n## Metadata\n- Author:  Noor\n- Category: #reading/books\n- goodread_score: 4.5/5\n\n%%secret%% Fresh Mint grows here.\n- Next: lemon".into(),
+        modified: 0,
+    };
+    let idx = Index::new([&note].into_iter());
+    let row = &idx.rows[0];
+    assert_eq!(byline(&note.body, row), "Noor   ·   ★ 4.5/5");
+    assert!(dated_header(&note.body).unwrap().1.starts_with("# Orchard"));
+    assert!(dated_header("--\n- date: time\n--\nother text").is_none());
+    for query in [
+        "orchard",
+        "#reading/books",
+        "reading",
+        "goodread_score",
+        "secret",
+    ] {
+        assert!(excerpt(&note.body, row, query).is_none());
+    }
+    assert_eq!(
+        excerpt(&note.body, row, "mint").as_deref(),
+        Some("Fresh Mint grows here.")
+    );
 }

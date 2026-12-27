@@ -104,14 +104,23 @@ fn download(raw: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
+fn active(s: &mut State) -> &mut Cache {
+    match &mut s.library.reader {
+        Some(reader) => &mut reader.images,
+        None => &mut s.notebook.media,
+    }
+}
+
 pub(in crate::ui) fn request(s: &mut State, key: &str, tx: &mut Tx, explicit: bool) {
     if s.demo
-        || s.page != Page::Notes
+        || s.blocked
+        || (s.library.reader.is_none() && s.page != Page::Notes)
+        || (s.library.reader.is_some() && key.contains(':'))
         || key.contains(':') && (!explicit || s.scripted || remote(key).is_none())
     {
         return;
     }
-    let c = &mut s.notebook.media;
+    let c = active(s);
     if c.worker.as_ref().is_some_and(|(k, _)| k == key)
         || c.pending.iter().any(|k| k == key)
         || c.images.contains_key(key) && !explicit
@@ -127,7 +136,7 @@ pub(in crate::ui) fn request(s: &mut State, key: &str, tx: &mut Tx, explicit: bo
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let c = &mut s.notebook.media;
+    let c = active(s);
     let mut changed = false;
     if let Some((name, rx)) = &c.worker {
         let frame = match rx.try_recv() {
@@ -161,19 +170,27 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         let folder = if key.contains(':') {
             None
         } else {
-            s.current_notes_folder().ok().cloned()
+            attachment::folder(s).ok()
         };
+        let indexed = s
+            .library
+            .reader
+            .as_ref()
+            .and_then(|r| r.attachment_path(&key))
+            .map(str::to_owned);
         let name = key.clone();
         let (send, rx) = mpsc::channel();
         let _worker = std::thread::Builder::new().spawn(move || {
             let data = if name.contains(':') {
                 download(&name)
+            } else if let Some(path) = indexed {
+                folder.and_then(|f| f.indexed_attachment(&path).ok())
             } else {
                 folder.and_then(|f| f.attachment(&name).ok())
             };
             let _ = send.send(data.and_then(|d| attachment::image_frame(d).ok()));
         });
-        s.notebook.media.worker = Some((key, rx));
+        active(s).worker = Some((key, rx));
         tx.wake_after(Duration::from_millis(16));
     }
     changed

@@ -96,15 +96,15 @@ fn slot(s: &mut State) -> &mut Option<Viewer> {
         &mut s.notebook.viewer
     }
 }
+pub(super) fn folder(s: &State) -> Outcome<std::sync::Arc<dyn sakina_storage::Vault>> {
+    if let Some(r) = s.library.reader.as_ref().filter(|r| !r.local) {
+        return Ok(r.book.folder.clone().ok_or("No folder open.")?);
+    }
+    s.current_notes_folder().cloned()
+}
+
 fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outcome {
-    let folder: Option<std::sync::Arc<dyn sakina_storage::Vault>> =
-        if let Some(r) = s.library.reader.as_ref().filter(|r| !r.local) {
-            Some(r.book.folder.clone().ok_or("No folder open.")?)
-        } else if s.demo {
-            None
-        } else {
-            Some(s.current_notes_folder()?.clone())
-        };
+    let folder = if s.demo { None } else { Some(folder(s)?) };
     let guide = sample::story(s.onboarding.look());
     if folder.is_none() && path != guide.file {
         return Err("Only the sample guide is available here.".into());

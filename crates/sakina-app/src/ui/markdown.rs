@@ -432,6 +432,7 @@ pub(super) fn notes(t: Theme, source: &str, toggle: Option<Toggle>, follow: Foll
 pub(super) struct Actions<'a> {
     pub workspace: Option<&'a State>,
     pub catalog: Option<&'a notes::Index>,
+    pub library_images: Option<&'a notes::media::Cache>,
     pub max_width: f32,
     pub origin: &'a str,
     pub line_offset: usize,
@@ -1187,12 +1188,14 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 link_type,
                 ..
             }) => {
-                if let Some(s) = actions.workspace
-                    && !s.demo
+                let workspace = actions.workspace.filter(|s| !s.demo);
+                if let Some(cache) = actions
+                    .library_images
+                    .or_else(|| workspace.map(|s| &s.notebook.media))
                     && inline.image == 0
                     && inline.link.is_none()
                 {
-                    let remote = notes::media::remote(&dest_url);
+                    let remote = workspace.and_then(|_| notes::media::remote(&dest_url));
                     let local = destination(actions.origin, link_type, &dest_url).filter(|path| {
                         sakina_storage::is_attachment(path)
                             && !path.to_lowercase().ends_with(".pdf")
@@ -1212,7 +1215,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                             alt.as_str()
                         };
                         let start = block.words.len();
-                        let cached = s.notebook.media.images.get(&key);
+                        let cached = cache.images.get(&key);
                         let target = if let Some(Some(pixels)) = cached {
                             block.words.push_str(caption);
                             let max = if table.is_some() {

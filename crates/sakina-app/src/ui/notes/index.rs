@@ -18,7 +18,7 @@ pub(super) struct Row {
     aliases: Vec<String>,
     pub(super) tags: Vec<String>,
     pub(super) start: usize,
-    pub(super) teaser: OnceLock<String>,
+    pub(super) byline: OnceLock<String>,
     pub(super) vector: OnceLock<Option<Box<sakina_search::Vector>>>,
     pub(super) sections: OnceLock<Vec<markdown::Section>>,
 }
@@ -34,7 +34,7 @@ impl Row {
             path,
             body: markdown::visible(&note.body).to_lowercase(),
             sections: OnceLock::new(),
-            teaser: OnceLock::new(),
+            byline: OnceLock::new(),
             vector: OnceLock::new(),
             properties: vec![],
             aliases: vec![],

@@ -1326,6 +1326,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 markdown::Actions {
                     workspace: Some(s),
                     catalog: Some(index(s)),
+                    library_images: None,
                     max_width: (width - if width < 760. { 64. } else { 332. }).clamp(160., 760.),
                     origin: &note.path,
                     toggle: writable.then_some(toggle),
@@ -1344,6 +1345,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
             markdown::Actions {
                 workspace: Some(s),
                 catalog: Some(index(s)),
+                library_images: None,
                 max_width: (width - if width < 760. { 64. } else { 332. }).clamp(160., 760.),
                 origin: &note.path,
                 toggle: writable.then_some(toggle),

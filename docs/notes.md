@@ -111,9 +111,11 @@ SAKINA_COMMONMARK_SPEC=/path/to/spec.json cargo test --locked -p sakina-app --li
 
 Select the **folder icon** in the top bar to browse the library. On a wide screen, folders, matches and the selected note appear side by side. On a narrow screen, open the sidebar, choose a folder, then tap **Show results**. **Back** returns from a preview. Scroll through the results or use **Attachments** to jump to the files below the notes. Use **Up** for the parent folder. **All notes** goes to the root and clears the search. Pinned and recent folders last until you close the library.
 
+In a vault preview, local PNG, JPEG and WebP embeds such as `![[Pasted image 123.png]]` load as you scroll. Select a picture to open it. If two images have the same filename, specify the folder in the link. The preview does not fetch remote images.
+
 Switch from **Folders** to **Tags** to browse all tags in the current folder and its subfolders. Expand a group to see its nested tags or type part of a name in **Filter tags** to search across groups. A number next to a tag counts notes, even when a note uses that tag more than once.
 
-Press **⌘O** on Mac or **Ctrl+O** on other desktops to focus search. Try a folder name and part of a title together, such as “orchard review”. The path below each title distinguishes identically named files. Select a folder to narrow results or **Entire vault** to broaden them. Use the arrow keys to preview notes. **Open note** takes you to a working note. [Open Obsidian vault](onboarding.md#preview-your-notes) opens a separate read-only preview.
+Press **⌘O** on Mac or **Ctrl+O** on other desktops to focus search. Try a folder name and part of a title together, such as “orchard review”. Results show the folder or, for reading notes, an author and rating when available. Hover over a result for its full path. A body match adds one line of context. Tags and neighboring properties stay out of that excerpt. Select a folder to narrow results or **Entire vault** to broaden them. Use the arrow keys to preview notes. **Open note** takes you to a working note. [Open Obsidian vault](onboarding.md#preview-your-notes) opens a separate read-only preview.
 
 Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
 
