@@ -23,6 +23,9 @@ pub(super) struct Monitor {
 }
 
 pub(crate) fn invalidate(s: &mut State) {
+    if let Some(r) = s.library.reader.as_mut().filter(|r| r.local) {
+        r.reset_selection();
+    }
     s.library.watch.scan = None;
     refocus(s);
 }
@@ -95,6 +98,9 @@ fn apply(s: &mut State, changes: Changes) {
         }
     }
 
+    if let Some(reader) = s.library.reader.as_mut().filter(|r| r.local) {
+        reader.reset_selection();
+    }
     s.notebook.versions.clear();
     s.notebook.anchor = None;
     s.notebook.related = None;
@@ -175,6 +181,50 @@ fn launch(w: &mut Monitor, folder: Arc<dyn Vault>) {
     });
 }
 
+impl Monitor {
+    fn receive(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(rx) = &self.worker {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                result => {
+                    self.worker = None;
+                    if let Ok((path, stamp, pages)) = result
+                        && self.files.get(&path) == Some(&stamp)
+                    {
+                        self.media.insert(path, pages);
+                    }
+                    changed = true;
+                }
+            }
+        }
+
+        changed
+    }
+    pub(super) fn preview(files: Inventory) -> Self {
+        let mut w = Self::default();
+        for name in files.keys() {
+            w.media.insert(name.clone(), Vec::new());
+            w.queue.push_back(name.clone());
+        }
+        w.files = Arc::new(files);
+        w
+    }
+    pub(super) fn busy(&self) -> bool {
+        self.worker.is_some() || !self.queue.is_empty()
+    }
+    pub(super) fn preview_poll(&mut self, folder: Arc<dyn Vault>, tx: &mut Tx) -> bool {
+        let changed = self.receive();
+        if self.worker.is_none() {
+            launch(self, folder);
+        }
+        if self.busy() {
+            tx.wake_after(Duration::from_millis(75));
+        }
+        changed
+    }
+}
+
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if !s.enabled(Page::Notes)
         || s.blocked
@@ -216,20 +266,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         }
     }
     let w = &mut s.library.watch;
-    if let Some(rx) = &w.worker {
-        match rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => {}
-            result => {
-                w.worker = None;
-                if let Ok((path, stamp, pages)) = result
-                    && w.files.get(&path) == Some(&stamp)
-                {
-                    w.media.insert(path, pages);
-                }
-                changed = true;
-            }
-        }
-    }
+    changed |= w.receive();
     let scan = w.scan.is_none() && w.next.is_none_or(|at| at <= Instant::now());
     let media = w.worker.is_none() && !w.queue.is_empty();
     if scan || media {

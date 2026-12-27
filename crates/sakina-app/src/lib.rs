@@ -70,6 +70,7 @@ pub fn start() {
         scenes: &[
             ("example", State::example),
             ("writing", ui::notes::scene),
+            ("library", ui::notes::reader::scene),
             ("welcome", ui::onboarding::scene),
             ("pace", ui::onboarding::pace),
             ("folio", ui::onboarding::folio),

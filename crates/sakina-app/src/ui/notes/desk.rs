@@ -1,10 +1,8 @@
 //! Open tabs follow paths, not positions in the recency-sorted catalog.
 use super::*;
-use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Panel {
-    Files,
     Bookmarks,
     Commands,
 }
@@ -107,18 +105,6 @@ pub(in crate::ui) fn open_path(s: &mut State, path: &str) -> Outcome {
     jump(s, i)
 }
 
-fn entries(s: &State, folder: &str) -> BTreeSet<(bool, String)> {
-    s.visible_notes()
-        .map(|n| &n.path)
-        .chain(s.library.watch.media.keys())
-        .filter_map(|p| p.strip_prefix(folder))
-        .map(|rest| match rest.split_once('/') {
-            Some((dir, _)) => (false, format!("{dir}/")),
-            None => (true, rest.to_owned()),
-        })
-        .collect()
-}
-
 pub(super) fn item(
     t: Theme,
     key: String,
@@ -202,74 +188,21 @@ pub(super) fn panel(s: &State, t: Theme, p: Panel) -> El {
             .fill(if i == 0 { t.tint } else { t.bg })
         }));
     }
-    let marks = p == Panel::Bookmarks;
-    let dir = &s.notebook.folder;
-    let files = if marks {
-        page = page.child(t.heading("Bookmarks"));
-        s.library
-            .saved
-            .marks
-            .iter()
-            .map(|p| (true, p.clone()))
-            .collect()
-    } else {
-        if dir.is_empty() {
-            page = page.child(t.heading("Files"));
-        } else {
-            page = page.child(t.heading(format!("Files / {dir}")));
-            page = page.child(t.button("parent-folder", "Up one folder", |s| {
-                let dir = &mut s.notebook.folder;
-                dir.pop();
-                dir.truncate(dir.rfind('/').map_or(0, |n| n + 1));
-                s.notebook.limit = 0;
-                Ok(())
-            }));
-        }
-        entries(s, dir)
-    };
-    if files.is_empty() {
-        return page.child(t.small(if marks {
-            "Bookmark an open note to keep it here."
-        } else {
-            "No indexed files here."
-        }));
+    page = page.child(t.heading("Bookmarks"));
+    if s.library.saved.marks.is_empty() {
+        return page.child(t.small("Bookmark an open note to keep it here."));
     }
     let limit = s.notebook.limit.max(40);
-    let more = files.len() > limit;
-    for (i, (file, name)) in files.into_iter().take(limit).enumerate() {
-        let path = if marks {
-            name.clone()
-        } else {
-            format!("{dir}{name}")
-        };
+    for (i, path) in s.library.saved.marks.iter().take(limit).enumerate() {
+        let target = path.clone();
         page = page.child(
-            item(
-                t,
-                format!("entry-{i}"),
-                name.trim_end_matches('/'),
-                if !file {
-                    "Folder   ›"
-                } else if sakina_storage::is_attachment(&path) {
-                    name.rsplit('.').next().unwrap_or("")
-                } else {
-                    "Markdown"
-                },
-                move |s, _| {
-                    if !file {
-                        s.notebook.folder = path.clone();
-                        s.notebook.limit = 0;
-                        Ok(())
-                    } else if sakina_storage::is_attachment(&path) {
-                        attachment::indexed(s, &path, 0)
-                    } else {
-                        open_path(s, &path)
-                    }
-                },
-            )
+            item(t, format!("entry-{i}"), path, "Markdown", move |s, _| {
+                open_path(s, &target)
+            })
             .fill(t.bg),
         );
     }
-    if more {
+    if s.library.saved.marks.len() > limit {
         page = page.child(t.button("files-more", "Show more", |s| {
             s.notebook.limit = s.notebook.limit.max(40) + 40;
             Ok(())
@@ -315,7 +248,7 @@ fn run(s: &mut State, tx: &mut Tx, name: &str) -> Outcome {
             tx.focus("body", true);
         }
         "Daily note" => daily(s, tx)?,
-        "Browse files" => show(s, tx, Panel::Files),
+        "Browse files" => reader::show(s, tx),
         "Show bookmarks" => show(s, tx, Panel::Bookmarks),
         "Bookmark note" | "Remove bookmark" => recovery::bookmark(s)?,
         "Edit note" => {
@@ -336,8 +269,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.example();
-        assert!(entries(&s, "").contains(&(false, "Notebook/".into())));
-        assert_eq!(entries(&s, "Notebook/").len(), 4);
+        assert_eq!(index(&s).browse("", "notebook/").len(), 4);
         open_path(&mut s, "Inbox/From Nadia.md").unwrap();
         open_path(&mut s, "Dinner for six.md").unwrap();
         open_path(&mut s, "Inbox/From Nadia.md").unwrap();

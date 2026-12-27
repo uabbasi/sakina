@@ -16,8 +16,9 @@ pub(super) struct Row {
     pub(super) body: String,
     pub(super) properties: Vec<(String, String)>,
     aliases: Vec<String>,
-    tags: Vec<String>,
+    pub(super) tags: Vec<String>,
     pub(super) start: usize,
+    pub(super) teaser: OnceLock<String>,
     pub(super) vector: OnceLock<Option<Box<sakina_search::Vector>>>,
     pub(super) sections: OnceLock<Vec<markdown::Section>>,
 }
@@ -33,6 +34,7 @@ impl Row {
             path,
             body: markdown::visible(&note.body).to_lowercase(),
             sections: OnceLock::new(),
+            teaser: OnceLock::new(),
             vector: OnceLock::new(),
             properties: vec![],
             aliases: vec![],
@@ -199,6 +201,50 @@ impl Index {
             }
         }
         hits
+    }
+
+    /// Prefer names and aliases, then path fragments in any order, then text.
+    pub(super) fn browse(&self, query: &str, scope: &str) -> Vec<usize> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return self
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.path.starts_with(scope))
+                .map(|(i, _)| i)
+                .collect();
+        }
+        let tokens: Vec<_> = q.split_whitespace().collect();
+        let phrase = Finder::new(&q);
+        let mut ranked: [Vec<usize>; 5] = Default::default();
+        for (i, r) in self.rows.iter().enumerate() {
+            if !r.path.starts_with(scope) {
+                continue;
+            }
+            let name = title(&r.path);
+            let level = if name == q || r.aliases.contains(&q) {
+                0
+            } else if name.starts_with(&q) {
+                1
+            } else if name.contains(&q) || r.aliases.iter().any(|a| a.contains(&q)) {
+                2
+            } else if tokens.iter().all(|w| {
+                if w.starts_with('#') {
+                    r.tags.iter().any(|t| t.starts_with(w))
+                } else {
+                    r.path.contains(w) || r.aliases.iter().any(|a| a.contains(w))
+                }
+            }) {
+                3
+            } else if !q.starts_with('#') && phrase.find(r.body.as_bytes()).is_some() {
+                4
+            } else {
+                continue;
+            };
+            ranked[level].push(i);
+        }
+        ranked.into_iter().flatten().collect()
     }
 
     pub(super) fn backlinks(&self, s: &State, selected: usize) -> &[usize] {

@@ -1,40 +1,87 @@
-//! Deliberately separate from visible_notes: a preview must never become a
-//! write target, a backup source, or input to the assistant.
+//! Browsing never replaces the user's working notebook or its draft.
 use super::*;
-use std::{sync::mpsc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    sync::{Arc, mpsc},
+    time::Duration,
+};
+mod browser;
+pub(in crate::ui) use browser::keyboard;
 
 #[derive(Default)]
 pub(crate) struct Reader {
     loading: Option<mpsc::Receiver<Outcome<Book>>>,
-    book: Book,
+    pub(super) book: Book,
+    pub(super) local: bool,
     pub(super) query: TextEdit,
     pub(super) selected: Option<usize>,
     pub(super) section: usize,
+    pub(super) viewer: Option<attachment::Viewer>,
+    folder: String,
+    pub(super) cursor: usize,
     limit: usize,
+    folders: bool,
+    hide_sidebar: bool,
+    coverage: bool,
+    related: Option<meaning::Search>,
+    cache: RefCell<Option<Matches>>,
+    pinned: Vec<String>,
+    recent: Vec<String>,
 }
 
 #[derive(Default)]
-struct Book {
+pub(super) struct Book {
     notes: Vec<Note>,
-    index: Option<Index>,
+    index: Option<Arc<Index>>,
+    pub(super) folder: Option<Arc<sakina_storage::Folder>>,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    lease: Option<Arc<sakina_apple::bookmark::VaultScope>>,
+    include: [bool; 3],
+    excluded: [usize; 3],
+    limited: bool,
+    watch: watch::Monitor,
+}
+
+struct Matches {
+    query: String,
+    folder: String,
+    notes: Vec<usize>,
+    folders: BTreeMap<String, usize>,
+    tags: BTreeMap<String, usize>,
+}
+
+fn scan(folder: Arc<sakina_storage::Folder>, include: [bool; 3]) -> Outcome<Book> {
+    let preview = folder
+        .preview(include)
+        .map_err(|_| "Could not read this folder. Choose an accessible local vault.")?;
+    let notes: Vec<_> = preview
+        .notes
+        .into_iter()
+        .map(|n| Note {
+            path: n.path,
+            body: n.body,
+            modified: n.modified,
+        })
+        .collect();
+    Ok(Book {
+        index: Some(Arc::new(Index::new(notes.iter()))),
+        notes,
+        folder: Some(folder),
+        include,
+        excluded: preview.optional,
+        limited: preview.limited,
+        watch: watch::Monitor::preview(preview.media),
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        lease: None,
+    })
 }
 
 #[cfg(not(target_os = "android"))]
 fn vault(path: &std::path::Path) -> Outcome<Book> {
-    let notes: Vec<_> = sakina_storage::Folder::open_notebook(path)
-        .and_then(|folder| folder.notes())
-        .map_err(|_| "Could not read this folder. Choose an accessible local vault.")?
-        .into_iter()
-        .map(|n| Note {
-            path: n.path,
-            modified: n.modified,
-            body: n.body,
-        })
-        .collect();
-    Ok(Book {
-        index: Some(Index::new(notes.iter())),
-        notes,
-    })
+    let folder =
+        sakina_storage::Folder::open_notebook(path).map_err(|_| "Could not open this folder.")?;
+    scan(Arc::new(folder), [false; 3])
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
@@ -48,15 +95,38 @@ fn plain(rows: Vec<(String, String)>) -> Book {
                 modified: 0,
             })
             .collect(),
-        index: None,
+        ..Default::default()
     }
 }
 
-fn close(s: &mut State, tx: &mut Tx) {
+pub(in crate::ui) fn close(s: &mut State, tx: &mut Tx) {
     tx.blur();
     tx.instant();
     s.library.reader = None;
     s.notice.clear();
+}
+
+pub(crate) fn scene(s: &mut State) {
+    s.example();
+    show(s, &mut Tx::default());
+}
+
+pub(in crate::ui) fn show(s: &mut State, tx: &mut Tx) {
+    if s.library.reader.is_some() {
+        close(s, tx);
+        return;
+    }
+    if s.blocked || !s.enabled(Page::Notes) || s.preview.is_some() {
+        return;
+    }
+    tx.instant();
+    tx.blur();
+    s.notice.clear();
+    s.more_open = false;
+    s.library.reader = Some(Reader {
+        local: true,
+        ..Default::default()
+    });
 }
 
 fn start(
@@ -64,7 +134,15 @@ fn start(
     tx: &mut Tx,
     read: impl FnOnce() -> Outcome<Book> + Send + 'static,
 ) -> Outcome {
-    if s.demo || s.scripted || s.blocked || !s.enabled(Page::Notes) || s.library.reader.is_some() {
+    if s.demo
+        || s.scripted
+        || s.blocked
+        || !s.enabled(Page::Notes)
+        || s.library
+            .reader
+            .as_ref()
+            .is_some_and(|r| r.loading.is_some())
+    {
         return Err("Return to your notebook to preview notes.".into());
     }
     let (send, recv) = mpsc::channel();
@@ -75,39 +153,207 @@ fn start(
         .map_err(message)?;
     tx.blur();
     tx.instant();
-    s.library.reader = Some(Reader {
-        loading: Some(recv),
-        ..Default::default()
-    });
+    s.library.reader.get_or_insert_default().loading = Some(recv);
     tx.wake_after(Duration::from_millis(30));
     Ok(())
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(reader) = s.library.reader.as_mut() else {
+    let Some(r) = s.library.reader.as_ref() else {
         return false;
     };
-    let Some(receiver) = &reader.loading else {
-        return false;
-    };
-    match receiver.try_recv() {
-        Err(mpsc::TryRecvError::Empty) => {
-            tx.wake_after(Duration::from_millis(50));
-            return false;
-        }
-        Ok(Ok(book)) => {
-            if book.notes.len() == 1 {
-                reader.selected = Some(0);
+    if let Some(receiver) = &r.loading {
+        let result = match receiver.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => {
+                tx.wake_after(Duration::from_millis(50));
+                return false;
             }
-            reader.book = book;
+            Ok(book) => book,
+            Err(_) => Err("Preview stopped.".into()),
+        };
+        let r = s.library.reader.as_mut().unwrap();
+        r.loading = None;
+        match result {
+            Ok(book) => {
+                let selected = (book.index.is_none() && book.notes.len() == 1).then_some(0);
+                *r = Reader {
+                    coverage: r.coverage,
+                    book,
+                    selected,
+                    ..Default::default()
+                };
+            }
+            Err(err) => s.notice = err,
         }
-        Ok(Err(e)) => s.notice = e,
-        Err(_) => s.notice = "Preview stopped. Try again.".into(),
+        return true;
     }
-    reader.loading = None;
-    true
+    let idx = r.idx(s).cloned();
+    let r = s.library.reader.as_mut().unwrap();
+    let mut changed = false;
+    if let Some(idx) = idx {
+        changed |= meaning::poll_search(&mut r.related, r.query.text.trim(), idx, tx);
+    }
+    if let Some(folder) = &r.book.folder {
+        changed |= r.book.watch.preview_poll(folder.clone(), tx);
+    }
+    changed
 }
 
+impl Reader {
+    fn idx<'a>(&'a self, s: &'a State) -> Option<&'a Arc<Index>> {
+        if self.local {
+            Some(index(s))
+        } else {
+            self.book.index.as_ref()
+        }
+    }
+
+    fn note<'a>(&'a self, s: &'a State, i: usize) -> Option<&'a Note> {
+        if self.local {
+            s.visible_notes().nth(i)
+        } else {
+            self.book.notes.get(i)
+        }
+    }
+
+    fn media<'a>(&'a self, s: &'a State) -> &'a watch::Monitor {
+        if self.local {
+            &s.library.watch
+        } else {
+            &self.book.watch
+        }
+    }
+
+    pub(super) fn reset_selection(&mut self) {
+        self.cache.get_mut().take();
+        self.selected = None;
+        self.cursor = 0;
+        self.section = 0;
+        self.viewer = None;
+        self.limit = 0;
+        self.related = None;
+    }
+
+    pub(super) fn filter(&mut self, text: &str) {
+        self.reset_selection();
+        self.query = TextEdit::new(text);
+        self.folders = false;
+    }
+
+    fn hits(&self, s: &State) -> std::cell::Ref<'_, Matches> {
+        let query = self.query.text.trim();
+        if self
+            .cache
+            .borrow()
+            .as_ref()
+            .is_none_or(|c| c.query != query || c.folder != self.folder)
+        {
+            let mut tags = BTreeMap::new();
+            let mut folders = BTreeMap::new();
+            let notes = if let Some(idx) = self.idx(s) {
+                let mut found = idx.browse(query, &self.folder.to_lowercase());
+                if !self.folder.is_empty() {
+                    found.retain(|&i| {
+                        self.note(s, i)
+                            .is_some_and(|n| n.path.starts_with(&self.folder))
+                    });
+                }
+                for &i in &found {
+                    let path = &self.note(s, i).unwrap().path;
+                    if let Some((dir, _)) = path
+                        .strip_prefix(&self.folder)
+                        .and_then(|p| p.split_once('/'))
+                    {
+                        *folders.entry(dir.to_owned()).or_insert(0) += 1;
+                    }
+                    for tag in &idx.rows[i].tags {
+                        *tags.entry(tag.clone()).or_insert(0) += 1;
+                    }
+                }
+                found
+            } else {
+                let q = query.to_lowercase();
+                self.book
+                    .notes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| {
+                        q.is_empty()
+                            || n.path.to_lowercase().contains(&q)
+                            || n.body.to_lowercase().contains(&q)
+                    })
+                    .map(|(i, _)| i)
+                    .collect()
+            };
+            *self.cache.borrow_mut() = Some(Matches {
+                query: query.to_owned(),
+                folder: self.folder.clone(),
+                notes,
+                folders,
+                tags,
+            });
+        }
+        std::cell::Ref::map(self.cache.borrow(), |c| c.as_ref().unwrap())
+    }
+
+    fn results(&self, s: &State) -> Vec<usize> {
+        let hits = self.hits(s);
+        let mut ids: Vec<_> = hits
+            .notes
+            .iter()
+            .take(self.limit.max(40))
+            .copied()
+            .collect();
+        if let Some(r) = self.related.as_ref().filter(|r| r.query == hits.query) {
+            for &i in &r.hits {
+                if !ids.contains(&i)
+                    && self
+                        .note(s, i)
+                        .is_some_and(|n| n.path.starts_with(&self.folder))
+                {
+                    ids.push(i);
+                }
+            }
+        }
+        ids
+    }
+}
+
+fn follow(s: &mut State, target: &str) -> Outcome {
+    let r = s.library.reader.as_ref().ok_or("Preview closed.")?;
+    let idx = r.idx(s).ok_or("No vault open.")?;
+    let (name, anchor) = target.split_once('#').unwrap_or((target, ""));
+    if sakina_storage::is_attachment(name) {
+        let page = anchor
+            .strip_prefix("page=")
+            .and_then(|n| n.parse::<usize>().ok())
+            .unwrap_or(1);
+        return attachment::open_page(s, name, page.saturating_sub(1));
+    }
+    let i = if name.is_empty() {
+        r.selected
+            .or_else(|| r.results(s).get(r.cursor).copied())
+            .ok_or("Choose a note.")?
+    } else {
+        idx.resolve(name)?
+    };
+    let body = &r.note(s, i).ok_or("Note unavailable.")?.body[idx.rows[i].start..];
+    let offset = if anchor.is_empty() {
+        0
+    } else {
+        markdown::heading_offset(body, anchor).ok_or("Heading not found.")?
+    };
+    let section = idx.rows[i]
+        .sections
+        .get_or_init(|| markdown::sections(body))
+        .iter()
+        .position(|p| p.bytes.contains(&offset))
+        .unwrap_or(0);
+    let r = s.library.reader.as_mut().unwrap();
+    r.selected = Some(i);
+    r.section = section;
+    Ok(())
+}
 #[cfg(not(target_os = "android"))]
 pub(in crate::ui) fn choose(t: Theme) -> El {
     t.action("preview-vault", "Open Obsidian vault", |s, tx| {
@@ -142,7 +388,13 @@ pub(in crate::ui) fn choose(t: Theme) -> El {
                     let path = scope.path();
                     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
                     let path = path.as_path();
-                    vault(path)
+                    let book = vault(path)?;
+                    #[cfg(any(target_os = "macos", target_os = "ios"))]
+                    let book = Book {
+                        lease: Some(Arc::new(scope)),
+                        ..book
+                    };
+                    Ok(book)
                 })
             };
             if let Err(e) = open() {
@@ -160,7 +412,7 @@ pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     }
     #[cfg(not(target_os = "android"))]
     {
-        let info = "Search and read Markdown without changing your vault. Close the preview to forget this folder.";
+        let info = "Browse notes, PDFs and images without changing your vault. Close the preview to forget the folder.";
         c = c.child(
             t.card()
                 .child(t.heading("Obsidian"))
@@ -220,190 +472,6 @@ pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
         );
     }
     c
-}
-
-fn follow(s: &mut State, target: &str) -> Outcome {
-    let reader = s.library.reader.as_mut().ok_or("Preview closed.")?;
-    let index = reader.book.index.as_ref().ok_or("No vault open.")?;
-    let (name, anchor) = target.split_once('#').unwrap_or((target, ""));
-    let i = if name.is_empty() {
-        reader.selected.ok_or("Choose a note.")?
-    } else {
-        index.resolve(name)?
-    };
-    let body = &reader.book.notes[i].body[index.rows[i].start..];
-    let offset = if anchor.is_empty() {
-        0
-    } else {
-        markdown::heading_offset(body, anchor).ok_or("Heading not found.")?
-    };
-    reader.selected = Some(i);
-    reader.section = index.rows[i]
-        .sections
-        .get_or_init(|| markdown::sections(body))
-        .iter()
-        .position(|section| section.bytes.contains(&offset))
-        .unwrap_or(0);
-    Ok(())
-}
-
-impl Reader {
-    pub(in crate::ui) fn view(&self, s: &State, t: Theme) -> El {
-        let mut header = row().w_full().gap(8.).center_y();
-        if self.selected.is_some() && self.book.notes.len() > 1 {
-            header = header.child(t.button("reader-back", "Back", |s| {
-                s.library.reader.as_mut().unwrap().selected = None;
-                Ok(())
-            }));
-        }
-        header = header
-            .child(labelled("Read only", 14., 550., t.quiet).w(0.).grow(1.))
-            .child(t.action("reader-close", "Close", |s, tx| {
-                close(s, tx);
-                Ok(())
-            }));
-        let mut panel = col()
-            .key("reader")
-            .label("Note preview")
-            .modal_tx(false, close)
-            .w_full()
-            .max_w(880.)
-            .h_full()
-            .gap(12.)
-            .child(header);
-        if !s.notice.is_empty() {
-            panel = panel.child(t.body(&s.notice));
-        }
-        if self.loading.is_some() {
-            return panel.child(t.body("Opening notes…"));
-        }
-        if self.book.notes.is_empty() {
-            return if s.notice.is_empty() {
-                panel.child(t.body("No readable Markdown notes found."))
-            } else {
-                panel
-            };
-        }
-        let scroll = col()
-            .key(format!(
-                "reader-scroll-{:?}-{}",
-                self.selected, self.section
-            ))
-            .w_full()
-            .min_h(0.)
-            .grow(1.)
-            .gap(10.)
-            .pb(36.)
-            .scroll(ScrollSpec::default())
-            .scroll_bar_styled(t.scrollbar());
-        if let Some(i) = self.selected {
-            let note = &self.book.notes[i];
-            let Some(index) = &self.book.index else {
-                return panel
-                    .child(scroll.child(t.body(&note.body).wrap_anywhere().selectable(true)));
-            };
-            let row = &index.rows[i];
-            let body = &note.body[row.start..];
-            let parts = row.sections.get_or_init(|| markdown::sections(body));
-            let mut page = scroll.child(t.heading(title(&note.path)).wrap_anywhere());
-            if let Some(part) = parts.get(self.section) {
-                if parts.len() > 1 {
-                    page = page.child(section_bar(t, self.section, parts.len(), "preview"));
-                }
-                let chunk = &body[part.bytes.clone()];
-                page = page.child(if part.plain {
-                    t.body(chunk).wrap_anywhere().selectable(true)
-                } else {
-                    markdown::document(
-                        t,
-                        chunk,
-                        markdown::Actions {
-                            origin: &note.path,
-                            follow: Some(follow),
-                            ..Default::default()
-                        },
-                    )
-                });
-            }
-            return panel.child(page);
-        }
-        let notes = &self.book.notes;
-        let limit = self.limit.max(40);
-        let hits = if let Some(idx) = &self.book.index {
-            idx.find(&self.query.text, limit + 1)
-        } else {
-            let q = self.query.text.trim().to_lowercase();
-            notes
-                .iter()
-                .enumerate()
-                .filter(|(_, n)| {
-                    q.is_empty()
-                        || n.path.to_lowercase().contains(&q)
-                        || n.body.to_lowercase().contains(&q)
-                })
-                .map(|(i, _)| i)
-                .take(limit + 1)
-                .collect()
-        };
-        let source = if self.book.index.is_some() {
-            "Markdown"
-        } else {
-            "Apple Notes"
-        };
-        panel = panel
-            .child(t.heading(format!("{source}  ·  {}", notes.len())))
-            .child(
-                text_input(&self.query, TextStyle::new(16., 450.))
-                    .key("reader-search")
-                    .label("Search preview")
-                    .placeholder("Search titles and text", t.quiet)
-                    .single_line()
-                    .h(46.)
-                    .w_full()
-                    .px(12.)
-                    .radius(10.)
-                    .fill(t.card)
-                    .border(1., t.line)
-                    .color(t.ink)
-                    .on_edit(|s: &mut State| &mut s.library.reader.as_mut().unwrap().query),
-            );
-        let mut list = scroll;
-        if hits.is_empty() {
-            list = list.child(t.small("No matches."));
-        }
-        for &i in hits.iter().take(limit) {
-            let note = &notes[i];
-            let item = if self.book.index.is_some() {
-                result_row(t, note)
-            } else {
-                col()
-                    .label(note.path.clone())
-                    .role("button")
-                    .focusable(true)
-                    .w_full()
-                    .padding(12.)
-                    .hover(t.tint)
-                    .press(t.line)
-                    .child(t.body(&note.path).wrap_anywhere())
-            }
-            .key(format!("reader-item-{i}"))
-            .fill(t.card);
-            list = list.child(item.on_press(move |s: &mut State, tx: &mut Tx| {
-                tx.blur();
-                if let Some(reader) = s.library.reader.as_mut() {
-                    reader.selected = Some(i);
-                    reader.section = 0;
-                }
-            }));
-        }
-        if hits.len() > limit {
-            list = list.child(t.button("reader-more", "Show more", move |s| {
-                s.library.reader.as_mut().unwrap().limit = limit + 40;
-                Ok(())
-            }));
-        }
-        panel.child(list)
-    }
 }
 
 #[cfg(all(test, not(target_os = "android")))]
@@ -485,5 +553,162 @@ mod tests {
         assert!(rt.state.library.reader.is_none());
         assert!(rt.state.visible_notes().next().is_none());
         assert!(rt.state.tasks.is_empty());
+    }
+
+    #[test]
+    fn library_toolbar_folder_depth_and_duplicate_names() {
+        for size in [(320., 568.), (393., 852.), (760., 740.), (1120., 780.)] {
+            let dir = tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            s.set_notes(vec![
+                Note {
+                    path: "Journal/2026/Week 01/Review.md".into(),
+                    body: "Train tickets".into(),
+                    modified: 2,
+                },
+                Note {
+                    path: "Projects/Orchard/Design/Research/Notes/2026/Week 02/Review.md".into(),
+                    body: "---\naliases: [Pears]\ntags: [garden]\n---\nHarvest pears".into(),
+                    modified: 1,
+                },
+            ]);
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "files");
+            assert!(rt.find("reader").is_some());
+            let (x, y) = rt.find("reader-item-0").unwrap();
+            assert!(
+                x > 110. && x < size.0 && y > 48. && y < 245.,
+                "{size:?} {x} {y}"
+            );
+            if size.0 >= 960. {
+                let (left, _) = rt.find("dir-0").unwrap();
+                let (right, _) = rt.find("reader-open").unwrap();
+                assert!(left > 60. && left < x && right > x + 180.);
+            } else {
+                tap(&mut rt, "library-sidebar");
+            }
+            tap(&mut rt, "dir-1");
+            tap(&mut rt, "pin-folder");
+            for _ in 1..7 {
+                tap(&mut rt, "dir-0");
+            }
+            let r = rt.state.library.reader.as_ref().unwrap();
+            assert_eq!(
+                r.folder,
+                "Projects/Orchard/Design/Research/Notes/2026/Week 02/"
+            );
+            assert_eq!(r.pinned, ["Projects/"]);
+            if size.0 < 960. {
+                tap(&mut rt, "folder-results");
+            }
+            assert!(rt.find("reader-item-0").is_none());
+            tap(&mut rt, "search-everywhere");
+            tap(&mut rt, "reader-search");
+            rt.key(Key::Text("orchard review".into()).into());
+            rt.frame(0.1);
+            assert!(rt.find("reader-item-0").is_none());
+            tap(&mut rt, "reader-item-1");
+            assert_eq!(rt.state.library.reader.as_ref().unwrap().selected, Some(1));
+            if size.0 >= 960. {
+                tap(&mut rt, "library-sidebar");
+                assert!(rt.find("dir-0").is_none());
+            }
+            tap(&mut rt, "reader-back");
+            assert!(rt.state.library.reader.as_ref().unwrap().selected.is_none());
+            tap(&mut rt, "reader-close");
+            assert!(rt.state.library.reader.is_none());
+            assert_eq!(rt.state.page, Page::Today);
+        }
+    }
+
+    #[test]
+    fn preview_pdf_keeps_the_working_draft() {
+        let dir = tempdir().unwrap();
+        let source = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        compose(&mut s, "Field notes", "Unfinished").unwrap();
+        std::fs::write(
+            source.path().join("Guide.pdf"),
+            sample::story(s.onboarding.look()).pdf,
+        )
+        .unwrap();
+        std::fs::write(source.path().join("Map.md"), "[[Guide.pdf]]").unwrap();
+        s.library.reader = Some(Reader {
+            book: vault(source.path()).unwrap(),
+            ..Default::default()
+        });
+        attachment::indexed(&mut s, "Guide.pdf", 0).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut tx = Tx::default();
+        while !attachment::poll(&mut s, &mut tx) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(
+            s.library.reader.as_ref().unwrap().viewer.is_some(),
+            "{}",
+            s.notice
+        );
+        attachment::close(&mut s);
+        close(&mut s, &mut tx);
+        assert_eq!(s.body.text, "Unfinished");
+        assert!(s.notes.is_empty());
+    }
+
+    #[test]
+    fn preview_coverage_is_session_only_and_does_not_index_in_workspace() {
+        let dir = tempdir().unwrap();
+        let source = tempdir().unwrap();
+        std::fs::create_dir(source.path().join("Wiki")).unwrap();
+        std::fs::write(source.path().join("Wiki/Extra.md"), "Example").unwrap();
+        std::fs::write(source.path().join("Base.md"), "First").unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.library.reader = Some(Reader {
+            book: vault(source.path()).unwrap(),
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 1.));
+        tap(&mut rt, "reader-coverage");
+        tap(&mut rt, "coverage-1");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while rt.state.library.reader.as_ref().unwrap().loading.is_some() {
+            poll(&mut rt.state, &mut Tx::default());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            rt.state.library.reader.as_ref().unwrap().book.notes.len(),
+            2
+        );
+        assert!(rt.state.notes.is_empty());
+        tap(&mut rt, "reader-close");
+        assert_eq!(vault(source.path()).unwrap().notes.len(), 1);
+        assert!(rt.state.notes.is_empty());
+    }
+
+    #[test]
+    fn library_keyboard_and_search() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.set_notes(
+            (0..85)
+                .map(|i| Note {
+                    path: format!("Journal/Week {i}/Review.md"),
+                    body: format!("---\naliases: [Report {i}]\ntags: [weekly]\n---\nDetails {i}"),
+                    modified: i,
+                })
+                .collect(),
+        );
+        assert_eq!(index(&s).browse("Report 42", ""), [42]);
+        assert_eq!(index(&s).browse("details 84", ""), [84]);
+        assert_eq!(index(&s).browse("#weekly", "").len(), 85);
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        tap(&mut rt, "files");
+        tap(&mut rt, "reader-search");
+        rt.key(Key::Text("Review".into()).into());
+        rt.key(Key::Down.into());
+        rt.key(Key::Enter.into());
+        rt.frame(0.1);
+        assert_eq!(rt.state.selected, Some(1));
     }
 }

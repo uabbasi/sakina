@@ -87,12 +87,22 @@ pub(super) fn indexed(s: &mut State, path: &str, initial: usize) -> Outcome {
     open_inner(s, path, initial, true)
 }
 
-fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outcome {
-    let folder = if s.demo {
-        None
+fn slot(s: &mut State) -> &mut Option<Viewer> {
+    if let Some(r) = s.library.reader.as_mut() {
+        &mut r.viewer
     } else {
-        Some(s.current_notes_folder()?.clone())
-    };
+        &mut s.notebook.viewer
+    }
+}
+fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outcome {
+    let folder: Option<std::sync::Arc<dyn sakina_storage::Vault>> =
+        if let Some(r) = s.library.reader.as_ref().filter(|r| !r.local) {
+            Some(r.book.folder.clone().ok_or("No folder open.")?)
+        } else if s.demo {
+            None
+        } else {
+            Some(s.current_notes_folder()?.clone())
+        };
     let guide = sample::story(s.onboarding.look());
     if folder.is_none() && path != guide.file {
         return Err("Only the sample guide is available here.".into());
@@ -140,10 +150,10 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
         })
         .map_err(|_| "Cannot start preview.")?;
     let origin = s.map.map(|map| (s.page, map));
-    if s.page != Page::Notes {
+    if s.library.reader.is_none() && s.page != Page::Notes {
         s.navigate(Page::Notes);
     }
-    s.notebook.viewer = Some(Viewer {
+    *slot(s) = Some(Viewer {
         origin,
         name: path.to_owned(),
         page: initial,
@@ -157,7 +167,7 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(v) = s.notebook.viewer.as_mut() else {
+    let Some(v) = slot(s).as_mut() else {
         return false;
     };
     if v.image.is_some() {
@@ -177,7 +187,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             v.image = Some(Pixels::from_rgba(f.width, f.height, f.rgba));
         }
         Err(e) => {
-            s.notebook.viewer = None;
+            *slot(s) = None;
             s.notice = e;
         }
     }
@@ -185,6 +195,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn close(s: &mut State) {
+    if let Some(r) = s.library.reader.as_mut() {
+        r.viewer = None;
+        return;
+    }
     if let Some((page, map)) = s.notebook.viewer.take().and_then(|v| v.origin) {
         s.navigate(page);
         s.map = Some(map);
@@ -215,7 +229,7 @@ impl Viewer {
             ] {
                 if let Some(i) = page.filter(|&i| i < self.total) {
                     bar = bar.child(t.button(key, label, move |s| {
-                        let v = s.notebook.viewer.as_mut().ok_or("Preview closed.")?;
+                        let v = slot(s).as_mut().ok_or("Preview closed.")?;
                         v.requests.send(i).map_err(|_| "Preview stopped.")?;
                         v.image = None;
                         v.page = i;
@@ -233,7 +247,7 @@ impl Viewer {
                     "Whole page"
                 },
                 |s| {
-                    let v = s.notebook.viewer.as_mut().ok_or("Preview closed.")?;
+                    let v = slot(s).as_mut().ok_or("Preview closed.")?;
                     v.whole_page = !v.whole_page;
                     Ok(())
                 },
@@ -247,7 +261,11 @@ impl Viewer {
             .child(match &self.image {
                 Some(img) => {
                     let (w, h) = img.size();
-                    let available = nav::content_width(s, width);
+                    let available = if s.library.reader.is_some() {
+                        width
+                    } else {
+                        nav::content_width(s, width)
+                    };
                     let height = if self.whole_page && width >= 760. {
                         (window_height - 200.).max(120.)
                     } else {

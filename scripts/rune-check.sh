@@ -27,11 +27,11 @@ test -s "$output/Welcome.png"
 cargo run --quiet --locked -p sakina-cli -- --example check
 cargo run --quiet --locked -p sakina-app -- --scene knowledge --snap "$output/Knowledge.png"
 test -s "$output/Knowledge.png"
-for scene in pace folio launch-day campus people writing; do
+for scene in library pace folio launch-day campus people writing; do
     cargo run --quiet --locked -p sakina-app -- --scene "$scene" --snap "$output/$scene.png"
     test -s "$output/$scene.png"
 done
-for scene in folio campus people tour-day tour-person; do
+for scene in library folio campus people tour-day tour-person; do
     cargo run --quiet --locked -p sakina-app -- --scene "$scene" --size 393x852 --snap "$output/phone-$scene.png"
     test -s "$output/phone-$scene.png"
 done

@@ -18,6 +18,25 @@ const DATABASE: &str = "workspace.json";
 
 pub struct Folder(Dir, NoteLimits);
 
+/// Optional Markdown groups in a user-picked, read-only preview. This never
+/// changes the policies for the working notebook, attachments or writes.
+#[derive(Default)]
+pub struct Preview {
+    pub notes: Vec<Document>,
+    pub optional: [usize; 3],
+    pub media: Inventory,
+    pub limited: bool,
+}
+
+fn optional_group(dir: &str) -> Option<usize> {
+    match dir {
+        "archive" | "archives" => Some(0),
+        "wiki" => Some(1),
+        "templates" => Some(2),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy)]
 struct NoteLimits {
     entries: usize,
@@ -395,21 +414,77 @@ impl Folder {
         bytes: &mut usize,
         accept: &mut impl FnMut(Document),
     ) -> io::Result<()> {
-        self.walk(prefix, depth, entries, &mut |folder, path, name, stamp| {
-            if markdown_file(name)
-                && stamp.size <= *bytes as u64
-                && let Ok(Some(body)) = folder.read(name)
-                && body.len() <= *bytes
-                && let Ok(body) = String::from_utf8(body)
-            {
-                *bytes -= body.len();
-                accept(Document {
-                    path,
-                    body,
-                    modified: stamp.millis(),
-                });
-            }
-        })
+        self.walk(
+            prefix,
+            depth,
+            entries,
+            false,
+            &mut |folder, path, name, stamp| {
+                if markdown_file(name)
+                    && stamp.size <= *bytes as u64
+                    && let Ok(Some(body)) = folder.read(name)
+                    && body.len() <= *bytes
+                    && let Ok(body) = String::from_utf8(body)
+                {
+                    *bytes -= body.len();
+                    accept(Document {
+                        path,
+                        body,
+                        modified: stamp.millis(),
+                    });
+                }
+            },
+        )
+    }
+
+    pub fn preview(&self, include: [bool; 3]) -> io::Result<Preview> {
+        let mut result = Preview::default();
+        let mut remaining = self.1.entries;
+        let mut bytes = self.1.bytes;
+        self.walk(
+            "",
+            0,
+            &mut remaining,
+            true,
+            &mut |folder, path, name, stamp| {
+                let mut optional = false;
+                for group in path
+                    .split('/')
+                    .filter_map(|p| optional_group(&p.to_ascii_lowercase()))
+                {
+                    optional = true;
+                    if !include[group] {
+                        if markdown_file(name) {
+                            result.optional[group] += 1;
+                        }
+                        return;
+                    }
+                }
+                if is_attachment(name) {
+                    if !optional && stamp.size <= 32 * 1024 * 1024 {
+                        result.media.insert(path, stamp);
+                    }
+                    return;
+                }
+                if stamp.size <= bytes.min(LIMIT) as u64
+                    && let Ok(Some(raw)) = folder.read(name)
+                    && raw.len() <= bytes
+                    && let Ok(body) = String::from_utf8(raw)
+                {
+                    bytes -= body.len();
+                    result.notes.push(Document {
+                        path,
+                        body,
+                        modified: stamp.millis(),
+                    });
+                } else {
+                    result.limited = true;
+                }
+            },
+        )?;
+        result.limited |= remaining == 0;
+        result.notes.sort_by_key(|n| std::cmp::Reverse(n.modified));
+        Ok(result)
     }
 
     fn walk(
@@ -417,6 +492,7 @@ impl Folder {
         prefix: &str,
         depth: u8,
         entries: &mut usize,
+        preview: bool,
         item: &mut impl FnMut(&Self, String, &str, Stamp),
     ) -> io::Result<()> {
         let mut names: Vec<_> = self
@@ -437,7 +513,7 @@ impl Folder {
                 continue;
             };
             if meta.is_dir() && depth < 16 && *entries > 0 {
-                if excluded_directory(&lower) {
+                if excluded_directory(&lower) && !(preview && optional_group(&lower).is_some()) {
                     continue;
                 }
                 if let Ok(child) = self.0.open_dir_nofollow(&name) {
@@ -445,6 +521,7 @@ impl Folder {
                         &format!("{prefix}{name}/"),
                         depth + 1,
                         entries,
+                        preview,
                         item,
                     )?;
                 }
@@ -649,39 +726,45 @@ impl Vault for Folder {
         let mut result = Changes::default();
         let mut budget = self.1.bytes;
         let mut remaining = self.1.entries;
-        self.walk("", 0, &mut remaining, &mut |folder, path, name, stamp| {
-            let changed = previous.get(&path) != Some(&stamp);
-            if is_attachment(name) {
-                if stamp.size > 32 * 1024 * 1024 {
-                    return;
-                }
-                if changed {
-                    result.media.push(path.clone());
-                }
-            } else {
-                if stamp.size > budget.min(LIMIT) as u64 {
-                    return;
-                }
-                if changed {
-                    let Ok(Some(raw)) = folder.read(name) else {
-                        return;
-                    };
-                    if raw.len() as u64 != stamp.size {
+        self.walk(
+            "",
+            0,
+            &mut remaining,
+            false,
+            &mut |folder, path, name, stamp| {
+                let changed = previous.get(&path) != Some(&stamp);
+                if is_attachment(name) {
+                    if stamp.size > 32 * 1024 * 1024 {
                         return;
                     }
-                    let Ok(body) = String::from_utf8(raw) else {
+                    if changed {
+                        result.media.push(path.clone());
+                    }
+                } else {
+                    if stamp.size > budget.min(LIMIT) as u64 {
                         return;
-                    };
-                    result.notes.push(Document {
-                        path: path.clone(),
-                        body,
-                        modified: stamp.millis(),
-                    });
+                    }
+                    if changed {
+                        let Ok(Some(raw)) = folder.read(name) else {
+                            return;
+                        };
+                        if raw.len() as u64 != stamp.size {
+                            return;
+                        }
+                        let Ok(body) = String::from_utf8(raw) else {
+                            return;
+                        };
+                        result.notes.push(Document {
+                            path: path.clone(),
+                            body,
+                            modified: stamp.millis(),
+                        });
+                    }
+                    budget -= stamp.size as usize;
                 }
-                budget -= stamp.size as usize;
-            }
-            result.files.insert(path, stamp);
-        })?;
+                result.files.insert(path, stamp);
+            },
+        )?;
         Ok(result)
     }
     fn attachment(&self, path: &str) -> io::Result<Vec<u8>> {

@@ -33,7 +33,7 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 | --- | --- |
 | Switch notes from Today, Tasks, Notes or Search with no pending draft | ⌘O, then ↑ or ↓ and Return |
 | Find a command, then press Return to run the first match | ⌘P |
-| Cancel switching and return to the previous note | Escape |
+| Step back or close the library | Escape |
 | Back or forward | ⌘[ or ⌘] |
 | New note or edit the open note | ⌘N or ⌘E |
 | Bold or italic | ⌘B or ⌘I |
@@ -102,7 +102,11 @@ SAKINA_COMMONMARK_SPEC=/path/to/spec.json cargo test --locked -p sakina-app --li
 
 ### Getting around
 
-**File explorer** in the top bar lists folders, Markdown and supported attachments. Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
+Select the **folder icon** in the top bar to browse the library. On a wide screen, folders, matches and the selected note appear side by side. On a narrow screen, open the sidebar, choose a folder, then tap **Show results**. **Back** returns from a preview. Pinned and recent folders last until you close the library.
+
+Press **⌘O** on Mac or **Ctrl+O** on other desktops to focus search. Try a folder name and part of a title together, such as “orchard review”. The path below each title distinguishes identically named files. Select a folder to narrow results or **Entire vault** to broaden them. Use the arrow keys to preview notes. **Open note** takes you to a working note. [Open Obsidian vault](onboarding.md#preview-your-notes) opens a separate read-only preview.
+
+Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
 
 In a saved note, select **Properties** to expand the fields or select a tag to find related notes. **Map** shows resolved wiki links and backlinks. Select a neighbor to follow it, **Back** to retrace your steps or the center to read the note.
 

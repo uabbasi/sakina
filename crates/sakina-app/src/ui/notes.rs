@@ -41,7 +41,6 @@ pub(crate) struct Session {
     daily: Option<String>,
     command: TextEdit,
     panel: Option<desk::Panel>,
-    folder: String,
     versions: Vec<recovery::Version>,
     properties: bool,
     viewer: Option<attachment::Viewer>,
@@ -147,26 +146,11 @@ fn can_enter(s: &State) -> bool {
 }
 
 pub(super) fn files_open(s: &State) -> bool {
-    s.page == Page::Notes && s.notebook.panel == Some(desk::Panel::Files)
-}
-
-pub(super) fn close_files(s: &mut State, tx: &mut Tx) {
-    s.notebook.panel = None;
-    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    s.library.reader.is_some()
 }
 
 pub(super) fn toggle_files(s: &mut State, tx: &mut Tx) {
-    let closing = files_open(s);
-    if s.page == Page::Notes && has_draft(s) && !blank(s) {
-        s.notice = "Save or discard your draft before leaving.".into();
-        return;
-    }
-    nav::select(s, tx, Page::Notes);
-    if !closing && s.page == Page::Notes && !has_draft(s) && !s.library.saved.pending {
-        s.map = None;
-        s.notebook.viewer = None;
-        desk::show(s, tx, desk::Panel::Files);
-    }
+    reader::show(s, tx)
 }
 
 nav::symbol!(
@@ -197,14 +181,7 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
         "Quick switch notes",
         &SWITCH,
         false,
-        |s, tx| {
-            if s.page != Page::Notes {
-                nav::select(s, tx, Page::Notes);
-            }
-            if s.page == Page::Notes && !has_draft(s) {
-                quick_switch(s, tx);
-            }
-        },
+        quick_switch,
     )
     .help(hint);
     let mut bar = row()
@@ -219,8 +196,10 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
 }
 
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.library.reader.is_some() {
+        return reader::keyboard(s, ev, tx);
+    }
     if s.panel.from.is_some()
-        || s.library.reader.is_some()
         || s.blocked
         || s.more_open
         || s.preview.is_some()
@@ -238,8 +217,12 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         }
         return false;
     }
+    if ev.is_command('o') && s.page != Page::Welcome {
+        quick_switch(s, tx);
+        return true;
+    }
     if s.page != Page::Notes {
-        if !(ev.is_command('o') || ev.is_command('p')) || !can_enter(s) {
+        if !ev.is_command('p') || !can_enter(s) {
             return false;
         }
         nav::select(s, tx, Page::Notes);
@@ -273,10 +256,6 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
         return true;
     }
-    if ev.is_command('o') {
-        quick_switch(s, tx);
-        return true;
-    }
     let (result, field) = if ev.is_command('n') {
         (compose(s, "", ""), "body")
     } else if ev.is_command('e') && s.selected.is_some() {
@@ -293,10 +272,8 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
 }
 
 fn quick_switch(s: &mut State, tx: &mut Tx) {
-    switch(s);
-    s.notice.clear();
-    tx.focus("notes-search", true);
-    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    reader::show(s, tx);
+    tx.focus("reader-search", true);
 }
 
 fn switch(s: &mut State) {
@@ -665,8 +642,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 
 pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {
     if let Some(reader) = s.library.reader.as_mut() {
-        reader.selected = None;
-        reader.query = TextEdit::new(tag);
+        reader.filter(tag);
         return;
     }
     if s.page != Page::Notes || s.notebook.editing() {
@@ -1404,9 +1380,11 @@ mod tests {
         s.navigate(Page::Today);
         let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
         tap(&mut rt, "quick-switch");
-        assert_eq!(rt.state.page, Page::Notes);
+        assert!(rt.state.library.reader.is_some());
         let i = local(&rt.state, "Garden.md").unwrap();
-        tap(&mut rt, &format!("note-{i}"));
+        tap(&mut rt, &format!("reader-item-{i}"));
+        tap(&mut rt, "reader-open");
+        assert_eq!(rt.state.page, Page::Notes);
         tap(&mut rt, "back");
         assert!(rt.state.selected.is_none());
         tap(&mut rt, "forward");
@@ -1418,6 +1396,11 @@ mod tests {
         let draft = rt.state.body.text.clone();
         for key in ["files", "nav-search"] {
             tap(&mut rt, key);
+            if key == "files" {
+                assert!(files_open(&rt.state));
+                assert!(rt.find("reader-open").is_none());
+                tap(&mut rt, "reader-close");
+            }
             assert!(rt.state.notebook.editing() && !files_open(&rt.state));
             assert_eq!(rt.state.body.text, draft);
         }
@@ -1441,7 +1424,8 @@ mod tests {
             assert!(rt.find("nav-daybook").is_none());
             tap(&mut rt, "files");
             assert!(files_open(&rt.state));
-            tap(&mut rt, "entry-0");
+            tap(&mut rt, "reader-item-0");
+            tap(&mut rt, "reader-open");
             let note = rt.state.selected.unwrap();
             tap(&mut rt, "files");
             tap(&mut rt, "files");
@@ -1605,7 +1589,10 @@ mod tests {
         rt.frame(0.05);
         rt.key(Key::Text("basil".into()).into());
         rt.frame(0.05);
-        assert_eq!(rt.state.notebook.query.text, "basil");
+        assert_eq!(
+            rt.state.library.reader.as_ref().unwrap().query.text,
+            "basil"
+        );
         rt.key(Key::Enter.into());
         rt.frame(0.05);
         assert_eq!(rt.state.selected, local(&rt.state, "Garden.md"));
@@ -1621,7 +1608,7 @@ mod tests {
         rt.frame(0.05);
         rt.key(Key::Down.into());
         rt.frame(0.05);
-        assert_eq!(rt.state.notebook.cursor, 1);
+        assert_eq!(rt.state.library.reader.as_ref().unwrap().cursor, 1);
         rt.key(Key::Up.into());
         rt.frame(0.05);
         rt.key(Key::Text("Fruit".into()).into());

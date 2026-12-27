@@ -10,7 +10,9 @@ The tour opens a fictional notebook. Try **Settings → Sources** for an event, 
 
 ## Preview your notes
 
-On Mac, choose **Today → Open Obsidian vault** or **Settings → Notes → Open Obsidian vault**. Choose the folder that contains your Markdown files. Search by title, text, alias or #tag and follow links. Close the preview to return to your workspace. Reopen it to pick up changes. This temporary index excludes attachments and stays out of the assistant, backups and tasks.
+On Mac, click the **folder icon** beside the sidebar button, then **Open Obsidian vault**. Choose the folder containing your Markdown files. The same picker is available from Today and Settings → Notes. Search by title, folder, text, alias or #tag. Use **Entire vault** to widen a search without retyping it.
+
+The preview is read-only. The footer shows how many notes are indexed. Click the excluded count or **Coverage** to include extra Markdown from Archive, Archives, Wiki or Templates for this preview. Private and hidden folders stay excluded. Close and reopen the preview to pick up external changes. Your working folder stays the same.
 
 Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose writable folder** is a separate action that changes where Sakina saves notes and tasks.
 

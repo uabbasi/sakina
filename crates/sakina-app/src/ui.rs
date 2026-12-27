@@ -289,10 +289,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(reader) = &s.library.reader {
         return root
-            .pt(top + if cfg!(target_os = "macos") { 38. } else { 12. })
-            .px(pad)
-            .center()
-            .child(reader.view(s, t));
+            .pt(top
+                + if cfg!(target_os = "macos") && compact {
+                    36.
+                } else {
+                    4.
+                })
+            .child(reader.view(s, t, width - left - right, height - top - bottom));
     }
     let pages = plugins::pages(s);
     let tabs = compact.then(|| nav::Tabs::new(&pages));

@@ -308,3 +308,33 @@ fn attachment_names_are_unique_local_and_confined() {
         assert!(dir.attachment("alias/Paper.pdf").is_err());
     }
 }
+
+#[test]
+fn preview_counts_optional_notes_without_expanding_normal_authority() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for p in [
+        "Projects",
+        "Wiki",
+        "Archives",
+        "templates",
+        "Private",
+        ".hidden",
+        "Archive/Wiki",
+        "Wiki/Private",
+    ] {
+        std::fs::create_dir_all(root.join(p)).unwrap();
+        std::fs::write(root.join(p).join("Note.md"), "example").unwrap();
+    }
+    std::fs::write(root.join("Projects/Map.png"), b"example").unwrap();
+    let folder = crate::Folder::open_notebook(root).unwrap();
+    let p = folder.preview([false; 3]).unwrap();
+    assert_eq!(p.optional, [2, 1, 1]);
+    assert_eq!(p.notes.len(), 1);
+    assert_eq!(p.media.len(), 1);
+    let p = folder.preview([true, false, false]).unwrap();
+    assert_eq!(p.notes.len(), 2);
+    assert_eq!(p.optional, [0, 2, 1]);
+    assert_eq!(folder.preview([true; 3]).unwrap().notes.len(), 5);
+    assert_eq!(folder.notes().unwrap().len(), 1);
+}

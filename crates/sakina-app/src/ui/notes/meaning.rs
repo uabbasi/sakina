@@ -59,10 +59,23 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if !available(s) || !(3..=1024).contains(&s.notebook.query(s).len()) {
         return s.notebook.related.take().is_some();
     }
-    let query = s.notebook.query(s);
-    if s.notebook.related.as_ref().is_none_or(|r| r.query != query) {
+    let idx = index(s).clone();
+    let query = s.notebook.query(s).to_owned();
+    poll_search(&mut s.notebook.related, &query, idx, tx)
+}
+
+pub(super) fn poll_search(
+    related: &mut Option<Search>,
+    query: &str,
+    index: std::sync::Arc<Index>,
+    tx: &mut Tx,
+) -> bool {
+    if !(3..=1024).contains(&query.len()) || query.starts_with('#') {
+        return related.take().is_some();
+    }
+    if related.as_ref().is_none_or(|r| r.query != query) {
         let delay = Duration::from_millis(120);
-        s.notebook.related = Some(Search {
+        *related = Some(Search {
             query: query.to_owned(),
             due: Some(Instant::now() + delay),
             updates: None,
@@ -71,7 +84,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         tx.wake_after(delay);
         return true;
     }
-    let search = s.notebook.related.as_mut().unwrap();
+    let search = related.as_mut().unwrap();
     if let Some(due) = search.due {
         if let Some(delay) = due.checked_duration_since(Instant::now()) {
             tx.wake_after(delay);
@@ -81,7 +94,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         let q = search.query.clone();
         let (sender, updates) = mpsc::channel();
         search.updates = Some(updates);
-        let index = index(s).clone();
+
         let _ = std::thread::Builder::new().spawn(move || {
             if let Some(query) = Vector::query(&q) {
                 rank(&index, query, sender);

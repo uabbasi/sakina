@@ -21,7 +21,7 @@ type Item = (Page, &'static str);
 
 macro_rules! symbol {
     ($name:ident, $body:literal) => {
-        static $name: Icon = Icon {
+        pub(super) static $name: Icon = Icon {
             name: concat!("sakina-", stringify!($name)),
             view: 24.,
             body: concat!(
@@ -336,7 +336,7 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
             .child(tool(
                 t,
                 "files",
-                "File explorer",
+                "Browse library",
                 &FILES,
                 notes::files_open(s),
                 notes::toggle_files,
@@ -560,9 +560,7 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         }
         return;
     }
-    if page == Page::Notes && notes::files_open(s) {
-        notes::close_files(s, tx);
-    } else if s.page != page {
+    if s.page != page {
         s.tick();
         s.navigate(page);
         if page == Page::Notes && s.library.saved.pending {
