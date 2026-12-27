@@ -830,7 +830,13 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
             c = c.child(t.small(credit));
         }
         if let Some(url) = &q.source {
-            c = c.child(link(t, "reading-link".into(), "Open source", url));
+            c = c.child(
+                row().child(
+                    link(t, "reading-link".into(), "Read original  ↗", url)
+                        .fill(t.card)
+                        .px(0.),
+                ),
+            );
         }
     }
     if controls {

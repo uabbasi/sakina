@@ -595,13 +595,13 @@ fn scripted_nadia_note_returns_to_the_correct_day_then_back_to_the_tour() {
     rt.frame(0.);
     let (x, y) = rt.find("knowledge-jot").unwrap();
     assert!((0.0..320.).contains(&x) && (0.0..640.).contains(&y));
-    assert!(rt.find("knowledge-finish").is_some());
+    assert!(rt.find("tour-graph").is_some());
     tap(&mut rt, "knowledge-previous");
     let day = rt.state.knowledge.current().unwrap();
     assert_eq!(day.name, rt.state.day());
     tap(&mut rt, "knowledge-tour");
     assert_eq!(rt.state.page, Page::Today);
-    assert!(rt.state.demo && rt.state.onboarding.preview_people);
+    assert!(rt.state.demo && rt.state.onboarding.tour_step == 2);
     assert!(rt.find("sample-look").is_some());
     tap(&mut rt, "nav-knowledge");
     assert_eq!(rt.state.knowledge.current().unwrap().name, "Nadia Rahman");

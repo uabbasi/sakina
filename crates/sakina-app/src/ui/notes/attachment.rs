@@ -4,7 +4,7 @@ use hayro::{PixmapSettings, RenderCache, hayro_syntax::Pdf};
 use std::{sync::mpsc, time::Duration};
 
 pub(super) struct Viewer {
-    origin: Option<(Page, network::Map)>,
+    origin: Option<(Page, Option<network::Map>)>,
     name: String,
     total: usize,
     visible: std::ops::Range<usize>,
@@ -151,7 +151,8 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
             }
         })
         .map_err(|_| "Cannot start preview.")?;
-    let origin = s.map.map(|map| (s.page, map));
+    let origin =
+        (s.map.is_some() || (s.demo && s.page == Page::Sources)).then_some((s.page, s.map));
     if s.library.reader.is_none() && s.page != Page::Notes {
         s.navigate(Page::Notes);
     }
@@ -217,7 +218,7 @@ pub(super) fn close(s: &mut State) {
     }
     if let Some((page, map)) = s.notebook.viewer.take().and_then(|v| v.origin) {
         s.navigate(page);
-        s.map = Some(map);
+        s.map = map;
     }
 }
 

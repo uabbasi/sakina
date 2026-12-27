@@ -31,7 +31,7 @@ for scene in library pace folio launch-day campus people writing; do
     cargo run --quiet --locked -p sakina-app -- --scene "$scene" --snap "$output/$scene.png"
     test -s "$output/$scene.png"
 done
-for scene in library folio campus people tour-day tour-person; do
+for scene in library folio campus people tour-day tour-person tour-graph tour-sources; do
     cargo run --quiet --locked -p sakina-app -- --scene "$scene" --size 393x852 --snap "$output/phone-$scene.png"
     test -s "$output/phone-$scene.png"
 done

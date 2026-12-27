@@ -42,8 +42,7 @@ struct Profile {
 pub(crate) struct Session {
     profile: Profile,
     pub(super) week_day: u64,
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    pub(super) preview_people: bool,
+    pub(super) tour_step: usize,
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) selected_person: usize,
     pub(super) choosing: bool,

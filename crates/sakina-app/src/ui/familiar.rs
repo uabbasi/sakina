@@ -411,90 +411,6 @@ impl Person {
 
 // The tour uses the very same people and linked notes as the sample workspace.
 // A visible step and a single next action keep the path through them discoverable.
-pub(super) fn progress(t: Theme, step: usize) -> El {
-    let mut marks = row().gap(5.).center_y();
-    for i in 1..=3 {
-        marks = marks.child(el().w(24.).h(4.).radius(2.).fill(if i <= step {
-            t.accent
-        } else {
-            t.line
-        }));
-    }
-    row()
-        .w_full()
-        .gap(14.)
-        .center_y()
-        .child(marks)
-        .child(labelled(format!("Tour   {step} of 3"), 13., 600., t.accent))
-}
-
-fn advance(t: Theme, key: &str, title: &str, action: fn(&mut State) -> Outcome) -> El {
-    row()
-        .w_full()
-        .key(key.to_owned())
-        .label(title.to_owned())
-        .role("button")
-        .focusable(true)
-        .min_h(52.)
-        .px(20.)
-        .gap(12.)
-        .center_y()
-        .radius(t.look.rounding())
-        .fill(t.accent)
-        .hover(t.ink)
-        .press(t.accent.alpha(0.8))
-        .child(labelled(title, 16., 620., t.bg).w(0.).grow(1.).wrap())
-        .child(labelled("→", 22., 500., t.bg))
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            tx.blur();
-            s.notice.clear();
-            if let Err(err) = action(s) {
-                s.notice = err;
-            }
-        })
-}
-
-pub(super) fn begin(t: Theme, hero: El, plan: El, compact: bool) -> El {
-    let (hint, action) = match t.look {
-        Look::Still => (
-            "You have lentils at home. What else do you need for tonight’s soup?",
-            "Check the grocery list",
-        ),
-        Look::Pace => (
-            "Your first customer is on the next call. Can they sign up from their phone?",
-            "Run the launch checklist",
-        ),
-        Look::Folio => (
-            "Your group is collecting pond samples today. You have time to get ready before lab.",
-            "Check my field kit",
-        ),
-    };
-    let next = advance(t, "sample-people", action, |s| {
-        if s.demo && s.enabled(Page::Knowledge) {
-            s.onboarding.preview_people = true;
-        }
-        Ok(())
-    });
-    let caption = t.body(hint);
-    let guide = col().w_full().gap(12.).child(caption).child(next);
-    let detail = if compact {
-        col().w_full().gap(18.).child(plan).child(guide)
-    } else {
-        row()
-            .w_full()
-            .gap(32.)
-            .center_y()
-            .child(plan.w(0.).grow(1.))
-            .child(guide.w(0.).grow(0.8))
-    };
-    col()
-        .w_full()
-        .gap(18.)
-        .child(progress(t, 1))
-        .child(hero)
-        .child(detail)
-}
-
 fn timeline(bits: u32, label: &str, t: Theme, accent: Color) -> El {
     let mut track = row()
         .w_full()
@@ -725,57 +641,10 @@ pub(super) fn example_people(s: &State) -> Vec<Person> {
     )
 }
 
-pub(super) fn example(s: &State, t: Theme) -> El {
-    let back = t
-        .button("sample-back", "Back to Today", |s| {
-            s.onboarding.preview_people = false;
-            Ok(())
-        })
-        .fill(t.bg)
-        .min_h(44.);
-    let (question, ready) = match t.look {
-        Look::Still => (
-            "When does Nadia add the lemon?",
-            "Groceries sorted. Time to cook.",
-        ),
-        Look::Pace => (
-            "What did our customer ask for?",
-            "Ready for the first demo.",
-        ),
-        Look::Folio => (
-            "What was Nadia’s revision trick?",
-            "Field kit ready. Time for lab.",
-        ),
-    };
-    let done = s.notes.first().is_some_and(|n| {
-        let (complete, total) = markdown::progress(&n.body);
-        complete == total && total > 0
-    });
-    let next = advance(t, "sample-look", question, knowledge::start::sample_person);
-    let sheet = col()
-        .w_full()
-        .max_w(560.)
-        .gap(14.)
-        .child(progress(t, 2))
-        .child(notes::tour(s, t))
-        .child(if done {
-            labelled(ready, 16., 620., t.accent)
-                .key("sample-ready")
-                .w_full()
-                .wrap()
-        } else {
-            t.small("Check off an item or edit the list. It’s a Markdown note.")
-        })
-        .child(next)
-        .child(back)
-        .child(el().w_full().h(1.).fill(t.line))
-        .child(highlights(s, &example_people(s), t));
-    col().w_full().items_center().child(sheet)
-}
 pub(crate) fn scene(s: &mut State) {
     s.onboarding.show_look(Look::Folio);
     s.example();
-    s.onboarding.preview_people = true;
+    s.onboarding.tour_step = 2;
 }
 
 #[cfg(test)]

@@ -853,7 +853,7 @@ pub(in crate::ui) fn sample_day(s: &mut State) -> Outcome {
         s.knowledge.replace(graph);
     }
     let id = day_note(s).ok_or(CHANGED)?.id.clone();
-    s.onboarding.preview_people = false;
+    s.onboarding.tour_step = 3;
     s.navigate(Page::Knowledge);
     s.knowledge.select(&id)?;
     s.knowledge.show(Pane::Note);

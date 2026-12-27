@@ -254,11 +254,14 @@ fn card(s: &State, t: Theme, welcome: bool) -> El {
             ));
         }
         if !welcome && !s.moment.editing {
-            return t.action("moment-start", "Choose one thing for today", |s, tx| {
-                tx.focus("moment-input", false);
-                s.moment.editing = true;
-                Ok(())
-            });
+            return t
+                .action("moment-start", "Set today’s focus", |s, tx| {
+                    tx.focus("moment-input", false);
+                    s.moment.editing = true;
+                    Ok(())
+                })
+                .px(4.)
+                .fill(t.bg);
         }
         return compose(
             s,

@@ -347,10 +347,6 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
         header = header.child(bar);
     }
     header = header.child(el().grow(1.));
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if !compact && s.page == Page::Knowledge && s.map == Some(network::Map::Whole) {
-        header = header.child(knowledge::overview::controls(s, t));
-    }
     if s.demo && !compact {
         header = header.child(labelled("Sample · Edits reset on exit", 12., 480., t.quiet).px(12.));
     }
@@ -515,10 +511,6 @@ pub(super) fn current(s: &State) -> Page {
     if s.page == Page::Sources {
         return Page::Settings;
     }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    if s.demo && s.page == Page::Today && s.onboarding.preview_people {
-        return Page::Knowledge;
-    }
     s.page
 }
 
@@ -542,17 +534,23 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
             return;
         }
     } else if s.page != page && has_draft(s) {
-        s.notice = "Save or discard your draft before leaving.".into();
+        if s.page == Page::Notes && s.notebook.editing() {
+            s.notice = notes::request_close(s).err().unwrap_or_default();
+            tx.scroll_to_instant(scroll_key(s), 0., 0.);
+        } else {
+            s.notice = "Save or discard your draft before leaving.".into();
+        }
         return;
     }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if page == Page::Today {
-        s.onboarding.preview_people = false;
-    } else if page == Page::Knowledge
+        s.onboarding.tour_step = 1;
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    if page == Page::Knowledge
         && s.demo
-        && (!s.knowledge.attached() || (s.page == Page::Today && s.onboarding.preview_people))
+        && (!s.knowledge.attached() || (s.page == Page::Today && s.onboarding.tour_step == 2))
     {
-        let guided = s.page == Page::Today && s.onboarding.preview_people;
+        let guided = s.page == Page::Today && s.onboarding.tour_step == 2;
         if guided {
             s.notice = knowledge::start::sample_person(s).err().unwrap_or_default();
         } else {

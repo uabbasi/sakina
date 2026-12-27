@@ -8,6 +8,8 @@ Choose **Start today’s note**. After a restart, choose **Resume today’s note
 
 To add your first task, tap the empty **Day plan** card on Today. Type the task and press Return. If you’ve started writing in **One thing for today**, save or discard that line before switching to Tasks.
 
+When an event appears in **Up next**, choose **Prepare for event** if the preparation tools are hidden. Choose **Start prep note** to open a Markdown draft with the event, time, goal, questions, decisions and follow-up checklist. The draft has local recovery. **Save** creates the note in your working notebook. Neither action changes your calendar.
+
 Open **Tasks → From notes** to see checklist items across visible Markdown files. Click a title to open its source. Checking a writable item updates its original line. Dated items come first. A reminder here is a label, with no system alert or calendar event. On Apple devices, selected Apple Reminders can also appear read-only. Apple Notes is separate and is not imported.
 
 ```markdown
@@ -131,7 +133,7 @@ Put YAML properties between lines of three dashes at the top of a file. Edit the
 
 ### Recovery
 
-After a brief pause in typing, on focus loss and at normal quit, Sakina saves a private local draft. Open Notes after a restart to resume it. If the original changed, the draft opens as a new copy. To leave with unsaved changes, choose **Notes** or **Back**, then **Keep writing** or **Discard**. **History** shows up to ten previous versions for that path from edits made in Sakina, including checklist changes. Open one to review, then **Save** to restore it or **Back** to leave the file alone. External edits do not create versions.
+After a brief pause in typing, on focus loss and at normal quit, Sakina saves a private local draft. Open Notes after a restart to resume it. If the original changed, the draft opens as a new copy. To discard an unfinished note, choose **Discard…** beside **Save**, then **Discard changes**. This clears the local recovery copy. If you were editing a saved file, its previous contents stay intact. Choose **Keep writing** to cancel. **History** shows up to ten previous versions for that path from edits made in Sakina, including checklist changes. Open one to review, then **Save** to restore it or **Back** to leave the file alone. External edits do not create versions.
 
 ### Attachments
 

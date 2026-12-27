@@ -128,13 +128,29 @@ fn arrange(points: &mut [Point], edges: &BTreeSet<(usize, usize)>) {
     }
 }
 
-pub(in crate::ui) fn controls(s: &State, t: Theme) -> El {
-    let mut controls = row().key("graph-controls").gap(8.).center_y();
+fn controls(s: &State, t: Theme) -> El {
+    let mut controls = row()
+        .key("graph-controls")
+        .gap(6.)
+        .center_y()
+        .flex_wrap()
+        .child(
+            t.action("close-graph", "‹  Return to note", |s, tx| {
+                s.map = None;
+                tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                Ok(())
+            })
+            .px(6.)
+            .fill(t.bg),
+        );
     if let Some(id) = s.knowledge.trail.last() {
         let id = id.clone();
         controls = controls.child(
-            t.button("graph-back", "‹  Back", move |s| s.knowledge.follow(&id))
-                .fill(t.bg),
+            t.button("graph-back", "Previous node", move |s| {
+                s.knowledge.follow(&id)
+            })
+            .px(6.)
+            .fill(t.bg),
         );
     }
     controls.child(reader::map_directory(s, t))
@@ -247,9 +263,7 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
             .w(0.)
             .grow(1.),
     );
-    if width < 760. || cfg!(target_os = "ios") {
-        head = head.child(controls(s, t));
-    } else {
+    if !small {
         head = head.child(labelled(
             format!("{} items   ·   {} links", points.len(), layout.edges.len()),
             14.,
@@ -411,7 +425,11 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
         .w(outer)
         .gap(10.)
         .instant_changes()
+        .child(controls(s, t).w_full())
         .child(head)
+        .child(t.small(
+            "Select a dot or name to see its connections. Select it again to open the note.",
+        ))
         .child(legend)
         .child(body)
 }

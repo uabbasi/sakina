@@ -55,7 +55,6 @@ pub(crate) struct Session {
     forward: Vec<String>,
     switching: Option<String>,
     related: Option<meaning::Search>,
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     tour: bool,
 }
 
@@ -406,16 +405,14 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.notebook.draft = None;
     s.notebook.missing_link = None;
     s.notebook.link_vault = None;
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if s.notebook.tour {
         s.navigate(Page::Today);
-        s.onboarding.preview_people = true;
+        s.onboarding.tour_step = 2;
     }
     Ok(())
 }
 
-fn default_title(s: &State) -> String {
-    let date = s.display(s.now, "%B %-d, %Y");
+fn unique_title(s: &State, date: String) -> String {
     if local(s, &format!("{date}.md")).is_none() {
         return date;
     }
@@ -435,7 +432,7 @@ fn save(s: &mut State) -> Outcome {
         if s.body.text.trim().is_empty() {
             return Err("Write something before saving.".into());
         }
-        s.input = TextEdit::new(default_title(s));
+        s.input = TextEdit::new(unique_title(s, s.display(s.now, "%B %-d, %Y")));
     }
     onboarding::accept_notebook(s)?;
     match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
@@ -537,7 +534,6 @@ fn meter(t: Theme, source: &str) -> El {
         .child(bar.w(0.).grow(1.))
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn tour(s: &State, t: Theme) -> El {
     let Some(note) = s.notes.first() else {
         return col();
@@ -550,12 +546,51 @@ pub(super) fn tour(s: &State, t: Theme) -> El {
             Some(|s, line| toggle_note(s, 0, line)),
             follow,
         ))
-        .child(t.button("sample-edit", "Edit this list", |s| {
+        .child(row().child(t.button("sample-edit", "Edit checklist", |s| {
             open(s, 0)?;
             edit(s)?;
             s.notebook.tour = true;
             Ok(())
-        }))
+        })))
+}
+
+pub(super) fn prepare_event(s: &mut State, tx: &mut Tx) -> Outcome {
+    if has_draft(s) || s.library.saved.pending {
+        return Err("Finish your current draft before starting a prep note.".into());
+    }
+    let event = s
+        .plan
+        .next
+        .as_ref()
+        .filter(|_| plugins::prep_enabled(s))
+        .ok_or("This event is no longer available.")?;
+    let when = s.display(event.start, "%A, %B %-d · %-I:%M %p");
+    let title = unique_title(s, s.display(event.start, "Prep %Y-%m-%d %H%M"));
+    // Calendar titles are plain text, never executable Markdown links.
+    let event = event.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let event = event
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace('<', "\\<")
+        .replace('!', "\\!");
+    let header = format!("{event}  \n{when}\n\n");
+    let prompts = match (s.demo, s.onboarding.look()) {
+        (true, Look::Still) => {
+            "## Shopping list\n\n- [ ] Two lemons\n- [ ] Fresh mint\n\n## Before dinner\n\n- [ ] Set aside a bowl before adding lemon\n\n## Notes\n\n"
+        }
+        (true, Look::Folio) => {
+            "## Field kit\n\n- [ ] Lab notebook\n- [ ] Sample jars\n\n## Observations\n\n\n## Questions for the group\n\n- "
+        }
+        _ => {
+            "## Goal\n\n\n## Questions to ask\n\n- \n\n## Decisions and notes\n\n\n## Follow-up\n\n- [ ] "
+        }
+    };
+    let caret = header.len() + prompts.lines().next().unwrap_or_default().len() + 2;
+    let template = header + prompts;
+    compose(s, &title, &template)?;
+    s.body.set_caret(caret);
+    tx.focus("body", false);
+    Ok(())
 }
 
 fn new_note(s: &mut State, tx: &mut Tx) -> Outcome {
@@ -615,7 +650,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
             col()
                 .w_full()
                 .gap(6.)
-                .child(row().child(t.action("today-note", label, daily)));
+                .child(row().child(t.primary("today-note", label, daily)));
         if !today {
             card = card.child(
                 t.small("Save or discard your unfinished draft before starting another note."),
@@ -632,8 +667,12 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         .w_full()
         .flex_wrap()
         .gap(8.)
-        .child(t.action("today-note", label, daily))
-        .child(t.action("today-blank", "New note", new_note));
+        .child(t.primary("today-note", label, daily))
+        .child(
+            t.action("today-blank", "+  New note", new_note)
+                .fill(t.bg)
+                .px(8.),
+        );
     if let Some(note) = index.and_then(|i| s.notes.get(i)) {
         line = col()
             .w_full()
@@ -1056,11 +1095,20 @@ fn map(s: &State, t: Theme, width: f32, selected: usize, note: &Note) -> El {
     )
 }
 
+pub(super) fn request_close(s: &mut State) -> Outcome {
+    if blank(s) || matches!(&s.notebook.draft, Some(Draft::Edit(note)) if note.body == s.body.text)
+    {
+        return finish(s);
+    }
+    s.notebook.confirming_discard = true;
+    Ok(())
+}
+
 fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     if let Some(grid) = &s.notebook.grid {
         return grid.view(t, width, height);
     }
-    let narrow = width < 820.;
+    let narrow = nav::content_width(s, width) < 680.;
     let compact = width < 760.;
     let field = markdown_editor::notebook(save);
     let close = t
@@ -1071,16 +1119,7 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
             } else {
                 "‹  Notes"
             },
-            |s| {
-                if blank(s)
-                    || matches!(&s.notebook.draft,Some(Draft::Edit(note)) if note.body==s.body.text)
-                {
-                    finish(s)
-                } else {
-                    s.notebook.confirming_discard = true;
-                    Ok(())
-                }
-            },
+            request_close,
         )
         .fill(t.bg)
         .px(6.);
@@ -1106,7 +1145,17 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     } else {
         bar = bar.child(el().grow(1.));
     }
-    bar = bar.child(t.button("create", "Save", save).px(20.));
+    if !s.notebook.confirming_discard && !blank(s) {
+        bar = bar.child(
+            t.button("request-discard", "Discard…", request_close)
+                .px(8.)
+                .fill(t.bg),
+        );
+    }
+    bar = bar.child(
+        t.button("create", "Save", save)
+            .px(if compact { 12. } else { 20. }),
+    );
     let mut page = col()
         .key("notes-write")
         .instant_changes()
@@ -1130,12 +1179,20 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
                 .center_y()
                 .gap(8.)
                 .flex_wrap()
-                .child(t.body("Discard unsaved changes?"))
+                .child(
+                    t.body("Discard unsaved changes?")
+                        .w(0.)
+                        .min_w(180.)
+                        .grow(1.),
+                )
                 .child(t.button("keep-writing", "Keep writing", |s| {
                     s.notebook.confirming_discard = false;
                     Ok(())
                 }))
-                .child(t.button("discard-note", "Discard", finish)),
+                .child(
+                    t.button("discard-note", "Discard changes", finish)
+                        .fill(t.bg),
+                ),
         );
     }
     let mut paper = col()
@@ -1413,6 +1470,57 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.02);
+    }
+
+    #[test]
+    fn navigation_and_discard_offer_the_same_safe_choice() {
+        for size in [(320., 640.), (820., 740.), (1120., 780.)] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            compose(&mut s, "Draft", "Keep this until I confirm").unwrap();
+            recovery::flush(&mut s).unwrap();
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "nav-today");
+            assert_eq!(rt.state.page, Page::Notes);
+            tap(&mut rt, "keep-writing");
+            assert_eq!(rt.state.body.text, "Keep this until I confirm");
+            assert!(State::open(root.path()).unwrap().library.saved.pending);
+            tap(&mut rt, "request-discard");
+            let (x, y) = rt.find("discard-note").unwrap();
+            assert!(x < size.0 && y < size.1);
+            tap(&mut rt, "discard-note");
+            assert!(!has_draft(&rt.state));
+            assert!(!State::open(root.path()).unwrap().library.saved.pending);
+            assert!(rt.state.notes.is_empty());
+        }
+    }
+
+    #[test]
+    fn prep_templates_are_editable_and_do_not_save_or_replace_a_draft() {
+        for (look, heading) in [
+            (Look::Still, "## Shopping list"),
+            (Look::Pace, "## Questions to ask"),
+            (Look::Folio, "## Field kit"),
+        ] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.onboarding.show_look(look);
+            s.example();
+            let count = s.notes.len();
+            let title = s.plan.next.as_ref().unwrap().title.clone();
+            let mut rt = Runtime::new(s, view, (1120., 840.), Env::new(true, 1.));
+            tap(&mut rt, "hide-prep");
+            assert!(rt.find("prep-template").is_none());
+            tap(&mut rt, "show-prep");
+            tap(&mut rt, "prep-template");
+            assert_eq!(rt.state.page, Page::Notes);
+            assert!(rt.state.body.text.contains(heading) && rt.state.body.text.contains(&title));
+            assert!(prepare_event(&mut rt.state, &mut Tx::default()).is_err());
+            assert_eq!(rt.state.notes.len(), count);
+            tap(&mut rt, "create");
+            assert_eq!(rt.state.notes.len(), count + 1);
+            assert!(State::open(root.path()).unwrap().notes.is_empty());
+        }
     }
 
     #[test]

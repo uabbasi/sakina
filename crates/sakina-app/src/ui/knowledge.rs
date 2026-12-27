@@ -320,7 +320,7 @@ fn return_to_tour(s: &mut State) -> Outcome {
         return Err("Open the example first.".into());
     }
     s.navigate(Page::Today);
-    s.onboarding.preview_people = true;
+    s.onboarding.tour_step = 2;
     Ok(())
 }
 

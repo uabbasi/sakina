@@ -18,7 +18,7 @@ Choose **Explore a sample notebook**. Friends are coming for dinner at six. Fit 
 
 ## Pace
 
-Choose **Explore a sample notebook**. There are 25 minutes before the launch review. Pick **Add to plan** to spend 15 of them on the invite page.
+Choose **Explore a sample notebook**. There are 25 minutes before the launch review. Pick **Reserve 15 min** to spend 15 of them on the invite page.
 
 | Welcome | Today |
 | --- | --- |

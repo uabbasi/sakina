@@ -463,7 +463,6 @@ pub(super) fn render(t: Theme, source: &str) -> El {
     document(t, source, Actions::default())
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn notes(t: Theme, source: &str, toggle: Option<Toggle>, follow: Follow) -> El {
     document(
         t,

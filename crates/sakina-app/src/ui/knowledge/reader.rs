@@ -72,7 +72,9 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     let mut page = col().w_full().gap(12.);
     let mut top = row().w_full().center_y().justify_between();
     if g.current().is_some() {
-        top = top.child(to(t, "knowledge-return", "‹  Back to note", Pane::Note));
+        top = top
+            .child(to(t, "knowledge-return", "‹  Back to note", Pane::Note))
+            .child(network::button(t).fill(t.bg));
     }
     top = top.child(refresh_button(t));
     page = page.child(top).child(t.heading("Personal Knowledge Graph"));
@@ -309,9 +311,6 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     let date = day(note);
     let links = browse::links(g, note);
     let is_first_day = tour && note.path == format!("Days/{}.md", s.day());
-    if is_first_day || (tour && note.name == "Nadia Rahman") {
-        page = page.child(familiar::progress(t, 3));
-    }
     let title = t
         .look
         .display(
@@ -348,8 +347,6 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     let prose = browse::prose(note);
     let editable = g.graph.current_source(&note.path).is_some();
     let mut showed_actions = false;
-    let mut finish = (tour && note.person && !note.owner)
-        .then(|| go(t, "knowledge-finish", "Finish tour  →", nav::exit_sample));
     if date.is_some()
         && let Some(entry) = daily(prose, &links)
     {
@@ -366,21 +363,6 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
             if editable {
                 page = page.child(writing::actions(t, note));
                 showed_actions = true;
-            }
-            if let Some(done) = finish.take() {
-                page = page.child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .child(go(t, "tour-checklist", "‹  My list", return_to_tour))
-                        .child(done),
-                );
-            }
-            if tour && note.name == "Nadia Rahman" {
-                page = page.child(go(t, "tour-sources", "Explore sources  →", |s| {
-                    s.navigate(Page::Sources);
-                    Ok(())
-                }));
             }
             page = page.child(evidence);
         } else if !prose.is_empty() {
@@ -408,17 +390,12 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     if folder.example.is_some() && !s.demo {
         page = page.child(t.small("Changes stay in this example."));
     }
-    let footer = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(to(
-            t,
-            "knowledge-connections",
-            "Note details",
-            Pane::Connections,
-        ))
-        .children(finish);
+    let footer = row().w_full().center_y().justify_between().child(to(
+        t,
+        "knowledge-connections",
+        "Note details",
+        Pane::Connections,
+    ));
     page.child(line(t)).child(footer)
 }
 

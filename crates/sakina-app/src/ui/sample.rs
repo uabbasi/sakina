@@ -404,6 +404,7 @@ pub(super) fn guide(s: &State, t: Theme) -> El {
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(super) fn show_project(s: &mut State) -> Outcome {
     knowledge::start::sample_entity(s, story(s.onboarding.look()).project)?;
+    s.onboarding.tour_step = 4;
     s.map = Some(network::Map::Whole);
     Ok(())
 }
@@ -538,4 +539,170 @@ pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
         )?;
     }
     Ok(())
+}
+
+pub(super) fn checklist(s: &State, t: Theme) -> El {
+    let (hint, ready) = match t.look {
+        Look::Still => (
+            "Check what’s in the pantry. Nadia’s note explains when to add the lemon.",
+            "Groceries sorted. Time to cook.",
+        ),
+        Look::Pace => (
+            "Check off a launch task. Nadia’s note has feedback from a customer.",
+            "Ready for the first demo.",
+        ),
+        Look::Folio => (
+            "Check off an item as you pack. Nadia’s note has a study tip.",
+            "Field kit ready. Time for lab.",
+        ),
+    };
+    let done = s.notes.first().is_some_and(|n| {
+        let (complete, total) = markdown::progress(&n.body);
+        complete == total && total > 0
+    });
+    let sheet = col()
+        .w_full()
+        .max_w(620.)
+        .gap(14.)
+        .child(if done {
+            t.body(ready).key("sample-ready")
+        } else {
+            t.body(hint)
+        })
+        .child(notes::tour(s, t));
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    let sheet = sheet
+        .child(rune::rule(1., t.line).w_full())
+        .child(familiar::highlights(s, &familiar::example_people(s), t));
+    col().w_full().items_center().child(sheet)
+}
+
+fn go(s: &mut State, tx: &mut Tx, step: usize) -> Outcome {
+    if !s.demo || has_draft(s) {
+        return Err("Finish your draft first.".into());
+    }
+    tx.blur();
+    tx.instant();
+    match step {
+        1 | 2 => {
+            s.navigate(Page::Today);
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        3 => knowledge::start::sample_person(s)?,
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        4 if s.onboarding.tour_step == 5 && s.knowledge.attached() => {
+            s.navigate(Page::Knowledge);
+            s.map = Some(network::Map::Whole);
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        4 => show_project(s)?,
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        3 => notes::desk::open_path(s, "Nadia Rahman.md")?,
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        4 => s.navigate(Page::Tasks),
+        5 => s.navigate(Page::Sources),
+        _ => return nav::exit_sample(s),
+    }
+    s.onboarding.tour_step = step;
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+pub(crate) fn tour_graph(s: &mut State) {
+    onboarding::campus(s);
+    s.notice = show_project(s).err().unwrap_or_default();
+}
+
+pub(crate) fn tour_sources(s: &mut State) {
+    onboarding::campus(s);
+    s.notice = go(s, &mut Tx::default(), 5).err().unwrap_or_default();
+}
+
+pub(super) fn navigation(s: &State, t: Theme, compact: bool) -> Option<El> {
+    if !s.demo || s.panel.from.is_some() || has_draft(s) || s.preview.is_some() {
+        return None;
+    }
+    let step = s.onboarding.tour_step.max(1);
+    let guided = match s.page {
+        Page::Today => step <= 2,
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        Page::Knowledge => (step == 3 || step == 4) && s.knowledge.attached(),
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        Page::Notes => step == 3,
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        Page::Tasks => step == 4,
+        Page::Sources => step == 5,
+        _ => false,
+    };
+    if !guided {
+        if s.page == Page::Settings {
+            return None;
+        }
+        return Some(
+            row().px(12.).child(
+                t.action(
+                    "resume-tour",
+                    format!("‹  Return to tour   ·   {step} of 5"),
+                    move |s, tx| go(s, tx, step),
+                )
+                .fill(t.bg),
+            ),
+        );
+    }
+    let fourth = if cfg!(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "linux"
+    )) {
+        "Graph"
+    } else {
+        "Tasks"
+    };
+    let names = ["Today", "Checklist", "Linked note", fourth, "Sources"];
+    let mut bar = row()
+        .w_full()
+        .center_y()
+        .gap(6.)
+        .py(4.)
+        .px(if compact { 8. } else { 32. })
+        .border_sides([0., 0., 1., 0.], t.line);
+    if step > 1 {
+        let key = if step == 2 {
+            "sample-back"
+        } else if step == 3 {
+            "tour-checklist"
+        } else {
+            "tour-back"
+        };
+        bar = bar.child(
+            t.action(key, "‹  Back", move |s, tx| go(s, tx, step - 1))
+                .min_h(44.)
+                .px(8.)
+                .fill(t.bg),
+        );
+    }
+    let label = if compact {
+        format!("Tour {step}/5")
+    } else {
+        format!("Tour   {step} of 5     ·     {}", names[step - 1])
+    };
+    let next = if step == 5 {
+        "Finish tour".to_owned()
+    } else if compact {
+        format!("Next · {}  →", names[step])
+    } else {
+        format!("Next   ·   {}  →", names[step])
+    };
+    let key = [
+        "sample-people",
+        "sample-look",
+        "tour-graph",
+        "tour-sources",
+        "knowledge-finish",
+    ][step - 1];
+    Some(
+        bar.child(labelled(label, 14., 580., t.ink).w(0.).grow(1.).wrap())
+            .child(t.primary(key, &next, move |s, tx| go(s, tx, step + 1))),
+    )
 }
