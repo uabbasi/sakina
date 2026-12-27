@@ -1,5 +1,24 @@
 use super::*;
-use rune::{Key, KeyEvent, icon};
+use rune::{Icon, Key, KeyEvent, icon};
+
+nav::symbol!(BACK, r#"<path d="M15 5l-7 7 7 7"/>"#);
+nav::symbol!(UP, r#"<path d="M12 20V4m-7 7 7-7 7 7"/>"#);
+nav::symbol!(
+    TAG,
+    r#"<path d="M3 4h10l8 8-9 9-9-9Z"/><circle cx="8" cy="9" r="1.3"/>"#
+);
+nav::symbol!(
+    PIN,
+    r#"<path d="M14 3l7 7m-8-6-5 6-4 1 9 9 1-4 6-7M8.5 15.5 3 21"/>"#
+);
+nav::symbol!(
+    DOCUMENT,
+    r#"<path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/>"#
+);
+nav::symbol!(
+    LOCK,
+    r#"<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>"#
+);
 
 fn current(s: &mut State) -> &mut Reader {
     s.library.reader.as_mut().expect("library is visible")
@@ -142,15 +161,27 @@ fn top(tx: &mut Tx) {
 
 fn location(t: Theme, key: String, path: &str, label: &str) -> El {
     let path = path.to_owned();
-    t.action(key, label, move |s, tx| {
-        tx.blur();
-        current(s).goto(path.clone());
-        top(tx);
-        Ok(())
-    })
-    .fill(t.bg)
-    .min_h(36.)
-    .px(7.)
+    row()
+        .key(key)
+        .role("button")
+        .focusable(true)
+        .label(label.to_owned())
+        .min_h(if cfg!(any(target_os = "ios", target_os = "android")) {
+            44.
+        } else {
+            34.
+        })
+        .center_y()
+        .px(6.)
+        .radius(6.)
+        .hover(t.card)
+        .press(t.tint)
+        .child(labelled(label, 13., 490., t.quiet))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            current(s).goto(path.clone());
+            top(tx);
+        })
 }
 
 fn crumbs(t: Theme, folder: &str, prefix: &str) -> El {
@@ -164,12 +195,9 @@ fn crumbs(t: Theme, folder: &str, prefix: &str) -> El {
     for (i, part) in folder.split_terminator('/').enumerate() {
         path.push_str(part);
         path.push('/');
-        bar = bar.child(labelled("›", 14., 450., t.quiet)).child(location(
-            t,
-            format!("{prefix}-{i}"),
-            &path,
-            part,
-        ));
+        bar = bar
+            .child(icon(&nav::NEXT, 13.).color(t.quiet))
+            .child(location(t, format!("{prefix}-{i}"), &path, part));
     }
     bar
 }
@@ -305,33 +333,52 @@ impl Reader {
             ("tab-folders", "Folders", false),
             ("tab-tags", "Tags", true),
         ] {
+            let active = self.tags_open == tags;
+            let ink = if active { t.accent } else { t.quiet };
             tabs = tabs.child(
-                t.action(key, label, move |s, tx| {
-                    let r = current(s);
-                    tx.blur();
-                    r.tags_open = tags;
-                    r.cache.get_mut().take();
-                    if tags {
-                        tx.focus("tag-search", true);
-                    }
-                    Ok(())
-                })
-                .fill(if self.tags_open == tags { t.tint } else { t.bg })
-                .min_h(if small { 44. } else { 34. })
-                .px(4.)
-                .w(0.)
-                .grow(1.),
+                row()
+                    .key(key)
+                    .label(label)
+                    .role("button")
+                    .focusable(true)
+                    .w(0.)
+                    .grow(1.)
+                    .min_h(if small { 44. } else { 34. })
+                    .radius(7.)
+                    .center()
+                    .gap(5.)
+                    .fill(if active { t.tint } else { t.bg })
+                    .hover(t.card)
+                    .press(t.tint)
+                    .child(icon(if tags { &TAG } else { &nav::FILES }, 16.).color(ink))
+                    .child(labelled(label, 13., 550., ink))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        let r = current(s);
+                        tx.blur();
+                        r.tags_open = tags;
+                        r.cache.get_mut().take();
+                        if tags {
+                            tx.focus("tag-search", true);
+                        }
+                    }),
             );
         }
         let mut side = col().w_full().min_h(0.).gap(5.).child(tabs);
         if !self.folder.is_empty() || !self.query.text.is_empty() {
-            let mut line = row().w_full().gap(4.).px(8.);
+            let mut line = row().w_full().center_y().gap(4.).px(8.);
             if !self.folder.is_empty() {
-                line = line.child(location(
+                line = line.child(nav::tool(
                     t,
-                    "parent-folder".into(),
-                    parent(&self.folder),
-                    "‹  Up",
+                    "parent-folder",
+                    "Up one folder",
+                    &UP,
+                    false,
+                    |s, tx| {
+                        tx.blur();
+                        let r = current(s);
+                        r.goto(parent(&r.folder).to_owned());
+                        top(tx);
+                    },
                 ));
             }
             side = side.child(
@@ -346,7 +393,7 @@ impl Reader {
                         Ok(())
                     })
                     .px(6.)
-                    .min_h(36.)
+                    .min_h(if small { 44. } else { 36. })
                     .fill(t.bg),
                 ),
             );
@@ -355,14 +402,20 @@ impl Reader {
             return side.child(self.tag_list(t, &hits, small));
         }
         if small {
-            side = side.child(t.button(
-                "folder-results",
-                format!("Show results  ·  {}", hits.notes.len()),
-                |s| {
-                    current(s).folders = false;
-                    Ok(())
-                },
-            ));
+            side = side.child(
+                row().w_full().px(9.).child(
+                    t.button(
+                        "folder-results",
+                        format!("Show results  ·  {}", hits.notes.len()),
+                        |s| {
+                            current(s).folders = false;
+                            Ok(())
+                        },
+                    )
+                    .w_full()
+                    .min_h(44.),
+                ),
+            );
         }
         let mut pane = scroll("reader-folders").gap(3.).px(9.).pt(5.);
         if !self.folder.is_empty() {
@@ -373,25 +426,35 @@ impl Reader {
                 .rsplit('/')
                 .next()
                 .unwrap_or("");
-            pane = pane
-                .child(labelled(leaf, 15., 610., t.ink).px(8.).wrap_anywhere())
-                .child(
-                    t.button(
+            pane = pane.child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(7.)
+                    .pl(8.)
+                    .child(icon(&nav::FILES, 17.).color(t.accent))
+                    .child(
+                        labelled(leaf, 14., 590., t.ink)
+                            .w(0.)
+                            .grow(1.)
+                            .wrap_anywhere(),
+                    )
+                    .child(nav::tool(
+                        t,
                         "pin-folder",
-                        if pinned { "Unpin" } else { "Pin folder" },
-                        |s| {
+                        if pinned { "Unpin folder" } else { "Pin folder" },
+                        &PIN,
+                        pinned,
+                        |s, _| {
                             let r = current(s);
                             if let Some(i) = r.pinned.iter().position(|p| p == &r.folder) {
                                 r.pinned.remove(i);
                             } else {
                                 r.pinned.push(r.folder.clone());
                             }
-                            Ok(())
                         },
-                    )
-                    .min_h(34.)
-                    .fill(t.bg),
-                );
+                    )),
+            );
         }
         let mut dirs = hits.folders.clone();
         for name in self.media(s).media.keys() {
@@ -404,7 +467,8 @@ impl Reader {
         }
         let dirs: Vec<_> = dirs.into_iter().collect();
         let folder = self.folder.clone();
-        pane = pane.child(
+        // The virtual rows must be the last child in their container.
+        let rows = col().w_full().child(
             col()
                 .key("folder-rows")
                 .w_full()
@@ -454,19 +518,35 @@ impl Reader {
                     },
                 ),
         );
+        pane = pane.child(rows);
         for (label, paths) in [("Pinned", &self.pinned), ("Recent", &self.recent)] {
             if paths.iter().any(|p| p != &self.folder) {
                 pane = pane.child(t.small(label).pt(14.).px(8.));
                 for (i, path) in paths.iter().enumerate().filter(|(_, p)| *p != &self.folder) {
                     let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+                    let path = path.clone();
                     pane = pane.child(
-                        location(
-                            t,
-                            format!("{label}-{i}"),
-                            path,
-                            &name.chars().take(22).collect::<String>(),
-                        )
-                        .help(path.clone()),
+                        row()
+                            .key(format!("{label}-{i}"))
+                            .w_full()
+                            .center_y()
+                            .label(name.to_owned())
+                            .help(path.clone())
+                            .role("button")
+                            .focusable(true)
+                            .gap(8.)
+                            .px(8.)
+                            .min_h(if small { 44. } else { 36. })
+                            .radius(6.)
+                            .hover(t.card)
+                            .press(t.tint)
+                            .child(icon(&nav::FILES, 16.).color(t.quiet))
+                            .child(labelled(name, 14., 460., t.ink).w(0.).grow(1.).truncate())
+                            .on_press(move |s: &mut State, tx: &mut Tx| {
+                                tx.blur();
+                                current(s).goto(path.clone());
+                                top(tx);
+                            }),
                     );
                 }
             }
@@ -761,7 +841,7 @@ impl Reader {
         }
         let keys = ids.clone();
         let literal = hits.notes.len();
-        list = list.child(
+        let rows = col().w_full().child(
             col()
                 .key("note-rows")
                 .w_full()
@@ -786,7 +866,7 @@ impl Reader {
                             &note.path
                         };
                         let chosen = active == Some(i);
-                        let mut item = col()
+                        let item = row()
                             .key(format!("reader-item-{i}"))
                             .role("button")
                             .label(note.path.clone())
@@ -795,36 +875,44 @@ impl Reader {
                             .w_full()
                             .min_h(44.)
                             .px(10.)
-                            .py(9.)
-                            .gap(4.)
+                            .py(8.)
+                            .gap(9.)
+                            .center_y()
                             .radius(7.)
                             .fill(if chosen { t.tint } else { t.bg })
                             .hover(t.card)
                             .press(t.tint)
-                            .child(
-                                matched(
-                                    name,
-                                    &query,
-                                    15.,
-                                    570.,
-                                    if chosen { t.accent } else { t.ink },
-                                    t,
-                                )
-                                .wrap_anywhere()
-                                .max_lines(2),
-                            );
+                            .child(icon(&DOCUMENT, 16.).color(if chosen {
+                                t.accent
+                            } else {
+                                t.quiet
+                            }));
+                        let mut lines = col().w(0.).min_w(0.).grow(1.).gap(4.).child(
+                            matched(
+                                name,
+                                &query,
+                                15.,
+                                570.,
+                                if chosen { t.accent } else { t.ink },
+                                t,
+                            )
+                            .wrap_anywhere()
+                            .max_lines(2),
+                        );
                         if let Some(index) = index {
                             let row = &index.rows[i];
                             let detail = row
                                 .byline
                                 .get_or_init(|| byline(&note.body[row.start..], row));
                             if !detail.is_empty() {
-                                item = item.child(
+                                lines = lines.child(
                                     matched(detail, &query, 13., 450., t.quiet, t).truncate(),
                                 );
-                            } else if let Some((path, _)) = note.path.rsplit_once('/') {
+                            } else if parent(&note.path) != r.folder
+                                && let Some((path, _)) = note.path.rsplit_once('/')
+                            {
                                 let path = path.replace('/', "  ›  ");
-                                item = item.child(
+                                lines = lines.child(
                                     matched(&path, &query, 12., 450., t.quiet, t)
                                         .truncate()
                                         .elide_head(),
@@ -833,15 +921,17 @@ impl Reader {
                             if !detail.to_lowercase().contains(&query)
                                 && let Some(teaser) = excerpt(&note.body, row, &query)
                             {
-                                item = item.child(
+                                lines = lines.child(
                                     matched(&teaser, &query, 13., 420., t.quiet, t).truncate(),
                                 );
                             }
                         }
-                        let item = item.on_press(move |s: &mut State, tx: &mut Tx| {
-                            current(s).cursor = pos;
-                            select(s, tx, i);
-                        });
+                        let item = item
+                            .child(lines)
+                            .on_press(move |s: &mut State, tx: &mut Tx| {
+                                current(s).cursor = pos;
+                                select(s, tx, i);
+                            });
                         if pos == literal {
                             col()
                                 .w_full()
@@ -853,6 +943,7 @@ impl Reader {
                     },
                 ),
         );
+        list = list.child(rows);
         list.children(file_rows)
     }
 
@@ -872,8 +963,9 @@ impl Reader {
         let mut bar = row()
             .w_full()
             .center_y()
-            .px(10.)
-            .min_h(48.)
+            .px(20.)
+            .min_h(44.)
+            .child(icon(&nav::FILES, 16.).color(t.quiet))
             .child(crumbs(t, dir, "path").w(0.).grow(1.));
         if self.local
             && !s.library.saved.pending
@@ -902,7 +994,7 @@ impl Reader {
         let row = &idx.rows[i];
         let body = &n.body[row.start..];
         let parts = row.sections.get_or_init(|| markdown::sections(body));
-        if !body.trim_start().starts_with("# ") && dated_header(body).is_none() {
+        if !markdown::has_title(body) && dated_header(body).is_none() {
             page = page.child(
                 t.look
                     .display(title(&n.path), 30., t.ink)
@@ -1147,14 +1239,7 @@ impl Reader {
                 || !self.query.text.is_empty()
                 || (!split && folders)
             {
-                header = header.child(
-                    t.action("reader-back", "‹ Back", |s, tx| {
-                        back(s, tx);
-                        Ok(())
-                    })
-                    .px(6.)
-                    .fill(t.bg),
-                );
+                header = header.child(nav::tool(t, "reader-back", "Back", &BACK, false, back));
             } else {
                 header = header.child(nav::tool(
                     t,
@@ -1165,19 +1250,24 @@ impl Reader {
                     close,
                 ));
             }
-            if !small {
+            let searching =
+                !folders && self.selected.is_none() && self.viewer.is_none() && !self.coverage;
+            if !small || !searching {
                 let label = if self.local {
                     "Library"
+                } else if small {
+                    "Read only"
                 } else if self.book.folder.is_some() {
                     "Vault  ·  Read only"
                 } else {
                     "Apple Notes  ·  Read only"
                 };
-                header = header.child(labelled(label, 15., 600., t.ink).px(6.));
+                if !self.local {
+                    header = header.child(icon(&LOCK, 15.).color(t.quiet));
+                }
+                header = header.child(labelled(label, 14., 530., t.ink).pr(9.));
             }
-            if !small
-                || (!folders && self.selected.is_none() && self.viewer.is_none() && !self.coverage)
-            {
+            if !small || searching {
                 let field = text_input(&self.query, TextStyle::new(15., 450.))
                     .key("reader-search")
                     .label("Search library")
@@ -1193,17 +1283,27 @@ impl Reader {
                     .w(0.)
                     .grow(1.)
                     .min_w(0.)
-                    .h(38.)
-                    .px(11.)
-                    .py(9.)
-                    .radius(9.)
+                    .h(36.)
+                    .py(8.)
                     .fill(t.card)
-                    .border(1., t.line)
                     .color(t.ink)
                     .on_edit(|s: &mut State| &mut current(s).query)
                     .on_key_preview(keys)
                     .on_submit(submit);
-                header = header.child(field);
+                header = header.child(
+                    row()
+                        .w(0.)
+                        .min_w(0.)
+                        .grow(1.)
+                        .center_y()
+                        .gap(8.)
+                        .px(10.)
+                        .radius(8.)
+                        .fill(t.card)
+                        .border(1., t.line)
+                        .child(icon(&nav::SEARCH, 16.).color(t.quiet))
+                        .child(field),
+                );
             } else {
                 header = header.child(el().grow(1.));
             }
@@ -1298,7 +1398,8 @@ impl Reader {
             .w_full()
             .center_y()
             .gap(8.)
-            .min_h(44.)
+            .min_h(48.)
+            .py(5.)
             .px(12.)
             .border_sides([1., 0., 0., 0.], t.line)
             .child(labelled(format!("{count} notes"), 13., 480., t.quiet));
@@ -1319,8 +1420,13 @@ impl Reader {
                 .px(6.)
                 .fill(t.bg),
             );
-            if small {
-                foot = foot.child(labelled("Read only", 12., 500., t.quiet));
+            if small
+                && !folders
+                && self.selected.is_none()
+                && self.viewer.is_none()
+                && !self.coverage
+            {
+                foot = foot.child(icon(&LOCK, 15.).label("Read only").color(t.quiet));
             }
         }
         foot = foot.child(el().grow(1.));
@@ -1343,7 +1449,8 @@ impl Reader {
                         Ok(())
                     },
                 )
-                .px(8.),
+                .min_h(if small { 44. } else { 34. })
+                .px(10.),
             );
         } else if self.local && !s.demo && !s.scripted {
             foot = foot.child(choose(t).px(9.));

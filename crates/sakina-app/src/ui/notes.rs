@@ -1290,7 +1290,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
             t.look
                 .display(day.format("%A, %B %-d, %Y").to_string(), 30., t.ink),
         );
-    } else if !note.body[row.start..].trim_start().starts_with("# ") {
+    } else if !markdown::has_title(&note.body[row.start..]) {
         page = page.child(
             t.look
                 .display(title(&note.path), 28., t.ink)

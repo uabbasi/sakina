@@ -455,6 +455,7 @@ struct Block {
     strikes: Vec<TextDecoration>,
     links: Vec<(Range<usize>, Target)>,
     align: rune::Align,
+    cell: bool,
     heading: usize,
     quote: bool,
     code: bool,
@@ -477,6 +478,22 @@ struct Inline {
     image: usize,
     attachment: Option<(usize, String)>,
     link: Option<(usize, String)>,
+}
+
+// A leading line of Obsidian tags is still part of the note, not its title.
+pub(super) fn has_title(source: &str) -> bool {
+    for line in source.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        if line.starts_with("# ") {
+            return true;
+        }
+        if !line
+            .split_whitespace()
+            .all(|word| tags(word).next() == Some(0..word.len()))
+        {
+            return false;
+        }
+    }
+    false
 }
 
 pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
@@ -698,7 +715,9 @@ impl Block {
             self.links
                 .push((0..self.words.len(), Target::Local(target)));
         }
-        let body = if filename {
+        let body = if self.cell {
+            TextStyle::new(if t.look == Look::Folio { 16. } else { 14.5 }, 420.).lh(21.)
+        } else if filename {
             TextStyle::new(15., 510.).lh(22.)
         } else if entry.is_some() {
             t.look.display_style(19.).lh(24.)
@@ -942,11 +961,12 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
     let mut quotes = 0;
     let mut links = 0;
     let mut blocks = 0;
-    let mut table: Option<El> = None;
+    let mut table: Option<Vec<El>> = None;
     let mut header = false;
     let mut alignments = Vec::new();
     let mut column = 0;
-    let mut grid = None;
+    let mut grid: Vec<Vec<El>> = Vec::new();
+    let mut weights = Vec::new();
     let mut definition = 0;
     let mut callout_end = 0;
     let mut highlighter = None;
@@ -1014,6 +1034,10 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     block.syntax(t, &mut highlighter);
                 }
                 if in_cell {
+                    block.cell = true;
+                    if let Some(weight) = weights.get_mut(column) {
+                        *weight = usize::max(*weight, block.words.chars().take(56).count());
+                    }
                     block.align = match alignments.get(column) {
                         Some(Alignment::Center) => rune::Align::Center,
                         Some(Alignment::Right) => rune::Align::End,
@@ -1022,16 +1046,15 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     column += 1;
                 }
                 let node = std::mem::take(&mut block).view(t, actions, &mut links);
-                if let Some(cells) = table.take() {
-                    let cell = col()
-                        .w(0.)
-                        .min_w(0.)
-                        .grow(1.)
-                        .padding(8.)
-                        .border(0.5, t.line)
-                        .fill(if header { t.tint } else { t.card })
-                        .child(node);
-                    table = Some(cells.child(cell));
+                if let Some(cells) = &mut table {
+                    cells.push(
+                        col()
+                            .px(10.)
+                            .py(8.)
+                            .border(0.5, t.line)
+                            .fill(if header { t.tint } else { t.card })
+                            .child(node),
+                    );
                 } else {
                     page = page.child(node);
                 }
@@ -1081,10 +1104,10 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     return plain();
                 }
                 alignments = columns;
-                grid = Some(col().w_full().min_w(104. * alignments.len() as f32));
+                weights = vec![0; alignments.len()];
             }
             Event::End(TagEnd::Table) => {
-                if let Some(rows) = grid.take() {
+                if !grid.is_empty() {
                     if let Some(s) = actions.workspace
                         && (s.notebook.editing() || actions.toggle.is_some())
                     {
@@ -1106,28 +1129,58 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                             ),
                         );
                     }
-                    page = page.child(
-                        row()
-                            .key(format!("md-table-{}", range.start))
-                            .w_full()
+                    // Share one set of proportions across every row. A horizontal
+                    // scroller measures percentage widths at their minimum, so
+                    // only use one when the columns actually need extra room.
+                    let min = 120. * weights.len() as f32;
+                    let overflow = if actions.max_width > 0. {
+                        min > actions.max_width
+                    } else {
+                        weights.len() > 2
+                    };
+                    let mut rows = if overflow {
+                        let wide = weights
+                            .iter()
+                            .map(|&n| (n as f32 * 7.5 + 20.).clamp(120., 256.))
+                            .sum::<f32>();
+                        col().w(wide).min_w(wide)
+                    } else {
+                        col().w_full()
+                    };
+                    for cells in grid.drain(..) {
+                        let mut line = row().w_full();
+                        for (cell, &weight) in cells.into_iter().zip(&weights) {
+                            line = line.child(
+                                cell.grow(weight.saturating_sub(8).max(4) as f32)
+                                    .flex_basis(104.)
+                                    .min_w(104.),
+                            );
+                        }
+                        rows = rows.child(line);
+                    }
+                    let frame = row().key(format!("md-table-{}", range.start)).w_full();
+                    page = page.child(if overflow {
+                        frame
                             .scroll_x()
                             .pb(10.)
                             .child(rows)
-                            .scroll_bar_styled(t.scrollbar().horizontal()),
-                    );
+                            .scroll_bar_styled(t.scrollbar().horizontal())
+                    } else {
+                        frame.child(rows)
+                    });
                 }
             }
             Event::Start(Tag::TableHead | Tag::TableRow) => {
                 column = 0;
                 header = matches!(event, Event::Start(Tag::TableHead));
-                table = Some(row().w_full());
+                table = Some(Vec::with_capacity(alignments.len()));
                 if header {
                     inline.strong += 1;
                 }
             }
             Event::End(TagEnd::TableHead | TagEnd::TableRow) => {
-                if let (Some(rows), Some(cells)) = (grid.take(), table.take()) {
-                    grid = Some(rows.child(cells));
+                if let Some(cells) = table.take() {
+                    grid.push(cells);
                 }
                 if header {
                     inline.strong -= 1;

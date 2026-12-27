@@ -424,3 +424,67 @@ fn log_entries_preserve_duplicates_and_only_link_real_unique_notes() {
     );
     assert_eq!(rt.state.notes[0].body, source);
 }
+
+#[test]
+fn leading_tags_do_not_duplicate_a_note_title() {
+    assert!(has_title("#work/reading #week\n\n# Field notes"));
+    assert!(has_title("\n# Field notes"));
+    assert!(!has_title("#work/reading\nA thought\n\n# Later"));
+    assert!(!has_title("## Section\n\n# Later"));
+    assert!(!has_title("#week"));
+}
+
+#[test]
+fn table_columns_use_the_pane_and_align_across_rows() {
+    for width in [268., 400., 508., 760.] {
+        let mut rt = Runtime::new(
+            (),
+            |_, _| {
+                render(
+                    Theme::new(false),
+                    "Topic | Versions\n--- | ---\nService count | A long description of how the previous estimates have changed over time.\nTotal | Summary",
+                )
+            },
+            (width, 780.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let elements = rt.elements();
+        let rect = |label: &str| {
+            elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some(label))
+                .unwrap()
+                .rect
+        };
+        let [x, _, w, _] = rect("Versions");
+        assert!(rect("Topic")[2] >= 82., "label too narrow at {width}");
+        assert!((x - rect("Summary")[0]).abs() < 1.);
+        assert!((x + w - width).abs() < 16., "{width} {x} {w}");
+        if width >= 400. {
+            assert!(w > rect("Topic")[2] * 1.5, "{width} {x} {w}");
+        }
+    }
+}
+
+#[test]
+fn wide_tables_scroll_inside_the_phone_pane() {
+    let mut rt = Runtime::new(
+        (),
+        |_, _| {
+            document(
+                Theme::new(false),
+                "One | Two | Three | Four | Five\n---|---|---|---|---\n1|2|3|4|5",
+                Actions {
+                    max_width: 276.,
+                    ..Default::default()
+                },
+            )
+        },
+        (276., 500.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let (horizontal, vertical) = rt.scroll_max_f64("md-table-0").unwrap();
+    assert!(horizontal >= 320. && vertical == 0.);
+}
