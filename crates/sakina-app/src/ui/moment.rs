@@ -149,7 +149,9 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
         .key("moment-input")
         .label(hint)
         .placeholder(hint, t.quiet)
+        .single_line()
         .h(46.)
+        .py(12.)
         .w_full()
         .px(12.)
         .radius(10.)
@@ -158,6 +160,7 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
         .color(t.ink)
         .on_edit(|s: &mut State| &mut s.moment.draft);
     card = card.child(field);
+    let mut actions = row().key("moment-actions").center_y().flex_wrap().gap(8.);
     if let Some(text) = line(&s.moment.draft.text) {
         let shown = text.to_owned();
         if reflection {
@@ -178,21 +181,21 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
         };
         card = card
             .child(t.small(visibility))
-            .child(t.small(destination).wrap_anywhere())
-            .child(t.button(
-                "moment-save",
-                if reflection {
-                    "Save check-in"
-                } else {
-                    "Save to Notes"
-                },
-                move |s| {
-                    if folder != s.vault() {
-                        return Err(CHANGED.into());
-                    }
-                    save(s, &name, &shown)
-                },
-            ));
+            .child(t.small(destination).wrap_anywhere());
+        actions = actions.child(t.button(
+            "moment-save",
+            if reflection {
+                "Save check-in"
+            } else {
+                "Save to Notes"
+            },
+            move |s| {
+                if folder != s.vault() {
+                    return Err(CHANGED.into());
+                }
+                save(s, &name, &shown)
+            },
+        ));
     } else if !s.moment.draft.text.is_empty() {
         card = card.child(t.small("Write one line of up to 180 characters."));
     } else if !reflection
@@ -216,18 +219,23 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
         ));
     }
     if s.moment.editing || s.moment.has_draft() {
-        card = card.child(t.button(
-            "moment-cancel",
-            if s.moment.has_draft() {
-                "Discard draft"
-            } else {
-                "Cancel"
-            },
-            |s| {
-                s.moment.leave();
-                Ok(())
-            },
-        ));
+        actions = actions.child(
+            t.button(
+                "moment-cancel",
+                if s.moment.has_draft() {
+                    "Discard draft"
+                } else {
+                    "Cancel"
+                },
+                |s| {
+                    s.moment.leave();
+                    Ok(())
+                },
+            )
+            .fill(t.card)
+            .min_h(44.),
+        );
+        card = card.child(actions);
     }
     card
 }
@@ -246,7 +254,8 @@ fn card(s: &State, t: Theme, welcome: bool) -> El {
             ));
         }
         if !welcome && !s.moment.editing {
-            return t.button("moment-start", "Choose one thing for today", |s| {
+            return t.action("moment-start", "Choose one thing for today", |s, tx| {
+                tx.focus("moment-input", false);
                 s.moment.editing = true;
                 Ok(())
             });
@@ -255,7 +264,7 @@ fn card(s: &State, t: Theme, welcome: bool) -> El {
             s,
             t,
             card.child(t.heading("One thing for today"))
-                .child(t.small("A plan, a feeling, or someone on your mind. One line is enough.")),
+                .child(t.small("A plan, a feeling, or someone on your mind.")),
             false,
         );
     };
@@ -280,12 +289,13 @@ fn card(s: &State, t: Theme, welcome: bool) -> El {
     };
     card.child(t.body(prompt(s)))
         .child(t.small(saved))
-        .child(t.button("moment-check", "How did it go?", move |s| {
+        .child(t.action("moment-check", "How did it go?", move |s, tx| {
             if fresh_focus(s).as_ref() != Some(&words) {
                 return Err(CHANGED.into());
             }
             s.moment.editing = true;
             s.moment.reflecting_on = Some(words.clone());
+            tx.focus("moment-input", false);
             Ok(())
         }))
 }

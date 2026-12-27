@@ -185,3 +185,26 @@ fn returning_from_the_editor_refreshes_the_focus() {
     refocus(&mut s);
     assert_eq!(focus(&s).as_deref(), Some("Call a friend"));
 }
+
+#[test]
+fn empty_plan_opens_task_capture_and_respects_a_focus_draft() {
+    for width in [360., 1120.] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Today);
+        let mut rt = Runtime::new(s, view, (width, 1100.), Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "moment-start");
+        rt.key(KeyEvent::from(Key::Text("Keep this".into())));
+        rt.frame(0.05);
+        tap(&mut rt, "plan-add-task");
+        assert_eq!(rt.state.page, Page::Today);
+        assert_eq!(rt.state.moment.draft.text, "Keep this");
+        tap(&mut rt, "moment-cancel");
+        tap(&mut rt, "plan-add-task");
+        assert_eq!(rt.state.page, Page::Tasks);
+        rt.key(KeyEvent::from(Key::Text("Call".into())));
+        rt.frame(0.05);
+        assert_eq!(rt.state.input.text, "Call");
+    }
+}

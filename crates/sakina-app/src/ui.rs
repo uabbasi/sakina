@@ -287,7 +287,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.page == Page::Welcome {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
-    if let Some(reader) = &s.library.reader {
+    if let Some(reader) = &s.library.reader
+        && !reader.from_editor
+    {
         return root
             .pt(top
                 + if cfg!(target_os = "macos") && compact {
@@ -427,6 +429,27 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(settings_panel(s, t, compact));
         root = root.child(overlay);
     }
+    // Keep the editor mounted so linked notes don't replace its draft or scroll position.
+    if let Some(reader) = &s.library.reader
+        && reader.from_editor
+    {
+        root = root.child(
+            col()
+                .absolute(0., 0.)
+                .size(width, height)
+                .fill(t.bg)
+                .pt(top
+                    + if cfg!(target_os = "macos") && compact {
+                        36.
+                    } else {
+                        4.
+                    })
+                .pb(bottom)
+                .pl(left)
+                .pr(right)
+                .child(reader.view(s, t, width - left - right, height - top - bottom)),
+        );
+    }
     root
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
@@ -523,17 +546,41 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 ),
         );
     } else if s.plan.accepted.is_empty() && s.data.choices.dismissed.is_empty() {
-        plan = plan.child(
-            t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
-                "Enable tasks, calendar and suggestions in Settings to plan a block."
-            } else if open == 0 {
-                "Capture a task to start planning."
-            } else if !s.calendar_confirmed() {
-                "Confirm calendar coverage before scheduling a block."
-            } else {
-                "No 15-minute block available."
-            }),
-        );
+        if open == 0 && s.enabled(Page::Tasks) && rhythm.suggest && rhythm.tasks && rhythm.calendar
+        {
+            plan = plan
+                .key("plan-add-task")
+                .role("button")
+                .label("Add a task to start planning")
+                .focusable(true)
+                .hover(t.tint)
+                .press(t.tint)
+                .child(
+                    row()
+                        .center_y()
+                        .gap(6.)
+                        .child(labelled("Add a task", 14., 600., t.accent))
+                        .child(rune::icon(&nav::NEXT, 16.).color(t.accent)),
+                )
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    nav::select(s, tx, Page::Tasks);
+                    if s.page == Page::Tasks {
+                        tx.focus("input", false);
+                    }
+                });
+        } else {
+            plan = plan.child(
+                t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
+                    "Enable tasks, calendar and suggestions in Settings to plan a block."
+                } else if open == 0 {
+                    "Enable Tasks in Settings to start planning."
+                } else if !s.calendar_confirmed() {
+                    "Confirm calendar coverage before scheduling a block."
+                } else {
+                    "No 15-minute block available."
+                }),
+            );
+        }
     }
     if rhythm.tasks {
         for (i, task) in s.tasks.iter().enumerate().filter(|(_, t)| !t.done) {
@@ -674,8 +721,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     for title in open_tasks.into_iter().take(5) {
         list = list.child(t.body(title));
     }
-    list = list.child(t.button("tasks", "View or add tasks", |s| {
-        s.navigate(Page::Tasks);
+    list = list.child(t.action("tasks", "View or add tasks", |s, tx| {
+        nav::select(s, tx, Page::Tasks);
         Ok(())
     }));
     if !s.demo {
@@ -720,7 +767,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             .child(left.w(0.).grow(1.))
             .child(right.w(0.).grow(1.))
     };
-    let mut day = col().w_full().gap(22.).child(hero);
+    // Expanding the focus field must move the hit targets below it in the same frame.
+    let mut day = col().instant_changes().w_full().gap(22.).child(hero);
     if !s.demo {
         if !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready() {
             day = day.child(notes::today(s, t));

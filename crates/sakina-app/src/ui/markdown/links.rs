@@ -88,10 +88,14 @@ pub(in crate::ui) fn note_links<'a>(
         .into_iter()
 }
 
+pub(super) fn block_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 pub(in crate::ui) fn heading_offset(source: &str, target: &str) -> Option<usize> {
     let target = target.trim().to_lowercase();
     if let Some(id) = target.strip_prefix('^') {
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        if !block_id(id) {
             return None;
         }
         let mut literal = false;

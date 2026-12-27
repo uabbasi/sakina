@@ -33,9 +33,10 @@ pub(super) fn parser(source: &str) -> Parser<'_> {
 }
 
 /// Rune maps pointer, selection, copy and undo back to the original UTF-8 bytes.
-pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
+pub(super) fn live(field: El, edit: &TextEdit, t: Theme, actions: Actions) -> (El, Vec<Target>) {
+    let mut targets = Vec::new();
     if edit.preedit().is_some() {
-        return field;
+        return (field, targets);
     }
     let (start, end) = edit.range();
     let text = &edit.text;
@@ -47,7 +48,7 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
         .spans(marks.spans)
         .text_decorations(marks.strikes)
         .conceal(marks.hidden.clone());
-    if !marks.boxes.is_empty() {
+    if !marks.boxes.is_empty() || (actions.follow.is_some() && !marks.links.is_empty()) {
         let changes: Vec<_> = marks
             .hidden
             .iter()
@@ -60,7 +61,24 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
             )
             .collect();
         let map = rune::DisplayMap::from_replacements(text.len(), &changes);
-        field = field.replace_ranges(marks.boxes.iter().cloned());
+        field = field
+            .replace_ranges(marks.boxes.iter().cloned())
+            .link_menu(false);
+        if actions.follow.is_some() {
+            for (range, kind, url) in marks.links {
+                let Some(target) = destination(actions.origin, kind, &url)
+                    .map(Target::Local)
+                    .or_else(|| notes::media::web(&url).map(|u| Target::Web(u.to_string())))
+                else {
+                    continue;
+                };
+                let shown = map.model_to_display(range.start)..map.model_to_display(range.end);
+                if !shown.is_empty() {
+                    field = field.link(Link::new(shown, format!("edit-link-{}", targets.len())));
+                    targets.push(target);
+                }
+            }
+        }
         for (range, glyph) in marks.boxes {
             let start = map.model_to_display(range.start);
             field = field.link(Link::new(
@@ -70,9 +88,12 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme) -> El {
         }
     }
     // macOS asks the checker to process the entire document on each change.
-    field
-        .spellcheck(!cfg!(target_os = "macos") || text.len() <= 128 * 1024)
-        .spellcheck_skip(marks.skip)
+    (
+        field
+            .spellcheck(!cfg!(target_os = "macos") || text.len() <= 128 * 1024)
+            .spellcheck_skip(marks.skip),
+        targets,
+    )
 }
 
 #[derive(Default)]
@@ -80,6 +101,7 @@ struct Decorations {
     strikes: Vec<TextDecoration>,
     spans: Vec<Span>,
     hidden: Vec<Range<usize>>,
+    links: Vec<(Range<usize>, LinkType, String)>,
     boxes: Vec<(Range<usize>, &'static str)>,
     skip: Vec<Range<usize>>,
 }
@@ -113,6 +135,21 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
             marks.skip.push(a..b);
         }
         let raw = &text[a..b];
+        if let Event::Start(
+            Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            }
+            | Tag::Image {
+                link_type: link_type @ LinkType::WikiLink { .. },
+                dest_url,
+                ..
+            },
+        ) = &event
+        {
+            marks.links.push((a..b, *link_type, dest_url.to_string()));
+        }
         let span = Span::new(a, b);
         let (style, left, right) = match event {
             // A truncated prefix could start inside a fenced code block.
@@ -178,13 +215,24 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
                 let n = raw.bytes().take_while(|&c| c == b'\x60').count();
                 (span.mono().bg(t.tint, 2.), n, n)
             }
-            Event::Start(Tag::Link {
-                link_type: LinkType::WikiLink { .. },
-                ..
-            }) => (
+            Event::Start(
+                Tag::Link {
+                    link_type: LinkType::WikiLink { .. },
+                    ..
+                }
+                | Tag::Image {
+                    link_type: LinkType::WikiLink { .. },
+                    ..
+                },
+            ) => (
                 span.color(t.accent).underline(t.accent),
-                raw.find('|').map_or(2, |i| i + 1),
-                2,
+                raw.find('|')
+                    .map_or(if raw.starts_with('!') { 3 } else { 2 }, |i| i + 1),
+                // Keep the destination in the source and expose it on the active line.
+                raw.strip_suffix("]]")
+                    .and_then(|v| v.rsplit_once("#^"))
+                    .filter(|(label, id)| !label.contains('|') && links::block_id(id))
+                    .map_or(2, |(_, id)| id.len() + 4),
             ),
             Event::Start(Tag::Link { link_type, .. }) => {
                 let label_end = match link_type {
@@ -440,12 +488,39 @@ pub(super) struct Actions<'a> {
     pub follow: Option<Follow>,
 }
 
-enum Target {
+pub(super) enum Target {
     Local(String),
     Footnote(String),
     Tag(String),
     Web(String),
     Remote(String),
+}
+impl Target {
+    pub(super) fn open(&self, s: &mut State, tx: &mut Tx, follow: Option<Follow>) {
+        match self {
+            Target::Tag(tag) => notes::show_tag(s, tag, tx),
+            Target::Remote(url) => notes::media::request(s, url, tx, true),
+            Target::Web(url) => {
+                if tx.open_url_redacted(url).is_err() {
+                    s.notice = "Could not open this link.".into();
+                }
+            }
+            Target::Footnote(key) => tx.scroll_into_view(key.clone()),
+            Target::Local(name) => {
+                let Some(follow) = follow else {
+                    return;
+                };
+                s.notice = follow(s, name).err().unwrap_or_default();
+                if s.notice.is_empty() {
+                    if s.library.reader.is_some() {
+                        tx.blur();
+                    } else {
+                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -773,25 +848,7 @@ impl Block {
                     else {
                         return;
                     };
-                    match target {
-                        Target::Tag(tag) => notes::show_tag(s, tag, tx),
-                        Target::Remote(url) => notes::media::request(s, url, tx, true),
-                        Target::Web(url) => {
-                            if tx.open_url_redacted(url).is_err() {
-                                s.notice = "Could not open this link.".into();
-                            }
-                        }
-                        Target::Footnote(key) => tx.scroll_into_view(key.clone()),
-                        Target::Local(name) => {
-                            let Some(follow) = follow else {
-                                return;
-                            };
-                            s.notice = follow(s, name).err().unwrap_or_default();
-                            if s.notice.is_empty() {
-                                tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                            }
-                        }
-                    }
+                    target.open(s, tx, follow);
                 });
         }
         if self.code {
@@ -1315,9 +1372,12 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     && inline.link.is_none()
                     && actions.follow.is_some()
                     && let Some(target) = destination(actions.origin, link_type, &dest_url)
-                    && sakina_storage::is_attachment(target.split('#').next().unwrap_or(""))
+                    && (matches!(link_type, LinkType::WikiLink { .. })
+                        || sakina_storage::is_attachment(target.split('#').next().unwrap_or("")))
                 {
-                    block.words.push_str("Open · ");
+                    if sakina_storage::is_attachment(target.split('#').next().unwrap_or("")) {
+                        block.words.push_str("Open · ");
+                    }
                     inline.attachment = Some((block.words.len(), target));
                 } else {
                     block.words.push_str("Image · ");
@@ -1408,6 +1468,30 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     value.trim_start()
                 } else {
                     &value
+                };
+                let value = if let Some((label, id)) = value.rsplit_once("#^")
+                    && !label.is_empty()
+                    && links::block_id(id)
+                    && inline
+                        .attachment
+                        .as_ref()
+                        .or(inline.link.as_ref())
+                        .is_some_and(|(_, dest)| dest == value)
+                {
+                    label
+                } else if inline.link.is_none()
+                    && inline.image == 0
+                    && let Some((prefix, id)) = value.trim_end().rsplit_once('^')
+                    && (prefix.ends_with(char::is_whitespace)
+                        || (prefix.is_empty()
+                            && (range.start == 0 || source[..range.start].ends_with('\n'))))
+                    && links::block_id(id)
+                    && source[range.clone()] == *value
+                    && (range.end == source.len() || source[range.end..].starts_with(['\r', '\n']))
+                {
+                    prefix.trim_end()
+                } else {
+                    value
                 };
                 let mut cursor = 0;
                 for r in highlights(

@@ -9,8 +9,22 @@ use std::{
 mod browser;
 pub(in crate::ui) use browser::keyboard;
 
+#[derive(Clone, Copy)]
+struct Place {
+    note: Option<usize>,
+    section: usize,
+    anchor: Option<usize>,
+    scroll: f32,
+}
+
 #[derive(Default)]
 pub(crate) struct Reader {
+    pub(in crate::ui) from_editor: bool,
+    pub(super) anchor: Option<usize>,
+    pub(super) scroll: f32,
+    draft_sections: std::sync::OnceLock<Vec<markdown::Section>>,
+    back: Vec<Place>,
+    forward: Vec<Place>,
     loading: Option<mpsc::Receiver<Outcome<Book>>>,
     pub(super) book: Book,
     pub(super) local: bool,
@@ -259,12 +273,57 @@ impl Reader {
         }
     }
 
+    fn contents<'a>(
+        &'a self,
+        s: &'a State,
+        note: Option<usize>,
+    ) -> Outcome<(&'a str, &'a [markdown::Section])> {
+        if let Some(i) = note {
+            let row = &self.idx(s).ok_or("No vault open.")?.rows[i];
+            let body = &self.note(s, i).ok_or("Note unavailable.")?.body[row.start..];
+            Ok((body, row.sections.get_or_init(|| markdown::sections(body))))
+        } else if self.from_editor {
+            let body = s.body.text.as_str();
+            Ok((
+                body,
+                self.draft_sections.get_or_init(|| markdown::sections(body)),
+            ))
+        } else {
+            Err("Choose a note.".into())
+        }
+    }
+
+    fn reset_trail(&mut self) {
+        self.back.clear();
+        self.forward.clear();
+        self.section = 0;
+        self.anchor = None;
+        self.scroll = 0.;
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            note: self.selected,
+            section: self.section,
+            anchor: self.anchor,
+            scroll: self.scroll,
+        }
+    }
+
+    fn visit(&mut self, place: Place) {
+        self.images = Default::default();
+        self.selected = place.note;
+        self.section = place.section;
+        self.anchor = place.anchor;
+        self.scroll = place.scroll;
+    }
+
     pub(super) fn reset_selection(&mut self) {
+        self.reset_trail();
         self.cache.get_mut().take();
         self.images = Default::default();
         self.selected = None;
         self.cursor = 0;
-        self.section = 0;
         self.viewer = None;
         self.related = None;
     }
@@ -360,6 +419,21 @@ impl Reader {
     }
 }
 
+pub(super) fn from_editor(s: &mut State, target: &str) -> Outcome {
+    s.library.reader = Some(Reader {
+        local: true,
+        from_editor: true,
+        ..Default::default()
+    });
+    if let Err(e) = follow(s, target) {
+        s.library.reader = None;
+        return Err(e);
+    }
+    // The first Back goes directly to the mounted editor.
+    s.library.reader.as_mut().unwrap().back.clear();
+    Ok(())
+}
+
 fn follow(s: &mut State, target: &str) -> Outcome {
     let r = s.library.reader.as_ref().ok_or("Preview closed.")?;
     let idx = r.idx(s).ok_or("No vault open.")?;
@@ -374,29 +448,37 @@ fn follow(s: &mut State, target: &str) -> Outcome {
         }
         return attachment::open_page(s, name, page.saturating_sub(1));
     }
-    let i = if name.is_empty() {
-        r.selected
-            .or_else(|| r.results(s).get(r.cursor).copied())
-            .ok_or("Choose a note.")?
+    let mut previous = r.place();
+    if previous.note.is_none() && !r.from_editor {
+        previous.note = r.results(s).get(r.cursor).copied();
+    }
+    let note = if name.is_empty() {
+        previous.note
     } else {
-        idx.resolve(name)?
+        Some(idx.resolve(name)?)
     };
-    let body = &r.note(s, i).ok_or("Note unavailable.")?.body[idx.rows[i].start..];
-    let offset = if anchor.is_empty() {
-        0
+    let (body, parts) = r.contents(s, note)?;
+    let anchor = if anchor.is_empty() {
+        None
     } else {
-        markdown::heading_offset(body, anchor).ok_or("Heading not found.")?
+        Some(markdown::heading_offset(body, anchor).ok_or("Heading or block not found.")?)
     };
-    let section = idx.rows[i]
-        .sections
-        .get_or_init(|| markdown::sections(body))
+    let section = parts
         .iter()
-        .position(|p| p.bytes.contains(&offset))
+        .position(|p| p.bytes.contains(&anchor.unwrap_or(0)))
         .unwrap_or(0);
     let r = s.library.reader.as_mut().unwrap();
-    r.images = Default::default();
-    r.selected = Some(i);
-    r.section = section;
+    if r.back.len() == 32 {
+        r.back.remove(0);
+    }
+    r.back.push(previous);
+    r.forward.clear();
+    r.visit(Place {
+        note,
+        section,
+        anchor,
+        scroll: 0.,
+    });
     Ok(())
 }
 #[cfg(not(target_os = "android"))]
@@ -527,6 +609,132 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn editing_links_stack_blocks_headings_and_keep_the_draft() {
+        for size in [(360., 780.), (1120., 780.)] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.write_note(
+                "Travel notes",
+                "Introduction\n\nStop here. ^abc123\n\n[[Bridge#River]]",
+            )
+            .unwrap();
+            s.write_note("Bridge", "Overview\n\n## River\n\nWalk across")
+                .unwrap();
+            let first = index(&s).resolve("Travel notes").unwrap();
+            let second = index(&s).resolve("Bridge").unwrap();
+            let source = "**Draft**\n\n![[Travel notes#^abc123]]\n\n[More](Bridge.md#River)\n\n## Local\n[[#Local]]\n\nKeep typing";
+            compose(&mut s, "Unsaved", source).unwrap();
+            s.body.set_caret(source.len());
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            let reader = |rt: &Runtime<State>| {
+                rt.state
+                    .library
+                    .reader
+                    .as_ref()
+                    .map(Reader::place)
+                    .unwrap_or_else(|| panic!("no reader: {}", rt.state.notice))
+            };
+            rt.frame(0.);
+            let (x, y) = rt.find("edit-link-0").unwrap();
+            rt.pointer_down(x, y);
+            rt.frame(0.05);
+            rt.pointer_up(x, y);
+            rt.frame(0.05);
+            assert_eq!(reader(&rt).note, Some(first));
+            assert!(reader(&rt).anchor.is_some());
+            tap(&mut rt, "md-link-0");
+            assert_eq!(reader(&rt).note, Some(second));
+            assert!(reader(&rt).anchor.is_some());
+            tap(&mut rt, "reader-back");
+            assert_eq!(reader(&rt).note, Some(first));
+            tap(&mut rt, "reader-forward");
+            assert_eq!(reader(&rt).note, Some(second));
+            tap(&mut rt, "reader-entire");
+            assert_eq!(reader(&rt).anchor, None);
+            tap(&mut rt, "reader-close");
+            assert!(rt.state.library.reader.is_none());
+            assert_eq!(rt.state.body.text, source);
+            assert_eq!(rt.state.body.range(), (source.len(), source.len()));
+            tap(&mut rt, "edit-link-1");
+            assert_eq!(reader(&rt).note, Some(second));
+            tap(&mut rt, "reader-back");
+            tap(&mut rt, "edit-link-2");
+            assert_eq!(reader(&rt).anchor, source.find("## Local"));
+            tap(&mut rt, "reader-back");
+            assert!(rt.state.library.reader.is_none());
+            assert!(from_editor(&mut rt.state, "Bridge#^absent").is_err());
+            assert!(rt.state.library.reader.is_none());
+            assert_eq!(rt.state.body.text, source);
+            assert_eq!(rt.state.notes.len(), 2);
+        }
+    }
+
+    #[test]
+    fn block_links_work_in_read_and_split_preview() {
+        for split in [false, true] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.write_note("Travel notes", "Before\n\nArrival ^abc123")
+                .unwrap();
+            compose(&mut s, "Draft", "![[Travel notes#^abc123]]").unwrap();
+            s.markdown_editor.preview = !split;
+            s.markdown_editor.live = split;
+            let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+            tap(&mut rt, "md-link-0");
+            let r = rt.state.library.reader.as_ref().unwrap();
+            let (body, _) = r.contents(&rt.state, r.selected).unwrap();
+            assert_eq!(r.anchor, body.find("Arrival"));
+            tap(&mut rt, "reader-back");
+            assert!(rt.state.library.reader.is_none());
+            assert_eq!(rt.state.markdown_editor.live, split);
+            assert_eq!(rt.state.markdown_editor.preview, !split);
+        }
+    }
+
+    #[test]
+    fn stacked_notes_restore_reading_and_writing_positions() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note(
+            "Trail",
+            &format!(
+                "{}\n\n[[Bridge]]\n\n{}",
+                "A few words.\n\n".repeat(8),
+                "Further down.\n\n".repeat(48)
+            ),
+        )
+        .unwrap();
+        s.write_note("Bridge", "End").unwrap();
+        let source = format!(
+            "{}\n\n![[Trail]]\n\n{}",
+            "One line.\n".repeat(16),
+            "Keep writing.\n".repeat(40)
+        );
+        compose(&mut s, "Unsaved", &source).unwrap();
+        s.body.set_caret(0);
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.wheel(550., 410., -230.);
+        rt.frame(0.1);
+        let before = rt.scroll_offset_f64("body").unwrap().1;
+        assert!(before > 100.);
+        tap(&mut rt, "edit-link-0");
+        rt.wheel(550., 410., -190.);
+        rt.frame(0.1);
+        let y = rt.state.library.reader.as_ref().unwrap().scroll;
+        assert!(y > 100.);
+        tap(&mut rt, "md-link-0");
+        assert_eq!(rt.state.library.reader.as_ref().unwrap().back.len(), 1);
+        tap(&mut rt, "reader-back");
+        rt.frame(0.2);
+        assert!((rt.state.library.reader.as_ref().unwrap().scroll - y).abs() < 1.);
+        tap(&mut rt, "reader-back");
+        rt.frame(0.2);
+        assert!((rt.scroll_offset_f64("body").unwrap().1 - before).abs() < 1.);
+        assert_eq!(rt.state.body.text, source);
+    }
+
+    #[test]
     fn preview_search_and_navigation_preserve_recovered_draft() {
         let dir = tempdir().unwrap();
         let a = dir.path().join("Map.md");
@@ -572,6 +780,15 @@ mod tests {
                 Some(map)
             );
             tap(&mut rt, "reader-back");
+            assert_eq!(
+                rt.state.library.reader.as_ref().unwrap().selected,
+                Some(bridge)
+            );
+            tap(&mut rt, "reader-forward");
+            assert_eq!(
+                rt.state.library.reader.as_ref().unwrap().selected,
+                Some(map)
+            );
             tap(&mut rt, "reader-close");
             assert!(rt.state.library.reader.is_none());
             assert_eq!(rt.state.vault(), original);

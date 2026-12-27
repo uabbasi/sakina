@@ -24,6 +24,40 @@ fn current(s: &mut State) -> &mut Reader {
     s.library.reader.as_mut().expect("library is visible")
 }
 
+fn scroll_id(note: Option<usize>, section: usize, anchor: Option<usize>) -> String {
+    format!("reader-scroll-{note:?}-{section}-{anchor:?}")
+}
+fn travel(s: &mut State, tx: &mut Tx, forward: bool) {
+    let r = current(s);
+    let here = r.place();
+    let (from, to) = if forward {
+        (&mut r.forward, &mut r.back)
+    } else {
+        (&mut r.back, &mut r.forward)
+    };
+    if let Some(place) = from.pop() {
+        to.push(here);
+        r.visit(place);
+        s.notice.clear();
+        tx.scroll_to_instant(
+            scroll_id(place.note, place.section, place.anchor),
+            0.,
+            place.scroll,
+        );
+    }
+}
+
+fn forward(t: Theme) -> El {
+    nav::tool(
+        t,
+        "reader-forward",
+        "Forward",
+        &nav::NEXT,
+        false,
+        |s, tx| travel(s, tx, true),
+    )
+}
+
 fn back(s: &mut State, tx: &mut Tx) {
     let r = current(s);
     if r.confirm_edit {
@@ -31,7 +65,7 @@ fn back(s: &mut State, tx: &mut Tx) {
     } else if r.coverage {
         r.coverage = false;
     } else if r.viewer.is_some() {
-        r.viewer = None;
+        attachment::close(s);
     } else if r.folders && r.tags_open {
         r.tags_open = false;
     } else if r.folders && !r.folder.is_empty() {
@@ -39,9 +73,13 @@ fn back(s: &mut State, tx: &mut Tx) {
         top(tx);
     } else if r.folders {
         r.folders = false;
+    } else if !r.back.is_empty() {
+        travel(s, tx, false);
+    } else if r.from_editor {
+        close(s, tx);
     } else if r.selected.is_some() {
         r.selected = None;
-        r.section = 0;
+        r.reset_trail();
     } else if !r.query.text.is_empty() {
         r.filter("");
         top(tx);
@@ -67,7 +105,7 @@ fn select(s: &mut State, tx: &mut Tx, i: usize) {
         r.images = Default::default();
     }
     r.selected = Some(i);
-    r.section = 0;
+    r.reset_trail();
     r.folders = false;
     s.notice.clear();
 }
@@ -90,12 +128,17 @@ fn submit(s: &mut State, tx: &mut Tx) {
 }
 
 pub(in crate::ui) fn keyboard(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if ev.key == Key::Escape {
+    if ev.is_command(']') && current(s).viewer.is_none() {
+        travel(s, tx, true);
+        return true;
+    }
+    if ev.key == Key::Escape || ev.is_command('[') {
         back(s, tx);
         return true;
     }
-    if ev.is_command('o') {
+    if ev.is_command('o') && !current(s).from_editor {
         let r = current(s);
+        r.reset_trail();
         r.folders = false;
         r.coverage = false;
         r.confirm_edit = false;
@@ -115,7 +158,7 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Up | Key::Down => {
             let r = current(s);
             r.selected = None;
-            r.section = 0;
+            r.reset_trail();
             r.viewer = None;
             let r = s.library.reader.as_ref().unwrap();
             let hits = r.results(s);
@@ -947,57 +990,80 @@ impl Reader {
         list.children(file_rows)
     }
 
-    fn document(&self, s: &State, t: Theme, i: usize, width: f32) -> El {
-        let Some(n) = self.note(s, i) else {
-            return t.body("Note unavailable.");
-        };
-        let mut page = scroll(format!("reader-scroll-{i}-{}", self.section))
+    fn document(&self, s: &State, t: Theme, note: Option<usize>, width: f32) -> El {
+        let mut page = scroll(scroll_id(note, self.section, self.anchor))
+            .on_scroll_offset_state(|s: &mut State, pos, tx| {
+                if let Some(r) = s.library.reader.as_mut() {
+                    r.scroll = pos.offset[1];
+                }
+                tx.live_only();
+            })
             .px(22.)
             .gap(16.)
             .pt(12.);
-        let Some(idx) = self.idx(s) else {
-            return page.child(t.body(&n.body).wrap_anywhere().selectable(true));
+        let path = match note.and_then(|i| self.note(s, i)) {
+            Some(n) if self.idx(s).is_none() => {
+                return page.child(t.body(&n.body).wrap_anywhere().selectable(true));
+            }
+            Some(n) => n.path.as_str(),
+            None if self.from_editor => match &s.notebook.draft {
+                Some(Draft::Edit(n)) => &n.path,
+                _ => "",
+            },
+            None => return t.body("Note unavailable."),
         };
-        let dir = parent(&n.path);
         let mut panel = col().w_full().h_full().min_w(0.);
-        let mut bar = row()
-            .w_full()
-            .center_y()
-            .px(20.)
-            .min_h(44.)
-            .child(icon(&nav::FILES, 16.).color(t.quiet))
-            .child(crumbs(t, dir, "path").w(0.).grow(1.));
-        if self.local
-            && !s.library.saved.pending
-            && (!has_draft(s) || blank(s))
-            && s.panel.from.is_none()
-        {
-            let path = n.path.clone();
-            bar = bar.child(t.action("reader-open", "Open note", move |s, tx| {
-                if s.library.saved.pending || (has_draft(s) && !blank(s)) {
-                    return Err("Save your draft first.".into());
-                }
-                if blank(s) {
-                    finish(s)?;
-                }
-                let i = s
-                    .visible_notes()
-                    .position(|n| n.path == path)
-                    .ok_or("Note unavailable.")?;
-                close(s, tx);
-                jump(s, i)?;
-                tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                Ok(())
-            }));
+        if !self.from_editor {
+            let dir = parent(path);
+            let mut bar = row()
+                .w_full()
+                .center_y()
+                .px(20.)
+                .min_h(44.)
+                .child(icon(&nav::FILES, 16.).color(t.quiet))
+                .child(crumbs(t, dir, "path").w(0.).grow(1.));
+            if self.local
+                && !s.library.saved.pending
+                && (!has_draft(s) || blank(s))
+                && s.panel.from.is_none()
+            {
+                let path = path.to_owned();
+                bar = bar.child(t.action("reader-open", "Open note", move |s, tx| {
+                    if s.library.saved.pending || (has_draft(s) && !blank(s)) {
+                        return Err("Save your draft first.".into());
+                    }
+                    if blank(s) {
+                        finish(s)?;
+                    }
+                    let i = s
+                        .visible_notes()
+                        .position(|n| n.path == path)
+                        .ok_or("Note unavailable.")?;
+                    close(s, tx);
+                    jump(s, i)?;
+                    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                    Ok(())
+                }));
+            }
+            panel = panel.child(bar.border_sides([0., 0., 1., 0.], t.line));
         }
-        panel = panel.child(bar.border_sides([0., 0., 1., 0.], t.line));
-        let row = &idx.rows[i];
-        let body = &n.body[row.start..];
-        let parts = row.sections.get_or_init(|| markdown::sections(body));
-        if !markdown::has_title(body) && dated_header(body).is_none() {
+        let Ok((body, parts)) = self.contents(s, note) else {
+            return t.body("Note unavailable.");
+        };
+        if self.anchor.is_some() {
+            page = page.child(
+                row().child(t.button("reader-entire", "Show entire note", |s| {
+                    let r = current(s);
+                    r.section = 0;
+                    r.anchor = None;
+                    r.scroll = 0.;
+                    Ok(())
+                })),
+            );
+        } else if !path.is_empty() && !markdown::has_title(body) && dated_header(body).is_none() {
             page = page.child(
                 t.look
-                    .display(title(&n.path), 30., t.ink)
+                    .display(title(path), 30., t.ink)
                     .w_full()
                     .wrap_anywhere(),
             );
@@ -1006,7 +1072,11 @@ impl Reader {
             if parts.len() > 1 {
                 page = page.child(section_bar(t, self.section, parts.len(), "reader"));
             }
-            let mut chunk = &body[part.bytes.clone()];
+            let start = self
+                .anchor
+                .filter(|at| part.bytes.contains(at))
+                .unwrap_or(part.bytes.start);
+            let mut chunk = &body[start..part.bytes.end];
             if part.bytes.start == 0
                 && !part.plain
                 && let Some((date, text)) = dated_header(chunk)
@@ -1021,8 +1091,8 @@ impl Reader {
                     t,
                     chunk,
                     markdown::Actions {
-                        origin: &n.path,
-                        catalog: Some(idx),
+                        origin: path,
+                        catalog: self.idx(s).map(AsRef::as_ref),
                         library_images: (!s.demo).then_some(&self.images),
                         max_width: (width - 52.).max(1.),
                         follow: Some(follow),
@@ -1208,6 +1278,53 @@ impl Reader {
         if cfg!(target_os = "macos") && width >= 760. {
             header = header.pl(88.);
         }
+        if self.from_editor {
+            let heading = self
+                .selected
+                .and_then(|i| self.note(s, i))
+                .map(|n| title(&n.path))
+                .unwrap_or("Preview");
+            header = header.child(nav::tool(
+                t,
+                "reader-back",
+                if self.back.is_empty() {
+                    "Back to draft"
+                } else {
+                    "Back"
+                },
+                &BACK,
+                false,
+                back,
+            ));
+            if !self.forward.is_empty() && self.viewer.is_none() {
+                header = header.child(forward(t));
+            }
+            header = header
+                .child(
+                    labelled(heading, 15., 600., t.ink)
+                        .w(0.)
+                        .grow(1.)
+                        .truncate(),
+                )
+                .child(
+                    t.action("reader-close", "Return to draft", |s, tx| {
+                        close(s, tx);
+                        Ok(())
+                    })
+                    .fill(t.bg),
+                );
+            panel = panel.child(header.border_sides([0., 0., 1., 0.], t.line));
+            if !s.notice.is_empty() {
+                panel = panel.child(t.small(&s.notice).px(16.).py(8.));
+            }
+            let content = if let Some(v) = &self.viewer {
+                v.view(s, t, width - 24., height).padding(12.)
+            } else {
+                self.document(s, t, self.selected, width.min(860.))
+                    .max_w(860.)
+            };
+            return panel.child(row().w_full().min_h(0.).grow(1.).center().child(content));
+        }
         if self.loading.is_none() {
             header = header.child(nav::tool(
                 t,
@@ -1249,6 +1366,9 @@ impl Reader {
                     true,
                     close,
                 ));
+            }
+            if !self.forward.is_empty() && self.viewer.is_none() {
+                header = header.child(forward(t));
             }
             let searching =
                 !folders && self.selected.is_none() && self.viewer.is_none() && !self.coverage;
@@ -1379,7 +1499,7 @@ impl Reader {
                 let detail = if let Some(v) = &self.viewer {
                     v.view(s, t, space - 24., height).padding(12.)
                 } else if let Some(i) = active {
-                    self.document(s, t, i, space)
+                    self.document(s, t, Some(i), space)
                 } else {
                     col()
                         .center()

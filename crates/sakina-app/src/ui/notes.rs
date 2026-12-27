@@ -642,7 +642,9 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 
 pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {
     if let Some(reader) = s.library.reader.as_mut() {
-        reader.filter(tag);
+        if !reader.from_editor {
+            reader.filter(tag);
+        }
         return;
     }
     if s.page != Page::Notes || s.notebook.editing() {
@@ -910,6 +912,8 @@ fn section_bar(t: Theme, pos: usize, count: usize, side: &str) -> El {
                 t.action(format!("section-{side}-{label}"), label, move |s, tx| {
                     if let Some(reader) = s.library.reader.as_mut() {
                         reader.section = i;
+                        reader.anchor = None;
+                        reader.scroll = 0.;
                         return Ok(());
                     }
                     s.notebook.section = i;
@@ -1188,6 +1192,8 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
                 &s.markdown_editor,
                 markdown::Actions {
                     workspace: Some(s),
+                    follow: Some(reader::from_editor),
+                    catalog: Some(index(s)),
                     origin: match draft {
                         Draft::Edit(n) => &n.path,
                         Draft::New => "",

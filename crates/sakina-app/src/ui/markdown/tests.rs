@@ -143,6 +143,23 @@ fn live_markdown_keeps_source_and_reveals_the_active_line() {
 }
 
 #[test]
+fn reading_hides_block_ids_but_keeps_targets_aliases_and_literal_carets() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.body = TextEdit::new(
+        "A passage. ^ab-12\n\n![[Travel notes#^ab-12]]\n\n[[Field#^a|Alias]]\n\nx^2 and \x60^literal\x60",
+    );
+    let mut rt = Runtime::new(s, preview, (360., 820.), Env::new(false, 1.));
+    rt.frame(0.);
+    let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    for value in ["A passage.", "Travel notes", "Alias", "x^2 and ^literal"] {
+        assert!(labels.iter().any(|v| v == value), "{labels:?}");
+    }
+    tap(&mut rt, "md-link-0");
+    assert_eq!(rt.state.input.text, "Travel notes#^ab-12");
+}
+
+#[test]
 fn attachment_links_use_one_label_and_never_open_remote_files() {
     let root = tempfile::tempdir().unwrap();
     let mut s = State::open(root.path()).unwrap();

@@ -6,6 +6,8 @@ Choose **Get started** and start writing in Notes. The title is optional. Your n
 
 Choose **Start today’s note**. After a restart, choose **Resume today’s note** to continue your unsaved draft. If you left a different note unfinished, choose **Resume draft** to review it before starting another. Type your first priority and press Return to continue the list. Press Return on an empty item to finish the list. Save the note. Today shows your progress and up to three checklist items. Checking a box updates the original Markdown file. Choose **Open today’s note** to come back to it. A new day gets its own file when you save it.
 
+To add your first task, tap the empty **Day plan** card on Today. Type the task and press Return. If you’ve started writing in **One thing for today**, save or discard that line before switching to Tasks.
+
 Open **Tasks → From notes** to see checklist items across visible Markdown files. Click a title to open its source. Checking a writable item updates its original line. Dated items come first. A reminder here is a label, with no system alert or calendar event. On Apple devices, selected Apple Reminders can also appear read-only. Apple Notes is separate and is not imported.
 
 ```markdown
@@ -24,6 +26,8 @@ Open **Notes** (look in **More** if it’s missing from the phone bar). Search b
 ![A native editor with the source of a packing list](looks/writing.jpg)
 
 While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. Click a checkbox in the editor to toggle the task. Undo restores the original Markdown. In long notes the editor limits formatting near the cursor and can show the raw checkbox syntax. Choose **•••** for split preview, find and replace, undo, redo, numbered lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save** before leaving. On a keyboard use Command on Mac or Control on other desktops.
+
+Click or tap a note link while writing, in **Read**, or in split preview. The linked note opens read-only above your draft. Follow another link to go deeper. Use the back and forward arrows to retrace your steps or **Return to draft** to go straight back to your writing. In a long draft, move the caret near a link to activate its formatting.
 
 Type / at the beginning of an empty line to insert a table, task, heading, list, quote, note link, numbered list or inline code. Type a few letters to narrow the choices. Tap the command, or use the arrow keys and Return. Escape keeps the text literal. Undo restores the command.
 
@@ -99,7 +103,7 @@ Use ![Photo|240](photo.png) for a local image, or ![[photo.png|240x160]] to set 
 
 Write `[Mint](Herbs/Mint.md#first-harvest)` to follow a path relative to this note. Use `%20` for spaces. Reference links such as `[Mint][plant]` with a separate `[plant]: Herbs/Mint.md` definition work too. The note map and linked mentions include both these links and wiki links. Only visible notebook files are available.
 
-For a heading, use `[[Mint#First harvest]]`, or give it a stable ID with `## First harvest {#pick}` and link to `[Pick](Mint.md#pick)`. To link to a paragraph, end it with a space and `^seed` and use `[[Mint#^seed]]`. Put the ID on its own line after a list to point to the list. Follow links in a saved note. Large notes render one section at a time, so keep reference definitions and their uses together.
+For a heading, use `[[Mint#First harvest]]`, or give it a stable ID with `## First harvest {#pick}` and link to `[Pick](Mint.md#pick)`. To link to a paragraph, end it with a space and `^seed` and use `[[Mint#^seed]]`. Put the ID on its own line after a list to point to the list. The embed form `![[Mint#^seed]]` also opens that passage. Choose **Show entire note** to read from the beginning. Large notes render one section at a time, so keep reference definitions and their uses together.
 
 To check compatibility, download the [CommonMark 0.31.2 examples](https://spec.commonmark.org/0.31.2/spec.json) and run the command below. It checks native rendering, source ranges, plain paragraphs and offline behavior. Sakina extends the syntax with wiki links and checklists and does not generate HTML.
 

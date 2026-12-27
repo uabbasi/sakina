@@ -70,6 +70,7 @@ pub(crate) struct Tools {
     pub(super) focus: bool,
     more: bool,
     keys: keys::Keys,
+    before_press: Option<(usize, usize)>,
     finding: bool,
     slash_choice: Option<usize>,
     slash_dismissed: bool,
@@ -686,27 +687,49 @@ impl Field {
                 self.key(s, ev, tx)
             })
             .on_submit(move |s: &mut State, tx| self.save(s, tx));
-        let field = markdown::live(field, edit, t).on_link(move |s: &mut State, id, tx| {
-            let Some(at) = id
-                .strip_prefix("check-")
-                .and_then(|id| id.parse::<usize>().ok())
-            else {
-                return;
-            };
-            let edit = (self.access)(s).0;
-            let Some(marker) = edit.text.get(at.saturating_sub(1)..at + 2) else {
-                return;
-            };
-            let value = match marker {
-                "[ ]" => "x",
-                "[x]" | "[X]" => " ",
-                _ => return,
-            };
-            let (anchor, focus) = (edit.anchor, edit.focus);
-            format::replace(edit, at..at + 1, value);
-            edit.set_selection(anchor, focus);
-            tx.focus(self.key, false);
-        });
+        let (field, links) = markdown::live(field, edit, t, actions);
+        let follow = actions.follow;
+        // Rune moves the caret on press. Only restore it on a completed link tap,
+        // so dragging across the same text still selects normally.
+        let field = field
+            .on_input_press(move |s: &mut State, _, _| {
+                let (edit, tools) = (self.access)(s);
+                tools.before_press = Some((edit.anchor, edit.focus));
+                false
+            })
+            .on_link(move |s: &mut State, id, tx| {
+                if let Some(target) = id
+                    .strip_prefix("edit-link-")
+                    .and_then(|id| id.parse::<usize>().ok())
+                    .and_then(|i| links.get(i))
+                {
+                    let (edit, tools) = (self.access)(s);
+                    if let Some((anchor, focus)) = tools.before_press.take() {
+                        edit.set_selection(anchor, focus);
+                    }
+                    target.open(s, tx, follow);
+                    return;
+                }
+                let Some(at) = id
+                    .strip_prefix("check-")
+                    .and_then(|id| id.parse::<usize>().ok())
+                else {
+                    return;
+                };
+                let edit = (self.access)(s).0;
+                let Some(marker) = edit.text.get(at.saturating_sub(1)..at + 2) else {
+                    return;
+                };
+                let value = match marker {
+                    "[ ]" => "x",
+                    "[x]" | "[X]" => " ",
+                    _ => return,
+                };
+                let (anchor, focus) = (edit.anchor, edit.focus);
+                format::replace(edit, at..at + 1, value);
+                edit.set_selection(anchor, focus);
+                tx.focus(self.key, false);
+            });
         // The input must measure its full text for Rune to scroll to the caret.
         let viewport = col()
             .key("md-write")

@@ -210,6 +210,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 pub(super) fn close(s: &mut State) {
     if let Some(r) = s.library.reader.as_mut() {
         r.viewer = None;
+        if r.from_editor && r.selected.is_none() && r.anchor.is_none() {
+            s.library.reader = None;
+        }
         return;
     }
     if let Some((page, map)) = s.notebook.viewer.take().and_then(|v| v.origin) {
