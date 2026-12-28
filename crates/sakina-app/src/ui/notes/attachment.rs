@@ -9,6 +9,7 @@ pub(super) struct Viewer {
     name: String,
     total: usize,
     visible: std::ops::Range<usize>,
+    current: usize,
     rendering: Option<usize>,
     images: std::collections::BTreeMap<usize, Pixels>,
     ratio: f32,
@@ -172,6 +173,7 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
         name: path.to_owned(),
         total: 0,
         visible: initial..initial + 1,
+        current: initial,
         rendering: Some(initial),
         images: Default::default(),
         ratio: 1.,
@@ -270,7 +272,7 @@ impl Viewer {
                 Ok(())
             }));
         }
-        let first = self.visible.start;
+        let first = self.current;
         if self.total > 1 {
             for (key, label, page) in [
                 ("prev-page", "‹", first.checked_sub(1)),
@@ -380,13 +382,18 @@ impl Viewer {
                         ))
                 },
             )
-            .on_visible_rows(|s: &mut State, range| {
+            // Ignore subpixel overlap from the preceding row after snapping to a page.
+            .visible_rows_inset(1., 0.)
+            .on_visible_rows_detail(|s: &mut State, rows| {
+                let range = rows.overlapping;
                 if range.is_empty() {
                     return false;
                 }
                 let Some(v) = slot(s).as_mut() else {
                     return false;
                 };
+                // At the bottom a short last page can share the viewport with its predecessor.
+                v.current = rows.fully_visible.into_iter().next().unwrap_or(range.start);
                 v.visible = range;
                 true
             });
@@ -415,6 +422,7 @@ mod tests {
     fn scroll_pdf_through_every_page() {
         for (size, library) in [
             ((393., 852.), true),
+            ((393., 852.), false),
             ((1120., 780.), true),
             ((1120., 780.), false),
         ] {
@@ -454,6 +462,20 @@ mod tests {
             settle(&mut rt);
             let pages = slot(&mut rt.state).as_ref().unwrap().total;
             assert!(pages >= 2);
+            for target in 1..pages {
+                tap(&mut rt, "next-page");
+                rt.frame(0.5);
+                settle(&mut rt);
+                let v = slot(&mut rt.state).as_ref().unwrap();
+                assert_eq!(v.current, target, "{size:?} library={library}");
+                assert!(v.images.contains_key(&target));
+            }
+            for target in (0..pages - 1).rev() {
+                tap(&mut rt, "prev-page");
+                rt.frame(0.5);
+                settle(&mut rt);
+                assert_eq!(slot(&mut rt.state).as_ref().unwrap().current, target);
+            }
             let max = rt.scroll_max_f64("pdf-scroll").unwrap().1;
             assert!(max > 250., "{size:?} {max}");
             let (x, y) = rt.find("pdf-scroll").unwrap();
