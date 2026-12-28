@@ -166,24 +166,153 @@ pub(super) fn dispatch(
     )
 }
 
-fn device(_s: &State) -> Option<Engine> {
+fn available(_s: &State) -> Vec<Engine> {
+    let mut engines = Vec::new();
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if sakina_apple::language_model_ready() {
+        engines.push(Engine::Apple);
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let models = _s.root.join("Models");
-        if let Some(engine) = [_s.data.ai.engine, Engine::Qwen, Engine::Gemma]
-            .into_iter()
-            .find(|e| e.installed(&models))
-        {
-            return Some(engine);
+        engines.extend(
+            [Engine::Qwen, Engine::Gemma]
+                .into_iter()
+                .filter(|e| e.installed(&models)),
+        );
+    }
+    #[cfg(target_os = "android")]
+    engines.push(Engine::Nano);
+    engines
+}
+
+pub(super) fn picker(s: &State, t: Theme, can_ask: bool, permitted: bool, has_match: bool) -> El {
+    let engines = available(s);
+    let preferred = s.data.ai.engine;
+    let engine = engines
+        .iter()
+        .copied()
+        .find(|&e| e == preferred)
+        .or_else(|| engines.first().copied());
+    let mut card = t.card();
+    let mut bar = row().w_full().flex_wrap().items_center().gap(8.);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let chosen = s.assistant.providers.selected.as_deref();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let chosen: Option<&str> = None;
+    let label = chosen
+        .map(|name| format!("Splash · {name}"))
+        .unwrap_or_else(|| engine.map_or("Choose model", Engine::label).to_string());
+    if cfg!(any(target_os = "macos", target_os = "linux")) {
+        bar = bar.child(t.button("device-menu", format!("{label}  ▾"), |s| {
+            s.assistant.menu = !s.assistant.menu;
+            Ok(())
+        }));
+    }
+    if s.assistant.menu {
+        card = card.child(bar);
+        for e in &engines {
+            let e = *e;
+            card = card.child(
+                t.button(format!("choose-{}", e.label()), e.label(), move |s| {
+                    if !available(s).contains(&e) {
+                        return Err(message(Error::Unavailable));
+                    }
+                    if s.data.ai.engine != e {
+                        s.update(|d, _| {
+                            d.ai.engine = e;
+                            Ok(())
+                        })?;
+                    }
+                    #[cfg(any(target_os = "macos", target_os = "linux"))]
+                    {
+                        s.assistant.providers.selected = None;
+                    }
+                    s.assistant.menu = false;
+                    Ok(())
+                }),
+            );
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(model) = s.assistant.providers.splash.clone() {
+            card = card.child(
+                t.button("choose-splash", format!("Splash · {model}"), move |s| {
+                    if s.assistant.providers.splash.as_ref() != Some(&model) {
+                        return Err("Splash changed. Choose a ready model.".into());
+                    }
+                    s.assistant.providers.selected = Some(model.clone());
+                    s.assistant.menu = false;
+                    Ok(())
+                }),
+            );
+        } else {
+            card = card.child(t.small(
+                "No ready Splash model on port 8000. Start Splash separately to use it here.",
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        if !engines.contains(&Engine::Apple) {
+            card=card.child(t.small("Apple Intelligence isn’t ready. Check Apple Intelligence & Siri in System Settings."));
+        }
+        return card;
     }
-    if cfg!(any(target_os = "macos", target_os = "ios")) {
-        Some(Engine::Apple)
-    } else if cfg!(target_os = "android") {
-        Some(Engine::Nano)
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(name) = chosen {
+        if s.assistant.providers.splash.as_deref() != Some(name) {
+            return card.child(bar).child(
+                t.small("Splash stopped or changed models. Choose a ready model.")
+                    .color(t.error),
+            );
+        }
+        if !s.data.ai.route.allows_cloud() {
+            return card.child(bar).child(t.small("Splash is a separate app. Choose “Allow providers with review” below to review each request."));
+        }
+        if can_ask && super::privacy(s) > Privacy::Personal {
+            return card
+                .child(bar)
+                .child(t.small("For private questions, choose an on-device model."));
+        }
+        if can_ask {
+            bar = bar.child(t.button(
+                "review-splash",
+                "Review for Splash",
+                providers::review_splash,
+            ));
+        }
+        return card.child(bar);
+    } else if s.assistant.providers.splash.is_some() {
+        card = card.child(t.small("Splash is running. Choose it in the model menu."));
+    }
+    let message_only = s.data.ai.route == Route::Smart
+        && standalone(s, has_match)
+        && matches!(s.assistant.focus, Focus::Search);
+    if let Some(engine) = engine {
+        if can_ask || (permitted && message_only) {
+            let visible = s.input.text.clone();
+            let action = if message_only {
+                "Ask without notes".into()
+            } else if cfg!(any(target_os = "macos", target_os = "linux")) {
+                "Ask".to_string()
+            } else {
+                format!("Ask {label}")
+            };
+            bar = bar.child(t.primary("ask-device", &action, move |s, tx| {
+                if s.input.text != visible || !available(s).contains(&engine) {
+                    return Err(message(Error::Unavailable));
+                }
+                if message_only {
+                    if s.data.ai.route != Route::Smart || !standalone(s, false) {
+                        return Err(message(Error::Denied));
+                    }
+                    s.assistant.focus = Focus::Message;
+                }
+                ask_device(s, tx, engine)
+            }));
+        }
     } else {
-        None
+        card = card.child(t.small("No on-device model is ready. You can still search."));
     }
+    card.child(bar)
 }
 
 fn ask_device(_s: &mut State, _tx: &mut Tx, engine: Engine) -> Outcome {
@@ -237,7 +366,7 @@ fn auto_review(s: &State, target: &Access, visible: &str) -> ai::Result<Review> 
 pub(super) fn controls(s: &State, t: Theme, has_match: bool, label: Privacy) -> El {
     let single = standalone(s, has_match);
     let target = smart_target(s).filter(|a| bound(s, a));
-    let engine = device(s);
+    let engine = available(s).first().copied();
     let decision = Plan::model(label).decide(
         Route::Smart.policy(),
         engine.is_some(),
@@ -258,7 +387,7 @@ pub(super) fn controls(s: &State, t: Theme, has_match: bool, label: Privacy) -> 
                 dispatch(s, tx, review, None)
             })),
         (Decision::Blocked, _, _) => card.child(t.small(message(Error::Restricted))),
-        (Decision::Local, _, Some(engine)) => {
+        (Decision::Local, _, Some(_)) => {
             let reason = if label == Privacy::Public {
                 "Cloud unavailable for this account."
             } else if single {
@@ -267,19 +396,6 @@ pub(super) fn controls(s: &State, t: Theme, has_match: bool, label: Privacy) -> 
                 "This question includes personal context."
             };
             card.child(t.small(format!("On this device · {reason}")))
-                .child(t.action(
-                    "smart-device",
-                    format!("Ask {}", engine.label()),
-                    move |s, tx| {
-                        if s.data.ai.route != Route::Smart || s.input.text != visible {
-                            return Err(message(Error::Denied));
-                        }
-                        if single && matches!(s.assistant.focus, Focus::Search) {
-                            s.assistant.focus = Focus::Message;
-                        }
-                        ask_device(s, tx, engine)
-                    },
-                ))
         }
         _ => {
             card.child(t.small("No device model is ready. You can still search. Nothing was sent."))

@@ -334,7 +334,7 @@ impl Person {
             .count()
             >= 2
     }
-    fn mail(&self) -> u32 {
+    pub(super) fn mail(&self) -> u32 {
         self.seen[2] | self.seen[3] | self.seen[4]
     }
     fn messages(&self) -> u32 {

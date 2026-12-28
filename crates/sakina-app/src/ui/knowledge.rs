@@ -96,6 +96,7 @@ pub(crate) struct Session {
     graph: Graph,
     layout: std::sync::OnceLock<overview::Layout>,
     more_links: usize,
+    filter: &'static str,
     all_notes: bool,
     selected: Option<String>,
     trail: Vec<String>,
@@ -156,6 +157,7 @@ impl Session {
             self.trail.clear();
             self.forward.clear();
             self.more_links = 0;
+            self.filter = "";
             self.search = Default::default();
         }
     }

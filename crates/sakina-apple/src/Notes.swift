@@ -1,5 +1,17 @@
 #if os(macOS)
 import AppKit
+import OSLog
+
+private let notesLog = Logger(subsystem: "org.sakina.workspace.rune", category: "Notes")
+private struct Library: Encodable {
+    var rows = [NativeNote]()
+    var skipped = 0
+    var limited = 0
+    var code = 0
+    mutating func issue(_ value: Int) {
+        if code == 0 { code = value }
+    }
+}
 
 @_cdecl("sakina_open_notes")
 public func sakinaOpenNotes() -> Bool {
@@ -9,26 +21,47 @@ public func sakinaOpenNotes() -> Bool {
 
 // Only these fixed queries can run. No note content becomes script source.
 private func notesScript(_ library: Bool) -> String {
-    let query = library ? "set picked to every note whose password protected is false" : """
+    let query = library ? "set picked to every note" : """
         set picked to selection
         if (count of picked) > 50 then error number -90002
         """
     let extract = library ? """
-        set filesFound to {}
-        repeat with fileRef in attachments of itemRef
-            set end of filesFound to {id of fileRef, name of fileRef}
-        end repeat
-        set end of rowsFound to {id of itemRef, name of itemRef, plaintext of itemRef, body of itemRef, filesFound, shared of itemRef}
-        """ : "set end of rowsFound to {id of itemRef, name of itemRef, plaintext of itemRef}"
+        try
+            if (password protected of itemRef) is false then
+                set noteKey to id of itemRef
+                set noteTitle to name of itemRef
+                set noteText to plaintext of itemRef
+                set noteHTML to body of itemRef
+                set filesFound to {}
+                set issueCode to 0
+                set isSharedNote to true
+                try
+                    repeat with fileRef in attachments of itemRef
+                        set end of filesFound to {id of fileRef, name of fileRef}
+                    end repeat
+                    set isSharedNote to shared of itemRef
+                on error number errNum
+                    if errNum is in {-1743, -1744, -10004, -1712, -600} then error number errNum
+                    set issueCode to errNum
+                end try
+                set end of rowsFound to {noteKey, noteTitle, noteText, noteHTML, filesFound, isSharedNote, issueCode}
+            end if
+        on error number errNum
+            if errNum is in {-1743, -1744, -10004, -1712, -600} then error number errNum
+            set end of rowsFound to {errNum}
+        end try
+        """ : """
+        if (password protected of itemRef) is false then
+            set end of rowsFound to {id of itemRef, name of itemRef, plaintext of itemRef}
+        end if
+        """
     return """
 with timeout of 30 seconds
     set rowsFound to {}
     tell application id "com.apple.Notes"
         \(query)
         repeat with itemRef in picked
-            if (password protected of itemRef) is false then
-                \(extract)
-            end if
+            \(extract)
         end repeat
     end tell
     return rowsFound
@@ -50,7 +83,8 @@ private func startNotes() -> Bool {
 @_cdecl("sakina_notes_read")
 public func sakinaNotesRead(_ output: UnsafeMutablePointer<UInt8>, _ capacity: Int,
                             _ library: Bool, _ prompt: Bool) -> Int {
-    autoreleasepool {
+    notesLog.notice("Read started. Library \(library, privacy: .public), interactive \(prompt, privacy: .public)")
+    let result: Int = autoreleasepool {
         let target = "com.apple.Notes"
         if library && prompt && NSRunningApplication.runningApplications(withBundleIdentifier: target).isEmpty {
             guard startNotes() else { return -600 }
@@ -61,31 +95,58 @@ public func sakinaNotesRead(_ output: UnsafeMutablePointer<UInt8>, _ capacity: I
         guard let script = NSAppleScript(source: notesScript(library)),
               let reply = script.executeAndReturnError(&error) as NSAppleEventDescriptor?,
               error == nil else {
-            return (error?["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue ?? 0
+            return (error?["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue ?? -90004
         }
+        guard reply.descriptorType == typeAEList else { return -90004 }
         if !library && reply.numberOfItems == 0 { return -90003 }
         if !library && reply.numberOfItems > 50 { return -90002 }
         var rows = [[String]]()
-        var records = [NativeNote]()
+        var records = Library()
+        var unnamed = 0, missingID = 0
         var remaining = capacity
         for i in 0..<reply.numberOfItems {
-            guard let item = reply.atIndex(i + 1), item.numberOfItems == (library ? 6 : 3),
+            guard let item = reply.atIndex(i + 1) else { return -90004 }
+            guard item.numberOfItems == (library ? 7 : 3),
                   let id = item.atIndex(1)?.stringValue, !id.isEmpty,
                   let title = item.atIndex(2)?.stringValue,
-                  let body = item.atIndex(3)?.stringValue else { return 0 }
+                  let body = item.atIndex(3)?.stringValue else {
+                if !library { return -90004 }
+                records.skipped += 1
+                records.issue(item.numberOfItems == 1 ? Int(item.atIndex(1)?.int32Value ?? -90004) : -90004)
+                continue
+            }
             remaining -= title.utf8.count + body.utf8.count
             guard remaining >= 0 else { return -90002 }
             if library {
-                guard let html = item.atIndex(4)?.stringValue, let files = item.atIndex(5) else {return 0}
+                guard let html = item.atIndex(4)?.stringValue, let files = item.atIndex(5), files.descriptorType == typeAEList else {
+                    records.skipped += 1
+                    records.issue(-90004)
+                    continue
+                }
+                var issue = Int(item.atIndex(7)?.int32Value ?? -90004)
                 var names = [[String]]()
                 for j in 0..<files.numberOfItems {
-                    guard let file = files.atIndex(j + 1), let key = file.atIndex(1)?.stringValue,
-                          let name = file.atIndex(2)?.stringValue else {return 0}
-                    names.append([key, name])
+                    guard let file = files.atIndex(j + 1), file.numberOfItems == 2 else {
+                        issue = -90005
+                        continue
+                    }
+                    // Embedded objects can lack file metadata. Keep the entry so the
+                    // editor never offers to replace an attachment-bearing note.
+                    let key = file.atIndex(1)?.stringValue ?? ""
+                    let name = file.atIndex(2)?.stringValue ?? ""
+                    if key.isEmpty { missingID += 1 }
+                    if name.isEmpty { unnamed += 1 }
+                    names.append([key, name.isEmpty ? "Attachment \(j + 1)" : name])
                 }
                 remaining -= html.utf8.count
                 guard remaining >= 0 else {return -90002}
-                records.append(NativeNote(id:id, title:title, text:body, html:html, files:names,shared:item.atIndex(6)?.booleanValue ?? true))
+                if issue != 0 {
+                    records.limited += 1
+                    records.issue(issue)
+                }
+                // Never replace a note when the attachment/share check was incomplete.
+                records.rows.append(NativeNote(id:id, title:title, text:body, html:html, files:names,
+                                               shared:issue != 0 || (item.atIndex(6)?.booleanValue ?? true)))
             } else {
                 rows.append([title,body])
             }
@@ -93,9 +154,12 @@ public func sakinaNotesRead(_ output: UnsafeMutablePointer<UInt8>, _ capacity: I
         guard let data = try? (library ? JSONEncoder().encode(records) : JSONEncoder().encode(rows)), data.count <= capacity else { return -90002 }
         let final = automationAccess(target, prompt: false)
         guard final == 0 else { return final }
+        notesLog.notice("Read complete. Notes \(records.rows.count + rows.count, privacy: .public), skipped \(records.skipped, privacy: .public), limited \(records.limited, privacy: .public), unnamed \(unnamed, privacy: .public), missing ID \(missingID, privacy: .public), code \(records.code, privacy: .public)")
         data.copyBytes(to: output, count: data.count)
         return data.count
     }
+    if result <= 0 { notesLog.error("Read failed. Code \(result, privacy: .public)") }
+    return result
 }
 #endif
 

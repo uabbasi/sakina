@@ -21,7 +21,9 @@ Recognition is deliberately limited. A small English vocabulary covers common ge
 
 ## Connect a model
 
-**Device models.** Smart routing uses a verified desktop installation of Qwen or Gemma when available, preferring a selected installed model. Otherwise it can try Apple Intelligence on Apple platforms or Gemini Nano on Android. The operating system may report that the model is unavailable. A failed device request never retries in the cloud. A desktop model needs both its weights and the bundled runtime.
+**Device models.** Open the model menu in Chat to choose an available model. Sakina checks whether the operating system can run Apple Intelligence and whether the desktop runtime and expected Qwen or Gemma weights are installed. It verifies the weights before running them. It uses your last available device choice, then Apple Intelligence where available, then a ready desktop model. Android uses Gemini Nano on supported devices. A failed device request never retries in the cloud.
+
+**Splash.** While desktop Chat is open and AI is enabled, Sakina checks the local [Splash server](https://github.com/incoai/splash) on port 8000 every five seconds. The menu offers its loaded model once ready. Sakina never starts Splash or downloads its models. If you use **On this device**, select **Allow providers with review** to use separate services. Choose **Review for Splash** and check the exact prompt before approving. If the server stops or changes models, choose again.
 
 ### ChatGPT accounts and models
 

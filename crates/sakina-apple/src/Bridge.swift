@@ -19,6 +19,16 @@ public func protectedDataAvailable() -> Bool {
 import FoundationModels
 #endif
 
+@_cdecl("sakina_language_model_ready")
+public func languageModelReady() -> Bool {
+    #if canImport(FoundationModels)
+    if #available(macOS 26, iOS 26, *) {
+        return SystemLanguageModel.default.availability == .available
+    }
+    #endif
+    return false
+}
+
 private struct Input: Decodable {
     enum Kind: String, Decodable {
         case catalog, change, create, calendar, calendars, lists, reminders, allReminders, contacts, contact, answer, timer

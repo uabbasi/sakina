@@ -9,6 +9,56 @@ pub(super) fn normalize(text: &str) -> String {
         .to_lowercase()
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn physical_place(raw: &str) -> Option<&str> {
+    let place = raw.trim();
+    let text = normalize(place);
+    if place.len() > 240
+        || !place.chars().any(char::is_alphabetic)
+        || [
+            "http:",
+            "https:",
+            "://",
+            "www.",
+            ".com/",
+            "zoom.",
+            "meet.google",
+            "google meet",
+            "teams meeting",
+            "microsoft teams",
+            "webex",
+            "facetime",
+            "conference call",
+            "dial in",
+            "meeting id",
+            "see attached",
+            "see invite",
+            "see link",
+            "join via",
+            "join the",
+            "virtual meeting",
+        ]
+        .iter()
+        .any(|v| text.contains(v))
+        || matches!(
+            text.as_str(),
+            "online"
+                | "remote"
+                | "virtual"
+                | "zoom"
+                | "phone"
+                | "tbd"
+                | "n/a"
+                | "teams"
+                | "google hangouts"
+        )
+    {
+        None
+    } else {
+        Some(place)
+    }
+}
+
 fn term(word: &str) -> bool {
     const COMMON: &str = "january february march april june july august september october november december about after before calendar call check daily draft event every first friday from have home into last list meet meeting monday monthly next note notes only open plan reminder reminders review saturday schedule send some sunday task tasks that their these this thursday time today tomorrow tuesday update weekly wednesday what when where will with work your untitled";
     word.len() <= 80
@@ -113,7 +163,7 @@ impl Map {
                 if names.contains_key(key) {
                     continue;
                 }
-                if !phrase && ids.iter().all(|&i| self.entities[i].kind == "Event") {
+                if ids.iter().all(|&i| self.entities[i].kind == "Event") {
                     continue;
                 }
                 let mut chars = key.chars();

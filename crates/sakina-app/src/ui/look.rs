@@ -38,6 +38,7 @@ impl Look {
         .map(Color::srgb);
         Theme {
             look: self,
+            error: Theme::new(light).error,
             bg,
             card,
             ink,

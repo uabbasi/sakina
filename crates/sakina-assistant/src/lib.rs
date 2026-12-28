@@ -179,6 +179,8 @@ pub enum Error {
     PlanUnsupported,
     #[error("Gemini Nano is unavailable on this phone. Read the source passage below.")]
     NanoUnavailable,
+    #[error("Splash stopped or changed models. Choose a ready model.")]
+    SplashUnavailable,
     #[error("This local engine or its verified weights are not available.")]
     Unavailable,
     #[error("This model did not match the expected size and checksum.")]

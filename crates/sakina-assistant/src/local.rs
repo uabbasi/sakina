@@ -25,8 +25,8 @@ impl Engine {
             Self::Gemma => Some("gemma-3-1b-it-Q4_K_M.gguf"),
         }
     }
-    pub fn verify(self, path: &Path, active: impl Fn() -> bool) -> Result<()> {
-        let (size, digest) = match self {
+    fn weights(self) -> Result<(u64, &'static str)> {
+        Ok(match self {
             Self::Apple | Self::Nano => return Err(Error::Unavailable),
             Self::Qwen => (
                 1_117_320_736,
@@ -36,7 +36,10 @@ impl Engine {
                 806_058_240,
                 "8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135",
             ),
-        };
+        })
+    }
+    pub fn verify(self, path: &Path, active: impl Fn() -> bool) -> Result<()> {
+        let (size, digest) = self.weights()?;
         if !active() {
             return Err(Error::Interrupted);
         }
@@ -227,7 +230,11 @@ impl Engine {
     pub fn installed(self, models: &Path) -> bool {
         self.filename()
             .map(|name| models.join(name))
-            .is_some_and(|file| file.is_file() && !file.is_symlink() && desktop_helper().is_ok())
+            .is_some_and(|file| {
+                file.symlink_metadata().is_ok_and(|m| {
+                    m.is_file() && self.weights().is_ok_and(|(size, _)| m.len() == size)
+                }) && desktop_helper().is_ok()
+            })
     }
 }
 #[cfg(any(target_os = "macos", target_os = "linux"))]

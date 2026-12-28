@@ -26,36 +26,60 @@ pub fn open_notes() -> bool {
 /// Called on a worker only after an explicit request. Never forward script errors containing text.
 #[cfg(target_os = "macos")]
 pub fn selected_notes() -> Result<Vec<(String, String)>> {
-    read_notes(false, true)
+    read_notes(false, true).map_err(|(_, message)| message)
 }
 
 #[cfg(target_os = "macos")]
-pub fn library_notes(prompt: bool) -> Result<Vec<vault::NativeNote>> {
-    read_notes(true, prompt)
+#[derive(Deserialize)]
+pub struct LibraryNotes {
+    pub rows: Vec<vault::NativeNote>,
+    pub skipped: usize,
+    pub limited: usize,
+    pub code: i32,
 }
 
 #[cfg(target_os = "macos")]
-fn read_notes<T: serde::de::DeserializeOwned>(library: bool, prompt: bool) -> Result<T> {
+pub fn library_notes(prompt: bool) -> std::result::Result<LibraryNotes, String> {
+    read_notes(true, prompt).map_err(|(code, reason)| format!("{reason} (code {code})"))
+}
+
+#[cfg(target_os = "macos")]
+fn read_notes<T: serde::de::DeserializeOwned>(
+    library: bool,
+    prompt: bool,
+) -> std::result::Result<T, (isize, &'static str)> {
     unsafe extern "C" {
         fn sakina_notes_read(bytes: *mut u8, capacity: usize, library: bool, prompt: bool)
         -> isize;
     }
     static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = READING
-        .try_lock()
-        .map_err(|_| "Apple Notes is still responding. Try again shortly.")?;
+    let _guard = READING.try_lock().map_err(|_| {
+        (
+            -90006,
+            "Apple Notes is still responding. Try again shortly.",
+        )
+    })?;
     let mut bytes = vec![0; (if library { 64 } else { 4 }) * 1024 * 1024];
     // SAFETY: Swift copies at most capacity bytes before returning and retains no pointer.
     let result = unsafe { sakina_notes_read(bytes.as_mut_ptr(), bytes.len(), library, prompt) };
     let failed = if library {
-        "Could not read Apple Notes. Open Notes and try again."
+        "Notes stopped the read. Open Notes, let it finish syncing, then retry."
     } else {
         "Could not read Apple Notes. Select a note and try again."
     };
     match result {
-        -600 if library => Err("Open Apple Notes, then refresh."),
+        -90001 => Err("Automation support is missing. Reinstall Sakina Rune."),
+        -1728 | -1700 | -90004 if library => {
+            Err("A note changed or could not be read. Let Notes finish syncing, then retry.")
+        }
+        -600 | -609 if library => Err("Sakina lost contact with Notes. Open Notes, then retry."),
+        -1744 if library => {
+            Err("Notes needs Automation permission. Choose Retry Notes and allow access.")
+        }
         -90002 if library => Err("The Apple Notes library exceeds the 64 MB text limit."),
-        -1712 if library => Err("Apple Notes timed out. Refresh to try again."),
+        -1712 if library => {
+            Err("Apple Notes timed out. Let Notes finish syncing, then choose Retry Notes.")
+        }
         -600 => Err("Open Apple Notes, select a note, then return here and try again."),
         -90003 => Err("No unlocked notes selected. Select a note in Apple Notes, then try again."),
         -90002 => Err("Select fewer notes (up to 50 and 4 MB of text)."),
@@ -68,6 +92,7 @@ fn read_notes<T: serde::de::DeserializeOwned>(library: bool, prompt: bool) -> Re
         }
         _ => Err(failed),
     }
+    .map_err(|reason| (if result > 0 { -90007 } else { result }, reason))
 }
 
 #[derive(Clone)]
@@ -407,6 +432,15 @@ impl Job {
             .poll()
             .map(|response| response.and_then(|bytes| self.read.decode(&bytes)))
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn language_model_ready() -> bool {
+    unsafe extern "C" {
+        fn sakina_language_model_ready() -> bool;
+    }
+    // SAFETY: the bridge returns a Boolean and retains no pointers.
+    unsafe { sakina_language_model_ready() }
 }
 
 /// Run on a worker thread. Dropping an outstanding request detaches its

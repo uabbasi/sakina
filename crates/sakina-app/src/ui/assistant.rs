@@ -59,6 +59,7 @@ pub(crate) struct Session {
     providers: providers::Controls,
     history: Option<History>,
     lookup: Option<Evidence>,
+    menu: bool,
     confirm_clear: bool,
     downloading: bool,
 }
@@ -192,6 +193,9 @@ fn launch(
 
 pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let Some(work) = &s.assistant.work else {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        return providers::poll(s, tx);
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         return false;
     };
     if let Some(gate) = &work.gate {
@@ -538,20 +542,22 @@ fn history(s: &State, t: Theme, history: &History) -> El {
         }));
     }
     for item in &history.items {
-        let destination =
-            if item.model.starts_with("Ollama ·") || item.model.starts_with("ComfyUI ·") {
-                "Local service"
-            } else if item.consent == Some(Consent::Preference) {
-                "Cloud · Saved preference"
-            } else if item.consent.is_some() {
-                "Cloud · Reviewed"
-            } else if item.model.starts_with("Messenger ·") {
-                "Sent externally"
-            } else if item.model.starts_with("Hermes ·") {
-                "Hermes profile"
-            } else {
-                "On device"
-            };
+        let destination = if item.model.starts_with("Splash ·")
+            || item.model.starts_with("Ollama ·")
+            || item.model.starts_with("ComfyUI ·")
+        {
+            "Local service"
+        } else if item.consent == Some(Consent::Preference) {
+            "Cloud · Saved preference"
+        } else if item.consent.is_some() {
+            "Cloud · Reviewed"
+        } else if item.model.starts_with("Messenger ·") {
+            "Sent externally"
+        } else if item.model.starts_with("Hermes ·") {
+            "Hermes profile"
+        } else {
+            "On device"
+        };
         let mut row = t
             .card()
             .child(t.heading(format!("{destination} · {}", item.model)))
@@ -594,7 +600,13 @@ pub(super) fn route(s: &mut State, route: Route) -> Outcome {
     })?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     s.phone.disable_cloud();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let splash = s.assistant.providers.selected.take();
     s.assistant.invalidate_approvals();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if route.allows_cloud() {
+        s.assistant.providers.selected = splash;
+    }
     Ok(())
 }
 
@@ -738,7 +750,13 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
         && (!matches!(s.assistant.focus, Focus::Search) || !results.is_empty());
     if !s.demo && !s.blocked {
         let selected = s.data.ai.route;
-        let mut controls = t.card();
+        let mut controls = routing::picker(
+            s,
+            t,
+            can_ask,
+            typed && label != Privacy::Restricted,
+            !results.is_empty(),
+        );
         let notice = if s.assistant.focus.use_passage() {
             "Answers use the chosen source or first match. AI activity keeps a copy of each model request and reply."
         } else {
@@ -746,56 +764,35 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
         };
         controls = controls.child(t.small(notice));
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if can_ask {
-            controls = controls.child(
-                row()
-                    .gap(8.)
-                    .child(t.action("qwen", "Ask Qwen", |s, tx| local(s, tx, ai::Engine::Qwen)))
-                    .child(t.action("gemma", "Ask Gemma", |s, tx| {
-                        local(s, tx, ai::Engine::Gemma)
-                    })),
-            );
-        }
-        #[cfg(target_os = "android")]
-        if can_ask {
-            controls = controls.child(t.action(
-                "nano-answer",
-                "Ask Gemini Nano on this phone",
-                device_answer,
-            ));
-        }
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        if can_ask {
-            controls =
-                controls.child(t.action("apple-answer", "Ask Apple Intelligence", device_answer));
-        }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             controls = providers::tools(s, t, controls, can_ask);
-            for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")] {
-                let dir = s.root.join("Models");
-                if engine
-                    .filename()
-                    .is_some_and(|name| dir.join(name).is_file())
+            if s.assistant.providers.open {
+                for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")]
                 {
-                    continue;
+                    let dir = s.root.join("Models");
+                    if engine
+                        .filename()
+                        .is_some_and(|name| dir.join(name).is_file())
+                    {
+                        continue;
+                    }
+                    controls = controls.child(t.action(
+                        format!("download-{}", engine.label()),
+                        format!("Download {} · {size}", engine.label()),
+                        move |s, tx| {
+                            let dir = dir.clone();
+                            begin(s, tx, None, move |active| {
+                                engine.download(&dir, || active.load(Ordering::Acquire))?;
+                                Ok(Answer {
+                                    text: "Verified and installed locally.".into(),
+                                    model: engine.label().into(),
+                                })
+                            })?;
+                            s.assistant.downloading = true;
+                            Ok(())
+                        },
+                    ));
                 }
-                controls = controls.child(t.action(
-                    format!("download-{}", engine.label()),
-                    format!("Download {} · {size}", engine.label()),
-                    move |s, tx| {
-                        let dir = dir.clone();
-                        begin(s, tx, None, move |active| {
-                            engine.download(&dir, || active.load(Ordering::Acquire))?;
-                            Ok(Answer {
-                                text: "Verified and installed locally.".into(),
-                                model: engine.label().into(),
-                            })
-                        })?;
-                        s.assistant.downloading = true;
-                        Ok(())
-                    },
-                ));
             }
         }
         if selected.allows_cloud() {
@@ -806,10 +803,9 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
                 .child(t.button("local-only", "Keep on device", |s| route(s, Route::Local)));
         }
         if !matches!(selected, Route::LocalFirst | Route::Subscription) {
-            controls =
-                controls.child(t.button("opt-in", "Ask me before each cloud request", |s| {
-                    route(s, Route::LocalFirst)
-                }));
+            controls = controls.child(t.button("opt-in", "Allow providers with review", |s| {
+                route(s, Route::LocalFirst)
+            }));
         }
         controls = controls.child(t.small(smart_description(s)));
         let target = routing::smart_target(s);

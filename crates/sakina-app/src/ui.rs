@@ -81,6 +81,7 @@ struct Theme {
     accent: Color,
     tint: Color,
     line: Color,
+    error: Color,
 }
 impl Theme {
     fn scrollbar(self) -> ScrollBarStyle {
@@ -102,6 +103,7 @@ impl Theme {
         .map(Color::srgb);
         Self {
             look: Look::Still,
+            error: Color::srgb(if light { 0xb12632 } else { 0xff9595 }),
             bg,
             card,
             ink,
@@ -165,14 +167,8 @@ const PAGES: &[(Page, &str)] = &[
 ];
 pub(crate) fn invalidate_graph(_s: &mut State) {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    if let Some(index) = _s.note_index.get_mut()
-        && index.graph.get().is_some()
-    {
-        if let Some(index) = std::sync::Arc::get_mut(index) {
-            index.graph.take();
-        } else {
-            _s.note_index.take();
-        }
+    if let Some(index) = _s.note_index.get() {
+        index.graph.lock().unwrap().take();
     }
 }
 pub(crate) fn has_draft(s: &State) -> bool {
@@ -312,6 +308,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         &s.notice
     };
+    #[cfg(target_os = "macos")]
+    if let Some(receipt) = apple::mac::receipt(s, t) {
+        content = content.child(receipt);
+    }
     if !notice.is_empty() {
         content = content.child(t.body(notice));
     }

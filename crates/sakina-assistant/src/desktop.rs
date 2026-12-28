@@ -1,9 +1,32 @@
-//! Explicitly reviewed handoffs to two local applications. Never accept URLs,
+//! Explicitly reviewed handoffs to local applications. Never accept URLs,
 //! redirects, authorization headers or executable paths from a note or model.
 use crate::camel::{Privacy, classify, permits_cloud};
 use crate::{Activity, Answer, Consent, Error, Purpose, Result, Route};
 use serde_json::{Value, json};
 use std::{io::Read, path::Path, time::Duration};
+
+const SPLASH_MODELS: &str = "http://127.0.0.1:8000/v1/models";
+const SPLASH_READY: &str = "http://127.0.0.1:8000/ready";
+const SPLASH_CHAT: &str = "http://127.0.0.1:8000/v1/chat/completions";
+
+pub fn splash_model() -> Option<String> {
+    detect_splash(request)
+}
+
+// Splash exposes the loaded model and possibly several aliases for it.
+// Never offer an unrelated OpenAI-compatible process on the same port.
+fn detect_splash(mut get: impl FnMut(&str, Option<&Value>) -> Result<Value>) -> Option<String> {
+    let rows = get(SPLASH_MODELS, None).ok()?;
+    let row = rows["data"]
+        .as_array()?
+        .iter()
+        .find(|r| r["owned_by"] == "splash" && r["object"] == "model" && r["root"].is_null())?;
+    let model = row["id"].as_str()?;
+    if !valid_model(model) || get(SPLASH_READY, None).ok()?["status"] != "ready" {
+        return None;
+    }
+    Some(model.to_owned())
+}
 
 const OLLAMA: &str = "http://127.0.0.1:11434/api/generate";
 const COMFY: &str = "http://127.0.0.1:8188";
@@ -14,7 +37,11 @@ fn request(url: &str, payload: Option<&Value>) -> Result<Value> {
         .proxy(None)
         .max_redirects(0)
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(if matches!(url, SPLASH_MODELS | SPLASH_READY) {
+            Duration::from_millis(950)
+        } else {
+            Duration::from_secs(120)
+        }))
         .build()
         .into();
     let mut response = match payload {
@@ -70,6 +97,7 @@ impl Format {
 #[derive(Clone, PartialEq)]
 enum Backend {
     Ollama(String),
+    Splash(String),
     Comfy(Format, Value),
 }
 
@@ -80,7 +108,29 @@ pub struct Job {
     backend: Backend,
 }
 
+fn valid_model(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 100
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_:/.-".contains(&b))
+        && !model.to_ascii_lowercase().contains("cloud")
+        && !model.starts_with("sk-")
+        && classify(model) <= Privacy::Personal
+}
+
 impl Job {
+    pub fn splash(model: &str, prompt: &str) -> Result<Self> {
+        if !valid_model(model) {
+            return Err(Error::NoModel);
+        }
+        validate(prompt)?;
+        Ok(Self {
+            label: format!("Splash · {model}"),
+            prompt: prompt.into(),
+            backend: Backend::Splash(model.into()),
+        })
+    }
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -89,15 +139,7 @@ impl Job {
     }
 
     pub fn ollama(model: &str, prompt: &str) -> Result<Self> {
-        if model.is_empty()
-            || model.len() > 100
-            || !model
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_:/.-".contains(&b))
-            || model.to_ascii_lowercase().contains("cloud")
-            || model.starts_with("sk-")
-            || classify(model) > Privacy::Personal
-        {
+        if !valid_model(model) {
             return Err(Error::NoModel);
         }
         validate(prompt)?;
@@ -192,6 +234,11 @@ impl Job {
             if !active() {
                 return Err(Error::Interrupted);
             }
+            if let Backend::Splash(model) = &self.backend
+                && detect_splash(&mut transport).as_ref() != Some(model)
+            {
+                return Err(Error::SplashUnavailable);
+            }
             // The review or source may have changed during the audit write.
             if !authorize() || !active() {
                 return Err(Error::Denied);
@@ -220,6 +267,28 @@ impl Job {
                         }
                         std::thread::sleep(Duration::from_millis(800));
                     }
+                }
+                Backend::Splash(model) => {
+                    let answer = transport(
+                        SPLASH_CHAT,
+                        Some(&json!({"model":model,"max_tokens":2048,"stream":false,
+                        "messages":[{"role":"user","content":self.prompt}]})),
+                    )?;
+                    let choice = &answer["choices"][0];
+                    if choice["finish_reason"] != "stop" {
+                        return Err(Error::Interrupted);
+                    }
+                    let text = choice["message"]["content"]
+                        .as_str()
+                        .ok_or(Error::Empty)?
+                        .trim();
+                    if text.is_empty() {
+                        return Err(Error::Empty);
+                    }
+                    if text.len() > 32768 {
+                        return Err(Error::TooLarge);
+                    }
+                    text.into()
                 }
                 Backend::Ollama(model) => {
                     let answer = transport(
@@ -395,6 +464,32 @@ mod tests {
         assert_eq!(result, Err(Error::Interrupted));
         for model in ["https://other?", "gemma:cloud", "sk-fake", ""] {
             assert!(Job::ollama(model, "q").is_err())
+        }
+    }
+    #[test]
+    fn splash_checks_owner_readiness_and_reviewed_model_before_posting() {
+        let model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M";
+        for (owner, ready, id) in [
+            ("other", true, model),
+            ("splash", false, model),
+            ("splash", true, "changed"),
+            ("splash", true, model),
+        ] {
+            let mut posted = false;
+            let answer=Job::splash(model,"synthetic question").unwrap().execute(Route::LocalFirst,||true,||true,|_|Ok(()),|url,body| {
+                match url {
+                    SPLASH_MODELS => Ok(json!({"data":[{"id":id,"object":"model","owned_by":owner}]})),
+                    SPLASH_READY => Ok(json!({"status":if ready {"ready"} else {"unavailable"}})),
+                    SPLASH_CHAT => {
+                        posted=true;
+                        assert_eq!(body.unwrap()["messages"][0]["content"],"synthetic question");
+                        Ok(json!({"choices":[{"finish_reason":"stop","message":{"content":"answer"}}]}))
+                    }
+                    _ => panic!()
+                }
+            });
+            assert_eq!(posted, owner == "splash" && ready && id == model);
+            assert_eq!(answer.is_ok(), posted);
         }
     }
     #[test]

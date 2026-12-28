@@ -263,6 +263,11 @@ Two"
                 ..Default::default()
             },
             NativeNote {
+                html: "<div>text</div>".into(),
+                files: vec![(String::new(), "Attachment 1".into())],
+                ..Default::default()
+            },
+            NativeNote {
                 html: "<object/>".into(),
                 ..Default::default()
             },

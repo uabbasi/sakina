@@ -113,10 +113,7 @@ fn arrange(points: &mut [Point], edges: &BTreeSet<(usize, usize)>) {
             let dx = dx - x * 2.6;
             let dy = dy - y * 2.6;
             let strength = limit / dx.hypot(dy).max(limit);
-            point.at = [
-                (x + dx * strength).clamp(-1., 1.),
-                (y + dy * strength).clamp(-1., 1.),
-            ];
+            point.at = [x + dx * strength, y + dy * strength];
         }
     }
     // Keep hubs easy to tap even when many edges pull toward the same point.
@@ -135,10 +132,19 @@ fn arrange(points: &mut [Point], edges: &BTreeSet<(usize, usize)>) {
                 }
                 let shift = (gap - d) * 0.5 / d.max(0.00001);
                 for (axis, v) in [dx, dy].into_iter().enumerate() {
-                    a[axis] = (a[axis] + v * shift).clamp(-1., 1.);
-                    b[axis] = (b[axis] - v * shift).clamp(-1., 1.);
+                    a[axis] += v * shift;
+                    b[axis] -= v * shift;
                 }
             }
+        }
+    }
+    // Fit the settled layout once. Clamping every step pinned entire clusters to the edges.
+    for axis in 0..2 {
+        let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+            (lo.min(p.at[axis]), hi.max(p.at[axis]))
+        });
+        for point in &mut *points {
+            point.at[axis] = (point.at[axis] - (high + low) * 0.5) / ((high - low) * 0.53).max(1.);
         }
     }
 }
@@ -500,6 +506,19 @@ pub(super) fn draw(
 mod tests {
     use super::*;
 
+    #[test]
+    fn disconnected_groups_do_not_hit_a_flat_boundary() {
+        let names: Vec<_> = (0..48).map(|i| i.to_string()).collect();
+        let nodes = names.iter().map(|n| (n, n.clone(), "Note"));
+        let edges = names.as_chunks::<2>().0.iter().map(|p| (&p[0], &p[1]));
+        let layout = Layout::linked(nodes, edges, 48);
+        assert!(
+            layout
+                .points
+                .iter()
+                .all(|p| p.at.iter().all(|v| v.abs() < 1.))
+        );
+    }
     #[test]
     fn keeps_nonlocal_edges_and_drops_archived_and_duplicate_links() {
         let graph = Graph::example();

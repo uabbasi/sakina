@@ -5,7 +5,11 @@ use ai::desktop::{Format, Job};
 
 #[derive(Default)]
 pub(super) struct Controls {
-    open: bool,
+    pub(super) open: bool,
+    pub(super) splash: Option<String>,
+    pub(super) selected: Option<String>,
+    probe: Option<mpsc::Receiver<Option<String>>>,
+    next_probe: Option<std::time::Instant>,
     model: TextEdit,
     peer: TextEdit,
     review: Option<ReviewJobs>,
@@ -14,6 +18,7 @@ pub(super) struct Controls {
 #[derive(Clone, Copy)]
 enum Choice {
     Ask,
+    Splash,
     Compare,
     Create(Format),
 }
@@ -32,6 +37,63 @@ impl ReviewJobs {
             && jobs(s, self.choice)
                 .is_ok_and(|(jobs, evidence)| jobs == self.jobs && evidence == self.evidence)
     }
+}
+
+pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    use std::time::Instant;
+    if s.page != Page::Ask
+        || s.scripted
+        || s.demo
+        || s.blocked
+        || search_only(s)
+        || !s.enabled(Page::Ask)
+    {
+        return false;
+    }
+    let p = &mut s.assistant.providers;
+    let interval = Duration::from_secs(5);
+    if let Some(rx) = &p.probe {
+        let result = match rx.try_recv() {
+            Ok(m) => m,
+            Err(mpsc::TryRecvError::Empty) => {
+                tx.wake_after(POLL);
+                return false;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        p.probe = None;
+        p.next_probe = Some(Instant::now() + interval);
+        tx.wake_after(interval);
+        let changed = p.splash != result;
+        p.splash = result;
+        return changed;
+    }
+    if let Some(delay) = p
+        .next_probe
+        .and_then(|t| t.checked_duration_since(Instant::now()))
+    {
+        tx.wake_after(delay);
+        return false;
+    }
+    let (send, rx) = mpsc::channel();
+    if std::thread::Builder::new()
+        .spawn(move || {
+            let _ = send.send(ai::desktop::splash_model());
+        })
+        .is_ok()
+    {
+        p.probe = Some(rx);
+        tx.wake_after(POLL);
+    } else {
+        p.next_probe = Some(Instant::now() + interval);
+        tx.wake_after(interval);
+        return p.splash.take().is_some();
+    }
+    false
+}
+
+pub(super) fn review_splash(s: &mut State) -> Outcome {
+    stage(s, Choice::Splash)
 }
 
 fn pair(first: ai::Result<Answer>, second: ai::Result<Answer>) -> ai::Result<Replies> {
@@ -128,6 +190,17 @@ fn prepare_jobs(
         question(s)
     };
     let controls = &s.assistant.providers;
+    if matches!(choice, Choice::Splash) {
+        let model = controls
+            .selected
+            .as_ref()
+            .filter(|m| controls.splash.as_ref() == Some(*m))
+            .ok_or("Splash stopped or changed models. Choose a ready model.")?;
+        return Ok((
+            vec![Job::splash(model, &prompt).map_err(message)?],
+            evidence,
+        ));
+    }
     let model = controls.model.text.trim();
     let mut names = vec![model];
     if matches!(choice, Choice::Compare) {
@@ -173,6 +246,7 @@ fn run(s: &mut State, tx: &mut Tx) -> Outcome {
     let storage = s.history.clone();
     let destination = match review.choice {
         Choice::Create(_) => "ComfyUI",
+        Choice::Splash => "Splash",
         _ => "Ollama",
     };
     let mut jobs = review.jobs.clone().into_iter();
@@ -212,6 +286,8 @@ pub(super) fn review_page(s: &State, t: Theme) -> Option<El> {
     }
     let destination = if creative {
         "ComfyUI · 127.0.0.1:8188 · Only your description and the configured workflow are sent. Duration and output depend on the workflow."
+    } else if matches!(review.choice, Choice::Splash) {
+        "Splash · 127.0.0.1:8000 · Only the prompt below goes to the running model."
     } else {
         "Ollama · 127.0.0.1:11434 · Each selected model gets exactly this prompt."
     };
@@ -229,9 +305,6 @@ pub(super) fn review_page(s: &State, t: Theme) -> Option<El> {
 }
 
 pub(super) fn tools(s: &State, t: Theme, mut controls: El, can_ask: bool) -> El {
-    if can_ask {
-        controls = controls.child(t.action("compare-local", "Compare Qwen and Gemma", compare));
-    }
     controls = controls.child(t.button(
         "advanced-models",
         if s.assistant.providers.open {
@@ -246,6 +319,13 @@ pub(super) fn tools(s: &State, t: Theme, mut controls: El, can_ask: bool) -> El 
     ));
     if !s.assistant.providers.open {
         return controls;
+    }
+    if can_ask
+        && [ai::Engine::Qwen, ai::Engine::Gemma]
+            .iter()
+            .all(|e| e.installed(&s.root.join("Models")))
+    {
+        controls = controls.child(t.action("compare-local", "Compare Qwen and Gemma", compare));
     }
     if !s.data.ai.route.allows_cloud() {
         return controls
@@ -285,6 +365,25 @@ pub(super) fn tools(s: &State, t: Theme, mut controls: El, can_ask: bool) -> El 
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn splash_requires_opt_in_and_the_same_running_model() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Ask);
+        s.input = TextEdit::new("What is a compass?");
+        s.assistant.focus = Focus::Message;
+        s.assistant.providers.splash = Some("test/model".into());
+        s.assistant.providers.selected = s.assistant.providers.splash.clone();
+        assert!(review_splash(&mut s).is_err());
+        s.data.ai.route = Route::LocalFirst;
+        review_splash(&mut s).unwrap();
+        assert!(s.assistant.providers.review.as_ref().unwrap().current(&s));
+        s.assistant.providers.splash = Some("different".into());
+        assert!(!s.assistant.providers.review.as_ref().unwrap().current(&s));
+        s.assistant.providers.splash = None;
+        assert!(review_splash(&mut s).is_err());
+    }
 
     #[test]
     fn both_models_see_identical_evidence_and_the_choice_is_revocable() {

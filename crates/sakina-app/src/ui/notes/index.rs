@@ -6,7 +6,7 @@ use std::{collections::HashMap, sync::OnceLock};
 #[derive(Default)]
 pub(crate) struct Index {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-    pub(in crate::ui) graph: OnceLock<knowledge::vault::Map>,
+    pub(in crate::ui) graph: std::sync::Mutex<Option<std::sync::Arc<knowledge::vault::Map>>>,
     pub(in crate::ui) rows: Vec<std::sync::Arc<Row>>,
     incoming: Vec<OnceLock<Vec<usize>>>,
     pub(super) tasks: OnceLock<Vec<agenda::Item>>,

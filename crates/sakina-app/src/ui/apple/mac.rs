@@ -23,7 +23,10 @@ pub(super) struct Link {
     pub saved: Access,
     pending: Access,
     prompt: bool,
-    worker: Option<mpsc::Receiver<Outcome<Vec<NoteRow>>>>,
+    attempted: bool,
+    worker: Option<mpsc::Receiver<Outcome<NoteRead>>>,
+    first: bool,
+    receipt: Option<(Page, bool)>,
     entries: Vec<(Item, Note)>,
     note_count: Option<usize>,
     revision: Option<u64>,
@@ -41,7 +44,7 @@ pub(super) struct Link {
     error: Option<String>,
 }
 
-type NoteRow = (Item, String);
+type NoteRead = (Vec<(Item, String)>, Option<String>);
 impl Session {
     pub(crate) fn visible(&self) -> impl Iterator<Item = &Note> {
         self.link.entries.iter().map(|(_, note)| note)
@@ -212,6 +215,120 @@ pub(super) fn remember(s: &mut State, next: Access) -> Outcome {
     Ok(())
 }
 
+fn retry_notes(s: &mut State, tx: &mut Tx) -> Outcome {
+    if !enabled(s)
+        || !s.enabled(Page::Notes)
+        || s.apple.link.worker.is_some()
+        || s.notebook.apple_original.is_some()
+        || editing(s)
+    {
+        return Err("Finish the current edit or request first.".into());
+    }
+    s.apple.link.prompt = true;
+    s.apple.link.error = None;
+    s.apple.link.pending.notes = true;
+    tx.wake_after(Duration::ZERO);
+    Ok(())
+}
+
+fn statuses(s: &State) -> Vec<(&'static str, bool)> {
+    let a = &s.apple;
+    let mut rows = vec![
+        ("Calendar", a.connected()),
+        ("Reminders", a.all_reminders),
+        ("Contacts", a.link.revision.is_some()),
+    ];
+    if s.enabled(Page::Notes) {
+        rows.push((
+            "Notes",
+            a.link.note_count.is_some() && a.link.error.is_none(),
+        ));
+    }
+    rows
+}
+
+fn complete(s: &mut State, tx: &mut Tx) -> bool {
+    s.apple.link.last_check = Some(Instant::now());
+    // Keep errors in reach. Never displace an editor or follow a user who left setup.
+    if !statuses(s).iter().all(|v| v.1) || !s.notice.is_empty() {
+        return true;
+    }
+    let first = std::mem::take(&mut s.apple.link.first);
+    let target = if s.enabled(Page::Knowledge)
+        && s.enabled(Page::Notes)
+        && s.apple
+            .link
+            .entries
+            .iter()
+            .any(|(item, _)| item.kind != "Contacts")
+    {
+        Page::Knowledge
+    } else if s.enabled(Page::Today) {
+        Page::Today
+    } else {
+        Page::Notes
+    };
+    if onboarding::apple_open(s) && s.enabled(target) {
+        if let Err(e) = onboarding::finish(s, target) {
+            s.notice = e;
+            return true;
+        }
+    } else if s.page == Page::Settings && s.settings == Settings::Apple && s.panel.from.is_some() {
+        close_settings(s, tx);
+        if first && !has_draft(s) && s.enabled(target) && s.input.text.is_empty() {
+            nav::select(s, tx, target);
+        }
+    } else {
+        return true;
+    }
+    s.apple.link.receipt = Some((s.page, first));
+    if first {
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    }
+    true
+}
+
+pub(in crate::ui) fn receipt(s: &State, t: Theme) -> Option<El> {
+    let (page, first) = s.apple.link.receipt?;
+    if page != s.page || !enabled(s) {
+        return None;
+    }
+    let count = s.apple.link.entries.len();
+    let title = if first {
+        "✓  Apple connected"
+    } else {
+        "✓  Apple refreshed"
+    };
+    let mut line = col()
+        .min_w(0.)
+        .w(0.)
+        .grow(1.)
+        .gap(4.)
+        .child(t.heading(title).color(t.accent));
+    if first {
+        line = line.child(t.small(format!(
+            "{count} items indexed on this Mac. Search by name or explore the links between them."
+        )));
+    }
+    Some(
+        row()
+            .w_full()
+            .center_y()
+            .gap(8.)
+            .padding(12.)
+            .radius(12.)
+            .fill(t.tint)
+            .child(line)
+            .child(
+                t.button("apple-receipt-done", "Done", |s| {
+                    s.apple.link.receipt = None;
+                    Ok(())
+                })
+                .fill(t.card),
+            ),
+    )
+}
+
 pub(in crate::ui) fn connect_all(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.notebook.apple_original.is_some()
         || !enabled(s)
@@ -228,6 +345,9 @@ pub(in crate::ui) fn connect_all(s: &mut State, tx: &mut Tx) -> Outcome {
     s.apple.link = Link {
         started: true,
         prompt: true,
+        attempted: true,
+        first: s.apple.link.first
+            || (!s.data.apple_calendar && s.apple.link.saved == Access::default()),
         saved: s.apple.link.saved,
         pending: Access {
             reminders: true,
@@ -290,6 +410,10 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         && !onboarding::apple_open(s)
     {
         s.apple.link.pending = Access::default();
+        s.apple.link.prompt = false;
+    }
+    if s.apple.link.receipt.is_some_and(|(page, _)| page != s.page) {
+        s.apple.link.receipt = None;
     }
     if !s.enabled(Page::Notes) {
         s.apple.link.pending.notes = false;
@@ -470,8 +594,8 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         };
         s.apple.link.worker = None;
         match result {
-            Ok(notes) => {
-                s.apple.link.error = None;
+            Ok((notes, warning)) => {
+                s.apple.link.error = warning;
                 s.apple.link.note_count = Some(notes.len());
                 replace(s, |v| v.kind != "Notes", notes.into_iter());
                 if prompt
@@ -493,6 +617,7 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 replace(s, |item| item.kind != "Notes", std::iter::empty());
             }
         }
+        tx.wake_after(Duration::ZERO);
         return true;
     }
     if s.apple.job.is_some() {
@@ -521,15 +646,24 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     } else if std::mem::take(&mut s.apple.link.pending.notes) {
         let (send, recv) = mpsc::channel();
         match std::thread::Builder::new().spawn(move || {
-            let result = sakina_apple::library_notes(prompt)
-                .map(|notes| notes.into_iter().map(super::rich::read).collect())
-                .map_err(message);
+            let result = sakina_apple::library_notes(prompt).and_then(|read| {
+                let warning = (read.skipped + read.limited > 0).then(||format!(
+                    "Skipped {} notes. {} have incomplete attachment or sharing details. Let Notes finish syncing, then retry (code {}).",
+                    read.skipped, read.limited, read.code));
+                if read.rows.is_empty() && let Some(error) = warning {
+                    return Err(error);
+                }
+                Ok((read.rows.into_iter().map(super::rich::read).collect(), warning))
+            });
             let _ = send.send(result);
         }) {
             Ok(_) => s.apple.link.worker = Some(recv),
             Err(e) => s.apple.link.error = Some(message(e)),
         }
     } else {
+        if std::mem::take(&mut s.apple.link.prompt) {
+            return complete(s, tx);
+        }
         // Refresh only already authorized full collections, never expand a scoped read.
         if !editing(s)
             && !s.notebook.editing()
@@ -640,12 +774,45 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         actions = actions.child(t.button("apple-disconnect", "Disconnect Apple", stop));
     }
     page = page
-        .child(t.body(if connected {
-            "Refresh to see changes from all four apps. Your originals stay in Apple’s apps."
+        .child(t.body(if busy {
+            "Indexing on this Mac. Your originals stay in Apple’s apps."
+        } else if connected {
+            "Refresh to check for changes. Your originals stay in Apple’s apps."
         } else {
             "Allow access when your Mac asks. Your originals stay in Apple’s apps."
         }))
         .child(actions);
+    if !busy && (link.error.is_some() || link.contacts_error.is_some()) {
+        let ready = statuses(s)
+            .into_iter()
+            .filter_map(|(name, ok)| ok.then_some(name))
+            .collect::<Vec<_>>();
+        if !ready.is_empty() {
+            let mut summary = col().w_full().gap(6.).child(
+                t.body(format!("✓  Ready to explore · {}", ready.join(", ")))
+                    .color(t.accent),
+            );
+            if s.enabled(Page::Knowledge)
+                && s.enabled(Page::Notes)
+                && !has_draft(s)
+                && (s.panel.from.is_some() || onboarding::apple_open(s))
+            {
+                summary = summary.child(row().child(t.action(
+                    "apple-explore",
+                    "Explore graph  ›",
+                    |s, tx| {
+                        if onboarding::apple_open(s) {
+                            return onboarding::finish(s, Page::Knowledge);
+                        }
+                        close_settings(s, tx);
+                        nav::select(s, tx, Page::Knowledge);
+                        Ok(())
+                    },
+                )));
+            }
+            page = page.child(summary);
+        }
+    }
     let section =
         |title: &str, scope: &str| col().gap(6.).child(t.heading(title)).child(t.small(scope));
     let mut calendar = section(
@@ -665,8 +832,11 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         );
     } else if a.loading(Service::Calendar) {
         calendar = calendar.child(t.body("Reading Calendar…"));
-    } else if !busy && (link.prompt || s.data.apple_calendar) {
-        calendar = calendar.child(t.body("Calendar unavailable. Check access and try again."));
+    } else if !busy && (link.attempted || s.data.apple_calendar) {
+        calendar = calendar.child(
+            t.body("Calendar unavailable. Check access and try again.")
+                .color(t.error),
+        );
     } else if !busy {
         calendar = calendar.child(t.small("Not connected"));
     }
@@ -694,8 +864,11 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         );
     } else if a.loading(Service::Reminders) {
         reminders = reminders.child(t.body("Reading Reminders…"));
-    } else if !link.pending.reminders && (link.prompt || link.saved.reminders) {
-        reminders = reminders.child(t.body("Reminders unavailable. Check access and try again."));
+    } else if !link.pending.reminders && (link.attempted || link.saved.reminders) {
+        reminders = reminders.child(
+            t.body("Reminders unavailable. Check access and try again.")
+                .color(t.error),
+        );
     } else if !busy {
         reminders = reminders.child(t.small("Not connected"));
     }
@@ -725,10 +898,31 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         }
     } else if link.worker.is_some() {
         notes = notes.child(t.body("Reading Apple Notes…"));
-    } else if let Some(e) = &link.error {
-        notes = notes.child(t.body(e).wrap_anywhere());
-    } else if !busy {
+    } else if !busy && link.error.is_none() {
         notes = notes.child(t.small("Not connected"));
+    }
+    if let Some(e) = &link.error
+        && !busy
+        && s.enabled(Page::Notes)
+    {
+        notes = notes
+            .child(
+                t.body(e)
+                    .color(t.error)
+                    .wrap_anywhere()
+                    .key("apple-notes-error"),
+            )
+            .child(
+                row()
+                    .gap(8.)
+                    .flex_wrap()
+                    .child(t.action("retry-apple-notes", "Retry Notes", retry_notes))
+                    .child(t.button("open-apple-notes", "Open Notes ↗", |_| {
+                        sakina_apple::open_notes()
+                            .then_some(())
+                            .ok_or("Couldn’t open Notes.".into())
+                    })),
+            );
     }
     let mut contacts = section(
         "Contacts",
@@ -748,7 +942,12 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
     } else if link.contacts.is_some() || link.retry_contacts.is_some() {
         contacts = contacts.child(t.small("Loading contacts…"));
     } else if let Some(reason) = link.contacts_error {
-        contacts = contacts.child(t.small(reason).wrap_anywhere().key("apple-contacts-error"));
+        contacts = contacts.child(
+            t.body(reason)
+                .color(t.error)
+                .wrap_anywhere()
+                .key("apple-contacts-error"),
+        );
     } else if !busy {
         contacts = contacts.child(t.small("Not connected"));
     }
@@ -767,7 +966,7 @@ fn reconcile(s: &mut State, notes: bool) {
     let link = &mut s.apple.link;
     link.prompt = false;
     link.last_check = Some(Instant::now());
-    link.pending.notes |= notes && link.saved.notes;
+    link.pending.notes |= notes && link.saved.notes && link.error.is_none();
     link.pending.reminders |= reminders;
     link.pending.catalog |= link.saved.catalog && (calendar || reminders);
     if calendar {
@@ -784,6 +983,7 @@ pub(crate) fn refocus(s: &mut State) {
         || editing(s)
         || s.notebook.editing()
         || s.apple.job.is_some()
+        || link.prompt
         || link.fetch.is_some()
         || link.worker.is_some()
         || link.pending != Access::default()
@@ -819,6 +1019,7 @@ fn create(
     let link = &s.apple.link;
     if !enabled(s)
         || editing(s)
+        || link.prompt
         || link.fetch.is_some()
         || link.worker.is_some()
         || s.apple.job.is_some()
@@ -941,18 +1142,22 @@ pub(in crate::ui) fn write_note(s: &mut State) -> Outcome {
     Ok(())
 }
 
+fn show_note(s: &mut State, tx: &mut Tx, item: Item) -> Outcome {
+    if s.apple.link.change.is_some() || !enabled(s) || item.kind != "Notes" {
+        return Err("Finish the current request first.".into());
+    }
+    s.apple.link.change = Some((
+        Request::change(&item, "open", false).map_err(message)?,
+        item,
+    ));
+    tx.wake_after(Duration::from_millis(100));
+    Ok(())
+}
+
 pub(in crate::ui) fn open_original(t: Theme) -> El {
     t.action("apple-original", "Open in Apple Notes  ↗", |s, tx| {
         let item = selected(s).ok_or("Reopen the note.")?.clone();
-        if s.apple.link.change.is_some() || !enabled(s) {
-            return Err("Finish the current request first.".into());
-        }
-        s.apple.link.change = Some((
-            Request::change(&item, "open", false).map_err(message)?,
-            item,
-        ));
-        tx.wake_after(Duration::from_millis(100));
-        Ok(())
+        show_note(s, tx, item)
     })
     .fill(t.bg)
 }
@@ -1069,7 +1274,7 @@ pub(in crate::ui) fn attachments(t: Theme, item: &Item, cache: &notes::media::Ca
     let mut page = col().w_full().gap(5.);
     for (i, (file, name)) in item.files.iter().enumerate() {
         let (file, name, id) = (file.clone(), name.clone(), item.id.clone());
-        if sakina_storage::is_attachment(&name) {
+        if !file.is_empty() && sakina_storage::is_attachment(&name) {
             if !name.to_lowercase().ends_with(".pdf") {
                 let key = format!("apple-attachment:{file}");
                 if let Some(Some(image)) = cache.images.get(&key) {
@@ -1103,13 +1308,31 @@ pub(in crate::ui) fn attachments(t: Theme, item: &Item, cache: &notes::media::Ca
                 },
             )));
         } else {
-            page = page.child(t.small(format!("{name} · Open in Apple Notes")));
+            page = page.child(row().child(t.action(
+                format!("apple-file-{i}"),
+                format!("{name} · Open note in Apple Notes  ↗"),
+                move |s, tx| {
+                    let item = s
+                        .apple
+                        .link
+                        .entries
+                        .iter()
+                        .find(|(v, _)| v.kind == "Notes" && v.id == id)
+                        .ok_or("Reopen this note.")?
+                        .0
+                        .clone();
+                    show_note(s, tx, item)
+                },
+            )));
         }
     }
     page
 }
 
 pub(in crate::ui) fn attachment_id(s: &State, file: &str) -> Option<String> {
+    if file.is_empty() {
+        return None;
+    }
     s.apple
         .link
         .entries
@@ -1192,6 +1415,10 @@ pub(in crate::ui) fn graph_sample(s: &mut State) {
             String::new(),
         ));
     }
+    rows.push((
+        record("Contacts", "Directory Only", "Garden Club"),
+        String::new(),
+    ));
     replace(s, |_| false, rows.into_iter());
 }
 
@@ -1465,6 +1692,40 @@ mod tests {
         );
     }
     #[test]
+    fn first_success_explores_the_graph_refresh_returns_and_failures_stay_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Today);
+        graph_sample(&mut s);
+        let mut tx = Tx::default();
+        nav::select(&mut s, &mut tx, Page::Settings);
+        s.settings = Settings::Apple;
+        s.apple.link.first = true;
+        s.apple.link.revision = Some(1);
+        s.apple.day = Some(sakina_apple::Day {
+            day: s.day(),
+            scope: None,
+            events: vec![],
+        });
+        s.apple.all_reminders = true;
+        s.apple.link.error = Some("Read failed".into());
+        complete(&mut s, &mut tx);
+        assert!(s.page == Page::Settings);
+        retry_notes(&mut s, &mut tx).unwrap();
+        assert!(s.apple.link.pending.notes && !s.apple.link.pending.directory);
+        s.apple.link.note_count = Some(2);
+        s.apple.link.pending.notes = false;
+        s.notice.clear();
+        complete(&mut s, &mut tx);
+        assert!(s.page == Page::Knowledge && s.panel.from.is_none());
+        assert!(receipt(&s, Theme::new(false)).is_some());
+        s.navigate(Page::Tasks);
+        nav::select(&mut s, &mut tx, Page::Settings);
+        s.settings = Settings::Apple;
+        complete(&mut s, &mut tx);
+        assert!(s.page == Page::Tasks && s.panel.from.is_none());
+    }
+    #[test]
     fn restore_only_successful_reads_and_disconnect_without_copying_data() {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
@@ -1501,15 +1762,18 @@ mod tests {
             }
         );
         let (send, recv) = mpsc::channel();
-        send.send(Ok(vec![(
-            Item {
-                kind: "Notes".into(),
-                id: "id".into(),
-                title: "Garden".into(),
-                ..Default::default()
-            },
-            "Sample text".into(),
-        )]))
+        send.send(Ok((
+            vec![(
+                Item {
+                    kind: "Notes".into(),
+                    id: "id".into(),
+                    title: "Garden".into(),
+                    ..Default::default()
+                },
+                "Sample text".into(),
+            )],
+            None,
+        )))
         .unwrap();
         s.apple.link.worker = Some(recv);
         assert!(poll(&mut s, &mut tx));

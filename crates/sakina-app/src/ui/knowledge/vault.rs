@@ -1,7 +1,7 @@
 //! The working vault is a projection of current records, never a graph export.
 use super::*;
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 mod infer;
 
@@ -12,6 +12,7 @@ struct Entity {
     collection: Option<usize>,
     links: Vec<(usize, &'static str)>,
 }
+type PlotKey = (usize, usize, &'static str);
 #[derive(Default)]
 pub(in crate::ui) struct Map {
     entities: Vec<Entity>,
@@ -19,7 +20,8 @@ pub(in crate::ui) struct Map {
     keys: Vec<String>,
     ranked: Vec<usize>,
     imports: HashMap<usize, (String, i64, bool)>,
-    plot: Mutex<Option<((usize, usize), overview::Layout)>>,
+    mail: HashMap<String, u32>,
+    plot: Mutex<Option<(PlotKey, overview::Layout)>>,
 }
 impl Map {
     fn add(
@@ -59,9 +61,12 @@ impl Map {
             None,
         )
     }
-    fn build(s: &State) -> Self {
+    fn build(s: &State, mail: HashMap<String, u32>) -> Self {
         let idx = notes::index(s);
-        let mut map = Self::default();
+        let mut map = Self {
+            mail,
+            ..Default::default()
+        };
         #[cfg(target_os = "macos")]
         let mut titles = std::collections::BTreeMap::<_, Vec<usize>>::new();
         for (i, n) in s.visible_notes().enumerate() {
@@ -152,7 +157,6 @@ impl Map {
                 map.edge(i, group, "Same title", "Original");
             }
         }
-        #[cfg(target_os = "macos")]
         let people = map.names("Person");
         for (i, n) in s.visible_notes().enumerate() {
             #[cfg(target_os = "macos")]
@@ -170,8 +174,8 @@ impl Map {
                 if matches!(item.kind.as_str(), "Calendar" | "Reminders") {
                     let parent = map.entities[i].collection;
                     for node in std::iter::once(i).chain(parent) {
-                        if !item.location.trim().is_empty() {
-                            let place = map.concept(item.location.trim(), "Place");
+                        if let Some(name) = infer::physical_place(&item.location) {
+                            let place = map.concept(name, "Place");
                             map.edge(node, place, "Location", "Event");
                         }
                         for name in &item.people {
@@ -248,7 +252,31 @@ impl Map {
             }
         }
         map.infer(s);
+        // A directory entry and its employer are a single source of evidence.
+        let mut hidden = HashSet::new();
+        for (i, key) in map.keys.iter().enumerate() {
+            if !key.starts_with("Contacts:") {
+                continue;
+            }
+            let name = infer::normalize(&map.entities[i].name);
+            let email = people.get(&name) == Some(&Some(i)) && map.mail.contains_key(&name);
+            if !email
+                && !map.entities[i].links.iter().any(|&(j, relation)| {
+                    relation != "Organization" && !map.keys[j].starts_with("Contacts:")
+                })
+            {
+                hidden.insert(i);
+            }
+        }
+        for item in &mut map.entities {
+            item.links.retain(|(i, _)| !hidden.contains(i));
+        }
         map.rank();
+        map.ranked.retain(|i| {
+            !(hidden.contains(i)
+                || map.keys[*i].starts_with("Group:") && map.entities[*i].links.is_empty())
+        });
+        map.ids.retain(|_, i| !hidden.contains(i));
         map
     }
 
@@ -285,7 +313,7 @@ impl Map {
         }
     }
 
-    fn selection(&self, focus: usize, limit: usize) -> Vec<usize> {
+    fn selection(&self, focus: usize, limit: usize, filter: &str) -> Vec<usize> {
         let mut group = vec![focus];
         let mut visible = HashSet::from([focus]);
         let mut leaves = HashMap::<usize, usize>::new();
@@ -301,6 +329,9 @@ impl Map {
             .chain(near)
             .chain(self.ranked.iter().copied())
         {
+            if !filter.is_empty() && self.entities[i].kind != filter && i != focus {
+                continue;
+            }
             if self.entities[i].collection.is_some() && i != focus {
                 continue;
             }
@@ -308,7 +339,12 @@ impl Map {
             for &(j, _) in self.entities[i]
                 .links
                 .iter()
-                .filter(|&&(j, _)| self.entities[j].collection.is_none())
+                .filter(|&&(j, _)| {
+                    self.entities[j].collection.is_none()
+                        && (filter.is_empty()
+                            || self.entities[i].kind == filter
+                            || self.entities[j].kind == filter)
+                })
                 .take(limit_per_node)
             {
                 // A large directory or tag must leave room for other topics.
@@ -346,14 +382,18 @@ impl Map {
                 self.ranked
                     .iter()
                     .copied()
-                    .filter(|&i| i != focus && self.entities[i].collection.is_none())
+                    .filter(|&i| {
+                        i != focus
+                            && self.entities[i].collection.is_none()
+                            && (filter.is_empty() || self.entities[i].kind == filter)
+                    })
                     .take(limit - 1),
             );
         }
         group
     }
-    fn plot(&self, focus: usize, limit: usize) -> overview::Layout {
-        let mut group = self.selection(focus, limit);
+    fn plot(&self, focus: usize, limit: usize, filter: &str) -> overview::Layout {
+        let mut group = self.selection(focus, limit, filter);
         // Keep positions stable when only the selection changes.
         group.sort_unstable();
         let nodes = group.iter().map(|&i| {
@@ -370,11 +410,35 @@ impl Map {
                 .filter(move |&&(j, _)| i < j)
                 .map(move |&(j, _)| (&self.keys[i], &self.keys[j]))
         });
-        overview::Layout::linked(nodes, links, self.entities.len())
+        overview::Layout::linked(nodes, links, self.ranked.len())
     }
 }
-fn current(s: &State) -> &Map {
-    notes::index(s).graph.get_or_init(|| Map::build(s))
+fn current(s: &State) -> Arc<Map> {
+    // Only use the already approved activity window. No message text or addresses in the graph.
+    let mail = HashMap::new();
+    #[cfg(target_os = "macos")]
+    let mut mail = mail;
+    #[cfg(target_os = "macos")]
+    if s.apple.visible().next().is_some() && familiar::has_activity(s) {
+        for person in familiar::people(s) {
+            let name = infer::normalize(&person.name);
+            if name.contains(' ') && person.mail() != 0 {
+                mail.entry(name)
+                    .and_modify(|v| *v = 0)
+                    .or_insert(person.mail().count_ones());
+            }
+        }
+        mail.retain(|_, v| *v != 0);
+    }
+    let mut cache = notes::index(s).graph.lock().unwrap();
+    if let Some(map) = &*cache
+        && map.mail == mail
+    {
+        return map.clone();
+    }
+    let map = Arc::new(Map::build(s, mail));
+    *cache = Some(map.clone());
+    map
 }
 fn focus(s: &State, map: &Map) -> usize {
     s.knowledge
@@ -382,12 +446,18 @@ fn focus(s: &State, map: &Map) -> usize {
         .as_ref()
         .and_then(|id| map.ids.get(id))
         .copied()
-        .unwrap_or(map.ranked[0])
+        .or_else(|| {
+            map.ranked
+                .iter()
+                .copied()
+                .find(|&i| map.entities[i].kind == s.knowledge.filter)
+        })
+        .unwrap_or_else(|| map.ranked[0])
 }
 pub(super) fn pick(s: &mut State, tx: &mut Tx, id: &str) {
     let map = current(s);
     let Some(&i) = map.ids.get(id) else { return };
-    let selected = focus(s, map);
+    let selected = focus(s, &map);
     if i == selected {
         if let Some(target) = map.entities[i].source {
             s.notice = notes::jump(s, target).err().unwrap_or_default();
@@ -423,7 +493,11 @@ fn context(_s: &State, _target: usize) -> Option<String> {
 }
 pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     let map = current(s);
-    let i = focus(s, map);
+    if map.ranked.is_empty() {
+        return t.card().child(t.heading("Your graph"))
+            .child(t.body("People appear here when a note, invitation or email also mentions them. Contacts are still available in Search."));
+    }
+    let i = focus(s, &map);
     let e = &map.entities[i];
     let mut controls = row().w_full().gap(6.).flex_wrap().center_y();
     for (back, key, label, stack) in [
@@ -458,11 +532,44 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             .fill(t.bg),
         );
     }
+    let filter = s.knowledge.filter;
+    let mut filters = row().w_full().flex_wrap().gap(5.);
+    for (kind, label) in [
+        ("", "All"),
+        ("Person", "People"),
+        ("Note", "Notes"),
+        ("Concept", "Topics"),
+        ("Event", "Events"),
+        ("Task", "Tasks"),
+        ("Place", "Places"),
+    ] {
+        if !kind.is_empty()
+            && kind != filter
+            && !map.ranked.iter().any(|&j| map.entities[j].kind == kind)
+        {
+            continue;
+        }
+        filters = filters.child(
+            t.button(format!("graph-filter-{label}"), label, move |s| {
+                s.knowledge.clear_vault_history();
+                s.knowledge.filter = kind;
+                Ok(())
+            })
+            .fill(if filter == kind { t.tint } else { t.bg })
+            .px(9.),
+        );
+    }
+
     let mut details = t
         .card()
         .key(format!("vault-details-{i}"))
         .child(t.small(e.kind))
         .child(t.heading(&e.name).wrap_anywhere());
+    if map.keys[i].starts_with("Contacts:")
+        && let Some(days) = map.mail.get(&infer::normalize(&e.name))
+    {
+        details = details.child(t.small(format!("Email name match · {days} of the past 30 days")));
+    }
     if let Some(target) = e.source {
         if let Some(note) = s.visible_notes().nth(target) {
             details = details.child(
@@ -524,7 +631,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             .copied()
             .filter(|&j| {
                 let entry = &map.entities[j];
-                entry.name.to_lowercase().contains(&q) || entry.kind.to_lowercase().contains(&q)
+                (filter.is_empty() || entry.kind == filter)
+                    && (entry.name.to_lowercase().contains(&q)
+                        || entry.kind.to_lowercase().contains(&q))
             })
             .map(|j| (j, map.entities[j].kind))
             .collect()
@@ -552,7 +661,11 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         .max_w(420.)
         .fill(t.card)
         .on_edit(|s: &mut State| &mut s.knowledge.search);
-    controls = controls.child(find);
+    let controls = col()
+        .w_full()
+        .gap(4.)
+        .child(controls.child(find))
+        .child(filters);
     if searching {
         details = t
             .card()
@@ -614,12 +727,13 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         if nav::content_width(s, width) < 580. {
             20
         } else {
-            48
+            32
         },
+        filter,
     );
     let mut plot = map.plot.lock().unwrap();
     if plot.as_ref().is_none_or(|(k, _)| *k != key) {
-        *plot = Some((key, map.plot(i, key.1)));
+        *plot = Some((key, map.plot(i, key.1, key.2)));
     }
     overview::draw(
         s,
@@ -693,7 +807,7 @@ mod tests {
         let map = current(&s);
         assert_eq!(map.entities[3].links, [(2, "Name match")]);
         assert!(map.entities[4].links.is_empty());
-        assert_eq!(map.selection(2, 20), vec![2, 3]);
+        assert_eq!(map.selection(2, 20, ""), vec![2, 3]);
     }
     #[test]
     fn shared_records_join_the_graph_and_refresh_by_id() {
@@ -737,12 +851,51 @@ mod tests {
     }
     #[cfg(target_os = "macos")]
     #[test]
+    fn contacts_need_evidence_and_remote_meetings_are_not_places() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        apple::mac::graph_sample(&mut s);
+        let map = current(&s);
+        assert!(
+            !map.ranked
+                .iter()
+                .any(|&i| map.entities[i].name == "Directory Only")
+        );
+        assert!(map.ranked.contains(&2) && map.ranked.contains(&3));
+        assert!(map.selection(2, 20, "Person").into_iter().all(|i| {
+            map.entities[i].kind == "Person"
+                || map.entities[i]
+                    .links
+                    .iter()
+                    .any(|(j, _)| map.entities[*j].kind == "Person")
+        }));
+        for raw in [
+            "See attached Google Meet link",
+            "https://example.zoom.us/j/123",
+            "Microsoft Teams Meeting",
+            "Online",
+        ] {
+            assert_eq!(infer::physical_place(raw), None);
+        }
+        assert_eq!(infer::physical_place(" River Park "), Some("River Park"));
+        let mail = HashMap::from([("directory only".to_string(), 2)]);
+        let with_email = Map::build(&s, mail);
+        assert!(
+            with_email
+                .ranked
+                .iter()
+                .any(|&i| with_email.entities[i].name == "Directory Only")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn apple_graph_connects_notes_across_sources_and_keeps_originals() {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         apple::mac::graph_sample(&mut s);
         let map = current(&s);
-        let home = focus(&s, map);
+        let home = focus(&s, &map);
         let e = &map.entities;
         let topic = map.ids["Concept:spanish"];
         assert_eq!(e[topic].links.len(), 3);
@@ -761,7 +914,7 @@ mod tests {
         assert!(e.iter().all(|v| !matches!(v.kind, "Day" | "Source")));
         assert_ne!(e[home].kind, "Event");
         for limit in [20, 48] {
-            let shown = map.selection(home, limit);
+            let shown = map.selection(home, limit, "");
             assert!(shown.len() <= limit);
             assert_eq!(
                 shown
@@ -785,7 +938,7 @@ mod tests {
             .collect();
         assert_eq!(originals.len(), 365);
         assert_eq!(e[originals.last().unwrap().0].source, Some(9));
-        assert!(map.selection(9, 20).contains(&collection));
+        assert!(map.selection(9, 20, "").contains(&collection));
         let group = map.keys[collection].clone();
         let mut state = s;
         state.navigate(Page::Knowledge);

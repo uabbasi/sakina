@@ -112,16 +112,17 @@ pub(super) fn settings_icon(section: Settings, t: Theme, selected: bool) -> El {
     icon(glyph, 18.).color(if selected { t.accent } else { t.quiet })
 }
 pub(super) fn close_panel(t: Theme) -> El {
-    tool(
-        t,
-        "settings-close",
-        "Close settings",
-        &CLOSE,
-        false,
-        close_settings,
-    )
-    .w(44.)
-    .h(44.)
+    t.button_row("settings-close", "Close settings")
+        .center()
+        .gap(6.)
+        .px(12.)
+        .h(44.)
+        .radius(10.)
+        .fill(t.tint)
+        .hover(t.line)
+        .child(icon(&CLOSE, 16.).color(t.accent))
+        .child(labelled("Done", 15., 600., t.accent))
+        .on_press(close_settings)
 }
 
 fn glyph(page: Page) -> &'static Icon {
