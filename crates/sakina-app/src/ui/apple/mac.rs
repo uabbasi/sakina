@@ -1,7 +1,8 @@
 use super::*;
-use sakina_apple::vault::{Item, Request};
+use sakina_apple::vault::{Catalog, Item, Request};
 use sakina_planner::Note;
 use std::sync::mpsc;
+use std::time::Instant;
 
 const KEY: &str = "apple-access.json";
 
@@ -27,6 +28,10 @@ pub(super) struct Link {
     note_count: Option<usize>,
     revision: Option<u64>,
     fetch: Option<Request>,
+    contacts: Option<Request>,
+    retry_contacts: Option<Instant>,
+    retries: usize,
+    contacts_error: Option<&'static str>,
     change: Option<(Request, Item)>,
     draft: Option<(Item, TextEdit, bool)>,
     return_from_notes: bool,
@@ -120,11 +125,59 @@ pub(super) fn forget(s: &mut State, service: Service) {
         replace(s, |item| item.kind != kind, std::iter::empty());
     }
 }
-fn refresh_catalog(s: &mut State, prompt: bool, directory: bool) {
-    let events = s.apple.day.as_ref().is_some_and(|day| day.scope.is_none());
-    match Request::fetch(prompt, events, s.apple.all_reminders, directory) {
-        Ok(req) => s.apple.link.fetch = Some(req),
-        Err(e) => s.notice = e.into(),
+// A first permission grant can invalidate the directory while it is being read.
+// Never publish stale rows or prompt again while waiting for the store to settle.
+fn receive_contacts(s: &mut State, result: Option<Catalog>, current: u64) {
+    s.apple.link.retry_contacts = None;
+    s.apple.link.revision = None;
+    if current == 0 {
+        forget(s, Service::Contacts);
+        s.apple.link.contacts_error = Some(
+            "Access is off. Allow Sakina Rune in Privacy & Security → Contacts, then refresh.",
+        );
+    } else if let Some(catalog) = result
+        && catalog.contacts == Some(current)
+    {
+        let rows = catalog
+            .items
+            .into_iter()
+            .filter(|item| item.kind == "Contacts")
+            .map(|item| {
+                let body = item.detail.clone();
+                (item, body)
+            });
+        replace(s, |item| item.kind != "Contacts", rows);
+        s.apple.link.revision = Some(current);
+        s.apple.link.contacts_error = None;
+        s.apple.link.retries = 0;
+        if !s.apple.link.saved.directory
+            && let Err(error) = remember(
+                s,
+                Access {
+                    directory: true,
+                    ..s.apple.link.saved
+                },
+            )
+        {
+            s.notice = error;
+        }
+    } else {
+        forget(s, Service::Contacts);
+        if let Some(delay) = [350, 1000].get(s.apple.link.retries) {
+            s.apple.link.retries += 1;
+            s.apple.link.retry_contacts = Some(Instant::now() + Duration::from_millis(*delay));
+        } else {
+            s.apple.link.contacts_error = Some(
+                "Access is on, but the contact list didn’t finish loading. Choose Refresh Apple to try again.",
+            );
+        }
+    }
+}
+
+fn start_contacts(s: &mut State, prompt: bool) {
+    match Request::fetch(prompt, false, false, true) {
+        Ok(request) => s.apple.link.contacts = Some(request),
+        Err(_) => receive_contacts(s, None, contacts_revision()),
     }
 }
 
@@ -144,6 +197,7 @@ pub(in crate::ui) fn connect_all(s: &mut State, tx: &mut Tx) -> Outcome {
         || !enabled(s)
         || s.apple.job.is_some()
         || s.apple.link.worker.is_some()
+        || s.apple.link.contacts.is_some()
         || s.apple.link.fetch.is_some()
         || s.apple.link.change.is_some()
         || s.apple.link.draft.is_some()
@@ -257,7 +311,12 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             s.apple.link.draft = None;
             s.notice = format!("Saved in {kind}.");
             s.apple.link.prompt = false;
-            s.apple.link.pending.catalog = true;
+            if kind == "Contacts" {
+                // The write also produces a store change notification.
+                receive_contacts(s, None, contacts_revision());
+            } else {
+                s.apple.link.pending.catalog = true;
+            }
             if kind == "Reminders" {
                 s.apple.link.pending.reminders = true;
             }
@@ -276,12 +335,31 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         .revision
         .is_some_and(|v| v != contacts_revision())
     {
-        s.apple.link.revision = None;
-        forget(s, Service::Contacts);
-        if contacts_revision() != 0 && s.apple.link.fetch.is_none() {
-            s.apple.link.prompt = false;
-            s.apple.link.pending.catalog = true;
-            s.apple.link.pending.directory = true;
+        // Leave the rest of an explicit Connect sequence intact, including Notes.
+        receive_contacts(s, None, contacts_revision());
+        tx.wake_after(Duration::from_millis(100));
+        return true;
+    }
+    if let Some(request) = &s.apple.link.contacts {
+        let Some(result) = request.poll() else {
+            tx.wake_after(Duration::from_millis(100));
+            return false;
+        };
+        s.apple.link.contacts = None;
+        receive_contacts(s, result.ok(), contacts_revision());
+        tx.wake_after(Duration::from_millis(100));
+        return true;
+    }
+    if let Some(at) = s.apple.link.retry_contacts {
+        if let Some(wait) = at.checked_duration_since(Instant::now()) {
+            tx.wake_after(wait);
+            return false;
+        }
+        s.apple.link.retry_contacts = None;
+        if contacts_revision() == 0 {
+            receive_contacts(s, None, 0);
+        } else {
+            start_contacts(s, false);
         }
         tx.wake_after(Duration::from_millis(100));
         return true;
@@ -295,17 +373,12 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         match result {
             Err(e) => s.notice = e.into(),
             Ok(catalog) => {
-                let revision = catalog
-                    .contacts
-                    .filter(|&rev| rev != 0 && rev == contacts_revision());
-                s.apple.link.revision = revision;
                 let events = Read::Calendar.permitted() && s.apple.connected();
                 let reminders = Read::Lists.permitted() && s.apple.all_reminders;
                 let rows = catalog
                     .items
                     .into_iter()
                     .filter(|item| match item.kind.as_str() {
-                        "Contacts" => revision.is_some(),
                         "Calendar" => events,
                         "Reminders" => reminders,
                         _ => false,
@@ -328,13 +401,16 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                         (item, parts.join("\n\n"))
                     })
                     .collect::<Vec<_>>();
-                replace(s, |v| v.kind == "Notes", rows.into_iter());
+                replace(
+                    s,
+                    |v| matches!(v.kind.as_str(), "Notes" | "Contacts"),
+                    rows.into_iter(),
+                );
                 if prompt
                     && let Err(e) = remember(
                         s,
                         Access {
-                            catalog: events || reminders || revision.is_some(),
-                            directory: revision.is_some(),
+                            catalog: events || reminders,
                             ..s.apple.link.saved
                         },
                     )
@@ -396,8 +472,13 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             Err(e) => s.notice = e.into(),
         }
     } else if std::mem::take(&mut s.apple.link.pending.catalog) {
-        let directory = std::mem::take(&mut s.apple.link.pending.directory);
-        refresh_catalog(s, prompt, directory || s.apple.link.saved.directory);
+        let events = s.apple.day.as_ref().is_some_and(|day| day.scope.is_none());
+        match Request::fetch(false, events, s.apple.all_reminders, false) {
+            Ok(req) => s.apple.link.fetch = Some(req),
+            Err(e) => s.notice = e.into(),
+        }
+    } else if std::mem::take(&mut s.apple.link.pending.directory) {
+        start_contacts(s, prompt);
     } else if std::mem::take(&mut s.apple.link.pending.notes) {
         let (send, recv) = mpsc::channel();
         match std::thread::Builder::new().spawn(move || {
@@ -430,7 +511,9 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         || a.all_reminders
         || link.note_count.is_some()
         || link.saved != Access::default();
-    let busy = link.fetch.is_some()
+    let busy = link.contacts.is_some()
+        || link.retry_contacts.is_some()
+        || link.fetch.is_some()
         || link.change.is_some()
         || a.job.is_some()
         || link.worker.is_some()
@@ -438,11 +521,15 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
     let mut actions = row().gap(10.).w_full().flex_wrap().items_center();
     if busy {
         actions = actions.child(
-            t.body(if link.prompt {
-                "Connecting… Check for a Mac permission prompt."
-            } else {
-                "Refreshing Apple…"
-            })
+            t.body(
+                if link.retry_contacts.is_some() || (link.contacts.is_some() && link.retries > 0) {
+                    "Refreshing Contacts…"
+                } else if link.prompt {
+                    "Connecting… Check for a Mac permission prompt."
+                } else {
+                    "Refreshing Apple…"
+                },
+            )
             .wrap_anywhere(),
         );
     } else {
@@ -565,8 +652,10 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
                 .color(t.accent)
                 .key("apple-contacts-status"),
         );
-    } else if !busy && (link.prompt || link.saved.directory) {
-        contacts = contacts.child(t.small("Contacts unavailable. Check access and refresh."));
+    } else if link.contacts.is_some() || link.retry_contacts.is_some() {
+        contacts = contacts.child(t.small("Loading contacts…"));
+    } else if let Some(reason) = link.contacts_error {
+        contacts = contacts.child(t.small(reason).wrap_anywhere().key("apple-contacts-error"));
     } else if !busy {
         contacts = contacts.child(t.small("Not connected"));
     }
@@ -800,6 +889,71 @@ pub(in crate::ui) fn selected(s: &State) -> Option<&Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn change_after_first_grant_retries_and_only_indexes_a_current_snapshot() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.apple.link.pending.notes = true;
+        s.apple.link.prompt = true;
+        let snapshot = |rev| {
+            Some(Catalog {
+                contacts: Some(rev),
+                items: vec![Item {
+                    kind: "Contacts".into(),
+                    title: "Mira Patel".into(),
+                    id: "card".into(),
+                    ..Default::default()
+                }],
+            })
+        };
+        receive_contacts(&mut s, snapshot(2), 4);
+        assert!(s.apple.link.retry_contacts.is_some());
+        assert_eq!(s.apple.visible().count(), 0);
+        assert!(s.storage.read(KEY).unwrap().is_none());
+        receive_contacts(&mut s, snapshot(4), 4);
+        assert!(s.apple.link.pending.notes && s.apple.link.prompt);
+        assert_eq!(s.apple.visible().count(), 1);
+        assert!(s.apple.link.retry_contacts.is_none());
+        assert!(s.apple.link.saved.directory);
+        assert!(
+            notes::index(&s)
+                .resolve("Apple Contacts/Mira Patel.md")
+                .is_ok()
+        );
+        receive_contacts(&mut s, snapshot(4), 0);
+        assert!(s.apple.link.retry_contacts.is_none());
+        assert!(
+            s.apple
+                .link
+                .contacts_error
+                .unwrap()
+                .contains("Access is off")
+        );
+        assert!(
+            notes::index(&s)
+                .resolve("Apple Contacts/Mira Patel.md")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn authorized_directory_failures_are_bounded_and_distinct_from_denial() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        for _ in 0..3 {
+            receive_contacts(&mut s, None, 2);
+        }
+        assert!(s.apple.link.retry_contacts.is_none());
+        assert!(
+            s.apple
+                .link
+                .contacts_error
+                .unwrap()
+                .contains("Access is on")
+        );
+        assert!(!s.apple.link.saved.directory);
+    }
+
     #[test]
     fn unified_index_keeps_originals_distinct_and_revokes_rows() {
         use rune::{Env, Runtime};
