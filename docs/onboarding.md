@@ -24,6 +24,10 @@ Choose **Settings → Apple → Connect Apple**. Allow access in the Mac prompts
 
 Use **Library** to browse the working notebook alongside Apple records. Search by title or text, or choose **Knowledge graph** to explore links, tags, people and places. A name match is a suggestion. Different people can share the same name.
 
+The graph favors items that connect different parts of your library. It groups same-title events and reminders within a calendar or list. Select a group to find the individual records and their dates. Use **Find in graph** to reach items outside the overview. **Overview** takes you back to the starting view.
+
+Sakina follows note links, nested tags and Apple relationships. It also suggests connections from matching names, shared title words and repeated capitalized phrases in notes. Select a connection to check its source. Suggestions stay in memory on your device and never change the originals.
+
 - **Calendar** includes events within 365 days of today in either direction. Today shows today’s schedule. You can edit titles for writable, nonrepeating events without invitees.
 - **Reminders** includes all lists and completed items. Open Tasks for unfinished reminders. Change the title or completion of writable, nonrepeating reminders in the Library.
 - **Notes** includes unlocked notes. Open a note and choose **Edit** to use the Markdown editor for supported formatting and simple tables. Save writes to the original. Apple drafts stay in memory until you save. For attachments, shared notes and complex formatting, choose **Open in Apple Notes**. You can preview supported images and PDFs up to 64 MB in Sakina. The library response must fit in 64 MB. If Notes is closed on startup, choose **Refresh Apple** to launch it.

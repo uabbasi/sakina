@@ -880,6 +880,78 @@ pub(in crate::ui) fn selected(s: &State) -> Option<&Item> {
 }
 
 #[cfg(test)]
+pub(in crate::ui) fn graph_sample(s: &mut State) {
+    let record = |kind: &str, title: &str, detail: &str| Item {
+        kind: kind.into(),
+        title: title.into(),
+        id: title.into(),
+        detail: detail.into(),
+        ..Default::default()
+    };
+    s.set_notes(vec![
+        Note {
+            path: "Projects/Seed library.md".into(),
+            body: "Meet Mira van Patel at River Park. #garden/summer/beans".into(),
+            modified: 0,
+        },
+        Note {
+            path: "Recipes.md".into(),
+            body: "[[Seed library]] #garden/summer/herbs".into(),
+            modified: 0,
+        },
+    ]);
+    let mut rows = vec![
+        (
+            record("Contacts", "Mira van Patel", "Garden Club"),
+            String::new(),
+        ),
+        (
+            record("Contacts", "Robin Chen", "Garden Club"),
+            String::new(),
+        ),
+        (
+            record("Notes", "Spanish vocabulary", ""),
+            "Robin Chen at Garden Club".into(),
+        ),
+        (
+            record("Notes", "Garden design", ""),
+            "Seed library with Mira van Patel.".into(),
+        ),
+        (
+            record("Reminders", "Order Spanish books", "Family"),
+            String::new(),
+        ),
+        (
+            record("Reminders", "Garden design sketches", "Studio"),
+            String::new(),
+        ),
+        (
+            record("Calendar", "Spanish class", "Classes"),
+            String::new(),
+        ),
+    ];
+    for day in 0..365 {
+        rows.push((
+            Item {
+                start: Some(1767225600000 + day * 86400000),
+                location: "River Park".into(),
+                people: vec!["Mira van Patel".into()],
+                ..record("Calendar", "Garden walk", "Family")
+            },
+            String::new(),
+        ));
+        rows.push((
+            Item {
+                start: Some(1767225600000 + day * 86400000),
+                ..record("Reminders", "Exercise", "Family")
+            },
+            String::new(),
+        ));
+    }
+    replace(s, |_| false, rows.into_iter());
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

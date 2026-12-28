@@ -151,12 +151,12 @@ impl Session {
         }
         Ok(())
     }
-    #[cfg(target_os = "macos")]
     pub(super) fn clear_vault_history(&mut self) {
         if self.folder.is_none() {
             self.selected = None;
             self.trail.clear();
             self.forward.clear();
+            self.more_links = 0;
             self.search = Default::default();
         }
     }

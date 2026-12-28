@@ -3,10 +3,13 @@ use super::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
+mod infer;
+
 struct Entity {
     name: String,
     kind: &'static str,
     source: Option<usize>,
+    collection: Option<usize>,
     links: Vec<(usize, &'static str)>,
 }
 #[derive(Default)]
@@ -15,7 +18,7 @@ pub(in crate::ui) struct Map {
     ids: HashMap<String, usize>,
     keys: Vec<String>,
     ranked: Vec<usize>,
-    plot: Mutex<Option<(usize, overview::Layout)>>,
+    plot: Mutex<Option<((usize, usize), overview::Layout)>>,
 }
 impl Map {
     fn add(
@@ -35,6 +38,7 @@ impl Map {
             name,
             kind,
             source,
+            collection: None,
             links: vec![],
         });
         i
@@ -57,7 +61,8 @@ impl Map {
     fn build(s: &State) -> Self {
         let idx = notes::index(s);
         let mut map = Self::default();
-        let mut people = HashMap::<String, Option<usize>>::new();
+        #[cfg(target_os = "macos")]
+        let mut titles = std::collections::BTreeMap::<_, Vec<usize>>::new();
         for (i, n) in s.visible_notes().enumerate() {
             let file = || {
                 (
@@ -72,11 +77,18 @@ impl Map {
             let (name, mut kind, key) =
                 if let Some(item) = i.checked_sub(s.notes.len()).and_then(|i| s.apple.item(i)) {
                     let kind = match item.kind.as_str() {
+                        "Contacts" if item.title == item.detail => "Group",
                         "Contacts" => "Person",
                         "Calendar" => "Event",
                         "Reminders" => "Task",
                         _ => "Note",
                     };
+                    if matches!(kind, "Event" | "Task") {
+                        titles
+                            .entry((kind, item.detail.trim(), item.title.trim().to_lowercase()))
+                            .or_default()
+                            .push(i);
+                    }
                     (
                         item.title.clone(),
                         kind,
@@ -98,39 +110,74 @@ impl Map {
                     kind = k;
                 }
             }
-            let id = map.add(key, name.clone(), kind, Some(i));
-            if kind == "Person" {
-                people
-                    .entry(name.to_lowercase())
-                    .and_modify(|v| *v = None)
-                    .or_insert(Some(id));
+            if kind == "Note" && key.starts_with("file:") {
+                kind = match n
+                    .path
+                    .split('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .as_str()
+                {
+                    "people" => "Person",
+                    "projects" => "Project",
+                    "places" => "Place",
+                    "groups" | "organizations" => "Group",
+                    "concepts" => "Concept",
+                    "sources" => "Source",
+                    _ => kind,
+                };
+            }
+            map.add(key, name, kind, Some(i));
+        }
+        // Keep every original addressable. Group equal titles only within one
+        // calendar or list, without assuming that they are a recurring series.
+        #[cfg(target_os = "macos")]
+        for ((kind, list, title), mut items) in titles {
+            if items.len() < 2 {
+                continue;
+            }
+            items.sort_by_key(|&i| {
+                std::cmp::Reverse(s.apple.item(i - s.notes.len()).and_then(|v| v.start))
+            });
+            let group = map.add(
+                format!("titles:{kind}:{list:?}:{title}"),
+                map.entities[items[0]].name.clone(),
+                kind,
+                None,
+            );
+            for i in items {
+                map.entities[i].collection = Some(group);
+                map.edge(i, group, "Same title", "Original");
             }
         }
+        #[cfg(target_os = "macos")]
+        let people = map.names("Person");
         for (i, n) in s.visible_notes().enumerate() {
             #[cfg(target_os = "macos")]
             if let Some(item) = i.checked_sub(s.notes.len()).and_then(|i| s.apple.item(i)) {
-                if item.kind == "Contacts" && !item.detail.is_empty() {
+                if item.kind == "Contacts"
+                    && !item.detail.trim().is_empty()
+                    && item.title != item.detail
+                {
                     let org = map.concept(&item.detail, "Group");
                     map.edge(i, org, "Organization", "Contact");
                 }
-                if !item.location.is_empty() {
-                    let place = map.concept(&item.location, "Place");
-                    map.edge(i, place, "Location", "Event");
+                if item.kind == "Contacts" {
+                    continue;
                 }
-                for name in &item.people {
-                    if let Some(Some(person)) = people.get(&name.to_lowercase()) {
-                        map.edge(i, *person, "Attendee name", "Invited name");
-                    }
-                }
-                if item.kind == "Calendar" || item.kind == "Reminders" {
-                    if let Some(ms) = item.start {
-                        let day = map.concept(&s.display(ms, "%Y-%m-%d"), "Day");
-                        map.edge(i, day, "Date", "Scheduled");
-                    }
-                    if !item.detail.is_empty() {
-                        let group =
-                            map.concept(&format!("{} · {}", item.kind, item.detail), "Source");
-                        map.edge(i, group, "From", "Contains");
+                if matches!(item.kind.as_str(), "Calendar" | "Reminders") {
+                    let parent = map.entities[i].collection;
+                    for node in std::iter::once(i).chain(parent) {
+                        if !item.location.trim().is_empty() {
+                            let place = map.concept(item.location.trim(), "Place");
+                            map.edge(node, place, "Location", "Event");
+                        }
+                        for name in &item.people {
+                            if let Some(Some(person)) = people.get(&infer::normalize(name)) {
+                                map.edge(node, *person, "Attendee name", "Invited name");
+                            }
+                        }
                     }
                     continue;
                 }
@@ -142,72 +189,143 @@ impl Map {
             }
             for tag in &idx.rows[i].tags {
                 if !tag.starts_with("#type/") {
-                    let tag = map.concept(tag, "Concept");
-                    map.edge(i, tag, "Tagged", "On");
-                }
-            }
-            if !people.is_empty() {
-                let mut last = "";
-                for word in n.body.split_whitespace() {
-                    let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-                    if !last.is_empty()
-                        && !word.is_empty()
-                        && last.len() + word.len() < 160
-                        && let Some(Some(person)) =
-                            people.get(&format!("{last} {word}").to_lowercase())
-                    {
-                        map.edge(i, *person, "Name mentioned", "Mentioned in");
+                    let leaf = map.concept(tag, "Concept");
+                    map.edge(i, leaf, "Tagged", "On");
+                    let mut child = leaf;
+                    let mut path = tag.as_str();
+                    while let Some((prefix, _)) = path.rsplit_once('/') {
+                        let parent = map.concept(prefix, "Concept");
+                        map.edge(child, parent, "Broader tag", "Narrower tag");
+                        child = parent;
+                        path = prefix;
                     }
-                    last = word;
                 }
             }
         }
-        map.ranked = (0..map.entities.len()).collect();
-        map.ranked
-            .sort_by_key(|&i| std::cmp::Reverse(map.entities[i].links.len()));
+        map.infer(s);
+        map.rank();
         map
     }
-    fn plot(&self, focus: usize) -> overview::Layout {
-        let mut visible = HashSet::new();
-        let mut group = vec![];
+
+    // Prefer bridges between kinds of records. Fifty identical invitations
+    // should weigh no more than one in the overview.
+    fn rank(&mut self) {
+        let mut scores = vec![];
+        for e in &self.entities {
+            let mut kinds = HashSet::new();
+            let mut count = 0;
+            let mut notes = 0;
+            for &(j, _) in &e.links {
+                let other = &self.entities[j];
+                if other.collection.is_none() {
+                    kinds.insert(other.kind);
+                    count += 1;
+                    notes += usize::from(matches!(other.kind, "Note" | "Project"));
+                }
+            }
+            scores.push((
+                e.collection.is_none(),
+                count > 0,
+                kinds.len() + notes.min(2),
+                count.min(12),
+            ));
+        }
+        self.ranked = (0..self.entities.len()).collect();
+        self.ranked.sort_by_key(|&i| std::cmp::Reverse(scores[i]));
+        for e in &mut self.entities {
+            // Keep the newest original first among grouped records.
+            e.links.sort_by_key(|&(j, relation)| {
+                std::cmp::Reverse((relation != "Original").then_some(scores[j]))
+            });
+        }
+    }
+
+    fn selection(&self, focus: usize, limit: usize) -> Vec<usize> {
+        let mut group = vec![focus];
+        let mut visible = HashSet::from([focus]);
+        let mut leaves = HashMap::<usize, usize>::new();
+        // Add complete links, never fill empty space with unrelated dots.
+        // Follow the best neighbours two steps out, then sample other clusters.
+        let near = self.entities[focus]
+            .links
+            .iter()
+            .map(|e| e.0)
+            .filter(|&j| self.entities[j].collection.is_none())
+            .take(5);
         for i in std::iter::once(focus)
-            .chain(self.entities[focus].links.iter().take(32).map(|e| e.0))
+            .chain(near)
             .chain(self.ranked.iter().copied())
         {
-            if visible.insert(i) {
-                group.push(i);
+            if self.entities[i].collection.is_some() && i != focus {
+                continue;
             }
-            if group.len() == 84 {
-                break;
-            }
-        }
-        let mut graph = Graph::default();
-        for &i in &group {
-            let e = &self.entities[i];
-            let id = self.keys[i].clone();
-            graph.notes.push(Note {
-                id: id.clone(),
-                path: format!("vault/{i}.md"),
-                name: e.name.clone(),
-                tags: vec![format!("type/{}", e.kind)],
-                aliases: vec![],
-                date: None,
-                body: String::new(),
-                owner: false,
-                person: e.kind == "Person",
-                readings: vec![],
-            });
-            for &(j, _) in &e.links {
-                if i < j && visible.contains(&j) {
-                    graph.mentions.push(sakina_graph::Mention {
-                        from: id.clone(),
-                        to: self.keys[j].clone(),
-                        line: 0,
-                    });
+            let limit_per_node = if i == focus { 8 } else { 3 };
+            for &(j, _) in self.entities[i]
+                .links
+                .iter()
+                .filter(|&&(j, _)| self.entities[j].collection.is_none())
+                .take(limit_per_node)
+            {
+                // A large directory or tag must leave room for other topics.
+                let (leaf, hub) = if self.entities[i].links.len() == 1 {
+                    (i, j)
+                } else {
+                    (j, i)
+                };
+                if self.entities[leaf].links.len() == 1 && !visible.contains(&leaf) {
+                    let count = leaves.entry(hub).or_default();
+                    if *count >= if hub == focus { 6 } else { 3 } {
+                        continue;
+                    }
+                    *count += 1;
+                }
+                if group.len()
+                    + usize::from(!visible.contains(&i))
+                    + usize::from(!visible.contains(&j))
+                    > limit
+                {
+                    continue;
+                }
+                for node in [i, j] {
+                    if visible.insert(node) {
+                        group.push(node);
+                    }
+                }
+                if group.len() == limit {
+                    return group;
                 }
             }
         }
-        overview::Layout::new(&graph)
+        if group.len() == 1 {
+            group.extend(
+                self.ranked
+                    .iter()
+                    .copied()
+                    .filter(|&i| i != focus && self.entities[i].collection.is_none())
+                    .take(limit - 1),
+            );
+        }
+        group
+    }
+    fn plot(&self, focus: usize, limit: usize) -> overview::Layout {
+        let mut group = self.selection(focus, limit);
+        // Keep positions stable when only the selection changes.
+        group.sort_unstable();
+        let nodes = group.iter().map(|&i| {
+            (
+                &self.keys[i],
+                self.entities[i].name.clone(),
+                self.entities[i].kind,
+            )
+        });
+        let links = group.iter().flat_map(|&i| {
+            self.entities[i]
+                .links
+                .iter()
+                .filter(move |&&(j, _)| i < j)
+                .map(move |&(j, _)| (&self.keys[i], &self.keys[j]))
+        });
+        overview::Layout::linked(nodes, links, self.entities.len())
     }
 }
 fn current(s: &State) -> &Map {
@@ -243,6 +361,19 @@ pub(super) fn pick(s: &mut State, tx: &mut Tx, id: &str) {
     g.forward.clear();
     g.selected = Some(id.into());
 }
+fn context(_s: &State, _target: usize) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    if let Some(item) = _s.apple.item(_target.checked_sub(_s.notes.len())?)
+        && matches!(item.kind.as_str(), "Calendar" | "Reminders")
+    {
+        let mut label = format!("{} · {}", item.kind, item.detail);
+        if let Some(ms) = item.start {
+            label.push_str(&_s.display(ms, " · %b %-d, %Y %H:%M"));
+        }
+        return Some(label);
+    }
+    None
+}
 pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     let map = current(s);
     let i = focus(s, map);
@@ -260,6 +391,8 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 } else {
                     (&mut g.forward, &mut g.trail)
                 };
+                g.search = Default::default();
+                g.more_links = 0;
                 if let Some(id) = src.pop()
                     && let Some(old) = g.selected.replace(id)
                 {
@@ -269,6 +402,15 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             }));
         }
     }
+    if s.knowledge.selected.is_some() {
+        controls = controls.child(
+            t.button("graph-home", "Overview", |s| {
+                s.knowledge.clear_vault_history();
+                Ok(())
+            })
+            .fill(t.bg),
+        );
+    }
     controls = controls.child(
         t.button("other-graph", "Other graphs", |s| {
             s.knowledge.other_graph = true;
@@ -276,26 +418,44 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         })
         .fill(t.bg),
     );
-    let id = map.keys[i].clone();
     let mut details = t
         .card()
+        .key(format!("vault-details-{i}"))
         .child(t.small(e.kind))
         .child(t.heading(&e.name).wrap_anywhere());
     if let Some(target) = e.source {
         if let Some(note) = s.visible_notes().nth(target) {
-            details = details.child(t.small(&note.path).wrap_anywhere());
+            details = details.child(
+                t.small(context(s, target).unwrap_or_else(|| note.path.clone()))
+                    .wrap_anywhere(),
+            );
         }
-        details = details.child(t.action("vault-open", "Open  ›", move |s, tx| {
+        let id = map.keys[i].clone();
+        details = details.child(t.action("vault-open", "Open original  ›", move |s, tx| {
             pick(s, tx, &id);
             Ok(())
         }));
+    } else if matches!(e.kind, "Task" | "Event") {
+        let count = e
+            .links
+            .iter()
+            .filter(|(_, label)| *label == "Original")
+            .count();
+        details = details.child(t.small(format!(
+            "{count} items with this title. Choose an entry below to see its details."
+        )));
+    } else if e
+        .links
+        .iter()
+        .any(|(_, label)| matches!(*label, "In title" | "In text"))
+    {
+        details =
+            details.child(t.small("Suggested topic from words that appear in multiple items."));
     }
     let q = s.knowledge.search.text.trim().to_lowercase();
     let searching = !q.is_empty();
-    let matches;
-    let rows = if searching {
-        matches = map
-            .ranked
+    let rows: Vec<_> = if searching {
+        map.ranked
             .iter()
             .copied()
             .filter(|&j| {
@@ -303,10 +463,16 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 entry.name.to_lowercase().contains(&q) || entry.kind.to_lowercase().contains(&q)
             })
             .map(|j| (j, map.entities[j].kind))
-            .collect::<Vec<_>>();
-        &matches
+            .collect()
     } else {
-        &e.links
+        e.links
+            .iter()
+            .copied()
+            .filter(|&(j, relation)| {
+                map.entities[j].collection.is_none_or(|parent| parent == i)
+                    || matches!(relation, "Links to" | "Linked from")
+            })
+            .collect()
     };
     let limit = 30 + s.knowledge.more_links;
     let find = t
@@ -329,11 +495,25 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 s.knowledge.more_links = 0;
                 Ok(())
             }));
+    } else if rows.is_empty() {
+        details = details.child(
+            t.small("No connections yet. Add a shared #tag or a [[note link]] to connect notes."),
+        );
     } else {
         details = details.child(t.small(format!("{} connections", rows.len())));
     }
     for (pos, &(j, label)) in rows.iter().take(limit).enumerate() {
         let key = map.keys[j].clone();
+        let name = &map.entities[j].name;
+        let subtitle = map.entities[j].source.and_then(|source| context(s, source));
+        let (label, title) = if label == "Original" {
+            (label.to_owned(), subtitle.unwrap_or_else(|| name.clone()))
+        } else {
+            (
+                subtitle.map_or_else(|| label.to_owned(), |info| format!("{label} · {info}")),
+                name.clone(),
+            )
+        };
         details = details.child(
             controls::pressable(
                 col()
@@ -343,14 +523,10 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                     .radius(7.)
                     .hover(t.tint)
                     .key(format!("vault-link-{pos}")),
-                format!("{label} {}", map.entities[j].name),
+                format!("{label} {title}"),
             )
             .child(t.small(label))
-            .child(
-                t.body(&map.entities[j].name)
-                    .color(t.accent)
-                    .wrap_anywhere(),
-            )
+            .child(t.body(&title).color(t.accent).wrap_anywhere())
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 if searching && j == i {
                     s.knowledge.search = Default::default();
@@ -366,16 +542,17 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             Ok(())
         }));
     }
-    let key = if map.entities.len() <= 84 { 0 } else { i };
+    let key = (
+        i,
+        if nav::content_width(s, width) < 580. {
+            20
+        } else {
+            48
+        },
+    );
     let mut plot = map.plot.lock().unwrap();
     if plot.as_ref().is_none_or(|(k, _)| *k != key) {
-        *plot = Some((key, map.plot(i)));
-    }
-    if map.entities.len() > 84 {
-        controls = controls.child(t.small(format!(
-            "Showing 84 of {} entities · select a connection to explore",
-            map.entities.len()
-        )));
+        *plot = Some((key, map.plot(i, key.1)));
     }
     overview::draw(
         s,
@@ -386,4 +563,131 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         controls,
         details,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ambiguous_names_and_markdown_examples_are_not_evidence() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.set_notes(
+            [
+                "People/Jo Jones.md",
+                "Other/Jo Jones.md",
+                "People/Mira van Patel.md",
+                "Post.md",
+                "Letter.md",
+            ]
+            .into_iter()
+            .zip([
+                "",
+                "#type/person",
+                "",
+                "Jo Jones and Mira van Patel.",
+                "%%Mira van Patel%%\n\n`Mira van Patel`\n\n~~~\nMira van Patel\n~~~",
+            ])
+            .map(|(path, body)| sakina_planner::Note {
+                path: path.into(),
+                body: body.into(),
+                modified: 0,
+            })
+            .collect(),
+        );
+        let map = current(&s);
+        assert_eq!(map.entities[3].links, [(2, "Name match")]);
+        assert!(map.entities[4].links.is_empty());
+        assert_eq!(map.selection(2, 20), vec![2, 3]);
+    }
+    #[test]
+    fn untagged_notes_need_two_independent_mentions_to_suggest_a_phrase() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.set_notes(
+            [
+                "Visit the Golden Gate. Golden Gate. Quiet Harbor. Quiet Harbor.",
+                "%%Quiet Harbor%%\nVisit the Golden Gate!",
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, body)| sakina_planner::Note {
+                path: format!("{i}.md"),
+                body: body.into(),
+                modified: 0,
+            })
+            .collect(),
+        );
+        let map = current(&s);
+        assert_eq!(map.entities[map.ids["Concept:golden gate"]].links.len(), 2);
+        assert!(!map.ids.contains_key("Concept:quiet harbor"));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn apple_graph_connects_notes_across_sources_and_keeps_originals() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        apple::mac::graph_sample(&mut s);
+        let map = current(&s);
+        let home = focus(&s, map);
+        let e = &map.entities;
+        let topic = map.ids["Concept:spanish"];
+        assert_eq!(e[topic].links.len(), 3);
+        assert!(e[4].links.contains(&(3, "Name match")));
+        assert!(e[5].links.contains(&(0, "Text match")));
+        assert!(
+            e[map.ids["Concept:#garden/summer/beans"]]
+                .links
+                .contains(&(map.ids["Concept:#garden/summer"], "Broader tag"))
+        );
+        assert!(
+            e[map.ids["Concept:#garden/summer"]]
+                .links
+                .contains(&(map.ids["Concept:#garden"], "Broader tag"))
+        );
+        assert!(e.iter().all(|v| !matches!(v.kind, "Day" | "Source")));
+        assert_ne!(e[home].kind, "Event");
+        for limit in [20, 48] {
+            let shown = map.selection(home, limit);
+            assert!(shown.len() <= limit);
+            assert_eq!(
+                shown
+                    .iter()
+                    .filter(|&&i| e[i].name == "Garden walk")
+                    .count(),
+                1
+            );
+            for i in shown.iter().copied() {
+                assert!(e[i].links.iter().any(|(j, _)| shown.contains(j)));
+            }
+            assert!(shown.contains(&topic));
+            assert!(shown.contains(&0));
+        }
+        let collection = e[9].collection.unwrap();
+        assert!(e[collection].links.contains(&(2, "Attendee name")));
+        let originals: Vec<_> = e[collection]
+            .links
+            .iter()
+            .filter(|(_, label)| *label == "Original")
+            .collect();
+        assert_eq!(originals.len(), 365);
+        assert_eq!(e[originals.last().unwrap().0].source, Some(9));
+        assert!(map.selection(9, 20).contains(&collection));
+        let group = map.keys[collection].clone();
+        let mut state = s;
+        state.navigate(Page::Knowledge);
+        state.knowledge.selected = Some(group.clone());
+        let mut rt = rune::Runtime::new(state, view, (1120., 780.), rune::Env::new(true, 1.));
+        rt.frame(0.1);
+        let mut tap = |key: &str| {
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+            rt.state.knowledge.selected.clone()
+        };
+        assert_ne!(tap("vault-link-0"), Some(group.clone()));
+        assert_eq!(tap("vault-previous"), Some(group));
+        assert_eq!(tap("graph-home"), None);
+    }
 }

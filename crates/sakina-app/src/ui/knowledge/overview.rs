@@ -14,16 +14,31 @@ struct Point {
 pub(super) struct Layout {
     points: Vec<Point>,
     edges: BTreeSet<(usize, usize)>,
+    total: usize,
 }
 
 impl Layout {
     pub(super) fn new(graph: &Graph) -> Self {
-        let mut points: Vec<_> = graph
+        let nodes = graph
             .current_notes()
-            .map(|n| Point {
-                id: n.id.clone(),
-                name: reader::day_title(n),
-                kind: n.kind(),
+            .map(|n| (&n.id, reader::day_title(n), n.kind()));
+        let links = graph
+            .connections
+            .iter()
+            .map(|e| (&e.from, &e.to))
+            .chain(graph.mentions.iter().map(|e| (&e.from, &e.to)));
+        Self::linked(nodes, links, graph.current_notes().count())
+    }
+    pub(super) fn linked<'a>(
+        nodes: impl Iterator<Item = (&'a String, String, &'static str)>,
+        links: impl Iterator<Item = (&'a String, &'a String)>,
+        total: usize,
+    ) -> Self {
+        let mut points: Vec<_> = nodes
+            .map(|(id, name, kind)| Point {
+                id: id.clone(),
+                name,
+                kind,
                 degree: 0,
                 at: [0.; 2],
             })
@@ -34,11 +49,7 @@ impl Layout {
             .map(|(i, n)| (n.id.as_str(), i))
             .collect();
         // The same link can appear as a typed relation and several wiki mentions.
-        let edges: BTreeSet<_> = graph
-            .connections
-            .iter()
-            .map(|e| (&e.from, &e.to))
-            .chain(graph.mentions.iter().map(|e| (&e.from, &e.to)))
+        let edges: BTreeSet<_> = links
             .filter_map(|(a, b)| {
                 let (&a, &b) = (index.get(a.as_str())?, index.get(b.as_str())?);
                 (a != b).then_some((a.min(b), a.max(b)))
@@ -49,7 +60,11 @@ impl Layout {
             points[b].degree += 1;
         }
         arrange(&mut points, &edges);
-        Self { points, edges }
+        Self {
+            points,
+            edges,
+            total,
+        }
     }
 }
 
@@ -306,9 +321,14 @@ pub(super) fn draw(
             .w(0.)
             .grow(1.),
     );
-    if !small {
+    if !small || layout.total > points.len() {
+        let count = if layout.total > points.len() {
+            format!("{} of {} shown", points.len(), layout.total)
+        } else {
+            format!("{} items", points.len())
+        };
         head = head.child(labelled(
-            format!("{} items   ·   {} links", points.len(), layout.edges.len()),
+            format!("{count}   ·   {} links", layout.edges.len()),
             14.,
             500.,
             t.quiet,
@@ -401,7 +421,15 @@ pub(super) fn draw(
     for i in order.into_iter().take(if small { 22 } else { 80 }) {
         let p = &points[i];
         let [x, y] = pos[i];
-        let title = network::shortened(&p.name, if small { 14 } else { 22 });
+        let max = if small { 14 } else { 22 };
+        let title = if p.name.starts_with('#')
+            && p.name.chars().count() > max
+            && let Some((_, leaf)) = p.name.rsplit_once('/')
+        {
+            network::shortened(&format!("#{leaf}"), max)
+        } else {
+            network::shortened(&p.name, max)
+        };
         let len = title.chars().count() as f32 * 6.2 + 12.;
         for (left, top) in [
             (x - len / 2., y + 14.),
@@ -462,7 +490,7 @@ pub(super) fn draw(
         .child(t.small(if s.knowledge.attached() {
             "Select a dot or name to see its connections. Select it again to open the note."
         } else {
-            "Select a dot or name to see its connections. Use Open to view the original."
+            "Select a name to see why it’s connected. Search includes items outside this view."
         }))
         .child(legend)
         .child(body)
