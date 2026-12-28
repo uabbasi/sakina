@@ -14,7 +14,7 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 ## Start on iPhone
 
-[Build the Rune preview](platforms/ios/README.md) and try a sample day. Open the checklist and scroll to **Familiar faces** to see where invitations, email and Messages overlap. [Find familiar people and start your own Markdown graph](docs/apple-activity.md) with a calendar, a few email files or a sender list from Shortcuts.
+[Build the Rune preview](platforms/ios/README.md) and try a sample day. Open the checklist and scroll to **Familiar faces** to see where invitations, email and Messages overlap. [Find familiar people and export linked notes](docs/apple-activity.md) with a calendar, a few email files or a sender list from Shortcuts.
 
 ## Try the new setup on Mac
 
@@ -22,7 +22,7 @@ Build the native Rune preview with `scripts/rune-mac.sh` and open the app it pri
 
 Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. [Start a daily note](docs/notes.md), check off priorities from Today and search your Markdown files. No account or language model is required.
 
-For your own day, connect Apple Calendar or use your own Google Desktop client in Advanced. Check recent invitations or sent mail to see who keeps coming up. **Review my day and people** lets you save only what you choose to your [Personal Knowledge Graph](docs/personal-knowledge-graph/README.md) in plain Markdown. You can also start with a local note. [Try the optional first-week study](docs/first-week.md).
+For your own day, connect Apple Calendar or use your own Google Desktop client in Advanced. Check recent invitations or sent mail to see who keeps coming up. **Review my day and people** lets you export only what you choose as [linked Markdown files](docs/personal-knowledge-graph/README.md). You can also start with a local note. [Try the optional first-week study](docs/first-week.md).
 
 Answers start on your device. To [use an eligible ChatGPT plan](docs/onboarding.md#connect-chatgpt), choose **Continue with ChatGPT** during setup or in Settings. You decide which questions can go to OpenAI. [Set up connections](docs/onboarding.md) · [Chat with your assistant](docs/conversation.md) · [Choose where your assistant answers](docs/model-routing.md)
 
@@ -46,7 +46,7 @@ cargo run --locked -- --example
 scripts/rune-check.sh
 ```
 
-On Mac and Linux, open **Knowledge graph → Try the example**. You can follow Sam to Harbor School, see who works there and review a possible connection. To try the standalone CLI, run `cargo run --locked -p sakina-cli -- --example person "Sam Rivera"`. Both use the same [Markdown notes](docs/personal-knowledge-graph/README.md). See the [CLI guide](crates/sakina-cli/README.md) for installation and editing.
+On Mac and Linux, **Knowledge graph** opens your library directly. Use the tour to explore fictional records. To try the standalone CLI, run `cargo run --locked -p sakina-cli -- --example person "Sam Rivera"`. The CLI uses these [Markdown notes](docs/personal-knowledge-graph/README.md). See the [CLI guide](crates/sakina-cli/README.md) for installation and editing.
 
 [Build and migration guide](docs/rune-migration.md) · [iPhone and iPad](platforms/ios/README.md) · [Android](platforms/android/README.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
 

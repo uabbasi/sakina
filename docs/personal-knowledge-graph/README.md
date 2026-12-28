@@ -1,16 +1,16 @@
 # Your Personal Knowledge Graph
 
-In the Rune preview on iPhone, Mac or Linux, open **Knowledge graph → Try the example**. Choose Alex, follow the connection to Sam and open Harbor School. Try **Review** to decide whether Robin teaches Sam. Closing the example discards your changes.
+Open **Knowledge graph** to explore your working notebook and connected records together. Search for a name or tag, then select it to see why it’s connected. **Overview** returns to the starting view. The tour uses fictional records and keeps them separate from your library.
 
 For a copy you can keep, copy the entire [example folder](example/Me.md) to a local folder. Open the copy as a vault in Obsidian or choose it in Sakina. All names and examples are fictional. The [command line](../../crates/sakina-cli/README.md) can read the same folder.
 
-## Begin with today
+## Optional Markdown export
 
 On iPhone, Mac or Linux, choose **Review my day and people** during [setup](../onboarding.md). Pick up to 12 things from today’s focus, calendar events and the people currently previewed. Apple previews are available on iPhone and Mac. You can start without connecting anything by saving a focus. Sakina offers up to 50 events per calendar source and the current contacts preview. Timed events start today. All-day events come from today’s preview.
 
 Choose an empty folder or a graph with a single clear owner. Review the Markdown before saving. In an empty folder Sakina creates `Me.md`. Your assistant’s name stays separate. The note `Days/YYYY-MM-DD.md` links to you, selected event notes and selected people. It includes your focus only if you chose it. Contact notes contain the name and source. You can add a relationship later. Nothing in this step needs a model.
 
-These are independent copies. Changing the original or disconnecting a source leaves your saved Markdown in place. If today’s note already exists, you can open it or add people to it. You can confirm a link to a matching person without changing their note. If two people have the same name, give them distinct names before saving. The graph folder is available for this session. To take your data elsewhere, keep the whole folder with its subfolders and your separate Notes folder.
+These are independent copies. Changing the original or disconnecting a source leaves your saved Markdown in place. If today’s note already exists, you can open it or add people to it. You can confirm a link to a matching person without changing their note. If two people have the same name, give them distinct names before saving. Choose **Back to graph** to close the export and return to your library. To take your data elsewhere, keep the whole folder with its subfolders and your separate Notes folder.
 
 ## People you see often
 
@@ -22,10 +22,9 @@ Open **Explore my day** and choose a name. Try **Edit**, review the change and s
 
 ## Start your own
 
-1. Open **Knowledge graph → Choose folder** outside the example. Choose an empty local folder or a folder of Markdown notes. Keep it separate from the Notes folder you use with Chat.
-2. In an empty folder, enter your name and review the proposed note. After saving, choose **Add person**. Open your own page and choose **Add connection**.
-3. Open the file in your editor. Change a sentence or a connection and save. Return to Sakina or choose **Refresh**. You can keep working without an account.
-4. Choose **Close** to release the folder. Open it again when you need it. Your saved notes stay in place.
+1. Open **Notes** and write a note or use an existing Markdown notebook.
+2. Add a link like `[[Sam Rivera]]` to another note or use the same hashtag in both.
+3. Open **Knowledge graph** to follow those connections. You can do this without exporting files or connecting an account.
 
 ## What you write
 

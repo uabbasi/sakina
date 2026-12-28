@@ -72,15 +72,27 @@ pub(in crate::ui) fn contact_entry(s: &State, t: Theme) -> El {
     if cards(s).is_empty() {
         return col();
     }
-    t.card().child(t.heading("Remember someone"))
-        .child(t.small("Choose which person to add to your Personal Knowledge Graph. You can review the Markdown before saving."))
-        .child(t.button("welcome-contact","Review contacts in my graph",|s|{
-            if cards(s).is_empty(){return Err("Choose a contact again.".into())}
-            if s.knowledge.folder.as_ref().is_some_and(|folder|folder.example.is_some()){
-                return Err("Close the example in Knowledge graph before adding personal contacts.".into())
+    t.card()
+        .child(t.heading("Export a contact"))
+        .child(t.small("Save a contact as a Markdown note. You can review the copy before saving."))
+        .child(t.button("welcome-contact", "Review export", |s| {
+            if cards(s).is_empty() {
+                return Err("Choose a contact again.".into());
             }
-            if s.page==Page::Welcome {onboarding::finish(s,Page::Knowledge)?}
-            else {s.navigate(Page::Knowledge)}
+            if s.knowledge
+                .folder
+                .as_ref()
+                .is_some_and(|folder| folder.example.is_some())
+            {
+                return Err(
+                    "Close the example in Knowledge graph before adding personal contacts.".into(),
+                );
+            }
+            if s.page == Page::Welcome {
+                onboarding::finish(s, Page::Knowledge)?
+            } else {
+                s.navigate(Page::Knowledge)
+            }
             s.knowledge.show(Pane::Contacts);
             Ok(())
         }))
@@ -127,7 +139,7 @@ pub(super) fn review(s: &State, t: Theme) -> El {
             .as_ref()
             .is_none_or(|folder| folder.example.is_some())
     {
-        return t.body("Choose a contact in Settings and open your own graph folder.");
+        return t.body("Choose a contact in Settings to export.");
     }
     let mut body=col().gap(12.).w_full()
         .child(t.heading("Who would you like to remember?"))

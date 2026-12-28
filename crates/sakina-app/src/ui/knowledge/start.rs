@@ -252,7 +252,7 @@ fn selected(s: &State) -> Outcome<Change> {
         .knowledge
         .folder
         .as_ref()
-        .ok_or("Choose a folder for your graph.")?;
+        .ok_or("Choose a folder for the Markdown files.")?;
     folder.verify()?;
     separate_from_workspace(s, &folder.path)?;
     let rows = candidates(s, true);
@@ -343,7 +343,7 @@ fn failed(s: &mut State, operation: impl FnOnce(&mut State) -> Outcome) -> Outco
     result
 }
 
-fn folder(s: &State, t: Theme) -> El {
+pub(super) fn folder(s: &State, t: Theme) -> El {
     if let Some(folder) = &s.knowledge.folder {
         return t
             .card()
@@ -359,13 +359,16 @@ fn folder(s: &State, t: Theme) -> El {
                 }),
             );
     }
+    let contact = s.page == Page::Knowledge && s.knowledge.pane == Pane::Contacts;
     t.card()
-        .child(t.heading("Where should your graph live?"))
-        .child(t.body("Choose an empty folder or your existing graph, separate from Notes. You can open the Markdown files in Obsidian and take them with you."))
+        .child(t.heading("Where should the files go?"))
+        .child(t.body("Choose a folder outside your notebook for the Markdown copies. You can open them in Obsidian."))
         .child(t.small("Sakina reads this folder and its subfolders for this session. Anyone with access can read the files. A synced folder may send copies to the cloud."))
-        .child(t.action("start-folder","Choose a folder",|_,tx|{
-            tx.open_folder(FileDialogOptions::default(),|s:&mut State,result,_|{
-                if current(s).is_err() {return}
+        .child(t.action("start-folder","Choose a folder",move |_,tx|{
+            tx.open_folder(FileDialogOptions::default(),move |s:&mut State,result,_|{
+                if contact {
+                    if s.page != Page::Knowledge || s.knowledge.pane != Pane::Contacts {return}
+                } else if current(s).is_err() {return}
                 match result {
                     Ok(Some(path))=> if let Err(e)=failed(s,|s|open(s,path)){s.notice=e},
                     Err(e)=>s.notice=message(e),
@@ -384,7 +387,7 @@ fn description(item: &Starter) -> (String, &'static str) {
             source,
         } => (format!("{when}  ·  {title}"), source.label()),
         Starter::Frequent { name, .. } => (name.clone(), "Recent activity"),
-        Starter::Existing { .. } => ("Linked person".into(), "Your graph"),
+        Starter::Existing { .. } => ("Linked person".into(), "Your Markdown folder"),
         Starter::Contact { name, source } => (name.clone(), source.label()),
         Starter::Intention { text } => (text.clone(), "Your focus"),
     }
@@ -503,7 +506,7 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
                     card = card.child(t.body(&target.name).wrap_anywhere());
                 }
             }
-            card=card.child(t.small("Open the day in your Personal Knowledge Graph to follow the links back to their sources."));
+            card = card.child(t.small("Open the saved day to follow links to the other files."));
         } else {
             card=card.child(t.small("A note for this date already exists. You can open it or choose a different folder."));
         }
@@ -549,11 +552,9 @@ pub(in crate::ui) fn page(s: &State, t: Theme) -> El {
                     .wrap_anywhere(),
             )
             .child(t.card().child(t.body(&plan.summary).wrap_anywhere()))
-            .child(
-                t.button("start-save", "Save my Personal Knowledge Graph", move |s| {
-                    failed(s, |s| save(s, &digest))
-                }),
-            )
+            .child(t.button("start-save", "Save Markdown files", move |s| {
+                failed(s, |s| save(s, &digest))
+            }))
             .child(t.button("start-edit", "Change my choices", |s| {
                 s.knowledge.starter.preview = None;
                 Ok(())

@@ -602,6 +602,10 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         return;
     }
     if s.page != page {
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        if page == Page::Knowledge {
+            knowledge::leave_export(s);
+        }
         s.tick();
         s.navigate(page);
         if page == Page::Notes && s.library.saved.pending {

@@ -31,6 +31,44 @@ fn setup() -> (TempDir, TempDir, State) {
 }
 
 #[test]
+fn one_library_graph_without_a_picker_or_sample() {
+    for width in [320., 1120.] {
+        let app = tempdir().unwrap();
+        let mut s = State::open(app.path()).unwrap();
+        s.navigate(Page::Knowledge);
+        let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.find("start-folder").is_none());
+        assert!(rt.find("knowledge-example").is_none());
+        tap(&mut rt, "graph-notes");
+        assert_eq!(rt.state.page, Page::Notes);
+        rt.state.set_notes(vec![sakina_planner::Note {
+            path: "Garden.md".into(),
+            body: "#garden".into(),
+            modified: 0,
+        }]);
+        rt.state.navigate(Page::Knowledge);
+        rt.invalidate();
+        rt.frame(0.1);
+        assert!(rt.find("graph-node-0").is_some());
+        assert!(rt.find("vault-search").is_some());
+        assert!(rt.find("other-graph").is_none());
+        assert!(rt.find("start-folder").is_none());
+    }
+}
+
+#[test]
+fn returning_to_the_graph_leaves_a_markdown_export_behind() {
+    let (_app, folder, s) = setup();
+    let mut rt = runtime(s);
+    tap(&mut rt, "nav-today");
+    tap(&mut rt, "nav-knowledge");
+    assert!(!rt.state.knowledge.attached());
+    assert!(rt.find("graph-notes").is_some());
+    assert!(folder.path().exists());
+}
+
+#[test]
 fn open_is_explicit_and_folder_never_enters_notes_or_saved_data() {
     let (app, graph, mut s) = setup();
     let bytes = b"# Morgan\n\nOnly for the graph.";
@@ -72,7 +110,7 @@ fn ordinary_folders_wait_for_a_choice_and_open_the_full_markdown() {
         rt.frame(0.);
         assert!(rt.state.knowledge.current().is_none());
         assert!(rt.find("knowledge-write").is_none());
-        assert!(rt.find("open-map").is_some());
+        assert!(rt.find("open-map").is_none());
         type_into(&mut rt, "knowledge-search", "metadata");
         assert!(rt.find("knowledge-note-1").is_none());
         tap(&mut rt, "knowledge-note-0");
@@ -136,7 +174,7 @@ fn scene_browses_real_links_mentions_and_evidence_in_a_disposable_example() {
     assert_eq!(rt.state.knowledge.graph.suggestions.len(), 1);
     tap(&mut rt, "knowledge-close");
     assert!(!copy.exists());
-    assert!(rt.find("knowledge-open").is_none());
+    assert!(rt.find("start-folder").is_none());
     assert!(!app.path().join("Me.md").exists());
 }
 
@@ -189,9 +227,9 @@ fn reviewing_a_suggestion_only_changes_the_example_after_confirmation() {
         ("yes", Some("Teaches")),
     ] {
         let app = tempdir().unwrap();
-        let mut rt = runtime(State::open(app.path()).unwrap());
-        tap(&mut rt, "nav-knowledge");
-        tap(&mut rt, "knowledge-example");
+        let mut s = State::open(app.path()).unwrap();
+        scene(&mut s);
+        let mut rt = runtime(s);
         tap(&mut rt, "knowledge-review");
         let prior = rt.state.knowledge.graph.connections.len();
         tap(&mut rt, &format!("knowledge-{choice}"));

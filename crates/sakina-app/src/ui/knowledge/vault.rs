@@ -411,13 +411,6 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             .fill(t.bg),
         );
     }
-    controls = controls.child(
-        t.button("other-graph", "Other graphs", |s| {
-            s.knowledge.other_graph = true;
-            Ok(())
-        })
-        .fill(t.bg),
-    );
     let mut details = t
         .card()
         .key(format!("vault-details-{i}"))
@@ -482,7 +475,10 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             "Find a name, tag or type in your graph",
         )
         .placeholder("Find in graph", t.quiet)
-        .w(190.)
+        .min_w(150.)
+        .w(0.)
+        .grow(1.)
+        .max_w(420.)
         .fill(t.card)
         .on_edit(|s: &mut State| &mut s.knowledge.search);
     controls = controls.child(find);

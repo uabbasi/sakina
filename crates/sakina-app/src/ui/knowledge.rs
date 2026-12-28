@@ -95,7 +95,6 @@ pub(crate) struct Session {
     folder: Option<Folder>,
     graph: Graph,
     layout: std::sync::OnceLock<overview::Layout>,
-    other_graph: bool,
     more_links: usize,
     all_notes: bool,
     selected: Option<String>,
@@ -394,46 +393,68 @@ pub(crate) fn refresh(s: &mut State) {
     }
 }
 
-fn welcome(s: &State, t: Theme) -> El {
-    let mut page = col().w_full().gap(16.).child(title(t));
-    if !s.demo && !s.scripted {
-        page=page.child(t.card()
-            .child(t.heading("Open your Markdown notes"))
-            .child(t.body("Choose an empty folder to start, or open notes you already use in Obsidian. Sakina reads Markdown in this folder and its subfolders. You’ll preview each change before saving."))
-            .child(t.small("Choose a separate local folder. Anyone with folder access can read these notes and review decisions. A cloud provider may copy files in a synced folder. Keep health notes on this device."))
-            .child(t.action("knowledge-open","Choose folder", |_,tx| {
-                tx.open_folder(FileDialogOptions::default(), |s:&mut State, result,_| match result {
-                    Ok(Some(path)) => if let Err(err)=open(s,path) {s.notice=err;},
-                    Err(err) => s.notice=message(err),
-                    _=>{}
-                });
-                Ok(())
-            }))
-            .child(t.small("This session only. Your graph stays separate from Notes and phone sharing.")));
+fn empty(s: &State, t: Theme) -> El {
+    let page = t.card().child(t.heading("Knowledge graph"));
+    if s.demo {
+        return page.child(t.button("knowledge-example", "Reopen example", example));
     }
-    page.child(t.card()
-        .child(t.heading("Explore a fictional family"))
-        .child(t.body("Follow Alex’s link to Sam, see who works at Harbor School and decide whether Robin teaches Sam. Closing the example discards your changes."))
-        .child(t.button("knowledge-example","Try the example",example)))
+    if !s.enabled(Page::Notes) {
+        return page
+            .child(t.body("Turn on Notes in Settings to see your graph."))
+            .child(t.action("graph-settings", "Open settings", |s, tx| {
+                nav::select(s, tx, Page::Settings);
+                s.settings = Settings::Pages;
+                Ok(())
+            }));
+    }
+    page.child(t.body("Add a note to get started. Links and shared tags connect your notes here."))
+        .child(t.action("graph-notes", "Open Notes", |s, tx| {
+            nav::select(s, tx, Page::Notes);
+            Ok(())
+        }))
 }
 
-fn title(t: Theme) -> El {
-    labelled("Personal Knowledge Graph", 27., 620., t.ink)
-        .wrap()
-        .w_full()
+fn close(s: &mut State) {
+    if s.knowledge.attached() {
+        s.assistant = Default::default();
+    }
+    s.knowledge = Session::default();
+    s.map = None;
+}
+
+pub(super) fn leave_export(s: &mut State) {
+    if !s.demo && (s.knowledge.attached() || s.knowledge.pane == Pane::Contacts) {
+        close(s);
+    }
+}
+
+fn close_button(t: Theme, demo: bool) -> El {
+    t.action(
+        "knowledge-close",
+        if demo {
+            "Close example"
+        } else {
+            "Back to graph"
+        },
+        |s, tx| {
+            close(s);
+            tx.scroll_to_instant(scroll_key(s), 0., 0.);
+            Ok(())
+        },
+    )
 }
 
 fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> El {
-    let label = if folder.example.is_some() {
-        "Fictional example   ·   Closing discards changes".to_string()
+    let (heading, label) = if folder.example.is_some() {
+        ("Example", "Closing discards changes".to_string())
     } else {
-        format!("Folder   ·   {}", folder.path.display())
+        ("Markdown export", folder.path.display().to_string())
     };
     let header = col()
         .gap(5.)
         .min_w(0.)
         .grow(1.)
-        .child(title(t))
+        .child(labelled(heading, 27., 620., t.ink).wrap().w_full())
         .child(t.small(label).wrap_anywhere());
     let mut actions = row()
         .gap(8.)
@@ -441,18 +462,15 @@ fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> E
             refresh(s);
             Ok(())
         }));
-    if session.map_focus().is_some()
+    if folder.example.is_some()
+        && session.map_focus().is_some()
         && session.draft.is_none()
         && matches!(session.pane, Pane::Connections | Pane::Note | Pane::Browse)
     {
         actions = actions.child(network::button(t));
     }
     if session.pane != Pane::Write {
-        actions = actions.child(t.button("knowledge-close", "Close", |s| {
-            s.assistant = Default::default();
-            s.knowledge = Session::default();
-            Ok(())
-        }));
+        actions = actions.child(close_button(t, folder.example.is_some()));
     }
     if width >= 940. {
         row().center_y()
@@ -479,20 +497,16 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                     Ok(())
                 }));
         }
-        if !s.demo && s.enabled(Page::Notes) && s.visible_notes().next().is_some() {
-            if !session.other_graph {
-                return vault::page(s, t, width);
-            }
-            return col()
-                .w_full()
-                .gap(10.)
-                .child(row().child(t.button("graph-my-vault", "‹  My vault", |s| {
-                    s.knowledge.other_graph = false;
-                    Ok(())
-                })))
-                .child(welcome(s, t));
+        if session.pane == Pane::Contacts && !s.demo && !s.scripted {
+            return start::folder(s, t).child(t.button("cancel-export", "Cancel", |s| {
+                s.knowledge.show(Pane::Note);
+                Ok(())
+            }));
         }
-        return welcome(s, t);
+        if !s.demo && s.enabled(Page::Notes) && s.visible_notes().next().is_some() {
+            return vault::page(s, t, width);
+        }
+        return empty(s, t);
     };
     if s.map.is_some()
         && let Some(n) = session.current()

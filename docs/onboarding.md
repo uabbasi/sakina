@@ -54,7 +54,7 @@ From Welcome, choose **Get started → Setup options → Set up connections**. Y
 - **Mail and Messages** lets you [bring in a sender list, choose email files or check Mac activity](apple-activity.md).
 - **Start with a local note.** Write a plan, a feeling or someone on your mind, then choose **Save to Notes**. Today brings it back with **How did it go?**. Your focus and check-in are separate, editable Markdown notes. Tomorrow you can reuse the previous focus or begin again.
 
-On iPhone, Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar, contact or group of people. Include a suggested group or pick individual items. Choose a name for an address if needed. Choose a separate local folder, then **Preview my notes → Save my Personal Knowledge Graph → Explore my day**. You can come back through **Today → Review today in my graph** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
+On iPhone, Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar, contact or group of people. Include a suggested group or pick individual items. Choose a name for an address if needed. To export copies, choose a separate local folder, then **Preview my notes → Save Markdown files → Explore my day**. You can come back through **Today → Export today to Markdown** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
 
 The optional [first-week study](first-week.md) starts only if you join under **Setup options** on your first visit. You can review or stop it there or in Settings. You can use every feature without joining.
 
@@ -86,7 +86,7 @@ Google sign-in ends when you quit unless you opt into **Keep me signed in on thi
 
 - Apple asks separately for [Contacts](https://developer.apple.com/documentation/contacts/accessing-the-contact-store) and Reminders. Search for a person and review the card, or on iPhone choose one list to see incomplete reminders.
 - Turn on Google Contacts to preview names, email addresses and organizations in pages of 20. Gmail is separate. The preview reads sender and subject for up to three inbox messages. These choices request access to contact lists and mail metadata beyond the displayed sample. Disconnect and sign in again to change services.
-- On iPhone, Mac or Linux, choose a separate [Personal Knowledge Graph folder](personal-knowledge-graph/README.md). Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
+- On iPhone, Mac or Linux, you can export a contact as a [Markdown note](personal-knowledge-graph/README.md) in a separate folder. Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
 - **Bring in notes or mail** previews a text or Markdown export from Apple Notes or Google Docs (up to 256 KiB), or just the From, Subject and Date headers of one original `.eml` message (headers up to 64 KiB). Review the destination and title before saving. These are one-time imports. No mailbox or Notes library is synced.
 
 ## Enable the packaged Google shortcut for a release

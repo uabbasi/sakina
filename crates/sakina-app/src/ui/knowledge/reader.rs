@@ -81,11 +81,13 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     if g.current().is_some() {
         top = top.child(to(t, "knowledge-return", "‹  Back to note", Pane::Note));
     }
-    if g.map_focus().is_some() {
+    if folder.example.is_some() && g.map_focus().is_some() {
         top = top.child(network::button(t).fill(t.bg));
     }
     top = top.child(refresh_button(t));
-    page = page.child(top).child(t.heading("Personal Knowledge Graph"));
+    page = page
+        .child(top)
+        .child(t.heading(if s.demo { "Example" } else { "Markdown export" }));
     if on_tour(s) {
         page = page.child(t.small(format!(
             "{} notes   ·   {} relationships   ·   {} mentions",
@@ -145,11 +147,7 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
         })
         .wrap_anywhere(),
     )
-    .child(go(t, "knowledge-close", "Close folder", |s| {
-        s.assistant = Default::default();
-        s.knowledge = Session::default();
-        Ok(())
-    }))
+    .child(close_button(t, s.demo).fill(t.bg))
 }
 
 pub(super) fn map_directory(s: &State, t: Theme) -> El {
@@ -249,10 +247,15 @@ fn header(s: &State, t: Theme) -> El {
         bar = bar.child(go(t, "knowledge-tour", "‹  Back to tour", return_to_tour));
     } else {
         bar = bar.child(
-            labelled("Personal Knowledge Graph", 14., 500., t.quiet)
-                .w(0.)
-                .grow(1.)
-                .wrap(),
+            labelled(
+                if s.demo { "Example" } else { "Markdown export" },
+                14.,
+                500.,
+                t.quiet,
+            )
+            .w(0.)
+            .grow(1.)
+            .wrap(),
         );
     }
     if let Some(id) = g.forward.last().cloned() {
@@ -261,7 +264,11 @@ fn header(s: &State, t: Theme) -> El {
         }));
     }
     bar.flex_wrap()
-        .child(network::button(t).fill(t.bg))
+        .child(if s.demo {
+            network::button(t).fill(t.bg)
+        } else {
+            close_button(t, false).fill(t.bg)
+        })
         .child(to(t, "knowledge-browse", "Browse", Pane::Browse))
 }
 

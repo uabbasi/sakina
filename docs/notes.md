@@ -151,4 +151,4 @@ Notes searches paths first and then the full text, including tags. Linked mentio
 
 Type an English phrase in Notes or Search. Literal matches come first. Related notes appear automatically after a short pause, even with **Use without AI**. Try “automobile maintenance” for a note about car repairs. The [bundled model](../crates/sakina-search/README.md) ranks up to ten related notes using each filename and the first 4 KiB of text. The full note is checked for restricted content before ranking. The web app uses the local Rust service in **Ask Sakina** and, when Ask is enabled, **Notes**. No account, external model or download is needed.
 
-**Personal Knowledge Graph** uses its own folder. Its editor shares the same writing tools. Graph edits and checklist changes go through a preview before you save them. [Set up a graph](onboarding.md#make-your-first-day).
+**Knowledge graph** shows the working notebook and connected Apple records together. Select a name to see its connections. **Open original** takes you to the source. [Exporting Markdown copies](onboarding.md#make-your-first-day) is optional.
