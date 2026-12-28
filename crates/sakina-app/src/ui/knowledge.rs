@@ -506,7 +506,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         if !s.demo
             && s.enabled(Page::Notes)
             && (s.visible_notes().next().is_some()
-                || (s.enabled(Page::Tasks) && !s.tasks.is_empty()))
+                || (s.enabled(Page::Tasks) && !s.tasks.is_empty())
+                || (s.enabled(Page::Sources) && !s.data.events.is_empty())
+                || sources::deadlines(s).next().is_some())
         {
             return vault::page(s, t, width);
         }

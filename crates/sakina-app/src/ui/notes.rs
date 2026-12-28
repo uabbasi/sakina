@@ -36,8 +36,7 @@ pub(crate) struct Session {
     pub(super) formulas: markdown::math::Cache,
     grid: Option<grid::Grid>,
     draft: Option<Draft>,
-    #[cfg(target_os = "macos")]
-    pub(crate) apple_new: bool,
+    pub(crate) new_target: Option<String>,
     #[cfg(target_os = "macos")]
     pub(crate) apple_original: Option<sakina_apple::vault::Item>,
     missing_link: Option<String>,
@@ -376,10 +375,7 @@ pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
     s.notebook.clear_search();
     s.input = TextEdit::new(title);
     s.body = TextEdit::new(body);
-    #[cfg(target_os = "macos")]
-    {
-        s.notebook.apple_new = !s.demo && s.data.new_apple_notes;
-    }
+    s.notebook.new_target = destinations::primary(s, sakina_model::Kind::Note).map(str::to_owned);
     s.notebook.draft = Some(Draft::New);
     Ok(())
 }
@@ -446,8 +442,8 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     #[cfg(target_os = "macos")]
     {
         s.notebook.apple_original = None;
-        s.notebook.apple_new = false;
     }
+    s.notebook.new_target = None;
     s.notebook.missing_link = None;
     s.notebook.link_vault = None;
     if let Some(page) = destination {
@@ -494,23 +490,22 @@ fn save(s: &mut State) -> Outcome {
     }
     onboarding::accept_notebook(s)?;
     match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
-        Draft::New => {
-            #[cfg(target_os = "macos")]
-            if s.notebook.apple_new {
-                return apple::mac::create_note(s);
-            }
-            let path = format!("{}.md", s.input.text.trim());
-            let destination = s.notebook.leaving_for;
-            s.create_note()?;
-            s.notebook.leaving_for = destination;
-            s.selected = local(s, &path);
-            desk::track(s);
-        }
+        Draft::New => return destinations::save(s, sakina_model::Kind::Note),
         Draft::Edit(note) => {
             let original = note.clone();
             s.replace_note(&original, s.body.text.clone())?;
         }
     }
+    finish(s)
+}
+
+pub(super) fn create_local(s: &mut State) -> Outcome {
+    let path = format!("{}.md", s.input.text.trim());
+    let destination = s.notebook.leaving_for;
+    s.create_note()?;
+    s.notebook.leaving_for = destination;
+    s.selected = local(s, &path);
+    desk::track(s);
     finish(s)
 }
 
@@ -683,7 +678,9 @@ fn daily_editor(s: &mut State) {
 fn daily_index(s: &State, title: &str) -> Option<usize> {
     let file = local(s, &format!("{title}.md"));
     #[cfg(target_os = "macos")]
-    if !s.demo && (file.is_none() || s.data.new_apple_notes) {
+    if !s.demo
+        && (file.is_none() || destinations::primary(s, sakina_model::Kind::Note) == Some("apple"))
+    {
         let mut matching = (0..s.apple.visible().count()).filter(|&i| {
             s.apple
                 .item(i)
@@ -1265,9 +1262,14 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     if let Some(links) = reader::draft_links(s, t) {
         page = page.child(links);
     }
-    #[cfg(target_os = "macos")]
-    if s.notebook.apple_new {
-        page = page.child(t.small("Apple Notes · Draft stays in this window until saved."));
+    if matches!(draft, Draft::New)
+        && let Some(label) = destinations::hint(s, sakina_model::Kind::Note)
+    {
+        page = page.child(t.small(if s.notebook.new_target.is_some() {
+            format!("{label} · Draft stays in this window until saved.")
+        } else {
+            label
+        }));
     }
     if s.notebook.confirming_discard {
         let question = if let Some(dest) = s.notebook.leaving_for {
@@ -2197,7 +2199,9 @@ mod tests {
         let mut s = State::open(root.path()).unwrap();
         let title = daily_title(&s);
         s.write_note(&title, "First line").unwrap();
-        s.data.new_apple_notes = true;
+        s.data
+            .primary
+            .insert(sakina_model::Kind::Note, "apple".into());
         daily(&mut s, &mut Tx::default()).unwrap();
         assert_eq!(s.selected, Some(0));
         assert!(!s.notebook.editing());

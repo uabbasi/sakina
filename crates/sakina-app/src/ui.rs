@@ -22,6 +22,7 @@ mod controls;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod conversations;
 pub(crate) mod daybook;
+mod destinations;
 #[cfg(any(target_os = "android", test))]
 mod drive;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -162,7 +163,7 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Knowledge, "Knowledge graph"),
     (Page::Settings, "Settings"),
 ];
-pub(crate) fn invalidate_task_graph(_s: &mut State) {
+pub(crate) fn invalidate_graph(_s: &mut State) {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     if let Some(index) = _s.note_index.get_mut()
         && index.graph.get().is_some()
@@ -432,9 +433,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     }
     let rhythm = &s.data.rhythm;
     let show_tasks = rhythm.tasks && s.enabled(Page::Tasks);
-    let open = s.tasks.iter().filter(|task| !task.done).count();
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    let open = open + s.apple.selected_reminders().count();
+    let list = show_tasks.then(|| TaskList::new(s, false));
+    let items = list.as_ref().map_or(&[][..], |list| list.items.as_slice());
+    let open = items.iter().filter(|t| !t.done).count();
     let mut plan = col().w_full().gap(8.);
     plan = plan.instant_changes().key(format!(
         "day-plan-{}-{}-{}",
@@ -510,7 +511,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     }
     let mut timed = !s.plan.accepted.is_empty() || s.plan.step.is_some();
     if rhythm.tasks {
-        for (i, task) in s.tasks.iter().enumerate().filter(|(_, t)| !t.done) {
+        for (i, task) in items.iter().enumerate().filter(|(_, t)| !t.done) {
             let key = (task.source.clone(), task.id.clone());
             if s.data.choices.untimed.contains(&key) {
                 timed = true;
@@ -553,7 +554,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     if !dismissed.is_empty() {
         let count = dismissed.len();
         let message = if count == 1 {
-            s.tasks
+            items
                 .iter()
                 .find(|task| {
                     rhythm.tasks && dismissed.contains(&(task.source.clone(), task.id.clone()))
@@ -728,8 +729,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         || review_calendar
         || s.plan.next.is_some();
     let mut body = col().w_full().gap(16.);
-    if show_tasks {
-        let list = today_tasks(s, t, open);
+    if let Some(tasks) = list {
+        let list = today_tasks(s, t, open, &tasks);
         if !compact && schedule_visible {
             body = body.child(
                 row()
@@ -769,7 +770,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         .child(sources::today(s, t))
 }
 
-fn today_tasks(s: &State, t: Theme, open: usize) -> El {
+fn today_tasks(s: &State, t: Theme, open: usize, tasks: &TaskList) -> El {
     let mut head = row()
         .w_full()
         .center_y()
@@ -794,9 +795,8 @@ fn today_tasks(s: &State, t: Theme, open: usize) -> El {
             "No open tasks on this list."
         }));
     }
-    let tasks = TaskList::new(s, false);
     for i in ordered_tasks(s, &tasks.items).into_iter().take(5) {
-        list = list.child(task_row(t, &tasks, i));
+        list = list.child(task_row(t, tasks, i));
     }
     if let Some(id) = &s.navigation.completed
         && let Some((i, task)) = s
@@ -865,9 +865,8 @@ struct TaskList<'a> {
 
 impl<'a> TaskList<'a> {
     fn new(s: &'a State, _completed: bool) -> Self {
-        let items = s.tasks.clone();
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let mut items = items;
+        let mut items = s.tasks.clone();
+        items.extend(sources::upcoming(s));
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         items.extend(s.apple.reminder_tasks());
         #[cfg(target_os = "macos")]
@@ -968,6 +967,13 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
         info = info.child(t.small(date));
     }
     if i >= s.tasks.len() {
+        if task.source != "Apple Reminders" {
+            return info
+                .w_full()
+                .grow(0.)
+                .child(t.small(format!("{} · Imported deadline", task.source)))
+                .py(7.);
+        }
         #[cfg(target_os = "macos")]
         if let Some(&item) = list
             .originals
@@ -989,7 +995,11 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
                 tx.wake_after(std::time::Duration::from_millis(100));
             });
         }
-        return info.child(t.small("Edit in Apple Reminders")).py(7.);
+        return info
+            .w_full()
+            .grow(0.)
+            .child(t.small("Edit in Apple Reminders"))
+            .py(7.);
     }
     let deadline = due.map(|d| format!(" · {d}")).unwrap_or_default();
     controls::pressable(
@@ -1012,13 +1022,8 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
     })
 }
 fn capture_task(s: &mut State) -> Outcome {
-    #[cfg(target_os = "macos")]
-    if !s.demo && s.data.new_apple_tasks {
-        return apple::mac::create_task(s);
-    }
-    s.edit_task(None)
+    destinations::save(s, sakina_model::Kind::Task)
 }
-
 fn task_copy(s: &State) -> Option<&str> {
     s.notes
         .iter()
@@ -1045,13 +1050,10 @@ fn tasks(s: &State, t: Theme) -> El {
                 }),
             t.button("capture", "Add task", capture_task),
         ));
-    #[cfg(target_os = "macos")]
-    if !s.demo && (s.data.new_apple_tasks || s.apple.selected_reminders().next().is_some()) {
-        c = c.child(t.small(if s.data.new_apple_tasks {
-            "New tasks go to Apple Reminders"
-        } else {
-            "New tasks go to Sakina Tasks.md"
-        }));
+    if !s.demo
+        && let Some(label) = destinations::hint(s, sakina_model::Kind::Task)
+    {
+        c = c.child(t.small(label));
     }
     if !s.tasks_unavailable && (s.tasks.is_empty() || !s.input.text.is_empty()) {
         c = c.child(t.small(format!("For a deadline, end with “due {}”.", s.day())));
@@ -1576,9 +1578,10 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
             } else if !editing {
                 c = c.child(onboarding::revisit(s, t));
             }
-            #[cfg(target_os = "macos")]
-            if !s.demo {
-                c = c.child(apple::mac::destinations(s, t));
+            if !s.demo
+                && let Some(choices) = destinations::settings(s, t)
+            {
+                c = c.child(choices);
             }
             c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
         }

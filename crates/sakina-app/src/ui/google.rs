@@ -554,6 +554,7 @@ fn use_calendar(s: &mut State) -> Outcome {
         d.covered_day = None;
         Ok(())
     })?;
+    invalidate_graph(s);
     s.google.for_graph = s.google.events.take();
     s.google.status = "Calendar saved. Confirm coverage in Sources before scheduling.".into();
     Ok(())

@@ -286,6 +286,7 @@ fn commit(s: &mut State) -> Outcome {
         }
         Ok(())
     })?;
+    invalidate_graph(s);
     s.panel.school = TextEdit::default();
     s.notice = if clearing {
         "Removed the local copy."
@@ -952,6 +953,67 @@ fn news(s: &State, t: Theme, controls: bool) -> El {
     c
 }
 
+// Feeds describe deadlines, not completion. Keep the source ID and never
+// invent checkboxes or copy the records to the user's task file.
+pub(crate) fn deadlines(s: &State) -> impl Iterator<Item = sakina_planner::Task> + '_ {
+    let store = &s.data.sources;
+    let visible = !s.demo && s.enabled(Page::Tasks) && s.enabled(Page::Sources);
+    let cards = store
+        .cards
+        .iter()
+        .map(|c| ("Trello", c.id.clone(), &c.title, c.due, c.all_day));
+    let assignments = store.assignments.iter().map(|a| {
+        (
+            "Canvas",
+            format!("{}/{}", a.course_id, a.id),
+            &a.title,
+            a.due,
+            a.all_day,
+        )
+    });
+    visible
+        .then_some(cards.chain(assignments))
+        .into_iter()
+        .flatten()
+        .map(|(source, id, title, due, all_day)| sakina_planner::Task {
+            id,
+            title: title.clone(),
+            source: source.into(),
+            done: false,
+            due: Some(due),
+            all_day,
+        })
+}
+
+pub(crate) fn upcoming(s: &State) -> impl Iterator<Item = sakina_planner::Task> + '_ {
+    let today = chrono::DateTime::from_timestamp_millis(s.now)
+        .map(|v| v.with_timezone(&s.zone).date_naive());
+    deadlines(s).filter(move |t| {
+        if t.all_day {
+            task_date(s, t) >= today
+        } else {
+            t.due >= Some(s.now)
+        }
+    })
+}
+
+pub(super) fn destinations(s: &State, list: &mut Vec<destinations::Source>) {
+    use destinations::Source as Entry;
+    use sakina_model::Kind::{CalendarEvent, Task};
+    if s.data.google_calendar_zone.is_some() {
+        list.push(Entry::reader(CalendarEvent, "Google Calendar"));
+    }
+    if s.data.calendar_zone.is_some() {
+        list.push(Entry::reader(CalendarEvent, "Imported calendar"));
+    }
+    if !s.data.sources.assignments.is_empty() {
+        list.push(Entry::reader(Task, "Canvas"));
+    }
+    if !s.data.sources.cards.is_empty() {
+        list.push(Entry::reader(Task, "Trello"));
+    }
+}
+
 pub(super) fn sources(s: &State, t: Theme) -> El {
     if s.demo {
         return sample::sources(s, t);
@@ -1191,13 +1253,24 @@ mod tests {
         commit(&mut state).unwrap();
         let cards=b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:c1\nSUMMARY:Review\nDTSTART:20990101T120000Z\nEND:VEVENT\nEND:VCALENDAR";
         stage(&mut state, Source::Trello, cards).unwrap();
+        assert!(upcoming(&state).next().is_none());
         commit(&mut state).unwrap();
+        let rows = TaskList::new(&state, true);
+        assert_eq!(rows.items.len(), 1);
+        assert_eq!(rows.items[0].source, "Trello");
+        assert_eq!(state.planning_inputs().1, rows.items);
+        assert!(state.task_bytes.is_none());
+        assert!(destinations::settings(&state, Theme::new(false)).is_some());
         state.example();
         assert!(stage(&mut state, Source::News, news).is_err());
         assert!(state.data.sources.cards.is_empty());
-        let saved = State::open(folder.path()).unwrap();
+        let mut saved = State::open(folder.path()).unwrap();
         assert_eq!(saved.data.sources.cards[0].title, "Review");
         assert_eq!(saved.data.sources.news[0].title, "Local");
+        saved.source_draft = Some(Draft::ClearBoard);
+        commit(&mut saved).unwrap();
+        assert!(TaskList::new(&saved, true).items.is_empty());
+        assert!(saved.planning_inputs().1.is_empty());
     }
 
     #[test]

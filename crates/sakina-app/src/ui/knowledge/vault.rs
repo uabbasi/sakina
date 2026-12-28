@@ -18,6 +18,7 @@ pub(in crate::ui) struct Map {
     ids: HashMap<String, usize>,
     keys: Vec<String>,
     ranked: Vec<usize>,
+    imports: HashMap<usize, (String, i64, bool)>,
     plot: Mutex<Option<((usize, usize), overview::Layout)>>,
 }
 impl Map {
@@ -210,6 +211,29 @@ impl Map {
                     "Task",
                     None,
                 );
+            }
+        }
+        for task in sources::deadlines(s) {
+            let i = map.add(
+                format!("feed:{}:{}", task.source, task.id),
+                task.title,
+                "Task",
+                None,
+            );
+            if let Some(due) = task.due {
+                map.imports.insert(i, (task.source, due, task.all_day));
+            }
+        }
+        if s.enabled(Page::Sources) {
+            for event in &s.data.events {
+                let i = map.add(
+                    format!("feed:{}:{}:{}", event.source, event.id, event.start),
+                    event.title.clone(),
+                    "Event",
+                    None,
+                );
+                map.imports
+                    .insert(i, (event.source.clone(), event.start, event.all_day));
             }
         }
         if let Ok(events) = calendar::local(&s.notes) {
@@ -451,6 +475,18 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             pick(s, tx, &id);
             Ok(())
         }));
+    } else if let Some((source, time, all_day)) = map.imports.get(&i) {
+        let when = s.display(
+            *time,
+            if *all_day {
+                "%b %-d, %Y"
+            } else {
+                "%b %-d, %Y · %H:%M"
+            },
+        );
+        details = details
+            .child(t.small(format!("{source} · {when}")))
+            .child(t.action("vault-open", "Manage sources  ›", sources::open_settings));
     } else if let Some(id) = map.keys[i].strip_prefix("task:") {
         if let Some(task) = s.tasks.iter().find(|t| t.id == id) {
             details = details.child(t.small(if task.done {
@@ -599,6 +635,34 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn imported_items_leave_the_graph_when_sources_are_disabled() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.data.sources.assignments.push(sakina_sources::Assignment {
+            id: 1,
+            course_id: 5,
+            course: "Music".into(),
+            title: "Practice".into(),
+            due: s.now + 60_000,
+            all_day: false,
+            url: "https://example.com/".into(),
+        });
+        s.data.events.push(sakina_planner::Event {
+            id: "1".into(),
+            title: "Practice".into(),
+            source: "Calendar".into(),
+            start: 123,
+            end: None,
+            busy: true,
+            all_day: false,
+        });
+        let keys = ["feed:Canvas:5/1", "feed:Calendar:1:123"];
+        assert!(keys.iter().all(|k| current(&s).ids.contains_key(*k)));
+        s.set_plugin("sources", false).unwrap();
+        assert!(keys.iter().all(|k| !current(&s).ids.contains_key(*k)));
+    }
+
     #[test]
     fn ambiguous_names_and_markdown_examples_are_not_evidence() {
         let root = tempfile::tempdir().unwrap();

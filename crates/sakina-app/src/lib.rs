@@ -95,11 +95,12 @@ pub fn start() {
             s.notice = "Save or cancel your event before quitting.".into();
             return rune::QuitResponse::Defer;
         }
+        if s.notebook.new_target.is_some() && !ui::notes::blank(s) {
+            s.notice = "Save or discard the note before quitting.".into();
+            return rune::QuitResponse::Defer;
+        }
         #[cfg(target_os = "macos")]
-        if (s.notebook.apple_new && !ui::notes::blank(s))
-            || s.notebook.apple_original.is_some()
-            || ui::apple::mac::editing(s)
-        {
+        if s.notebook.apple_original.is_some() || ui::apple::mac::editing(s) {
             s.notice = "Save or discard the Apple edit before quitting.".into();
             return rune::QuitResponse::Defer;
         }

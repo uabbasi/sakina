@@ -20,9 +20,13 @@ Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's 
 
 ## Where new items go
 
-On Mac, open **Settings → General → Where new items go**. Choose a default for each of Notes, Tasks and Events. Sakina starts with your working Markdown folder. Connect Apple first to use the Mac’s default Apple Notes folder, Reminders list or Calendar. Changing a default leaves existing items in place. If a selected app is unavailable, reconnect it before saving.
+Open **Settings → General → Where new items go** after connecting a source. Each supported source appears under the kinds of items it provides. Choose a default separately for Notes, Tasks and Events. Only sources that can create items offer a button. Sakina starts with your working Markdown folder. On Mac you can also choose Apple’s default Notes folder, Reminders list or Calendar after connecting Apple.
 
-**Today → Today’s schedule** combines connected calendars with timed events from your notebook. Use **Add event** for a same-day time range in the displayed time zone. Sakina saves events in **Sakina Calendar.md** next to **Sakina Tasks.md**. Keep the identifiers in those files intact. Tasks includes Apple Reminders alongside your Markdown tasks. You can mark eligible reminders complete or reopen them there.
+Changing a default leaves existing items in place. A new note keeps the destination it had when you started writing. If that destination becomes unavailable, reconnect it before saving. Sakina won’t send the draft somewhere else.
+
+After you approve a Canvas or Trello import, upcoming deadlines appear in Tasks and Today. These feeds don’t report completion, so update the original service and refresh the import. Removing the import removes its deadlines from Sakina.
+
+**Today → Today’s schedule** combines connected calendars with timed events from your notebook. Use **Add event** for a same-day time range in the displayed time zone. With Sakina selected, events go in **Sakina Calendar.md** next to **Sakina Tasks.md**. Keep the identifiers in those files intact. Tasks includes Apple Reminders alongside your Markdown tasks. You can mark eligible reminders complete or reopen them there.
 
 On each Mac, select the same synced folder and connect the same Apple accounts. Defaults are per Mac. Apple and your folder sync service move changes between machines. Sakina checks locally and keeps different items with identical names separate. It cannot prevent simultaneous offline edits. If two versions of an event disagree, reconcile the copies in your folder before relying on time suggestions. If Tasks finds a second Markdown file starting with **Sakina Tasks** that contains different Sakina task data, choose **Review other file** to inspect it. Sakina never deletes the extra copy.
 

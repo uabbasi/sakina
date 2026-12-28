@@ -60,15 +60,15 @@ pub struct Data {
     pub hidden_prep: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub apple_calendar: bool,
-    #[cfg(target_os = "macos")]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub new_apple_notes: bool,
-    #[cfg(target_os = "macos")]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub new_apple_tasks: bool,
-    #[cfg(target_os = "macos")]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub new_apple_events: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub primary: std::collections::BTreeMap<sakina_model::Kind, String>,
+    // Read older workspaces once. The next ordinary settings save writes only primary.
+    #[serde(default, skip_serializing)]
+    new_apple_notes: bool,
+    #[serde(default, skip_serializing)]
+    new_apple_tasks: bool,
+    #[serde(default, skip_serializing)]
+    new_apple_events: bool,
     #[serde(default)]
     pub apple_calendar_scoped: bool,
     #[serde(default)]
@@ -122,11 +122,9 @@ impl Default for Data {
             prepared_at: None,
             hidden_prep: Default::default(),
             apple_calendar: false,
-            #[cfg(target_os = "macos")]
+            primary: Default::default(),
             new_apple_notes: false,
-            #[cfg(target_os = "macos")]
             new_apple_tasks: false,
-            #[cfg(target_os = "macos")]
             new_apple_events: false,
             apple_calendar_scoped: false,
             android_calendar_required: false,
@@ -570,6 +568,16 @@ impl State {
         s.raw = s.storage.read(FILE).map_err(message)?;
         if let Some(raw) = &s.raw {
             s.data = serde_json::from_slice(raw).map_err(message)?;
+            use sakina_model::Kind;
+            for (kind, apple) in [
+                (Kind::Note, s.data.new_apple_notes),
+                (Kind::Task, s.data.new_apple_tasks),
+                (Kind::CalendarEvent, s.data.new_apple_events),
+            ] {
+                if apple {
+                    s.data.primary.entry(kind).or_insert_with(|| "apple".into());
+                }
+            }
             if s.data.version != 1 {
                 return Err("Unsupported workspace version".into());
             }
@@ -646,7 +654,7 @@ impl State {
             }
             Err(e) => {
                 self.tasks_unavailable = true;
-                crate::ui::invalidate_task_graph(self);
+                crate::ui::invalidate_graph(self);
                 self.tasks.clear();
                 self.task_bytes = None;
                 self.refresh()?;
@@ -661,7 +669,7 @@ impl State {
             .ok_or("Choose a notes folder first.")?;
         let bytes = vault.tasks().map_err(message)?;
         if self.task_bytes != bytes {
-            crate::ui::invalidate_task_graph(self);
+            crate::ui::invalidate_graph(self);
             self.tasks = planner::parse_tasks(
                 std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(message)?,
             )
@@ -911,9 +919,12 @@ impl State {
 
     fn refresh_plugins(&mut self) {
         let tasks_enabled = self.enabled(Page::Tasks);
+        let sources_enabled = self.enabled(Page::Sources);
         self.features = Features::load(self.storage.as_ref());
-        if tasks_enabled != self.enabled(Page::Tasks) {
-            crate::ui::invalidate_task_graph(self);
+        if tasks_enabled != self.enabled(Page::Tasks)
+            || sources_enabled != self.enabled(Page::Sources)
+        {
+            crate::ui::invalidate_graph(self);
         }
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if !self.enabled(Page::Sources) || !self.enabled(Page::Knowledge) {
@@ -971,6 +982,9 @@ impl State {
         };
         // A stale toggle should show the latest selection and surface the
         // failed conditional write. Never replay it against newer preferences.
+        if matches!(id, "tasks" | "sources") {
+            crate::ui::invalidate_graph(self);
+        }
         let refreshed = self.refresh();
         result.and(refreshed)
     }
@@ -1020,6 +1034,8 @@ impl State {
         );
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         let tasks = self.tasks.clone();
+        let mut tasks = tasks;
+        tasks.extend(crate::ui::sources::upcoming(self));
         (events, tasks, covered)
     }
 
@@ -1105,7 +1121,7 @@ impl State {
             .map_err(message)?;
         self.tasks_unavailable = false;
         self.tasks = tasks;
-        crate::ui::invalidate_task_graph(self);
+        crate::ui::invalidate_graph(self);
         self.task_bytes = Some(text.into_bytes());
         self.preview = None;
         self.refresh()

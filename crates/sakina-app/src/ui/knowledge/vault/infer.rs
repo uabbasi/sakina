@@ -145,7 +145,9 @@ impl Map {
             .keys
             .iter()
             .enumerate()
-            .filter(|(_, key)| key.starts_with("task:") || key.starts_with("event:"))
+            .filter(|(_, key)| {
+                key.starts_with("task:") || key.starts_with("event:") || key.starts_with("feed:")
+            })
             .map(|(i, _)| (i, self.entities[i].name.clone()))
             .collect();
         let mut matches = |i: usize, text: &str| {

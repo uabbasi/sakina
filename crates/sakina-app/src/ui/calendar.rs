@@ -78,6 +78,11 @@ pub(crate) fn local(notes: &[Note]) -> Outcome<Vec<(usize, Event)>> {
 }
 
 fn save(s: &mut State) -> Outcome {
+    destinations::save(s, sakina_model::Kind::CalendarEvent)
+}
+
+type Time = DateTime<chrono_tz::Tz>;
+pub(super) fn fields(s: &State) -> Outcome<(String, Time, Time)> {
     let draft = s.event_draft.as_ref().ok_or("Start an event first.")?;
     let title = draft.title.text.trim().to_owned();
     if title.is_empty()
@@ -103,15 +108,11 @@ fn save(s: &mut State) -> Outcome {
     if end <= start {
         return Err("Choose an end time after the start time.".into());
     }
-    #[cfg(target_os = "macos")]
-    if s.data.new_apple_events {
-        return apple::mac::create_event(
-            s,
-            &title,
-            start.timestamp_millis(),
-            end.timestamp_millis(),
-        );
-    }
+    Ok((title, start, end))
+}
+
+pub(super) fn create_local(s: &mut State) -> Outcome {
+    let (title, start, end) = fields(s)?;
     local(&s.notes)?;
     let line = format!(
         "- {} / {} · {title} <!-- sakina-event:{} -->\n",
@@ -142,13 +143,8 @@ pub(super) fn view(s: &State, t: Theme) -> El {
         if apple::mac::editing(s) {
             return c.child(t.small("Saving event…"));
         }
-        let destination = FILE;
-        #[cfg(target_os = "macos")]
-        let destination = if s.data.new_apple_events {
-            "Apple Calendar"
-        } else {
-            destination
-        };
+        let destination =
+            destinations::hint(s, sakina_model::Kind::CalendarEvent).unwrap_or_else(|| FILE.into());
         return c
             .child(t.heading("New event"))
             .child(t.small(format!("{destination} · {}", s.zone)))

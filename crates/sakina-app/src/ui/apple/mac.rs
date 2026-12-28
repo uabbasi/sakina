@@ -319,7 +319,9 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             if let Some(sent) = saved {
                 if s.body.text == sent
                     && (s.notebook.apple_original.is_some()
-                        || (creating && s.notebook.apple_new && s.input.text == input))
+                        || (creating
+                            && s.notebook.new_target.as_deref() == Some("apple")
+                            && s.input.text == input))
                 {
                     if let Err(e) = notes::finish(s) {
                         s.notice = e;
@@ -552,84 +554,40 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-pub(in crate::ui) fn destinations(s: &State, t: Theme) -> El {
-    let mut card = t.card().child(t.heading("Where new items go"))
-        .child(t.small("Choose a primary destination on this Mac. Edits always go back to the original. Sakina uses your working Markdown folder."));
-    for (key, label, target, selected, ready) in [
-        (
-            "notes",
-            "Notes",
-            "Apple Notes",
-            s.data.new_apple_notes,
-            s.apple.link.note_count.is_some(),
-        ),
-        (
-            "tasks",
-            "Tasks",
-            "Reminders",
-            s.data.new_apple_tasks,
-            s.apple.all_reminders,
-        ),
-        (
-            "events",
-            "Events",
-            "Apple Calendar",
-            s.data.new_apple_events,
-            s.apple.day.as_ref().is_some_and(|d| d.scope.is_none()),
-        ),
-    ] {
-        let mut line = row()
-            .w_full()
-            .flex_wrap()
-            .center_y()
-            .gap(6.)
-            .child(t.body(label).min_w(70.).grow(1.));
-        for (apple, name) in [(false, "Sakina"), (true, target)] {
-            let active = selected == apple;
-            let title = if active {
-                format!("✓  {name}")
-            } else {
-                name.to_owned()
-            };
-            line = line.child(
-                t.button(format!("primary-{key}-{apple}"), title, move |s| {
-                    if active {
-                        return Ok(());
-                    }
-                    if has_draft(s)
-                        || s.library.saved.pending
-                        || (s.page == Page::Settings
-                            && s.panel.from == Some(Page::Tasks)
-                            && !s.input.text.is_empty())
-                    {
-                        return Err("Finish the current draft before changing destinations.".into());
-                    }
-                    if apple && !ready {
-                        return Err("Connect or refresh Apple in Settings → Apple first.".into());
-                    }
-                    s.update(|d, _| {
-                        match key {
-                            "notes" => d.new_apple_notes = apple,
-                            "tasks" => d.new_apple_tasks = apple,
-                            _ => d.new_apple_events = apple,
-                        }
-                        Ok(())
-                    })
-                })
-                .fill(if active { t.tint } else { t.card })
-                .px(9.),
-            );
-        }
-        card = card.child(line);
-        if selected && !ready {
-            card = card.child(t.small(format!(
-                "{target} is unavailable. Refresh Apple or choose Sakina."
-            )));
+pub(in crate::ui) fn destinations(s: &State, list: &mut Vec<destinations::Source>) {
+    use destinations::Source;
+    use sakina_model::Kind::*;
+    if !enabled(s) {
+        return;
+    }
+    if s.apple.link.note_count.is_some() {
+        list.push(Source::writer(Note, "apple", "Apple Notes", create_note));
+    }
+    if s.apple.all_reminders {
+        list.push(Source::writer(
+            Task,
+            "apple",
+            "Apple Reminders",
+            create_task,
+        ));
+    } else if s.apple.selected.is_some() {
+        list.push(Source::reader(Task, "Apple Reminders"));
+    }
+    if let Some(day) = &s.apple.day {
+        if day.scope.is_none() {
+            list.push(Source::writer(
+                CalendarEvent,
+                "apple",
+                "Apple Calendar",
+                create_event,
+            ));
+        } else {
+            list.push(Source::reader(CalendarEvent, "Apple Calendar"));
         }
     }
-    card.child(t.small(
-        "Apple uses its default folder, list and calendar. Connect sources in Settings → Apple.",
-    ))
+    if s.apple.link.revision.is_some() {
+        list.push(Source::reader(Person, "Apple Contacts"));
+    }
 }
 
 pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
@@ -872,11 +830,13 @@ fn create(
         return Err("Settings changed. Reload Sakina before saving.".into());
     }
     let connected = match kind {
-        "Notes" => s.enabled(Page::Notes) && link.note_count.is_some() && s.notebook.apple_new,
-        "Reminders" => s.enabled(Page::Tasks) && s.apple.all_reminders && s.data.new_apple_tasks,
-        "Calendar" => {
-            s.data.new_apple_events && s.apple.day.as_ref().is_some_and(|d| d.scope.is_none())
+        "Notes" => {
+            s.enabled(Page::Notes)
+                && link.note_count.is_some()
+                && s.notebook.new_target.as_deref() == Some("apple")
         }
+        "Reminders" => s.enabled(Page::Tasks) && s.apple.all_reminders,
+        "Calendar" => s.apple.day.as_ref().is_some_and(|d| d.scope.is_none()),
         _ => false,
     };
     if !connected {
@@ -898,7 +858,7 @@ fn create(
     Ok(())
 }
 
-pub(in crate::ui) fn create_note(s: &mut State) -> Outcome {
+fn create_note(s: &mut State) -> Outcome {
     let title = s.input.text.trim();
     if title.contains(['\r', '\n'])
         || (s.notebook.daily.is_some()
@@ -944,7 +904,7 @@ pub(in crate::ui) fn toggle_reminder(s: &mut State, item: &Item) -> Outcome {
     Ok(())
 }
 
-pub(in crate::ui) fn create_task(s: &mut State) -> Outcome {
+fn create_task(s: &mut State) -> Outcome {
     let input = s.input.text.trim();
     sakina_planner::capture("", &uuid::Uuid::new_v4().to_string(), input).map_err(message)?;
     let (title, due) = sakina_planner::parse_deadline(input).map_or_else(
@@ -954,8 +914,15 @@ pub(in crate::ui) fn create_task(s: &mut State) -> Outcome {
     create(s, "Reminders", &title, due.as_deref(), None)
 }
 
-pub(in crate::ui) fn create_event(s: &mut State, title: &str, start: i64, end: i64) -> Outcome {
-    create(s, "Calendar", title, None, Some((start, end)))
+fn create_event(s: &mut State) -> Outcome {
+    let (title, start, end) = calendar::fields(s)?;
+    create(
+        s,
+        "Calendar",
+        &title,
+        None,
+        Some((start.timestamp_millis(), end.timestamp_millis())),
+    )
 }
 
 pub(in crate::ui) fn write_note(s: &mut State) -> Outcome {
@@ -1265,29 +1232,51 @@ mod tests {
             rune::Runtime::new(s, crate::ui::view, (1120., 1080.), rune::Env::new(true, 1.));
         for apple in [true, false] {
             rt.frame(0.2);
-            let (x, y) = rt.find(&format!("primary-tasks-{apple}")).unwrap();
+            let (x, y) = rt
+                .find(if apple {
+                    "primary-tasks-apple"
+                } else {
+                    "primary-tasks-sakina"
+                })
+                .unwrap();
             assert!((0.0..1080.).contains(&y), "{y}");
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             rt.frame(0.2);
             let saved = State::open(root.path()).unwrap();
-            assert_eq!(saved.data.new_apple_tasks, apple, "{}", rt.state.notice);
-            assert!(!saved.data.new_apple_events && !saved.data.new_apple_notes);
+            assert_eq!(saved.data.primary.len(), usize::from(apple));
+            assert_eq!(
+                destinations::primary(&saved, sakina_model::Kind::Task),
+                apple.then_some("apple")
+            );
         }
     }
     #[test]
     fn shared_destinations_persist_without_copying_to_an_unavailable_provider() {
         let root = tempfile::tempdir().unwrap();
+        let s = State::open(root.path()).unwrap();
+        let mut old = serde_json::to_value(&s.data).unwrap();
+        for key in ["new_apple_notes", "new_apple_events", "new_apple_tasks"] {
+            old[key] = true.into();
+        }
+        s.storage
+            .replace(
+                "workspace.json",
+                s.raw.as_deref(),
+                &serde_json::to_vec(&old).unwrap(),
+            )
+            .unwrap();
         let mut s = State::open(root.path()).unwrap();
+        assert_eq!(s.data.primary.len(), 3);
         s.update(|d, _| {
-            d.new_apple_notes = true;
-            d.new_apple_tasks = true;
-            d.new_apple_events = true;
+            d.light = !d.light;
             Ok(())
         })
         .unwrap();
-        let mut s = State::open(root.path()).unwrap();
-        assert!(s.data.new_apple_notes && s.data.new_apple_events && s.data.new_apple_tasks);
+        assert_eq!(
+            State::open(root.path()).unwrap().data.primary,
+            s.data.primary
+        );
         s.input = TextEdit::new("Lunch");
         assert!(crate::ui::capture_task(&mut s).is_err());
         assert_eq!(s.input.text, "Lunch");
