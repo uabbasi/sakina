@@ -565,6 +565,11 @@ pub(super) fn google_options(s: &mut State) {
     s.onboarding.profile.step = Step::Google;
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn apple_open(s: &State) -> bool {
+    s.page == Page::Welcome && s.onboarding.profile.step == Step::Apple
+}
+
 fn connect(s: &State, t: Theme) -> El {
     let title = if s.data.ai.route == Route::Paused || s.onboarding.profile.name.is_empty() {
         "What belongs in your day?".into()
@@ -587,7 +592,16 @@ fn connect(s: &State, t: Theme) -> El {
         ));
     }
     if s.enabled(Page::Sources) {
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        #[cfg(target_os = "macos")]
+        {
+            body=body.child(t.card().child(t.heading("Apple"))
+                .child(t.small("Read all unlocked notes, today’s calendar events and unfinished reminders on this Mac."))
+                .child(row().child(t.action("welcome-apple","Connect Apple",|s,tx|{
+                    go(s,Step::Apple)?;
+                    apple::connect_all(s,tx)
+                }))));
+        }
+        #[cfg(target_os = "ios")]
         {
             let card=t.card().child(t.heading("Apple"))
                 .child(t.small("See today’s events. You can also check 30 days of invitations for familiar names. Apple asks for full access. Sakina only reads events."));
@@ -740,7 +754,11 @@ fn tasks(s: &State, t: Theme) -> El {
             body = body.child(next(
                 t,
                 "welcome-reminders",
-                "Choose an Apple Reminders list",
+                if cfg!(target_os = "macos") {
+                    "Apple Notes, Calendar and Reminders"
+                } else {
+                    "Choose an Apple Reminders list"
+                },
                 Step::Apple,
             ));
         }

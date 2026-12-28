@@ -59,7 +59,7 @@ fn apple_status_distinguishes_authorization_from_an_empty_read() {
     );
     let mut rt = rune::Runtime::new(s, view, (1120., 780.), rune::Env::new(true, 1.));
     rt.frame(0.);
-    assert!(rt.find("apple-scope-0").is_some() && rt.find("apple-list-0").is_some());
+    assert!(rt.find("apple-connect").is_some());
     assert!(
         rt.find("apple-calendar-status").is_none() && rt.find("apple-reminders-status").is_none()
     );
@@ -84,7 +84,7 @@ fn apple_status_distinguishes_authorization_from_an_empty_read() {
             "{text}"
         );
     }
-    assert!(rt.find("apple-reminders-refresh").is_some() && rt.find("apple-calendar").is_some());
+    assert!(rt.find("apple-disconnect").is_some());
     rt.state.apple.clear(Service::Calendar);
     rt.state.apple.clear(Service::Reminders);
     rt.invalidate();

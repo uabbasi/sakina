@@ -896,6 +896,15 @@ fn result_row(t: Theme, note: &Note) -> El {
 
 pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
     let query = s.notebook.query(s);
+    #[cfg(target_os = "macos")]
+    if let Some(rows) = s.apple.notes().filter(|rows| !rows.is_empty()) {
+        let label = if query.is_empty() {
+            format!("Apple Notes · {}", rows.len())
+        } else {
+            "Search Apple Notes  ›".to_owned()
+        };
+        page = page.child(row().child(t.action("apple-library", label, reader::apple_library)));
+    }
     let limit = s.notebook.limit.max(40);
     let hits = s.notebook.results(s, limit + 1);
     let files = watch::matches(s, query);

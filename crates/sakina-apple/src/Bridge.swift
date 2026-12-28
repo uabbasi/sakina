@@ -21,7 +21,7 @@ import FoundationModels
 
 private struct Input: Decodable {
     enum Kind: String, Decodable {
-        case calendar, calendars, lists, reminders, contacts, contact, answer, timer
+        case calendar, calendars, lists, reminders, allReminders, contacts, contact, answer, timer
         case people, phone, match
     }
     var kind: Kind
@@ -158,28 +158,39 @@ private func read(_ input: Input) async throws -> Data? {
         if let id = input.list, store.calendar(withIdentifier: id) == nil { return nil }
         return try encoder.encode(["calendar": Day(day: formatter.string(from: day.start), scope: input.list, events: events)])
     }
-    if input.kind == .lists {
+    if input.kind == .lists || input.kind == .allReminders {
         if !allowed(false) {
             guard input.promptAllowed == true, try await store.requestFullAccessToReminders() else { return nil }
         }
         try Task.checkCancellation()
         guard allowed(false) else { return nil }
-        let lists = store.calendars(for: .reminder).map {
-            ListInfo(id: $0.calendarIdentifier, name: $0.title, account: $0.source?.title)
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        return try encoder.encode(["lists": lists])
-    }
-    guard allowed(false), let id = input.list, !id.isEmpty,
-          let selected = store.calendars(for: .reminder).first(where: { $0.calendarIdentifier == id }) else { return nil }
-    try Task.checkCancellation()
-    let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: [selected])
-    let rows: [Reminder]? = await withCheckedContinuation { continuation in
-        store.fetchReminders(matching: predicate) { items in
-            continuation.resume(returning: items?.compactMap { reminder($0, list: id) })
+        if input.kind == .lists {
+            let lists = store.calendars(for: .reminder).map {
+                ListInfo(id: $0.calendarIdentifier, name: $0.title, account: $0.source?.title)
+            }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return try encoder.encode(["lists": lists])
         }
     }
-    guard allowed(false), let rows, store.calendar(withIdentifier: id) != nil else { return nil }
-    return try encoder.encode(["reminders": rows])
+    guard allowed(false) else { return nil }
+    var scope: [EKCalendar]?
+    if input.kind != .allReminders {
+        guard input.kind == .reminders, let id = input.list, !id.isEmpty,
+              let selected = store.calendars(for: .reminder).first(where: { $0.calendarIdentifier == id }) else { return nil }
+        scope = [selected]
+    }
+    try Task.checkCancellation()
+    let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: scope)
+    let rows: [Reminder]? = await withCheckedContinuation { continuation in
+        store.fetchReminders(matching: predicate) { items in
+            continuation.resume(returning: items?.compactMap { item in
+                guard let id = input.list ?? item.calendar?.calendarIdentifier else { return nil }
+                return reminder(item, list: id)
+            })
+        }
+    }
+    guard allowed(false), let rows else { return nil }
+    if let id = input.list, store.calendar(withIdentifier: id) == nil { return nil }
+    return try encoder.encode([input.kind == .allReminders ? "allReminders" : "reminders": rows])
 }
 
 public typealias Delivery = @convention(c) (UInt64, UnsafePointer<UInt8>?, Int) -> Void

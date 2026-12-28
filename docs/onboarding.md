@@ -20,15 +20,15 @@ Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's 
 
 ## Apple on Mac
 
-Open **Settings → Apple**. Opening the panel does not request access. Each service has its own permission.
+Choose **Settings → Apple → Connect Apple**. Allow access in the Mac prompts. Keep the panel open while connecting. There are no calendars, lists or folders to pick. You can decline one app and still use the others.
 
-- **Notes** — Click **Open Apple Notes**, select up to 50 unlocked notes there, then return to Sakina and click **Preview selected notes**. The same action is available under **Settings → Notes**. Close the preview to clear it. Attachments stay in Apple Notes. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
-- **Calendar** — Select **Choose one calendar** for this session or **Use all calendars** to check each day until you disconnect. Sakina reads today’s events. Choosing one calendar never switches to all calendars on restart.
-- **Reminders** — Select **Choose a list** and pick one list. See unfinished items in Tasks and edit them in Reminders. Disconnect or quit to clear the list.
+- **Calendar** shows today’s events from all calendars in **Today**.
+- **Reminders** shows unfinished items from all lists in **Tasks**.
+- **Notes** shows the titles and plain text of all unlocked notes under **Library → Apple Notes**. Attachments and locked notes stay in Notes. The text response must fit in 64 MB. If Notes is closed when you reopen Sakina, use **Refresh Apple** to launch it and read again.
 
-**Check the connection.** Look for **Connected** next to the selected calendar or list and an item count. An empty result is still a successful read. If you see a list of choices, pick one to finish connecting. Use **Refresh Calendar** or **Refresh Reminders** to check again. The file count under Sources is separate.
+Each successful read shows **Connected** and a count, even for an empty result. Use **Refresh Apple** after changes. Sakina remembers which apps worked and checks them on reopening without requesting new permissions. Calendar also checks for a new day. Edit originals in the Apple apps.
 
-Disconnecting in Sakina leaves macOS permissions in place. Change them under **System Settings → Privacy & Security**.
+**Disconnect Apple** clears these reads and stops automatic checks. To revoke permission, use **System Settings → Privacy & Security**. Notes access is under **Automation**.
 
 ## Setup options
 
@@ -61,9 +61,9 @@ Signing in leaves your privacy settings unchanged. You can keep answers on your 
 
 ## Connect a calendar
 
-**Apple on Mac and iPhone.** During setup, choose **Connect Apple Calendar**. On Mac you can also use [Settings → Apple](#apple-on-mac). This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
+**Apple on Mac and iPhone.** On Mac, choose [Connect Apple](#apple-on-mac). On iPhone, choose **Connect Apple Calendar**. This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
 
-The quick action remembers the all-calendars choice. To limit reads, open **Calendars, Contacts and Reminders → Choose one calendar** before connecting. Pick it again after restarting. This avoids saving its identifier. You can disconnect in Sakina and change permissions in device settings.
+The quick action remembers the all-calendars choice. On iPhone, to limit reads, open **Calendars, Contacts and Reminders → Choose one calendar** before connecting. Pick it again after restarting. This avoids saving its identifier. You can disconnect in Sakina and change permissions in device settings.
 
 **Google on Mac and Linux.** This preview has no Sakina-owned Google registration. On Mac the simplest path is to use an already synced calendar above. For direct sign-in, open **Google services and Advanced setup**, choose **Choose desktop client JSON** and select the file from your Google Cloud project. A Desktop OAuth client is required. Enable Google Calendar API, People API or Gmail API for the services you choose. Test projects may require adding your account as a test user.
 
@@ -77,7 +77,7 @@ Google sign-in ends when you quit unless you opt into **Keep me signed in on thi
 
 ## Bring a few things with you
 
-- Apple asks separately for [Contacts](https://developer.apple.com/documentation/contacts/accessing-the-contact-store) and Reminders. Search for a person and review the card, or choose one list to see incomplete reminders.
+- Apple asks separately for [Contacts](https://developer.apple.com/documentation/contacts/accessing-the-contact-store) and Reminders. Search for a person and review the card, or on iPhone choose one list to see incomplete reminders.
 - Turn on Google Contacts to preview names, email addresses and organizations in pages of 20. Gmail is separate. The preview reads sender and subject for up to three inbox messages. These choices request access to contact lists and mail metadata beyond the displayed sample. Disconnect and sign in again to change services.
 - On iPhone, Mac or Linux, choose a separate [Personal Knowledge Graph folder](personal-knowledge-graph/README.md). Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
 - **Bring in notes or mail** previews a text or Markdown export from Apple Notes or Google Docs (up to 256 KiB), or just the From, Subject and Date headers of one original `.eml` message (headers up to 64 KiB). Review the destination and title before saving. These are one-time imports. No mailbox or Notes library is synced.

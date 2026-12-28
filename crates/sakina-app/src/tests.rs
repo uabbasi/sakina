@@ -167,7 +167,7 @@ fn all_phone_sections_are_reachable_without_gestures() {
 }
 #[cfg(target_os = "macos")]
 #[test]
-fn apple_settings_show_all_three_choices_without_starting_access() {
+fn apple_settings_offer_one_action_without_starting_access() {
     for size in [(1120., 780.), (393., 852.)] {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
@@ -179,17 +179,15 @@ fn apple_settings_show_all_three_choices_without_starting_access() {
         }
         tap(&mut rt, "nav-settings");
         tap(&mut rt, "settings-Apple");
+        let (x, y) = rt.find("apple-connect").unwrap();
+        assert!((0.0..size.0).contains(&x) && (0.0..size.1).contains(&y));
         for key in [
             "apple-selection",
             "apple-calendars",
             "apple-calendar",
             "apple-lists",
         ] {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            assert!(
-                (0.0..size.0).contains(&x) && (0.0..size.1).contains(&y),
-                "{key} offscreen"
-            );
+            assert!(rt.find(key).is_none());
         }
         assert!(!rt.state.data.apple_calendar);
         assert!(rt.find("apple-cancel").is_none());
@@ -197,7 +195,7 @@ fn apple_settings_show_all_three_choices_without_starting_access() {
         if size.0 > 760. {
             tap(&mut rt, "settings-Connections");
             tap(&mut rt, "apple-setup");
-            assert!(rt.find("apple-selection").is_some());
+            assert!(rt.find("apple-connect").is_some());
         }
         tap(&mut rt, "settings-close");
         assert_eq!(rt.state.page, Page::Today);

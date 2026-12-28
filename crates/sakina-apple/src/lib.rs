@@ -22,19 +22,37 @@ pub fn open_notes() -> bool {
 
 /// Called on a worker only after an explicit request. Never forward script errors containing text.
 #[cfg(target_os = "macos")]
-pub fn selected_notes() -> std::result::Result<Vec<(String, String)>, &'static str> {
+pub fn selected_notes() -> Result<Vec<(String, String)>> {
+    read_notes(false, true)
+}
+
+#[cfg(target_os = "macos")]
+pub fn library_notes(prompt: bool) -> Result<Vec<(String, String)>> {
+    read_notes(true, prompt)
+}
+
+#[cfg(target_os = "macos")]
+fn read_notes(library: bool, prompt: bool) -> Result<Vec<(String, String)>> {
     unsafe extern "C" {
-        fn sakina_notes_selection(bytes: *mut u8, capacity: usize) -> isize;
+        fn sakina_notes_read(bytes: *mut u8, capacity: usize, library: bool, prompt: bool)
+        -> isize;
     }
     static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = READING
         .try_lock()
         .map_err(|_| "Apple Notes is still responding. Try again shortly.")?;
-    let mut bytes = vec![0; 4 * 1024 * 1024];
+    let mut bytes = vec![0; (if library { 64 } else { 4 }) * 1024 * 1024];
     // SAFETY: Swift copies at most capacity bytes before returning and retains no pointer.
-    let result = unsafe { sakina_notes_selection(bytes.as_mut_ptr(), bytes.len()) };
-    let failed = "Could not read Apple Notes. Select a note and try again.";
+    let result = unsafe { sakina_notes_read(bytes.as_mut_ptr(), bytes.len(), library, prompt) };
+    let failed = if library {
+        "Could not read Apple Notes. Open Notes and try again."
+    } else {
+        "Could not read Apple Notes. Select a note and try again."
+    };
     match result {
+        -600 if library => Err("Open Apple Notes, then refresh."),
+        -90002 if library => Err("The Apple Notes library exceeds the 64 MB text limit."),
+        -1712 if library => Err("Apple Notes timed out. Refresh to try again."),
         -600 => Err("Open Apple Notes, select a note, then return here and try again."),
         -90003 => Err("No unlocked notes selected. Select a note in Apple Notes, then try again."),
         -90002 => Err("Select fewer notes (up to 50 and 4 MB of text)."),
@@ -55,6 +73,7 @@ pub enum Read {
     Calendars,
     CalendarOnly(String),
     Lists,
+    AllReminders,
     Reminders(String),
     Contacts(String),
     Match(Vec<String>),
@@ -188,6 +207,7 @@ pub enum Records {
     Phone(SelectedPhone),
     Lists(Vec<ReminderList>),
     Reminders(Vec<Reminder>),
+    AllReminders(Vec<Reminder>),
 }
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -203,7 +223,7 @@ impl Read {
     pub fn service(&self) -> Service {
         match self {
             Self::Calendar | Self::Calendars | Self::CalendarOnly(_) => Service::Calendar,
-            Self::Lists | Self::Reminders(_) => Service::Reminders,
+            Self::Lists | Self::AllReminders | Self::Reminders(_) => Service::Reminders,
             Self::Contacts(_) | Self::Match(_) | Self::Contact { .. } | Self::Phone { .. } => {
                 Service::Contacts
             }
@@ -218,6 +238,9 @@ impl Read {
             }
             (Self::Calendars, Records::Calendars(rows)) | (Self::Lists, Records::Lists(rows)) => {
                 rows.iter().all(|row| !row.id.is_empty())
+            }
+            (Self::AllReminders, Records::AllReminders(rows)) => {
+                rows.iter().all(|r| !r.list.is_empty())
             }
             (Self::Reminders(id), Records::Reminders(rows)) => {
                 !id.is_empty() && rows.iter().all(|r| &r.list == id)
@@ -272,6 +295,7 @@ impl Read {
         Ok(match self {
             Self::Calendar => json!({"kind":"calendar","promptAllowed":prompt}),
             Self::Calendars => json!({"kind":"calendars","promptAllowed":prompt}),
+            Self::AllReminders => json!({"kind":"allReminders","promptAllowed":prompt}),
             Self::Lists => json!({"kind":"lists","promptAllowed":prompt}),
             Self::CalendarOnly(id) if !id.is_empty() => json!({"kind":"calendar","list":id}),
             Self::Reminders(id) if !id.is_empty() => json!({"kind":"reminders","list":id}),
@@ -296,6 +320,9 @@ impl Read {
     }
     pub fn start(self) -> Result<Job> {
         self.launch(true)
+    }
+    pub fn resume_reminders() -> Result<Job> {
+        Self::AllReminders.launch(false)
     }
     pub fn resume_calendar() -> Result<Job> {
         Self::Calendar.launch(false)
@@ -326,11 +353,26 @@ impl Read {
 
 #[cfg(test)]
 #[test]
+fn reminders_cannot_cross_scope_boundaries() {
+    let all = br#"{"allReminders":[{"id":"1","title":"Milk","list":"home","allDay":false}]}"#;
+    assert!(Read::AllReminders.decode(all).is_ok());
+    assert!(Read::Reminders("home".into()).decode(all).is_err());
+    assert!(Read::AllReminders.decode(br#"{"reminders":[]}"#).is_err());
+    assert!(
+        Read::AllReminders
+            .decode(br#"{"allReminders":[{"id":"1","title":"Milk","list":"","allDay":false}]}"#)
+            .is_err()
+    );
+}
+
+#[cfg(test)]
+#[test]
 fn only_an_explicit_first_read_can_prompt() {
     for request in [
         Read::Calendar,
         Read::Calendars,
         Read::Lists,
+        Read::AllReminders,
         Read::Contacts("A".into()),
         Read::Match(vec!["a@example.org".into(), "+12025550123".into()]),
     ] {

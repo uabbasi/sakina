@@ -23,6 +23,7 @@ pub(crate) struct Reader {
     draft_vault: bool,
     #[cfg(target_os = "macos")]
     apple_selection: bool,
+    apple_library: bool,
     pub(super) anchor: Option<usize>,
     pub(super) scroll: f32,
     draft_sections: std::sync::OnceLock<Vec<markdown::Section>>,
@@ -53,7 +54,7 @@ pub(crate) struct Reader {
 
 #[derive(Default)]
 pub(super) struct Book {
-    notes: Vec<Note>,
+    notes: Arc<Vec<Note>>,
     index: Option<Arc<Index>>,
     pub(super) folder: Option<Arc<sakina_storage::Folder>>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -101,7 +102,7 @@ fn scan(folder: Arc<sakina_storage::Folder>, include: [bool; 3]) -> Outcome<Book
     Ok(Book {
         attachments,
         index: Some(Arc::new(Index::new(notes.iter()))),
-        notes,
+        notes: notes.into(),
         folder: Some(folder),
         #[cfg(not(target_os = "android"))]
         root: None,
@@ -126,16 +127,55 @@ fn vault(path: &std::path::Path) -> Outcome<Book> {
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
 fn plain(rows: Vec<(String, String)>) -> Book {
     Book {
-        notes: rows
-            .into_iter()
-            .map(|(path, body)| Note {
-                path,
-                body,
-                modified: 0,
-            })
-            .collect(),
+        notes: plain_notes(rows),
         ..Default::default()
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
+pub(in crate::ui) fn plain_notes(rows: Vec<(String, String)>) -> Arc<Vec<Note>> {
+    rows.into_iter()
+        .map(|(path, body)| Note {
+            path,
+            body,
+            modified: 0,
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::ui) fn apple_library(s: &mut State, tx: &mut Tx) -> Outcome {
+    let notes = s
+        .apple
+        .notes()
+        .filter(|rows| !rows.is_empty())
+        .ok_or("No unlocked notes to show.")?
+        .clone();
+    let query = s
+        .library
+        .reader
+        .as_ref()
+        .map(|r| r.query.text.as_str())
+        .unwrap_or_else(|| {
+            if matches!(s.page, Page::Settings | Page::Welcome) {
+                ""
+            } else {
+                s.notebook.query(s)
+            }
+        });
+    let query = TextEdit::new(query);
+    close(s, tx);
+    s.library.reader = Some(Reader {
+        apple_library: true,
+        book: Book {
+            notes,
+            ..Default::default()
+        },
+        query,
+        ..Default::default()
+    });
+    Ok(())
 }
 
 pub(in crate::ui) fn close(s: &mut State, tx: &mut Tx) {
@@ -1134,7 +1174,7 @@ mod tests {
         let mut s = State::open(root.path()).unwrap();
         s.navigate(Page::Today);
         nav::select(&mut s, &mut Tx::default(), Page::Settings);
-        s.settings = Settings::Apple;
+        s.settings = Settings::Notebook;
         let (send, recv) = mpsc::channel();
         s.library.reader = Some(Reader {
             loading: Some(recv),

@@ -808,7 +808,11 @@ impl Reader {
                 .next()
                 .unwrap()
         } else if query.is_empty() && self.idx(s).is_none() {
-            "Selected notes"
+            if self.apple_library {
+                "Apple Notes"
+            } else {
+                "Selected notes"
+            }
         } else if query.is_empty() {
             "Recent notes"
         } else {
@@ -1523,6 +1527,16 @@ impl Reader {
                         .align(rune::Align::Center),
                 )
                 .child(row().w_full().center().pt(6.).child(choose(t)));
+            #[cfg(target_os = "macos")]
+            let prompt = if s.apple.notes().is_some_and(|rows| !rows.is_empty()) {
+                prompt.child(row().w_full().center().child(t.action(
+                    "reader-apple",
+                    "Apple Notes",
+                    apple_library,
+                )))
+            } else {
+                prompt
+            };
             return panel.child(
                 col()
                     .grow(1.)
@@ -1654,6 +1668,13 @@ impl Reader {
                 .min_h(control_height()),
             );
         } else if self.local && !s.demo && !s.scripted {
+            #[cfg(target_os = "macos")]
+            if s.apple.notes().is_some_and(|rows| !rows.is_empty()) {
+                foot = foot.flex_wrap().child(
+                    t.action("reader-apple", "Apple Notes", apple_library)
+                        .min_h(control_height()),
+                );
+            }
             foot = foot.child(choose(t).min_h(control_height()));
         }
         panel.child(layout).child(foot)

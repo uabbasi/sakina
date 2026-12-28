@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(not(target_os = "macos"))]
 pub(in crate::ui) fn connections(s: &State, t: Theme) -> El {
     let card = t.card().child(t.heading("Apple"));
     if !enabled(s) {
@@ -38,36 +39,7 @@ fn reading(s: &State, t: Theme) -> Option<El> {
 }
 
 #[cfg(target_os = "macos")]
-pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
-    let mut page = col().w_full().gap(16.).child(
-        t.body("Choose what Sakina can read on this Mac. Your originals stay in their apps."),
-    );
-    if s.demo || s.scripted || s.blocked {
-        return page.child(t.small("Open your own workspace to connect Apple apps."));
-    }
-    if s.enabled(Page::Notes) {
-        page = page.child(service(
-            t,
-            &nav::NOTES,
-            notes::reader::apple_selection(s, t),
-        ));
-    } else {
-        page = page.child(t.small("Turn on Notes in Settings → Pages to preview Apple Notes."));
-    }
-    if !enabled(s) {
-        return page
-            .child(t.small("Turn on Sources in Settings → Pages to use Calendar and Reminders."));
-    }
-    if let Some(status) = reading(s, t) {
-        return page.child(status);
-    }
-    page.child(service(t, &nav::CALENDAR, calendar(s,t)))
-        .child(service(t, &nav::TASKS, reminders(s,t)))
-        .child(t.small("Disconnect in Sakina to stop reading. Manage Mac permissions in System Settings → Privacy & Security."))
-}
-
-#[cfg(target_os = "macos")]
-fn service(t: Theme, glyph: &'static rune::Icon, content: El) -> El {
+pub(super) fn service(t: Theme, glyph: &'static rune::Icon, content: El) -> El {
     row()
         .w_full()
         .gap(14.)
@@ -102,7 +74,7 @@ pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     connections(s, t)
 }
 
-fn list_name(list: &ReminderList) -> String {
+pub(super) fn list_name(list: &ReminderList) -> String {
     match &list.account {
         Some(account) => format!("{} · {account}", list.name),
         None => list.name.clone(),
@@ -135,6 +107,7 @@ pub(in crate::ui) fn calendar_status(s: &State) -> Option<String> {
     Some(format!("Connected · {name} · {events}"))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn calendar(s: &State, t: Theme) -> El {
     let mut section = col().w_full().gap(8.).child(t.heading("Calendar"));
     if let Some(day) = &s.apple.day {
@@ -236,6 +209,7 @@ fn calendar(s: &State, t: Theme) -> El {
     section
 }
 
+#[cfg(not(target_os = "macos"))]
 fn reminders(s: &State, t: Theme) -> El {
     let mut section = col().w_full().gap(8.).child(t.heading("Reminders"));
     let Some(lists) = &s.apple.lists else {

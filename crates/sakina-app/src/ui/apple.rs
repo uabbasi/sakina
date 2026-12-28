@@ -20,8 +20,12 @@ pub(super) use people::people;
 #[cfg(target_os = "macos")]
 pub(super) use views::calendar_status;
 #[cfg(target_os = "macos")]
-pub(super) use views::setup;
-pub(super) use views::{connections, settings};
+mod mac;
+#[cfg(target_os = "macos")]
+pub(super) use mac::{connect_all, setup, setup as connections};
+#[cfg(not(target_os = "macos"))]
+pub(super) use views::connections;
+pub(super) use views::settings;
 
 #[derive(Default)]
 pub(crate) struct Session {
@@ -33,6 +37,9 @@ pub(crate) struct Session {
     lists: Option<Vec<ReminderList>>,
     selected: Option<String>,
     reminders: Vec<Reminder>,
+    all_reminders: bool,
+    #[cfg(target_os = "macos")]
+    link: mac::Link,
     search: TextEdit,
     matches: Option<Matches>,
     labels: Option<matching::Labels>,
@@ -43,7 +50,7 @@ impl Session {
     #[cfg(target_os = "macos")]
     pub(super) fn permitted(&self) -> bool {
         (self.day.is_none() || Read::Calendar.permitted())
-            && (self.lists.is_none() || Read::Lists.permitted())
+            && ((!self.all_reminders && self.lists.is_none()) || Read::Lists.permitted())
     }
 
     pub(super) fn connected(&self) -> bool {
@@ -67,7 +74,7 @@ impl Session {
     pub(super) fn selected_reminders(&self) -> impl Iterator<Item = &Reminder> {
         self.reminders
             .iter()
-            .filter(|item| self.selected.as_ref() == Some(&item.list))
+            .filter(|item| self.all_reminders || self.selected.as_ref() == Some(&item.list))
     }
 
     pub(crate) fn planning(
@@ -143,6 +150,7 @@ impl Session {
                 self.paused = true;
             }
             Service::Reminders => {
+                self.all_reminders = false;
                 self.lists = None;
                 self.selected = None;
                 self.reminders.clear();
@@ -165,6 +173,10 @@ impl Session {
             Records::Calendars(rows) => self.calendars = Some(rows),
             Records::Lists(lists) => self.lists = Some(lists),
             Records::Reminders(rows) => self.reminders = rows,
+            Records::AllReminders(rows) => {
+                self.all_reminders = true;
+                self.reminders = rows;
+            }
             Records::Matches(rows) => self.matches = Some(rows),
             Records::Matched(result) => {
                 if let Some(labels) = self.labels.as_mut() {
@@ -238,6 +250,7 @@ fn enabled(s: &State) -> bool {
     !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Sources)
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(super) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
     // Re-entering welcome must not turn "one calendar" into "all".
     let read = if s.data.apple_calendar_scoped {
@@ -262,7 +275,7 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
     match &read {
         Read::Calendar | Read::Calendars => s.apple.clear(Service::Calendar),
         Read::CalendarOnly(_) => s.apple.replace_day(None),
-        Read::Lists => s.apple.clear(Service::Reminders),
+        Read::Lists | Read::AllReminders => s.apple.clear(Service::Reminders),
         Read::Reminders(_) => {
             s.apple.selected = None;
             s.apple.reminders.clear();
@@ -324,9 +337,25 @@ fn finish(s: &mut State, records: Records) -> Outcome {
             })?;
         }
     }
+    #[cfg(target_os = "macos")]
+    if matches!(records, Records::AllReminders(_))
+        && !s.apple.link.saved.reminders
+        && let Err(e) = mac::remember(
+            s,
+            mac::Access {
+                reminders: true,
+                ..s.apple.link.saved
+            },
+        )
+    {
+        s.notice = e;
+    }
     let ready = matches!(
         records,
-        Records::Calendar(_) | Records::Contact(_) | Records::Reminders(_)
+        Records::Calendar(_)
+            | Records::Contact(_)
+            | Records::Reminders(_)
+            | Records::AllReminders(_)
     );
     s.apple.apply(records);
     if ready && s.page == Page::Welcome {
@@ -342,7 +371,12 @@ fn invalidate(s: &mut State, service: Service, error: impl Into<String>) {
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if !enabled(s) {
-        let active = s.apple.job.is_some()
+        #[cfg(target_os = "macos")]
+        let linked = s.apple.link.started;
+        #[cfg(not(target_os = "macos"))]
+        let linked = false;
+        let active = linked
+            || s.apple.job.is_some()
             || s.apple.connected()
             || s.apple.calendars.is_some()
             || s.apple.lists.is_some()
@@ -401,11 +435,11 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
-    if s.apple.lists.is_some() && !Read::Lists.permitted() {
+    if (s.apple.all_reminders || s.apple.lists.is_some()) && !Read::Lists.permitted() {
         invalidate(
             s,
             Service::Reminders,
-            "Reminders access changed. Reconnect to choose a list.",
+            "Reminders access changed. Reconnect to refresh.",
         );
         changed = true;
     }
@@ -440,6 +474,10 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             s.notice = "Calendar is paused. Check Privacy & Security, then reconnect.".into();
         }
         changed = true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        changed |= mac::poll(s, tx);
     }
     if changed {
         s.tick()
