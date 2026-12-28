@@ -91,8 +91,15 @@ pub fn start() {
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })
     .on_quit_request(|s, _| {
+        if s.event_draft.is_some() {
+            s.notice = "Save or cancel your event before quitting.".into();
+            return rune::QuitResponse::Defer;
+        }
         #[cfg(target_os = "macos")]
-        if s.notebook.apple_original.is_some() || ui::apple::mac::editing(s) {
+        if (s.notebook.apple_new && !ui::notes::blank(s))
+            || s.notebook.apple_original.is_some()
+            || ui::apple::mac::editing(s)
+        {
             s.notice = "Save or discard the Apple edit before quitting.".into();
             return rune::QuitResponse::Defer;
         }

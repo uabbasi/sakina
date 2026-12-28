@@ -79,6 +79,17 @@ impl Session {
             .filter(|item| self.all_reminders || self.selected.as_ref() == Some(&item.list))
     }
 
+    pub(super) fn reminder_tasks(&self) -> impl Iterator<Item = Task> {
+        self.selected_reminders().map(|item| Task {
+            id: item.id.clone(),
+            title: item.title.clone(),
+            source: "Apple Reminders".into(),
+            due: item.due,
+            all_day: item.all_day,
+            done: false,
+        })
+    }
+
     pub(crate) fn planning(
         &self,
         events: &[Event],
@@ -101,18 +112,15 @@ impl Session {
                 busy: item.busy,
             }));
         }
-        tasks.extend(self.selected_reminders().map(|item| Task {
-            id: item.id.clone(),
-            title: item.title.clone(),
-            source: "Apple Reminders".into(),
-            due: item.due,
-            all_day: item.all_day,
-            done: false,
-        }));
+        tasks.extend(self.reminder_tasks());
         // A successful read cannot establish that every commitment is known.
         // Conversely, a prior confirmation cannot fill in missing Apple rows.
         let required = calendar_required || self.connected() || self.loading(Service::Calendar);
-        (events, tasks, covered && (!required || day.is_some()))
+        (
+            events,
+            tasks,
+            covered && (!required || (day.is_some() && !self.loading(Service::Calendar))),
+        )
     }
 
     fn loading(&self, service: Service) -> bool {
@@ -167,16 +175,20 @@ impl Session {
     }
 
     fn apply(&mut self, records: Records) {
+        let all = matches!(records, Records::AllReminders(_));
         match records {
-            Records::Calendar(day) => {
+            Records::Calendar(mut day) => {
+                let mut seen = std::collections::HashSet::new();
+                day.events.retain(|v| seen.insert((v.id.clone(), v.start)));
                 self.paused = false;
                 self.replace_day(Some(day));
             }
             Records::Calendars(rows) => self.calendars = Some(rows),
             Records::Lists(lists) => self.lists = Some(lists),
-            Records::Reminders(rows) => self.reminders = rows,
-            Records::AllReminders(rows) => {
-                self.all_reminders = true;
+            Records::Reminders(mut rows) | Records::AllReminders(mut rows) => {
+                self.all_reminders = all;
+                let mut seen = std::collections::HashSet::new();
+                rows.retain(|r| seen.insert(r.id.clone()));
                 self.reminders = rows;
             }
             Records::Matches(rows) => self.matches = Some(rows),

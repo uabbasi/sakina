@@ -108,6 +108,9 @@ fn apply(s: &mut State, changes: Changes) {
     s.notebook.anchor = None;
     s.notebook.related = None;
     s.notebook.cursor = 0;
+    if let Err(e) = s.refresh() {
+        s.notice = e;
+    }
     if !old.is_empty() {
         let _ = s.note_index.set(index::workspace(s, &old).into());
     }
@@ -227,16 +230,19 @@ impl Monitor {
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let relevant = matches!(
+        s.page,
+        Page::Notes | Page::Ask | Page::Search | Page::Today | Page::Tasks
+    );
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    let relevant = relevant || s.page == Page::Knowledge;
     if !s.enabled(Page::Notes)
         || s.blocked
         || s.demo
         || s.scripted
         || s.notebook.editing()
         || !s.vault_ready()
-        || !matches!(
-            s.page,
-            Page::Notes | Page::Ask | Page::Search | Page::Today | Page::Tasks
-        )
+        || !relevant
     {
         return false;
     }

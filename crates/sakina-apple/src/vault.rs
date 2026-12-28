@@ -35,6 +35,24 @@ impl Request {
     pub fn fetch(prompt: bool, events: bool, reminders: bool, contacts: bool) -> Result<Self> {
         host::Request::new(serde_json::json!({"kind":"catalog","promptAllowed":prompt,"events":events,"reminders":reminders,"directory":contacts})).map(Self)
     }
+    pub fn create(
+        kind: &str,
+        value: &str,
+        day: Option<&str>,
+        times: Option<(i64, i64)>,
+    ) -> Result<Self> {
+        let valid = match kind {
+            "Notes" => day.is_none() && times.is_none() && value.len() <= 4 * 1024 * 1024,
+            "Calendar" => day.is_none() && times.is_some_and(|(a, b)| b > a) && value.len() <= 4096,
+            "Reminders" => times.is_none() && value.len() <= 4096,
+            _ => false,
+        };
+        if !valid || value.trim().is_empty() || value.contains('\0') {
+            return Err("Check the content and destination before saving.");
+        }
+        let (start, end) = times.unzip();
+        host::Request::new(serde_json::json!({"kind":"create","name":kind,"value":value,"day":day,"start":start,"end":end})).map(Self)
+    }
     pub fn change(item: &Item, value: &str, done: bool) -> Result<Self> {
         if !item.writable
             || item.id.is_empty()

@@ -141,6 +141,13 @@ impl Map {
             }
         }
         let mut phrases = std::collections::BTreeMap::<String, Vec<usize>>::new();
+        let local: Vec<_> = self
+            .keys
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| key.starts_with("task:") || key.starts_with("event:"))
+            .map(|(i, _)| (i, self.entities[i].name.clone()))
+            .collect();
         let mut matches = |i: usize, text: &str| {
             if starts.is_empty() {
                 return;
@@ -177,6 +184,9 @@ impl Map {
                 }
             }
         };
+        for (i, title) in local {
+            matches(i, &title);
+        }
         for (i, n) in s.visible_notes().enumerate() {
             #[cfg(target_os = "macos")]
             if let Some(item) = i.checked_sub(s.notes.len()).and_then(|j| s.apple.item(j)) {

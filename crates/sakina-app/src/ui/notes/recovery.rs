@@ -130,7 +130,7 @@ pub(in crate::ui) fn clear(s: &mut State) -> Outcome {
 pub(crate) fn flush(s: &mut State) -> Outcome {
     grid::sync(s);
     #[cfg(target_os = "macos")]
-    if s.notebook.apple_original.is_some() {
+    if s.notebook.apple_new || s.notebook.apple_original.is_some() {
         return Ok(());
     }
     if s.demo || s.scripted || s.blocked || !s.enabled(Page::Notes) {
@@ -210,6 +210,11 @@ pub(in crate::ui) fn resume(s: &mut State) -> Outcome {
         if day_label(&copy.title).is_some() && local(s, &format!("{}.md", copy.title)).is_none() {
             daily_editor(s);
         }
+    }
+    // Recovered Markdown drafts keep their original destination.
+    #[cfg(target_os = "macos")]
+    {
+        s.notebook.apple_new = false;
     }
     Ok(())
 }

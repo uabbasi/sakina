@@ -13,6 +13,7 @@ pub(crate) mod android;
 pub(crate) mod apple;
 pub(crate) mod assistant;
 pub(crate) mod backup;
+pub(crate) mod calendar;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod chatgpt;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -161,9 +162,23 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Knowledge, "Knowledge graph"),
     (Page::Settings, "Settings"),
 ];
+pub(crate) fn invalidate_task_graph(_s: &mut State) {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    if let Some(index) = _s.note_index.get_mut()
+        && index.graph.get().is_some()
+    {
+        if let Some(index) = std::sync::Arc::get_mut(index) {
+            index.graph.take();
+        } else {
+            _s.note_index.take();
+        }
+    }
+}
 pub(crate) fn has_draft(s: &State) -> bool {
     let page = s.panel.from.unwrap_or(s.page);
-    let writing = (page == Page::Notes && s.notebook.editing()) || s.moment.has_draft();
+    let writing = s.event_draft.is_some()
+        || (page == Page::Notes && s.notebook.editing())
+        || s.moment.has_draft();
     #[cfg(target_os = "macos")]
     let writing = writing || apple::mac::editing(s);
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
@@ -409,6 +424,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
+    if s.event_draft.is_some() {
+        return calendar::view(s, t).max_w(520.);
+    }
     if s.demo && s.onboarding.tour_step == 2 {
         return sample::checklist(s, t);
     }
@@ -649,6 +667,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 );
         }
     }
+    if !s.demo && rhythm.calendar {
+        agenda = agenda.child(calendar::view(s, t));
+    }
     let review_calendar = !s.demo
         && s.enabled(Page::Sources)
         && rhythm.calendar
@@ -702,7 +723,8 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             day = day.child(t.button("today-graph", "Export today to Markdown", onboarding::build));
         }
     }
-    let schedule_visible = (show_tasks && (timed || !dismissed.is_empty()))
+    let schedule_visible = (!s.demo && rhythm.calendar)
+        || (show_tasks && (timed || !dismissed.is_empty()))
         || review_calendar
         || s.plan.next.is_some();
     let mut body = col().w_full().gap(16.);
@@ -752,7 +774,7 @@ fn today_tasks(s: &State, t: Theme, open: usize) -> El {
         .w_full()
         .center_y()
         .child(t.heading("Tasks").w(0.).grow(1.));
-    if !s.tasks.is_empty() {
+    if open > 0 || !s.tasks.is_empty() {
         head = head.child(
             t.action("tasks", "View all tasks  →", |s, tx| {
                 nav::select(s, tx, Page::Tasks);
@@ -772,17 +794,9 @@ fn today_tasks(s: &State, t: Theme, open: usize) -> El {
             "No open tasks on this list."
         }));
     }
-    let tasks = ordered_tasks(s);
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let remaining = 5usize.saturating_sub(tasks.len());
-    for i in tasks.into_iter().take(5) {
-        list = list.child(task_row(s, t, i));
-    }
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    for reminder in s.apple.selected_reminders().take(remaining) {
-        list = list
-            .child(t.body(&reminder.title).wrap_anywhere())
-            .child(t.small("Apple Reminders · Read only"));
+    let tasks = TaskList::new(s, false);
+    for i in ordered_tasks(s, &tasks.items).into_iter().take(5) {
+        list = list.child(task_row(t, &tasks, i));
     }
     if let Some(id) = &s.navigation.completed
         && let Some((i, task)) = s
@@ -842,18 +856,64 @@ fn task_date(s: &State, task: &sakina_planner::Task) -> Option<chrono::NaiveDate
     sakina_planner::parse_deadline(&task.title).map(|(_, date)| date)
 }
 
-fn ordered_tasks(s: &State) -> Vec<usize> {
-    let mut rows: Vec<_> = (0..s.tasks.len()).filter(|&i| !s.tasks[i].done).collect();
+struct TaskList<'a> {
+    items: Vec<sakina_planner::Task>,
+    #[cfg(target_os = "macos")]
+    originals: std::collections::HashMap<&'a str, &'a sakina_apple::vault::Item>,
+    state: &'a State,
+}
+
+impl<'a> TaskList<'a> {
+    fn new(s: &'a State, _completed: bool) -> Self {
+        let items = s.tasks.clone();
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let mut items = items;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        items.extend(s.apple.reminder_tasks());
+        #[cfg(target_os = "macos")]
+        if _completed {
+            let open: std::collections::HashSet<_> = s
+                .apple
+                .selected_reminders()
+                .map(|r| r.id.as_str())
+                .collect();
+            items.extend(
+                apple::mac::reminder_items(s)
+                    .filter(|v| v.completed && !open.contains(v.id.as_str()))
+                    .map(|v| sakina_planner::Task {
+                        id: v.id.clone(),
+                        title: v.title.clone(),
+                        done: true,
+                        source: "Apple Reminders".into(),
+                        due: v.start,
+                        all_day: false,
+                    }),
+            );
+        }
+        Self {
+            items,
+            state: s,
+            #[cfg(target_os = "macos")]
+            originals: apple::mac::reminder_items(s)
+                .map(|v| (v.id.as_str(), v))
+                .collect(),
+        }
+    }
+}
+
+fn ordered_tasks(s: &State, tasks: &[sakina_planner::Task]) -> Vec<usize> {
+    let mut rows: Vec<_> = (0..tasks.len()).filter(|&i| !tasks[i].done).collect();
     rows.sort_by_cached_key(|&i| {
-        let task = &s.tasks[i];
+        let task = &tasks[i];
         let date = task_date(s, task);
         (date.is_none(), date, task.due)
     });
     rows
 }
 
-fn task_row(s: &State, t: Theme, i: usize) -> El {
-    let task = &s.tasks[i];
+fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
+    let s = list.state;
+    let task = &list.items[i];
     let done = task.done;
     let displayed = task.clone();
     let title = if task.due.is_none()
@@ -907,6 +967,30 @@ fn task_row(s: &State, t: Theme, i: usize) -> El {
     {
         info = info.child(t.small(date));
     }
+    if i >= s.tasks.len() {
+        #[cfg(target_os = "macos")]
+        if let Some(&item) = list
+            .originals
+            .get(task.id.as_str())
+            .filter(|v| v.writable && v.title == task.title && v.completed == done)
+        {
+            let item = item.clone();
+            info = info.child(t.small(format!("Reminders · {}", item.detail)));
+            return controls::pressable(
+                line.child(info).key(format!("reminder-{i}")),
+                format!("{action} in Reminders · {title}"),
+            )
+            .radius(7.)
+            .hover(t.tint)
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.notice = apple::mac::toggle_reminder(s, &item)
+                    .err()
+                    .unwrap_or_default();
+                tx.wake_after(std::time::Duration::from_millis(100));
+            });
+        }
+        return info.child(t.small("Edit in Apple Reminders")).py(7.);
+    }
     let deadline = due.map(|d| format!(" · {d}")).unwrap_or_default();
     controls::pressable(
         line.child(info).key(format!("toggle-{i}")),
@@ -927,7 +1011,28 @@ fn task_row(s: &State, t: Theme, i: usize) -> El {
         };
     })
 }
+fn capture_task(s: &mut State) -> Outcome {
+    #[cfg(target_os = "macos")]
+    if !s.demo && s.data.new_apple_tasks {
+        return apple::mac::create_task(s);
+    }
+    s.edit_task(None)
+}
+
+fn task_copy(s: &State) -> Option<&str> {
+    s.notes
+        .iter()
+        .find(|n| {
+            n.path != sakina_storage::TASKS
+                && n.path.starts_with("Sakina Tasks")
+                && !n.path.contains('/')
+                && n.body.contains("<!-- sakina-task:")
+                && Some(n.body.as_bytes()) != s.task_bytes.as_deref()
+        })
+        .map(|n| n.path.as_str())
+}
 fn tasks(s: &State, t: Theme) -> El {
+    let tasks = TaskList::new(s, true);
     let mut c = col()
         .w_full()
         .max_w(860.)
@@ -936,10 +1041,18 @@ fn tasks(s: &State, t: Theme) -> El {
         .child(controls::field_action(
             t.input(s, "What needs doing?")
                 .on_submit(|s: &mut State, _| {
-                    s.notice = s.edit_task(None).err().unwrap_or_default();
+                    s.notice = capture_task(s).err().unwrap_or_default();
                 }),
-            t.button("capture", "Add task", |s| s.edit_task(None)),
+            t.button("capture", "Add task", capture_task),
         ));
+    #[cfg(target_os = "macos")]
+    if !s.demo && (s.data.new_apple_tasks || s.apple.selected_reminders().next().is_some()) {
+        c = c.child(t.small(if s.data.new_apple_tasks {
+            "New tasks go to Apple Reminders"
+        } else {
+            "New tasks go to Sakina Tasks.md"
+        }));
+    }
     if !s.tasks_unavailable && (s.tasks.is_empty() || !s.input.text.is_empty()) {
         c = c.child(t.small(format!("For a deadline, end with “due {}”.", s.day())));
     }
@@ -948,8 +1061,18 @@ fn tasks(s: &State, t: Theme) -> El {
             t.body("The task file is unreadable. Check the folder, then reload local data."),
         );
     }
+    if s.enabled(Page::Notes)
+        && let Some(path) = task_copy(s)
+    {
+        let path = path.to_owned();
+        c=c.child(t.small(format!("A second task file differs from Sakina Tasks.md. Review {path} before combining changes.")).wrap_anywhere())
+          .child(row().child(t.button("review-task-copy","Review other file",move|s| {
+              let i=s.notes.iter().position(|n| n.path==path).ok_or("That file changed. Check Tasks again.")?;
+              notes::jump(s,i)
+          })));
+    }
     for (done, label) in [(false, "To do"), (true, "Completed")] {
-        let count = s.tasks.iter().filter(|task| task.done == done).count();
+        let count = tasks.items.iter().filter(|task| task.done == done).count();
         if count == 0 {
             continue;
         }
@@ -958,23 +1081,26 @@ fn tasks(s: &State, t: Theme) -> El {
             .w_full()
             .gap(2.)
             .child(labelled(format!("{label}  ·  {count}"), 14., 600., t.quiet).pb(6.));
-        for i in if done {
-            (0..s.tasks.len()).filter(|&i| s.tasks[i].done).collect()
+        let indices: Vec<usize> = if done {
+            (0..tasks.items.len())
+                .filter(|&i| tasks.items[i].done)
+                .collect()
         } else {
-            ordered_tasks(s)
-        } {
-            list = list.child(task_row(s, t, i));
+            ordered_tasks(s, &tasks.items)
+        };
+        let limit = s.navigation.task_limit.max(60);
+        for i in indices.into_iter().take(limit) {
+            list = list.child(task_row(t, &tasks, i));
+        }
+        if count > limit {
+            list = list.child(
+                t.button(format!("more-tasks-{done}"), "Show more", move |s| {
+                    s.navigation.task_limit = limit + 60;
+                    Ok(())
+                }),
+            );
         }
         c = c.child(list);
-    }
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    if s.apple.selected_reminders().next().is_some() {
-        c = c
-            .child(t.heading("Apple Reminders"))
-            .child(t.small("Edit these tasks in Reminders. Refresh the list in Settings."));
-        for item in s.apple.selected_reminders() {
-            c = c.child(t.body(&item.title));
-        }
     }
     if s.enabled(Page::Notes) {
         c = c.child(notes::agenda::view(s, t));
@@ -1449,6 +1575,10 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                     .child(t.small("Tour changes are temporary. Exit the tour to choose a notes folder or connect your own accounts."));
             } else if !editing {
                 c = c.child(onboarding::revisit(s, t));
+            }
+            #[cfg(target_os = "macos")]
+            if !s.demo {
+                c = c.child(apple::mac::destinations(s, t));
             }
             c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
         }

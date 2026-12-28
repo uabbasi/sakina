@@ -37,12 +37,14 @@ pub(crate) struct Session {
     grid: Option<grid::Grid>,
     draft: Option<Draft>,
     #[cfg(target_os = "macos")]
+    pub(crate) apple_new: bool,
+    #[cfg(target_os = "macos")]
     pub(crate) apple_original: Option<sakina_apple::vault::Item>,
     missing_link: Option<String>,
     link_vault: Option<Box<reader::Book>>,
     confirming_discard: bool,
     pub(super) leaving_for: Option<Page>,
-    daily: Option<String>,
+    pub(super) daily: Option<String>,
     command: TextEdit,
     panel: Option<desk::Panel>,
     versions: Vec<recovery::Version>,
@@ -374,6 +376,10 @@ pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
     s.notebook.clear_search();
     s.input = TextEdit::new(title);
     s.body = TextEdit::new(body);
+    #[cfg(target_os = "macos")]
+    {
+        s.notebook.apple_new = !s.demo && s.data.new_apple_notes;
+    }
     s.notebook.draft = Some(Draft::New);
     Ok(())
 }
@@ -416,7 +422,7 @@ fn edit(s: &mut State) -> Outcome {
     Ok(())
 }
 
-pub(super) fn blank(s: &State) -> bool {
+pub(crate) fn blank(s: &State) -> bool {
     matches!(s.notebook.draft, Some(Draft::New))
         && s.input.text.is_empty()
         && s.body.text.is_empty()
@@ -440,6 +446,7 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     #[cfg(target_os = "macos")]
     {
         s.notebook.apple_original = None;
+        s.notebook.apple_new = false;
     }
     s.notebook.missing_link = None;
     s.notebook.link_vault = None;
@@ -488,6 +495,10 @@ fn save(s: &mut State) -> Outcome {
     onboarding::accept_notebook(s)?;
     match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
         Draft::New => {
+            #[cfg(target_os = "macos")]
+            if s.notebook.apple_new {
+                return apple::mac::create_note(s);
+            }
             let path = format!("{}.md", s.input.text.trim());
             let destination = s.notebook.leaving_for;
             s.create_note()?;
@@ -669,6 +680,24 @@ fn daily_editor(s: &mut State) {
     s.body.set_caret(caret);
 }
 
+fn daily_index(s: &State, title: &str) -> Option<usize> {
+    let file = local(s, &format!("{title}.md"));
+    #[cfg(target_os = "macos")]
+    if !s.demo && (file.is_none() || s.data.new_apple_notes) {
+        let mut matching = (0..s.apple.visible().count()).filter(|&i| {
+            s.apple
+                .item(i)
+                .is_some_and(|v| v.kind == "Notes" && v.title == title)
+        });
+        if let Some(i) = matching.next()
+            && matching.next().is_none()
+        {
+            return Some(s.notes.len() + i);
+        }
+    }
+    file
+}
+
 fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
     if s.library.saved.pending {
         if s.page != Page::Notes {
@@ -679,7 +708,7 @@ fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
         return Ok(());
     }
     let title = daily_title(s);
-    if let Some(i) = local(s, &format!("{title}.md")) {
+    if let Some(i) = daily_index(s, &title) {
         open(s, i)
     } else {
         compose(s, &title, DAILY_TEMPLATE)?;
@@ -691,7 +720,7 @@ fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
 
 pub(super) fn today(s: &State, t: Theme) -> El {
     let path = format!("{}.md", daily_title(s));
-    let index = local(s, &path);
+    let index = daily_index(s, &daily_title(s));
     if s.library.saved.pending {
         let today = s.library.saved.pending_path.as_deref() == Some(path.as_str());
         let label = if today {
@@ -1235,6 +1264,10 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     #[cfg(not(target_os = "android"))]
     if let Some(links) = reader::draft_links(s, t) {
         page = page.child(links);
+    }
+    #[cfg(target_os = "macos")]
+    if s.notebook.apple_new {
+        page = page.child(t.small("Apple Notes · Draft stays in this window until saved."));
     }
     if s.notebook.confirming_discard {
         let question = if let Some(dest) = s.notebook.leaving_for {
@@ -2155,6 +2188,19 @@ mod tests {
             assert!(rt.state.notebook.editing());
             assert_eq!(std::fs::read_to_string(path).unwrap(), "External version");
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn daily_note_keeps_its_original_after_switching_destination() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let title = daily_title(&s);
+        s.write_note(&title, "First line").unwrap();
+        s.data.new_apple_notes = true;
+        daily(&mut s, &mut Tx::default()).unwrap();
+        assert_eq!(s.selected, Some(0));
+        assert!(!s.notebook.editing());
     }
 
     #[test]

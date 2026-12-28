@@ -21,7 +21,7 @@ import FoundationModels
 
 private struct Input: Decodable {
     enum Kind: String, Decodable {
-        case catalog, change, calendar, calendars, lists, reminders, allReminders, contacts, contact, answer, timer
+        case catalog, change, create, calendar, calendars, lists, reminders, allReminders, contacts, contact, answer, timer
         case people, phone, match
     }
     var kind: Kind
@@ -31,6 +31,7 @@ private struct Input: Decodable {
     var value: String?
     #if os(macOS)
     var item: VaultItem?
+    var start, end: Int64?
     #endif
     var name: String?
     var handles: [String]?
@@ -82,6 +83,10 @@ private func read(_ input: Input) async throws -> Data? {
     if input.kind == .catalog {
         return try await catalog(events: input.events == true, reminders: input.reminders == true,
                                  directory: input.directory == true, prompt: input.promptAllowed == true)
+    }
+    if input.kind == .create, let kind = input.name, let value = input.value {
+        guard try createRecord(kind, value, input.day, input.start, input.end) else { return nil }
+        return try encoder.encode(VaultCatalog())
     }
     if input.kind == .change, let item = input.item, let value = input.value {
         return try change(item, value, input.done == true) ? try encoder.encode(VaultCatalog()) : nil

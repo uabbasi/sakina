@@ -12,6 +12,8 @@ When an event appears in **Next event**, choose **Prepare for event** if the pre
 
 Use the top arrows to go back and forward between pages. Search remembers your query. An unfinished task stays in the input field while you move around the app. Save it before quitting. When leaving a note with unsaved changes, choose **Save** or **Discard changes** to continue, or **Keep writing** to stay in the editor.
 
+For Mac defaults, shared calendars and the combined task list, see [Where new items go](onboarding.md#where-new-items-go).
+
 Open **Tasks → From notes** to see checklist items across visible Markdown files. Click a title to open its source. Checking a writable item updates its original line. Dated items come first. A reminder here is a label, with no system alert or calendar event. On Apple devices, selected Apple Reminders can also appear read-only. Apple Notes is separate and is not imported.
 
 ```markdown

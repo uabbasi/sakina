@@ -202,6 +202,27 @@ impl Map {
                 }
             }
         }
+        if s.enabled(Page::Tasks) {
+            for task in &s.tasks {
+                map.add(
+                    format!("task:{}", task.id),
+                    task.title.clone(),
+                    "Task",
+                    None,
+                );
+            }
+        }
+        if let Ok(events) = calendar::local(&s.notes) {
+            for (source, event) in events {
+                let i = map.add(
+                    format!("event:{}", event.id),
+                    event.title,
+                    "Event",
+                    Some(source),
+                );
+                map.edge(i, source, "Saved in", "Event");
+            }
+        }
         map.infer(s);
         map.rank();
         map
@@ -347,6 +368,8 @@ pub(super) fn pick(s: &mut State, tx: &mut Tx, id: &str) {
         if let Some(target) = map.entities[i].source {
             s.notice = notes::jump(s, target).err().unwrap_or_default();
             tx.scroll_to_instant(scroll_key(s), 0., 0.);
+        } else if id.starts_with("task:") {
+            nav::select(s, tx, Page::Tasks);
         }
         return;
     }
@@ -426,6 +449,18 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         let id = map.keys[i].clone();
         details = details.child(t.action("vault-open", "Open original  ›", move |s, tx| {
             pick(s, tx, &id);
+            Ok(())
+        }));
+    } else if let Some(id) = map.keys[i].strip_prefix("task:") {
+        if let Some(task) = s.tasks.iter().find(|t| t.id == id) {
+            details = details.child(t.small(if task.done {
+                "Sakina · Completed"
+            } else {
+                "Sakina · To do"
+            }));
+        }
+        details = details.child(t.action("vault-open", "Open Tasks  ›", |s, tx| {
+            nav::select(s, tx, Page::Tasks);
             Ok(())
         }));
     } else if matches!(e.kind, "Task" | "Event") {
@@ -595,6 +630,24 @@ mod tests {
         assert_eq!(map.entities[3].links, [(2, "Name match")]);
         assert!(map.entities[4].links.is_empty());
         assert_eq!(map.selection(2, 20), vec![2, 3]);
+    }
+    #[test]
+    fn shared_records_join_the_graph_and_refresh_by_id() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Sakina Calendar","<!-- sakina-calendar:v1 -->\n- 2026-05-01T10:00:00Z / 2026-05-01T11:00:00Z · Project Arbor <!-- sakina-event:ada9e8c3-f6b5-4f7e-b901-c18ecfa5d9b1 -->").unwrap();
+        assert!(
+            current(&s)
+                .entities
+                .iter()
+                .any(|e| e.kind == "Event" && e.name == "Project Arbor")
+        );
+        s.input = TextEdit::new("Prepare Project Arbor");
+        s.edit_task(None).unwrap();
+        let map = current(&s);
+        let i = map.ids[&format!("task:{}", s.tasks[0].id)];
+        assert_eq!(map.entities[i].kind, "Task");
+        assert!(!map.entities[i].links.is_empty());
     }
     #[test]
     fn untagged_notes_need_two_independent_mentions_to_suggest_a_phrase() {

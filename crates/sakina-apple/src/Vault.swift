@@ -98,6 +98,40 @@
     return try JSONEncoder().encode(result)
   }
 
+  func createRecord(_ kind: String, _ value: String, _ day: String?, _ start: Int64?, _ end: Int64?) throws -> Bool {
+    guard !value.isEmpty else { return false }
+    if kind == "Notes" { return createNote(value) }
+    let store = EKEventStore()
+    switch kind {
+    case "Reminders":
+      guard allowed(false), let list = store.defaultCalendarForNewReminders(),
+        list.allowsContentModifications else { return false }
+      let reminder = EKReminder(eventStore: store)
+      reminder.calendar = list
+      reminder.title = value
+      if let day {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return false }
+        let date = DateComponents(calendar: Calendar(identifier: .gregorian),
+          year: parts[0], month: parts[1], day: parts[2])
+        guard date.isValidDate else { return false }
+        reminder.dueDateComponents = date
+      }
+      try store.save(reminder, commit: true)
+    case "Calendar":
+      guard allowed(true), let calendar = store.defaultCalendarForNewEvents,
+        calendar.allowsContentModifications, let start, let end, end > start else { return false }
+      let event = EKEvent(eventStore: store)
+      event.calendar = calendar
+      event.title = value
+      event.startDate = Date(timeIntervalSince1970: Double(start) / 1000)
+      event.endDate = Date(timeIntervalSince1970: Double(end) / 1000)
+      try store.save(event, span: .thisEvent, commit: true)
+    default: return false
+    }
+    return true
+  }
+
   // Reload by native identity and compare the version before changing any field.
   func change(_ item: VaultItem, _ value: String, _ done: Bool) throws -> Bool {
     guard !item.id.isEmpty, !value.isEmpty, item.writable else { return false }

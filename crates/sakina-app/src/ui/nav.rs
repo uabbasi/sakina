@@ -576,7 +576,9 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
             s.notice = notes::request_close(s).err().unwrap_or_default();
             tx.scroll_to_instant(scroll_key(s), 0., 0.);
         } else {
-            s.notice = if s.moment.has_draft() {
+            s.notice = if s.event_draft.is_some() {
+                "Save or cancel the event before leaving Today."
+            } else if s.moment.has_draft() {
                 "Save your line or choose Discard draft before leaving Today."
             } else {
                 "Save or discard your draft before leaving."

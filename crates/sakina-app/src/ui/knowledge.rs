@@ -503,7 +503,11 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 Ok(())
             }));
         }
-        if !s.demo && s.enabled(Page::Notes) && s.visible_notes().next().is_some() {
+        if !s.demo
+            && s.enabled(Page::Notes)
+            && (s.visible_notes().next().is_some()
+                || (s.enabled(Page::Tasks) && !s.tasks.is_empty()))
+        {
             return vault::page(s, t, width);
         }
         return empty(s, t);

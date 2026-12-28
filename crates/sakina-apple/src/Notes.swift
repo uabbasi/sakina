@@ -107,6 +107,20 @@ private struct NativeNote: Encodable {
     let shared:Bool
 }
 
+func createNote(_ html: String) -> Bool {
+    guard !html.isEmpty, automationAccess("com.apple.Notes", prompt: false) == 0,
+          let script = NSAppleScript(source: """
+          on run argv
+              set newHTML to item 1 of argv
+              tell application id "com.apple.Notes"
+                  set destination to default folder of default account
+                  make new note at destination with properties {body:newHTML}
+              end tell
+          end run
+          """) else { return false }
+    return runNoteScript(script, [html])
+}
+
 func noteAction(_ id: String, original: String = "", replacement: String = "", file: String = "", path: String = "") -> Bool {
     guard !id.isEmpty, automationAccess("com.apple.Notes", prompt: false) == 0,
           let script = NSAppleScript(source: """
@@ -135,11 +149,15 @@ func noteAction(_ id: String, original: String = "", replacement: String = "", f
               end tell
           end run
           """) else {return false}
+    return runNoteScript(script, [id, original, replacement, file, path])
+}
+
+private func runNoteScript(_ script: NSAppleScript, _ values: [String]) -> Bool {
     let event = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass),
                                       eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
                                       returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
     let args = NSAppleEventDescriptor.list()
-    for value in [id, original, replacement, file, path] {
+    for value in values {
         args.insert(NSAppleEventDescriptor(string:value), at:0)
     }
     event.setParam(args, forKeyword: AEKeyword(keyDirectObject))

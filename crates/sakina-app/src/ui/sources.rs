@@ -535,21 +535,7 @@ fn study(
     Option<sakina_planner::Step>,
 ) {
     let today = s.day();
-    let covered = s.calendar_confirmed();
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let (mut events, _, covered) =
-        s.apple
-            .planning(&s.data.events, &[], covered, &today, s.data.apple_calendar);
-    #[cfg(target_os = "android")]
-    let (mut events, covered) = s.android_calendar.planning(
-        &s.data.events,
-        covered,
-        &today,
-        s.zone.name(),
-        s.data.rhythm.calendar,
-    );
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
-    let mut events = s.data.events.clone();
+    let (mut events, _, covered) = s.planning_inputs();
     if !s.data.rhythm.calendar || !covered || rows.is_empty() {
         return (false, None, None);
     }

@@ -18,6 +18,14 @@ To edit the originals, select a note and choose **Enable editing…** in the foo
 
 Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose writable folder** is a separate action that changes where Sakina saves notes and tasks.
 
+## Where new items go
+
+On Mac, open **Settings → General → Where new items go**. Choose a default for each of Notes, Tasks and Events. Sakina starts with your working Markdown folder. Connect Apple first to use the Mac’s default Apple Notes folder, Reminders list or Calendar. Changing a default leaves existing items in place. If a selected app is unavailable, reconnect it before saving.
+
+**Today → Today’s schedule** combines connected calendars with timed events from your notebook. Use **Add event** for a same-day time range in the displayed time zone. Sakina saves events in **Sakina Calendar.md** next to **Sakina Tasks.md**. Keep the identifiers in those files intact. Tasks includes Apple Reminders alongside your Markdown tasks. You can mark eligible reminders complete or reopen them there.
+
+On each Mac, select the same synced folder and connect the same Apple accounts. Defaults are per Mac. Apple and your folder sync service move changes between machines. Sakina checks locally and keeps different items with identical names separate. It cannot prevent simultaneous offline edits. If two versions of an event disagree, reconcile the copies in your folder before relying on time suggestions. If Tasks finds a second Markdown file starting with **Sakina Tasks** that contains different Sakina task data, choose **Review other file** to inspect it. Sakina never deletes the extra copy.
+
 ## Apple on Mac
 
 Choose **Settings → Apple → Connect Apple**. Allow access in the Mac prompts. Keep the panel open while connecting. There are no calendars, lists or folders to pick. You can decline one app and still use the others.
@@ -29,11 +37,11 @@ The graph favors items that connect different parts of your library. It groups s
 Sakina follows note links, nested tags and Apple relationships. It also suggests connections from matching names, shared title words and repeated capitalized phrases in notes. Select a connection to check its source. Suggestions stay in memory on your device and never change the originals.
 
 - **Calendar** includes events within 365 days of today in either direction. Today shows today’s schedule. You can edit titles for writable, nonrepeating events without invitees.
-- **Reminders** includes all lists and completed items. Open Tasks for unfinished reminders. Change the title or completion of writable, nonrepeating reminders in the Library.
+- **Reminders** includes all lists and completed items. Change the title in the Library or mark writable, nonrepeating reminders complete in Tasks.
 - **Notes** includes unlocked notes. Open a note and choose **Edit** to use the Markdown editor for supported formatting and simple tables. Save writes to the original. Apple drafts stay in memory until you save. For attachments, shared notes and complex formatting, choose **Open in Apple Notes**. You can preview supported images and PDFs up to 64 MB in Sakina. The library response must fit in 64 MB. If Notes is closed on startup, choose **Refresh Apple** to launch it.
 - **Contacts** includes names and organizations. Edit the organization from the contact in the Library.
 
-Use **Refresh Apple** after external changes. Sakina remembers successful connections and checks them on reopening without requesting new permissions. Calendar also checks for a new day.
+Sakina checks connected sources when you return to the app. Use **Refresh Apple** to check immediately. Sakina remembers successful connections and checks them on reopening without requesting new permissions. Calendar also checks for a new day.
 
 **Disconnect Apple** clears these reads and stops automatic checks. To revoke permission, use **System Settings → Privacy & Security**. Notes access is under **Automation**.
 

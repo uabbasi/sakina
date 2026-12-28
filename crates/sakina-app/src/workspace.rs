@@ -60,6 +60,15 @@ pub struct Data {
     pub hidden_prep: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub apple_calendar: bool,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_apple_notes: bool,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_apple_tasks: bool,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_apple_events: bool,
     #[serde(default)]
     pub apple_calendar_scoped: bool,
     #[serde(default)]
@@ -113,6 +122,12 @@ impl Default for Data {
             prepared_at: None,
             hidden_prep: Default::default(),
             apple_calendar: false,
+            #[cfg(target_os = "macos")]
+            new_apple_notes: false,
+            #[cfg(target_os = "macos")]
+            new_apple_tasks: false,
+            #[cfg(target_os = "macos")]
+            new_apple_events: false,
             apple_calendar_scoped: false,
             android_calendar_required: false,
             covered_day: None,
@@ -171,6 +186,7 @@ pub(crate) struct Navigation {
     pub forward: Vec<Visit>,
     task_input: String,
     pub completed: Option<String>,
+    pub task_limit: usize,
 }
 
 pub(crate) struct Visit {
@@ -243,6 +259,8 @@ pub struct State {
     pub notes: Vec<Note>,
     pub(crate) note_index: std::sync::OnceLock<Arc<crate::ui::notes::Index>>,
     pub plan: Plan,
+    pub(crate) event_draft: Option<crate::ui::calendar::Draft>,
+    pub(crate) agenda_open: bool,
     pub page: Page,
     pub more_open: bool,
     pub sidebar_hidden: bool,
@@ -377,6 +395,8 @@ impl State {
             notes: vec![],
             note_index: Default::default(),
             plan: Plan::default(),
+            event_draft: None,
+            agenda_open: false,
             navigation: Default::default(),
             page: Page::Today,
             more_open: false,
@@ -626,6 +646,7 @@ impl State {
             }
             Err(e) => {
                 self.tasks_unavailable = true;
+                crate::ui::invalidate_task_graph(self);
                 self.tasks.clear();
                 self.task_bytes = None;
                 self.refresh()?;
@@ -640,6 +661,7 @@ impl State {
             .ok_or("Choose a notes folder first.")?;
         let bytes = vault.tasks().map_err(message)?;
         if self.task_bytes != bytes {
+            crate::ui::invalidate_task_graph(self);
             self.tasks = planner::parse_tasks(
                 std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(message)?,
             )
@@ -888,7 +910,11 @@ impl State {
     }
 
     fn refresh_plugins(&mut self) {
+        let tasks_enabled = self.enabled(Page::Tasks);
         self.features = Features::load(self.storage.as_ref());
+        if tasks_enabled != self.enabled(Page::Tasks) {
+            crate::ui::invalidate_task_graph(self);
+        }
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if !self.enabled(Page::Sources) || !self.enabled(Page::Knowledge) {
             self.conversations = Default::default();
@@ -967,40 +993,49 @@ impl State {
             && self.calendar_confirmed()
     }
 
+    pub(crate) fn planning_inputs(&self) -> (Vec<Event>, Vec<Task>, bool) {
+        let mut events = self.data.events.clone();
+        let mut covered = self.calendar_confirmed();
+        if self.enabled(Page::Notes) {
+            match crate::ui::calendar::local(&self.notes) {
+                Ok(local) => events.extend(local.into_iter().map(|(_, e)| e)),
+                Err(_) => covered = false,
+            }
+        }
+        #[cfg(target_os = "android")]
+        let (events, covered) = self.android_calendar.planning(
+            &events,
+            covered,
+            &self.day(),
+            self.zone.name(),
+            self.data.rhythm.calendar,
+        );
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let (events, tasks, covered) = self.apple.planning(
+            &events,
+            &self.tasks,
+            covered,
+            &self.day(),
+            self.data.apple_calendar,
+        );
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let tasks = self.tasks.clone();
+        (events, tasks, covered)
+    }
+
     pub fn refresh(&mut self) -> Outcome {
         self.refresh_plugins();
         if self.data.align_day(self.now, self.zone)? {
             self.opened_prep = None;
         }
         let rhythm = &self.data.rhythm;
-        let covered = self.calendar_confirmed();
-        let (events, tasks) = (&self.data.events, &self.tasks);
-        #[cfg(target_os = "android")]
-        let (phone_events, covered) = self.android_calendar.planning(
-            events,
-            covered,
-            &self.day(),
-            self.zone.name(),
-            rhythm.calendar,
-        );
-        #[cfg(target_os = "android")]
-        let events = &phone_events;
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let (apple_events, apple_tasks, covered) = self.apple.planning(
-            events,
-            tasks,
-            covered,
-            &self.day(),
-            self.data.apple_calendar,
-        );
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let (events, tasks) = (&apple_events, &apple_tasks);
+        let (events, tasks, covered) = self.planning_inputs();
         self.plan = planner::plan(
             policy(),
             self.now,
             self.zone.name(),
-            if rhythm.calendar { events } else { &[] },
-            if rhythm.tasks { tasks } else { &[] },
+            if rhythm.calendar { &events } else { &[] },
+            if rhythm.tasks { &tasks } else { &[] },
             rhythm.calendar && covered,
             &self.data.choices,
         )
@@ -1070,6 +1105,7 @@ impl State {
             .map_err(message)?;
         self.tasks_unavailable = false;
         self.tasks = tasks;
+        crate::ui::invalidate_task_graph(self);
         self.task_bytes = Some(text.into_bytes());
         self.preview = None;
         self.refresh()
@@ -1078,9 +1114,9 @@ impl State {
         if self.tasks_unavailable || toggle.is_some_and(|i| i >= self.tasks.len()) {
             return Err("Tasks changed. Check the file and reload local data.".into());
         }
-        let title = self.input.text.trim();
         let id = Uuid::new_v4().to_string();
         if self.demo {
+            let title = self.input.text.trim();
             if let Some(i) = toggle {
                 self.tasks[i].done = !self.tasks[i].done;
             } else {
@@ -1088,13 +1124,21 @@ impl State {
                 self.tasks.push(Task::new(id, title));
             }
         } else {
+            if self.storage.read(FILE).map_err(message)? != self.raw {
+                return Err("Settings changed. Reload Sakina before saving.".into());
+            }
+            // Rebase by UUID, never by list position. The final replace still checks the full file.
+            let displayed = toggle.map(|i| self.tasks[i].clone());
+            self.fresh_tasks()?;
             let previous = std::str::from_utf8(self.task_bytes.as_deref().unwrap_or_default())
                 .map_err(message)?;
-            let text = if let Some(i) = toggle {
-                let task = &self.tasks[i];
+            let text = if let Some(task) = displayed {
+                if !self.tasks.contains(&task) {
+                    return Err("This task changed on disk. Review the refreshed list.".into());
+                }
                 planner::complete(previous, &task.id, !task.done)
             } else {
-                planner::capture(previous, &id, title)
+                planner::capture(previous, &id, self.input.text.trim())
             }
             .map_err(message)?;
             self.save_tasks(text)?;
