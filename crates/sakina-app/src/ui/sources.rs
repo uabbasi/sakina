@@ -489,8 +489,17 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
 
 fn calendar(s: &State, t: Theme) -> El {
     let confirmed = s.calendar_confirmed();
-    let mut c = t.card().child(t.heading("Calendar")).child(t.small(format!(
-        "{} imported events · {}",
+    let mut c = t.card().child(t.heading("Calendar"));
+    #[cfg(target_os = "macos")]
+    if let Some(status) = apple::calendar_status(s) {
+        c = c.child(
+            t.body(format!("Apple Calendar · {status}"))
+                .key("source-apple-status")
+                .wrap_anywhere(),
+        );
+    }
+    c = c.child(t.small(format!(
+        "From files · {} events · {}",
         s.data.events.len(),
         s.zone
     )));
@@ -635,11 +644,24 @@ fn course_brief(s: &State, t: Theme, rows: &[&Assignment]) -> El {
     c
 }
 
+fn source_field(t: Theme, edit: &TextEdit, hint: &str) -> El {
+    text_input(edit, TextStyle::new(16., 450.))
+        .placeholder(hint.to_owned(), t.quiet)
+        .single_line()
+        .h(46.)
+        .w_full()
+        .px(12.)
+        .py(12.)
+        .radius(10.)
+        .fill(t.bg)
+        .border(1., t.line)
+        .color(t.ink)
+}
+
 fn canvas(s: &State, t: Theme) -> El {
     let store = &s.data.sources;
     let mut c=t.card().child(t.heading("Courses")).child(t.small("Enter the school host and choose its Canvas calendar export. Sakina checks assignment links against this host."))
-        .child(text_input(&s.panel.school,TextStyle::new(16.,450.)).key("canvas-host").label("Canvas school host")
-              .placeholder("school.instructure.com",t.quiet).h(46.).w_full().px(12.).radius(10.).fill(t.bg).color(t.ink)
+        .child(source_field(t, &s.panel.school, "school.instructure.com").key("canvas-host").label("Canvas school host")
               .on_edit(|s:&mut State| &mut s.panel.school))
         .child(pick(t,Source::Canvas,"canvas-import","Choose Canvas (.ics)"));
     let courses: BTreeMap<_, _> = store
@@ -968,8 +990,9 @@ pub(super) fn sources(s: &State, t: Theme) -> El {
     col()
         .w_full()
         .gap(16.)
-        .child(t.heading("Sources"))
-        .child(t.small("Review a local copy before saving it. Files do not refresh automatically."))
+        .child(t.small(
+            "Preview files before saving a local copy. Imported files don’t refresh automatically.",
+        ))
         .child(calendar(s, t))
         .child(live(s, t))
         .child(canvas(s, t))
@@ -1012,9 +1035,8 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 fn live(s: &State, t: Theme) -> El {
     let mut c=t.card().child(t.heading("Canvas and Trello"))
         .child(t.small("Paste a Canvas Calendar Feed link, a Trello calendar link or a public Trello board URL. Sakina requests one preview. After approval you can refresh the feed until you close the app. Keep personal calendar links private."))
-        .child(text_input(&s.panel.feed,TextStyle::new(16.,450.)).secure().key("source-address").label("Private feed link")
-            .placeholder("Paste a link",t.quiet).h(46.).w_full().px(12.).radius(10.).fill(t.bg).border(1.,t.line)
-            .color(t.ink).on_edit(|s:&mut State|&mut s.panel.feed));
+        .child(source_field(t, &s.panel.feed, "Paste a link").secure().key("source-address").label("Private feed link")
+            .on_edit(|s:&mut State|&mut s.panel.feed));
     if !s.panel.feed.text.is_empty() {
         match inputs::feed_host(s.panel.feed.text.trim()) {
             Ok(host) => {

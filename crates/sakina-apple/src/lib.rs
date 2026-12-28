@@ -11,6 +11,15 @@ pub mod people;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod sent;
 
+#[cfg(target_os = "macos")]
+pub fn open_notes() -> bool {
+    unsafe extern "C" {
+        fn sakina_open_notes() -> bool;
+    }
+    // SAFETY: Called on the UI thread. The bridge opens only the Notes app.
+    unsafe { sakina_open_notes() }
+}
+
 /// Called on a worker only after an explicit request. Never forward script errors containing text.
 #[cfg(target_os = "macos")]
 pub fn selected_notes() -> std::result::Result<Vec<(String, String)>, &'static str> {
@@ -26,9 +35,10 @@ pub fn selected_notes() -> std::result::Result<Vec<(String, String)>, &'static s
     let result = unsafe { sakina_notes_selection(bytes.as_mut_ptr(), bytes.len()) };
     let failed = "Could not read Apple Notes. Select a note and try again.";
     match result {
-        -600 | -90003 => Err("Open Apple Notes and select an unlocked note first."),
+        -600 => Err("Open Apple Notes, select a note, then return here and try again."),
+        -90003 => Err("No unlocked notes selected. Select a note in Apple Notes, then try again."),
         -90002 => Err("Select fewer notes (up to 50 and 4 MB of text)."),
-        -1743 | -1744 => Err(
+        -1743 | -1744 | -10004 => Err(
             "Access denied. Check System Settings → Privacy & Security → Automation → Sakina Rune.",
         ),
         -1712 => Err("Apple Notes timed out. Try a smaller selection."),

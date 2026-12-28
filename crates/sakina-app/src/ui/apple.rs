@@ -18,6 +18,8 @@ use std::time::Duration;
 pub(super) use matching::match_names;
 pub(super) use people::people;
 #[cfg(target_os = "macos")]
+pub(super) use views::calendar_status;
+#[cfg(target_os = "macos")]
 pub(super) use views::setup;
 pub(super) use views::{connections, settings};
 
@@ -261,8 +263,8 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
         Read::Calendar | Read::Calendars => s.apple.clear(Service::Calendar),
         Read::CalendarOnly(_) => s.apple.replace_day(None),
         Read::Lists => s.apple.clear(Service::Reminders),
-        Read::Reminders(id) => {
-            s.apple.selected = Some(id.clone());
+        Read::Reminders(_) => {
+            s.apple.selected = None;
             s.apple.reminders.clear();
         }
         Read::Contacts(_) => {
@@ -361,6 +363,12 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             let service = job.source().service();
             let matching = matches!(job.source(), Read::Match(_));
             let permitted = job.source().permitted();
+            if permitted
+                && result.is_ok()
+                && let Read::Reminders(id) = job.source()
+            {
+                s.apple.selected = Some(id.clone());
+            }
             s.apple.job = None;
             let result = if permitted {
                 result

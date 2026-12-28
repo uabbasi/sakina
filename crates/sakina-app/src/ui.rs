@@ -1165,6 +1165,8 @@ pub(crate) struct Panel {
     notice: String,
     feed: TextEdit,
     school: TextEdit,
+    #[cfg(target_os = "macos")]
+    notes_error: String,
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq)]

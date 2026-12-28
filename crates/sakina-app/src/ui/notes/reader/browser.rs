@@ -20,6 +20,16 @@ nav::symbol!(
     r#"<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>"#
 );
 
+const LIBRARY_INSET: f32 = 18.;
+
+fn control_height() -> f32 {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        44.
+    } else {
+        36.
+    }
+}
+
 fn current(s: &mut State) -> &mut Reader {
     s.library.reader.as_mut().expect("library is visible")
 }
@@ -797,6 +807,8 @@ impl Reader {
                 .rsplit('/')
                 .next()
                 .unwrap()
+        } else if query.is_empty() && self.idx(s).is_none() {
+            "Selected notes"
         } else if query.is_empty() {
             "Recent notes"
         } else {
@@ -1018,8 +1030,10 @@ impl Reader {
             let mut bar = row()
                 .w_full()
                 .center_y()
-                .px(20.)
-                .min_h(44.)
+                .key("library-path")
+                .px(LIBRARY_INSET)
+                .py(8.)
+                .min_h(52.)
                 .child(icon(&nav::FILES, 16.).color(t.quiet))
                 .child(crumbs(t, dir, "path").w(0.).grow(1.));
             if self.local
@@ -1028,22 +1042,25 @@ impl Reader {
                 && s.panel.from.is_none()
             {
                 let path = path.to_owned();
-                bar = bar.child(t.action("reader-open", "Open note", move |s, tx| {
-                    if s.library.saved.pending || (has_draft(s) && !blank(s)) {
-                        return Err("Save your draft first.".into());
-                    }
-                    if blank(s) {
-                        finish(s)?;
-                    }
-                    let i = s
-                        .visible_notes()
-                        .position(|n| n.path == path)
-                        .ok_or("Note unavailable.")?;
-                    close(s, tx);
-                    jump(s, i)?;
-                    tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                    Ok(())
-                }));
+                bar = bar.child(
+                    t.action("reader-open", "Open note", move |s, tx| {
+                        if s.library.saved.pending || (has_draft(s) && !blank(s)) {
+                            return Err("Save your draft first.".into());
+                        }
+                        if blank(s) {
+                            finish(s)?;
+                        }
+                        let i = s
+                            .visible_notes()
+                            .position(|n| n.path == path)
+                            .ok_or("Note unavailable.")?;
+                        close(s, tx);
+                        jump(s, i)?;
+                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                        Ok(())
+                    })
+                    .min_h(control_height()),
+                );
             }
             panel = panel.child(bar.border_sides([0., 0., 1., 0.], t.line));
         }
@@ -1243,7 +1260,10 @@ impl Reader {
     pub(in crate::ui) fn view(&self, s: &State, t: Theme, width: f32, height: f32) -> El {
         let small = width < 720.;
         let split = width >= 960.;
-        let folders = if split {
+        let plain = !self.local && self.book.index.is_none() && !self.book.notes.is_empty();
+        let folders = if plain {
+            false
+        } else if split {
             !self.hide_sidebar
         } else {
             self.folders
@@ -1273,10 +1293,25 @@ impl Reader {
             .w_full()
             .gap(5.)
             .center_y()
-            .px(10.)
+            .px(if small { 10. } else { LIBRARY_INSET })
             .min_h(48.);
         if cfg!(target_os = "macos") && width >= 760. {
             header = header.pl(88.);
+        }
+        #[cfg(target_os = "macos")]
+        if self.apple_selection && self.loading.is_some() {
+            return panel
+                .center()
+                .gap(14.)
+                .px(24.)
+                .child(
+                    t.heading("Reading selected Apple Notes…")
+                        .key("apple-notes-loading"),
+                )
+                .child(t.action("reader-close", "Cancel", |s, tx| {
+                    close(s, tx);
+                    Ok(())
+                }));
         }
         if self.from_editor && self.loading.is_some() {
             return panel
@@ -1345,29 +1380,31 @@ impl Reader {
         } else if empty {
             header = header.child(labelled("Library", 14., 530., t.ink).grow(1.));
         } else {
-            header = header.child(nav::tool(
-                t,
-                "library-sidebar",
-                "Toggle folders",
-                &nav::SIDEBAR,
-                folders,
-                if split {
-                    |s, tx| {
-                        tx.blur();
-                        let r = current(s);
-                        r.hide_sidebar = !r.hide_sidebar;
-                        r.folders = false;
-                        r.coverage = false;
-                    }
-                } else {
-                    |s, tx| {
-                        tx.blur();
-                        let r = current(s);
-                        r.folders = !r.folders;
-                        r.coverage = false;
-                    }
-                },
-            ));
+            if !plain {
+                header = header.child(nav::tool(
+                    t,
+                    "library-sidebar",
+                    "Toggle folders",
+                    &nav::SIDEBAR,
+                    folders,
+                    if split {
+                        |s, tx| {
+                            tx.blur();
+                            let r = current(s);
+                            r.hide_sidebar = !r.hide_sidebar;
+                            r.folders = false;
+                            r.coverage = false;
+                        }
+                    } else {
+                        |s, tx| {
+                            tx.blur();
+                            let r = current(s);
+                            r.folders = !r.folders;
+                            r.coverage = false;
+                        }
+                    },
+                ));
+            }
             if self.selected.is_some()
                 || self.viewer.is_some()
                 || self.coverage
@@ -1376,7 +1413,7 @@ impl Reader {
                 || (!split && folders)
             {
                 header = header.child(nav::tool(t, "reader-back", "Back", &BACK, false, back));
-            } else {
+            } else if !plain {
                 header = header.child(nav::tool(
                     t,
                     "files",
@@ -1413,7 +1450,7 @@ impl Reader {
                     .key("reader-search")
                     .label("Search library")
                     .placeholder(
-                        if small {
+                        if small || plain {
                             "Search"
                         } else {
                             "Find notes, folders or #tags"
@@ -1425,8 +1462,7 @@ impl Reader {
                     .grow(1.)
                     .min_w(0.)
                     .h(36.)
-                    .py(8.)
-                    .fill(t.card)
+                    .py(9.)
                     .color(t.ink)
                     .on_edit(|s: &mut State| &mut current(s).query)
                     .on_key_preview(keys)
@@ -1555,11 +1591,20 @@ impl Reader {
             .w_full()
             .center_y()
             .gap(8.)
-            .min_h(48.)
-            .py(5.)
-            .px(12.)
+            .min_h(52.)
+            .py(8.)
+            .px(LIBRARY_INSET)
             .border_sides([1., 0., 0., 0.], t.line)
-            .child(labelled(format!("{count} notes"), 13., 480., t.quiet));
+            .child(labelled(
+                if count == 1 {
+                    "1 note".into()
+                } else {
+                    format!("{count} notes")
+                },
+                13.,
+                480.,
+                t.quiet,
+            ));
         if self.book.folder.is_some() {
             let count: usize = self.book.excluded.iter().sum();
             let label = if self.book.limited {
@@ -1606,11 +1651,10 @@ impl Reader {
                         Ok(())
                     },
                 )
-                .min_h(if small { 44. } else { 34. })
-                .px(10.),
+                .min_h(control_height()),
             );
         } else if self.local && !s.demo && !s.scripted {
-            foot = foot.child(choose(t).px(9.));
+            foot = foot.child(choose(t).min_h(control_height()));
         }
         panel.child(layout).child(foot)
     }

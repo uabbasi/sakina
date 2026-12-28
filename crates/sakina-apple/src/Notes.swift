@@ -1,5 +1,11 @@
 #if os(macOS)
-import Foundation
+import AppKit
+
+@_cdecl("sakina_open_notes")
+public func sakinaOpenNotes() -> Bool {
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Notes") else { return false }
+    return NSWorkspace.shared.open(url)
+}
 
 // Automation grants more than read access. Keep this fixed and selection-only.
 private let selectionScript = """

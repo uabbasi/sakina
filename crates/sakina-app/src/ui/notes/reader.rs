@@ -21,6 +21,8 @@ struct Place {
 pub(crate) struct Reader {
     pub(in crate::ui) from_editor: bool,
     draft_vault: bool,
+    #[cfg(target_os = "macos")]
+    apple_selection: bool,
     pub(super) anchor: Option<usize>,
     pub(super) scroll: f32,
     draft_sections: std::sync::OnceLock<Vec<markdown::Section>>,
@@ -256,6 +258,12 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 };
             }
             Err(err) => {
+                #[cfg(target_os = "macos")]
+                if r.apple_selection {
+                    s.panel.notes_error = err;
+                    s.library.reader = None;
+                    return true;
+                }
                 if s.page == Page::Settings
                     && !r.local
                     && r.book.folder.is_none()
@@ -644,14 +652,30 @@ fn picker(t: Theme, for_link: bool) -> El {
 }
 
 #[cfg(target_os = "macos")]
-pub(in crate::ui) fn apple_selection(t: Theme) -> El {
-    col().w_full().gap(8.)
+pub(in crate::ui) fn apple_selection(s: &State, t: Theme) -> El {
+    let mut section = col().w_full().gap(8.)
         .child(t.heading("Apple Notes"))
-        .child(t.small("Select up to 50 unlocked notes in Apple Notes. Preview their text here without attachments. Close the preview to clear it."))
-        .child(row().child(t.action("apple-selection", "Preview selected notes", |s, tx| {
-            start(s, tx, || Ok(plain(sakina_apple::selected_notes()?)))
+        .child(t.small("Select up to 50 unlocked notes in Apple Notes, then come back here to preview their text. Closing the preview clears it."));
+    let retry = !s.panel.notes_error.is_empty();
+    if retry {
+        section = section.child(t.body(&s.panel.notes_error).key("apple-notes-error"));
+    }
+    section.child(row().w_full().gap(8.).flex_wrap()
+        .child(t.button("apple-open-notes", "Open Apple Notes", |s| {
+            if !sakina_apple::open_notes() {
+                s.panel.notes_error = "Couldn’t open Apple Notes. Open Notes from Applications.".into();
+            }
+            Ok(())
+        }))
+        .child(t.action("apple-selection", if retry { "Try preview again" } else { "Preview selected notes" }, |s, tx| {
+            s.panel.notes_error.clear();
+            match start(s, tx, || Ok(plain(sakina_apple::selected_notes()?))) {
+                Ok(()) => s.library.reader.as_mut().unwrap().apple_selection = true,
+                Err(err) => s.panel.notes_error = err,
+            }
+            Ok(())
         })))
-        .child(t.small("macOS asks for Automation access to control Notes. Sakina only reads your selection."))
+        .child(t.small("macOS may ask for Automation access to control Notes. Sakina only reads selected text and titles. Attachments stay in Notes."))
 }
 
 pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
@@ -671,7 +695,7 @@ pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     }
     #[cfg(target_os = "macos")]
     {
-        c = c.child(t.card().child(apple_selection(t)));
+        c = c.child(t.card().child(apple_selection(s, t)));
     }
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
@@ -1103,6 +1127,33 @@ mod tests {
         assert_eq!(s.notice, "Select a note first.");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn notes_preview_has_progress_and_an_inline_retry_after_failure() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Today);
+        nav::select(&mut s, &mut Tx::default(), Page::Settings);
+        s.settings = Settings::Apple;
+        let (send, recv) = mpsc::channel();
+        s.library.reader = Some(Reader {
+            loading: Some(recv),
+            apple_selection: true,
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.find("apple-notes-loading").is_some());
+        assert!(send.send(Err("Select a note first.".into())).is_ok());
+        assert!(poll(&mut rt.state, &mut Tx::default()));
+        rt.invalidate();
+        rt.frame(0.05);
+        for key in ["apple-open-notes", "apple-selection", "apple-notes-error"] {
+            assert!(rt.find(key).is_some(), "{key}");
+        }
+        assert_eq!(rt.state.panel.notes_error, "Select a note first.");
+    }
+
     #[test]
     fn apple_selection_is_plain_text_and_close_drops_it() {
         let root = tempdir().unwrap();
@@ -1151,6 +1202,27 @@ mod tests {
                 let (left, _) = rt.find("dir-0").unwrap();
                 let (right, _) = rt.find("reader-open").unwrap();
                 assert!(left > 60. && left < x && right > x + 180.);
+                let nodes = rt.elements();
+                let rect = |key: &str| {
+                    nodes
+                        .iter()
+                        .find(|el| el.key.as_deref() == Some(key))
+                        .unwrap()
+                        .target
+                };
+                let [cx, _, cw, _] = rect("reader-close");
+                for (button, bar) in [
+                    ("reader-open", "library-path"),
+                    ("preview-vault", "library-footer"),
+                ] {
+                    let [x, y, w, h] = rect(button);
+                    let [_, top, _, height] = rect(bar);
+                    assert!((x + w - cx - cw).abs() < 1., "{button} right edge");
+                    assert!(
+                        y - top >= 6. && (y + h / 2. - top - height / 2.).abs() < 1.,
+                        "{button} padding"
+                    );
+                }
             } else {
                 tap(&mut rt, "library-sidebar");
             }

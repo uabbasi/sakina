@@ -39,6 +39,61 @@ fn selected_apple_sources_are_scoped_to_day_and_list() {
     assert!(covered);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn apple_status_distinguishes_authorization_from_an_empty_read() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.navigate(Page::Today);
+    nav::select(&mut s, &mut Tx::default(), Page::Settings);
+    s.settings = Settings::Apple;
+    s.apple.apply(
+        Read::Lists
+            .decode(br#"{"lists":[{"id":"a","name":"Home"}]}"#)
+            .unwrap(),
+    );
+    s.apple.apply(
+        Read::Calendars
+            .decode(br#"{"calendars":[{"id":"b","name":"Work"}]}"#)
+            .unwrap(),
+    );
+    let mut rt = rune::Runtime::new(s, view, (1120., 780.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    assert!(rt.find("apple-scope-0").is_some() && rt.find("apple-list-0").is_some());
+    assert!(
+        rt.find("apple-calendar-status").is_none() && rt.find("apple-reminders-status").is_none()
+    );
+    let day = rt.state.day();
+    rt.state.apple.apply(Records::Calendar(Day {
+        day,
+        scope: Some("b".into()),
+        events: vec![],
+    }));
+    rt.state.apple.selected = Some("a".into());
+    rt.state.apple.apply(Records::Reminders(vec![]));
+    rt.invalidate();
+    rt.frame(0.05);
+    for text in [
+        "Connected · Work · No events today",
+        "Connected · Home · No unfinished reminders",
+    ] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(text)),
+            "{text}"
+        );
+    }
+    assert!(rt.find("apple-reminders-refresh").is_some() && rt.find("apple-calendar").is_some());
+    rt.state.apple.clear(Service::Calendar);
+    rt.state.apple.clear(Service::Reminders);
+    rt.invalidate();
+    rt.frame(0.05);
+    assert!(
+        rt.find("apple-calendar-status").is_none() && rt.find("apple-reminders-status").is_none()
+    );
+}
+
 #[test]
 fn names_lists_and_cards_have_separate_disconnect_boundaries() {
     let mut session = Session::default();

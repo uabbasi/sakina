@@ -46,7 +46,11 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         return page.child(t.small("Open your own workspace to connect Apple apps."));
     }
     if s.enabled(Page::Notes) {
-        page = page.child(service(t, &nav::NOTES, notes::reader::apple_selection(t)));
+        page = page.child(service(
+            t,
+            &nav::NOTES,
+            notes::reader::apple_selection(s, t),
+        ));
     } else {
         page = page.child(t.small("Turn on Notes in Settings → Pages to preview Apple Notes."));
     }
@@ -98,58 +102,52 @@ pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     connections(s, t)
 }
 
+fn list_name(list: &ReminderList) -> String {
+    match &list.account {
+        Some(account) => format!("{} · {account}", list.name),
+        None => list.name.clone(),
+    }
+}
+
+pub(in crate::ui) fn calendar_status(s: &State) -> Option<String> {
+    let day = s.apple.day.as_ref()?;
+    if day.day != s.day() {
+        return Some(format!(
+            "Last read on {}. Refresh to see today’s events.",
+            day.day
+        ));
+    }
+    let name = match &day.scope {
+        None => "All calendars".into(),
+        Some(id) => s
+            .apple
+            .calendars
+            .as_ref()?
+            .iter()
+            .find(|c| &c.id == id)
+            .map(list_name)?,
+    };
+    let events = match day.events.len() {
+        0 => "No events today".into(),
+        1 => "1 event today".into(),
+        n => format!("{n} events today"),
+    };
+    Some(format!("Connected · {name} · {events}"))
+}
+
 fn calendar(s: &State, t: Theme) -> El {
     let mut section = col().w_full().gap(8.).child(t.heading("Calendar"));
-    if let Some(lists) = &s.apple.calendars {
-        section = section.child(t.small(if lists.is_empty() {
-            "No calendars found. Check the accounts in Calendar or try again later."
-        } else {
-            "Choose one calendar. Choose again to refresh. This choice lasts until you quit."
-        }));
-        for (i, list) in lists.iter().enumerate() {
-            let id = list.id.clone();
-            let selected = s.apple.day.as_ref().and_then(|d| d.scope.as_ref());
-            section = section.child(t.action(
-                format!("apple-scope-{i}"),
-                label(list, selected),
-                move |s, tx| begin(s, tx, Read::CalendarOnly(id.clone())),
-            ));
-        }
-    } else {
-        let scoped = s.data.apple_calendar_scoped;
-        let mut actions = row().w_full().gap(8.).flex_wrap();
-        if !s.apple.connected() && (!s.data.apple_calendar || scoped) {
-            actions = actions.child(t.action("apple-calendars", "Choose one calendar", |s, tx| {
-                begin(s, tx, Read::Calendars)
-            }));
-        }
-        if !scoped {
-            let label = if s.apple.connected() {
-                "Refresh Calendar"
-            } else {
-                "Use all calendars"
-            };
-            actions = actions.child(t.action("apple-calendar", label, connect));
-        }
-        let hint = if scoped {
-            "Choose your calendar again to resume. Disconnect to switch to all calendars."
-        } else if s.apple.connected() {
-            "Showing today’s events from all calendars. Disconnect to choose a single calendar."
-        } else {
-            "Show today’s events. Choose one calendar for this session, or use all calendars each day until you disconnect."
-        };
-        section = section.child(t.small(hint)).child(actions);
-        if !s.apple.connected() {
-            section = section
-                .child(t.small("Apple asks for full calendar access. Sakina won’t change events."));
-        }
-    }
     if let Some(day) = &s.apple.day {
-        section = section.child(t.small(format!("{} · {} events", day.day, day.events.len())));
-        if day.day != s.day() {
-            section = section.child(t.small("Refresh Calendar to see today’s events."));
-        } else {
-            for event in day.events.iter().take(6) {
+        if let Some(status) = calendar_status(s) {
+            section = section.child(
+                t.body(status)
+                    .color(t.accent)
+                    .wrap_anywhere()
+                    .key("apple-calendar-status"),
+            );
+        }
+        if day.day == s.day() {
+            for event in day.events.iter().take(3) {
                 let when = if event.all_day {
                     "All day".into()
                 } else {
@@ -157,34 +155,85 @@ fn calendar(s: &State, t: Theme) -> El {
                 };
                 section = section.child(t.body(format!("{when}  ·  {}", event.title)));
             }
-            if !s.data.rhythm.calendar {
-                section = section
-                    .child(t.small("To see these events in Today, turn on Calendar in Settings."));
-            } else if s.data.covered_day.as_deref() != Some(&day.day) {
-                section = section.child(t.small("You can see your day now. To schedule tasks, check all your commitments in Sources and confirm today’s coverage."));
-            }
+            section = section.child(t.small(if !s.data.rhythm.calendar {
+                "Turn on Calendar in Settings → Today to show events there."
+            } else if day.scope.is_some() {
+                "Shown in Today until you quit. Changes in Calendar appear after you refresh."
+            } else {
+                "Shown in Today. Sakina checks each day until you disconnect."
+            }));
         }
-    } else if s.data.apple_calendar && s.apple.calendars.is_none() && !s.data.apple_calendar_scoped
-    {
-        section = section.child(t.small("Calendar is paused. Reconnect to check today’s events."));
+        let scope = day.scope.clone();
+        let mut actions = row().w_full().gap(8.).flex_wrap().child(t.action(
+            "apple-calendar",
+            "Refresh Calendar",
+            move |s, tx| match &scope {
+                Some(id) => begin(s, tx, Read::CalendarOnly(id.clone())),
+                None => connect(s, tx),
+            },
+        ));
+        if day.scope.is_some() {
+            actions = actions.child(t.action("apple-calendars", "Change calendar", |s, tx| {
+                begin(s, tx, Read::Calendars)
+            }));
+        }
+        section = section.child(actions);
+    } else if let Some(lists) = &s.apple.calendars {
+        section = section.child(t.small(if lists.is_empty() {
+            "No calendars found. Check your accounts in Calendar."
+        } else {
+            "Access granted. Pick a calendar to load today’s events."
+        }));
+        for (i, list) in lists.iter().enumerate() {
+            let id = list.id.clone();
+            section = section.child(t.action(
+                format!("apple-scope-{i}"),
+                list_name(list),
+                move |s, tx| begin(s, tx, Read::CalendarOnly(id.clone())),
+            ));
+        }
+    } else {
+        let scoped = s.data.apple_calendar_scoped;
+        let mut actions = row().w_full().gap(8.).flex_wrap();
+        if !s.data.apple_calendar || scoped {
+            actions = actions.child(t.action("apple-calendars", "Choose one calendar", |s, tx| {
+                begin(s, tx, Read::Calendars)
+            }));
+        }
+        if !scoped {
+            actions = actions.child(t.action(
+                "apple-calendar",
+                if s.data.apple_calendar {
+                    "Reconnect Calendar"
+                } else {
+                    "Use all calendars"
+                },
+                connect,
+            ));
+        }
+        let hint = if scoped {
+            "Choose your calendar again to resume. Disconnect to switch to all calendars."
+        } else if s.data.apple_calendar {
+            "Calendar is paused. Reconnect to check today’s events."
+        } else {
+            "Show today’s events. Choose one calendar for this session, or use all calendars each day until you disconnect."
+        };
+        section = section
+            .child(t.small(hint))
+            .child(actions)
+            .child(t.small("Apple asks for full calendar access. Sakina won’t change events."));
     }
     if s.apple.calendars.is_some() || s.data.apple_calendar {
-        section = section.child(t.button("apple-calendar-off", "Disconnect Calendar", |s| {
-            disconnect(s, Service::Calendar)
-        }));
+        section = section.child(
+            row().child(
+                t.button("apple-calendar-off", "Disconnect Calendar", |s| {
+                    disconnect(s, Service::Calendar)
+                })
+                .fill(t.bg),
+            ),
+        );
     }
     section
-}
-
-fn label(list: &ReminderList, selected: Option<&String>) -> String {
-    let mut name = list.name.clone();
-    if let Some(account) = &list.account {
-        name.push_str(&format!(" · {account}"))
-    }
-    if selected == Some(&list.id) {
-        name.push_str(" ✓")
-    }
-    name
 }
 
 fn reminders(s: &State, t: Theme) -> El {
@@ -194,30 +243,67 @@ fn reminders(s: &State, t: Theme) -> El {
             .child(row().child(t.action("apple-lists","Choose a list",|s,tx|begin(s,tx,Read::Lists))))
             .child(t.small("Apple asks for full Reminders access. Sakina reads list names, then reminders from your chosen list."));
     };
-    section = section.child(t.small(if lists.is_empty() {
-        "No Reminders lists were found."
-    } else {
-        "Choose one list. Select it again to refresh."
-    }));
-    for (i, list) in lists.iter().enumerate() {
+    if let Some(list) = lists
+        .iter()
+        .find(|l| Some(&l.id) == s.apple.selected.as_ref())
+    {
         let id = list.id.clone();
-        section = section.child(t.action(
-            format!("apple-list-{i}"),
-            label(list, s.apple.selected.as_ref()),
-            move |s, tx| begin(s, tx, Read::Reminders(id.clone())),
-        ));
-    }
-    if s.apple.selected.is_some() {
-        section =
-            section.child(t.small(format!("{} unfinished reminders", s.apple.reminders.len())));
-        for row in s.apple.reminders.iter().take(6) {
-            section = section.child(t.body(&row.title));
+        let count = match s.apple.reminders.len() {
+            0 => "No unfinished reminders".into(),
+            1 => "1 unfinished reminder".into(),
+            n => format!("{n} unfinished reminders"),
+        };
+        section = section.child(
+            t.body(format!("Connected · {} · {count}", list_name(list)))
+                .color(t.accent)
+                .wrap_anywhere()
+                .key("apple-reminders-status"),
+        );
+        for item in s.apple.selected_reminders().take(3) {
+            section = section.child(t.body(&item.title));
+        }
+        section = section
+            .child(t.small(if s.enabled(Page::Tasks) {
+                "Shown in Tasks until you quit. After editing in Reminders, refresh here."
+            } else {
+                "Turn on Tasks in Settings → Pages to see these reminders there."
+            }))
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .flex_wrap()
+                    .child(t.action(
+                        "apple-reminders-refresh",
+                        "Refresh Reminders",
+                        move |s, tx| begin(s, tx, Read::Reminders(id.clone())),
+                    ))
+                    .child(t.action("apple-lists", "Change list", |s, tx| {
+                        begin(s, tx, Read::Lists)
+                    })),
+            );
+    } else {
+        section = section.child(t.small(if lists.is_empty() {
+            "No Reminders lists were found."
+        } else {
+            "Access granted. Pick a list to load unfinished reminders."
+        }));
+        for (i, list) in lists.iter().enumerate() {
+            let id = list.id.clone();
+            section = section.child(t.action(
+                format!("apple-list-{i}"),
+                list_name(list),
+                move |s, tx| begin(s, tx, Read::Reminders(id.clone())),
+            ));
         }
     }
     section.child(
-        t.button("apple-reminders-off", "Disconnect Reminders", |s| {
-            disconnect(s, Service::Reminders)
-        }),
+        row().child(
+            t.button("apple-reminders-off", "Disconnect Reminders", |s| {
+                disconnect(s, Service::Reminders)
+            })
+            .fill(t.bg),
+        ),
     )
 }
 

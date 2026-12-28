@@ -22,9 +22,11 @@ Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's 
 
 Open **Settings → Apple**. Opening the panel does not request access. Each service has its own permission.
 
-- **Notes** — Select up to 50 notes in Apple Notes, then click **Preview selected notes**. The same action is available under **Settings → Notes**. Close the preview to clear it. Attachments stay in Apple Notes. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
+- **Notes** — Click **Open Apple Notes**, select up to 50 unlocked notes there, then return to Sakina and click **Preview selected notes**. The same action is available under **Settings → Notes**. Close the preview to clear it. Attachments stay in Apple Notes. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
 - **Calendar** — Select **Choose one calendar** for this session or **Use all calendars** to check each day until you disconnect. Sakina reads today’s events. Choosing one calendar never switches to all calendars on restart.
 - **Reminders** — Select **Choose a list** and pick one list. See unfinished items in Tasks and edit them in Reminders. Disconnect or quit to clear the list.
+
+**Check the connection.** Look for **Connected** next to the selected calendar or list and an item count. An empty result is still a successful read. If you see a list of choices, pick one to finish connecting. Use **Refresh Calendar** or **Refresh Reminders** to check again. The file count under Sources is separate.
 
 Disconnecting in Sakina leaves macOS permissions in place. Change them under **System Settings → Privacy & Security**.
 
