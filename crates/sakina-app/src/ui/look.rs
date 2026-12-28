@@ -364,11 +364,12 @@ fn week(s: &State, t: Theme) -> El {
     let mut due = vec![];
     for i in 0..7 {
         let d = date + chrono::Days::new(i);
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         let key = d.to_string();
         let mut tasks: Vec<_> = s
             .tasks
             .iter()
-            .filter(|a| !a.done && a.due.is_some_and(|ms| s.display(ms, "%F") == key))
+            .filter(|a| !a.done && task_date(s, a) == Some(d))
             .map(|a| a.title.as_str())
             .collect();
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -440,132 +441,57 @@ fn week(s: &State, t: Theme) -> El {
     panel
 }
 
-pub(super) fn today(s: &State, t: Theme, compact: bool, open: usize) -> El {
-    let date = s.display(s.now, "%A, %B %-d");
-    match t.look {
-        Look::Still => {
-            let rhythm = &s.data.rhythm;
-            let detail = if !s.brief_ready() {
-                format!(
-                    "Morning brief at {:02}:{:02}",
-                    rhythm.brief_minute / 60,
-                    rhythm.brief_minute % 60
-                )
-            } else if !rhythm.tasks {
-                "Tasks hidden".into()
-            } else {
-                format!(
-                    "{open} open {}   ·   {} due today",
-                    if open == 1 { "task" } else { "tasks" },
-                    s.plan.due.len()
-                )
-            };
-            col()
-                .w_full()
-                .gap(14.)
-                .child(
-                    el().w_full()
-                        .h(if compact { 162. } else { 182. })
-                        .radius(t.look.rounding())
-                        .pixels_fit(if s.data.light { &LIGHT } else { &DARK }, SurfaceFit::Fill),
-                )
-                .child(
-                    col()
-                        .w_full()
-                        .gap(6.)
-                        .child(
-                            t.look
-                                .display(
-                                    if s.demo {
-                                        "Mina’s dinner for six".into()
-                                    } else {
-                                        date
-                                    },
-                                    if compact { 28. } else { 36. },
-                                    t.ink,
-                                )
-                                .wrap(),
-                        )
-                        .child(t.small(if s.demo {
-                            "6:00 pm  ·  Nadia is bringing bread".into()
-                        } else {
-                            detail
-                        })),
-                )
+pub(super) fn today(s: &State, t: Theme, compact: bool) -> El {
+    let title = if s.demo {
+        match t.look {
+            Look::Still => "Mina’s dinner for six",
+            Look::Pace => "Rafi’s launch",
+            Look::Folio => "Iris’s biology lab",
         }
-        Look::Pace => {
-            let mut panel = col()
-                .w_full()
-                .gap(12.)
-                .child(
-                    text(date.to_uppercase())
-                        .font(TextStyle::new(13., 560.).mono().tracking(1.))
-                        .color(t.quiet),
-                )
-                .child(t.look.display(
-                    if s.demo { "RAFI’S LAUNCH" } else { "ON DECK" },
-                    if compact { 36. } else { 46. },
-                    t.ink,
-                ));
-            if s.data.rhythm.tasks {
-                panel = panel.child(labelled(
-                    format!("{} due today    /    {open} open", s.plan.due.len()),
-                    16.,
-                    630.,
-                    t.accent,
-                ));
+        .to_owned()
+    } else {
+        s.display(s.now, if compact { "%a, %b %-d" } else { "%A, %B %-d" })
+    };
+    let mut copy = col().w(0.).grow(1.).gap(8.).child(t.look.display(
+        title,
+        if compact { 26. } else { 34. },
+        t.ink,
+    ));
+    if s.demo {
+        let prompt = if !s.plan.accepted.is_empty() {
+            "Time reserved. Choose Next to work through the checklist."
+        } else if s.plan.step.is_none() || !s.data.choices.dismissed.is_empty() {
+            "Choose Next to open the checklist. You can return here with Back."
+        } else {
+            match t.look {
+                Look::Still => {
+                    "The market closes in 25 minutes. Try reserving time to shop, then choose Next for the grocery list."
+                }
+                Look::Pace => {
+                    "The launch review starts in 25 minutes. Try reserving time for the invite, then choose Next."
+                }
+                Look::Folio => {
+                    "Lab starts in 25 minutes. Try reserving time to pack, then choose Next for the field kit."
+                }
             }
-            if let Some(next) = s
-                .plan
-                .next
-                .as_ref()
-                .filter(|_| s.data.rhythm.calendar && !s.demo)
-            {
-                panel = panel.child(
-                    t.body(format!("{}   {}", s.time(next.start), next.title))
-                        .wrap_anywhere(),
-                );
-            }
-            let art = el()
-                .h(if compact { 138. } else { 186. })
-                .radius(6.)
-                .pixels_fit(&PACE, SurfaceFit::Fill);
-            if compact {
-                col().w_full().gap(12.).child(art.w_full()).child(panel)
-            } else {
-                row()
-                    .w_full()
-                    .gap(20.)
-                    .center_y()
-                    .child(panel.w(0.).grow(1.))
-                    .child(art.w(0.).grow(0.76))
-            }
-        }
-        Look::Folio => {
-            let mut page =
-                col().w_full().gap(13.).child(
-                    row()
-                        .center_y()
-                        .gap(14.)
-                        .w_full()
-                        .child(col().w(0.).grow(1.).gap(6.).child(t.small(date)).child(
-                            t.look.display(
-                                if s.demo { "Iris’s week" } else { "My week" },
-                                if compact { 29. } else { 40. },
-                                t.ink,
-                            ),
-                        ))
-                        .child(
-                            el().w(if compact { 132. } else { 246. })
-                                .h(if compact { 108. } else { 117. })
-                                .radius(10.)
-                                .pixels_fit(&FOLIO, SurfaceFit::Fill),
-                        ),
-                );
-            if s.data.rhythm.tasks {
-                page = page.child(week(s, t))
-            }
-            page
-        }
+        };
+        copy = copy.child(t.body(prompt));
     }
+    let art = if t.look == Look::Still && s.data.light {
+        &*LIGHT
+    } else {
+        t.look.plate()
+    };
+    let mut header = col().w_full().gap(14.).child(
+        row().w_full().center_y().gap(16.).child(copy).child(
+            el().w(if compact { 88. } else { 192. })
+                .h(if compact { 78. } else { 100. })
+                .radius(t.look.rounding())
+                .pixels_fit(art, SurfaceFit::Fill),
+        ),
+    );
+    if t.look == Look::Folio && s.data.rhythm.tasks && s.enabled(Page::Tasks) {
+        header = header.child(week(s, t));
+    }
+    header
 }

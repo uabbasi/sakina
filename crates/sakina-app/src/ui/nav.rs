@@ -88,6 +88,7 @@ symbol!(
     MORE,
     r#"<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>"#
 );
+symbol!(PREV, r#"<path d="M15 5l-7 7 7 7"/>"#);
 symbol!(NEXT, r#"<path d="M9 5l7 7-7 7"/>"#);
 
 symbol!(CLOSE, r#"<path d="M6 6l12 12M18 6L6 18"/>"#);
@@ -303,6 +304,42 @@ pub(super) fn tool(
         .on_press(action)
 }
 
+pub(super) fn page_name(page: Page) -> &'static str {
+    PAGES
+        .iter()
+        .find(|(p, _)| *p == page)
+        .map_or("Search", |(_, n)| *n)
+}
+pub(super) fn revisit(s: &mut State, tx: &mut Tx, forward: bool) -> bool {
+    if s.demo
+        || s.panel.from.is_some()
+        || s.preview.is_some()
+        || s.map.is_some()
+        || has_draft(s)
+        || matches!(s.page, Page::Welcome | Page::Settings | Page::Sources)
+        || (if forward {
+            &s.navigation.forward
+        } else {
+            &s.navigation.back
+        })
+        .is_empty()
+    {
+        return false;
+    }
+    tx.instant();
+    tx.blur();
+    s.tick();
+    s.revisit(forward);
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    true
+}
+
+fn page_back(s: &mut State, tx: &mut Tx) {
+    revisit(s, tx, false);
+}
+fn page_forward(s: &mut State, tx: &mut Tx) {
+    revisit(s, tx, true);
+}
 fn search(s: &mut State, tx: &mut Tx) {
     select(s, tx, Page::Search);
     if s.page == Page::Search {
@@ -343,6 +380,45 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
             ))
             .child(tool(t, "nav-search", "Search", &SEARCH, searching, search));
     }
+    if !s.demo
+        && !has_draft(s)
+        && s.preview.is_none()
+        && s.map.is_none()
+        && !s.notebook.viewing_file()
+        && !matches!(s.page, Page::Settings | Page::Sources)
+        && !(s.navigation.back.is_empty() && s.navigation.forward.is_empty())
+    {
+        for (forward, key, glyph, stack) in [
+            (false, "page-back", &PREV, &s.navigation.back),
+            (true, "page-forward", &NEXT, &s.navigation.forward),
+        ] {
+            if let Some(visit) = stack.last() {
+                let name = if forward { "Forward" } else { "Back" };
+                let target = page_name(visit.page);
+                let hint = format!("{name} to {target}");
+                header = header.child(
+                    tool(
+                        t,
+                        key,
+                        name,
+                        glyph,
+                        false,
+                        if forward { page_forward } else { page_back },
+                    )
+                    .label(hint.clone())
+                    .help(hint),
+                );
+            } else if !compact {
+                header = header.child(el().w(
+                    if cfg!(any(target_os = "ios", target_os = "android")) {
+                        44.
+                    } else {
+                        36.
+                    },
+                ));
+            }
+        }
+    }
     if !compact && let Some(bar) = notes::toolbar(s, t) {
         header = header.child(bar);
     }
@@ -375,10 +451,10 @@ impl Tabs {
         let mut primary = pages.to_vec();
         primary.sort_by_key(|(page, _)| match page {
             Page::Today => 0,
-            Page::Ask => 1,
+            Page::Tasks => 2,
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => 3,
-            Page::Notes => 2,
+            Page::Notes => 1,
             _ => 4,
         });
         let more = if primary.len() > 5 {
@@ -519,7 +595,8 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
     tx.instant();
     s.more_open = false;
     if page == Page::Settings
-        && !matches!(s.page, Page::Sources | Page::Settings)
+        && s.page != Page::Settings
+        && (s.page != Page::Sources || s.demo)
         && s.preview.is_none()
     {
         s.panel.from = Some(s.page);
@@ -535,10 +612,16 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         }
     } else if s.page != page && has_draft(s) {
         if s.page == Page::Notes && s.notebook.editing() {
+            s.notebook.leaving_for = Some(page);
             s.notice = notes::request_close(s).err().unwrap_or_default();
             tx.scroll_to_instant(scroll_key(s), 0., 0.);
         } else {
-            s.notice = "Save or discard your draft before leaving.".into();
+            s.notice = if s.moment.has_draft() {
+                "Save your line or choose Discard draft before leaving Today."
+            } else {
+                "Save or discard your draft before leaving."
+            }
+            .into();
         }
         return;
     }
@@ -583,9 +666,9 @@ mod tests {
             tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
             [
                 Page::Today,
-                Page::Ask,
                 Page::Notes,
                 Page::Tasks,
+                Page::Ask,
                 Page::Settings
             ]
         );

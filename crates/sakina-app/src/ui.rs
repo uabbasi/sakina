@@ -375,7 +375,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         let page = match behind {
             Page::Welcome => unreachable!(),
-            Page::Today => today(s, t, compact),
+            Page::Today => today(s, t, compact || nav::content_width(s, width) < 640.),
             Page::Tasks => tasks(s, t),
             Page::Notes => notes::page(
                 s,
@@ -484,22 +484,11 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         return sample::checklist(s, t);
     }
     let rhythm = &s.data.rhythm;
-    let open_tasks = s
-        .tasks
-        .iter()
-        .filter(|task| !task.done)
-        .map(|task| &task.title);
+    let show_tasks = rhythm.tasks && s.enabled(Page::Tasks);
+    let open = s.tasks.iter().filter(|task| !task.done).count();
     #[cfg(any(target_os = "ios", target_os = "macos"))]
-    let open_tasks = open_tasks.chain(s.apple.selected_reminders().map(|r| &r.title));
-    let open_tasks: Vec<_> = open_tasks.filter(|_| rhythm.tasks).collect();
-    let open = open_tasks.len();
-    let hero = look::today(s, t, compact, open);
-    let plan_title = match t.look {
-        Look::Still => "Day plan",
-        Look::Pace => "Next move",
-        Look::Folio => "Study plan",
-    };
-    let mut plan = t.card().child(t.heading(plan_title));
+    let open = open + s.apple.selected_reminders().count();
+    let mut plan = col().w_full().gap(8.);
     plan = plan.instant_changes().key(format!(
         "day-plan-{}-{}-{}",
         s.plan.accepted.len(),
@@ -508,6 +497,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     ));
     for (i, step) in s.plan.accepted.iter().enumerate() {
         let task = step.task.clone();
+        if i == 0 {
+            plan = plan.child(t.heading("Reserved time"));
+        }
         plan = plan
             .child(labelled(
                 format!("{} – {}", s.time(step.start), s.time(step.end)),
@@ -531,17 +523,16 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             );
     }
     if let Some(step) = &s.plan.step {
-        plan = plan.child(t.body(&step.task.title)).child(labelled(
-            format!("{} – {}", s.time(step.start), s.time(step.end)),
-            16.,
-            600.,
-            t.accent,
-        ));
-        plan = plan.child(t.small(if s.demo {
-            "Try reserving 15 minutes in Sakina before the next event."
-        } else {
-            &step.reason
-        }));
+        plan = plan
+            .child(t.heading("Suggested time"))
+            .child(t.body(&step.task.title).wrap_anywhere())
+            .child(labelled(
+                format!("{} – {}", s.time(step.start), s.time(step.end)),
+                16.,
+                600.,
+                t.accent,
+            ))
+            .child(t.small("Reserve this time in Sakina only. Your calendar won’t change."));
         plan = plan.child(
             row()
                 .gap(8.)
@@ -569,65 +560,13 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                     .fill(t.card),
                 ),
         );
-    } else if s.plan.accepted.is_empty() && s.data.choices.dismissed.is_empty() {
-        if open == 0 && s.enabled(Page::Tasks) && rhythm.suggest && rhythm.tasks && rhythm.calendar
-        {
-            plan = plan
-                .key("plan-add-task")
-                .role("button")
-                .label("Add a task to start planning")
-                .focusable(true)
-                .hover(t.tint)
-                .press(t.tint)
-                .child(
-                    row()
-                        .center_y()
-                        .gap(6.)
-                        .child(labelled("Add a task", 14., 600., t.accent))
-                        .child(rune::icon(&nav::NEXT, 16.).color(t.accent)),
-                )
-                .on_press(|s: &mut State, tx: &mut Tx| {
-                    nav::select(s, tx, Page::Tasks);
-                    if s.page == Page::Tasks {
-                        tx.focus("input", false);
-                    }
-                });
-        } else {
-            plan = plan.child(
-                t.small(if !rhythm.suggest || !rhythm.tasks || !rhythm.calendar {
-                    "Enable tasks, calendar and suggestions in Settings to plan a block."
-                } else if open == 0 {
-                    "Enable Tasks in Settings to start planning."
-                } else if !s.calendar_confirmed() {
-                    "Review today’s calendar so Sakina can suggest a free time."
-                } else {
-                    "No 15-minute block available."
-                }),
-            );
-        }
     }
-    if !s.demo
-        && open > 0
-        && rhythm.suggest
-        && rhythm.tasks
-        && rhythm.calendar
-        && !s.calendar_confirmed()
-        && !has_draft(s)
-    {
-        plan = plan.child(
-            row().child(t.action("review-calendar", "Review calendar", |s, tx| {
-                nav::select(s, tx, Page::Settings);
-                s.settings = Settings::Sources;
-                s.panel.detail = true;
-                s.page = Page::Sources;
-                Ok(())
-            })),
-        );
-    }
+    let mut timed = !s.plan.accepted.is_empty() || s.plan.step.is_some();
     if rhythm.tasks {
         for (i, task) in s.tasks.iter().enumerate().filter(|(_, t)| !t.done) {
             let key = (task.source.clone(), task.id.clone());
             if s.data.choices.untimed.contains(&key) {
+                timed = true;
                 plan = plan
                     .child(t.body(&task.title))
                     .child(t.small("Planned without a time"))
@@ -648,6 +587,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             && s.plan.step.is_none()
             && let Some(task) = s.plan.ahead.clone()
         {
+            timed = true;
             plan = plan.child(t.body(&task.title)).child(t.button(
                 "untimed",
                 "Add without a time",
@@ -697,9 +637,9 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 )),
         );
     }
-    let mut agenda = t.card().child(t.heading("Up next"));
+    let mut agenda = col().w_full().gap(8.);
     if let Some(event) = &s.plan.next {
-        agenda = agenda.child(
+        agenda = agenda.child(t.heading("Next event")).child(
             row()
                 .w_full()
                 .center_y()
@@ -762,7 +702,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                         s.opened_prep = None;
                         Ok(())
                     })
-                    .fill(t.card)
+                    .fill(t.bg)
                     .px(0.),
                 ),
             );
@@ -779,82 +719,285 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                     })),
                 );
         }
-    } else {
-        agenda = agenda.child(t.small("No upcoming events."));
+    }
+    let review_calendar = !s.demo
+        && s.enabled(Page::Sources)
+        && rhythm.calendar
+        && !has_draft(s)
+        && !s.calendar_confirmed()
+        && (!s.data.events.is_empty() || s.data.apple_calendar || s.data.android_calendar_required)
+        && rhythm.suggest
+        && show_tasks
+        && open > 0;
+    if review_calendar {
+        if s.plan.next.is_none() {
+            agenda = agenda.child(t.heading("Calendar"));
+        }
+        agenda = agenda
+            .child(t.small("Check today’s events before Sakina suggests time for tasks."))
+            .child(row().child(t.action(
+                "review-calendar",
+                "Review calendar",
+                sources::open_settings,
+            )));
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let agenda = google::today(s, t, agenda);
-    let mut list = t.card().child(t.heading(if rhythm.tasks {
-        "Open tasks"
+    let schedule = if show_tasks && (timed || !dismissed.is_empty()) {
+        col()
+            .w_full()
+            .gap(20.)
+            .child(t.card().gap(8.).child(plan))
+            .child(agenda)
     } else {
-        "Tasks hidden"
-    }));
-    for title in open_tasks.into_iter().take(5) {
-        list = list.child(t.body(title));
-    }
-    let mut actions = row()
-        .w_full()
-        .flex_wrap()
-        .center_y()
-        .gap(8.)
-        .child(t.action("tasks", "Open tasks  →", |s, tx| {
-            nav::select(s, tx, Page::Tasks);
-            Ok(())
-        }));
-    if !s.demo {
-        actions = actions.child(
-            t.button("refresh-brief", "Refresh brief", |s| {
-                s.update(|d, now| {
-                    d.prepared_at = Some(now);
-                    Ok(())
-                })
-            })
-            .fill(t.card)
-            .px(6.),
-        );
-    }
-    list = list.child(actions);
-    let (first, second) = if t.look == Look::Folio {
-        (agenda, plan)
-    } else {
-        (plan, agenda)
+        agenda
     };
-    let layout = if compact {
-        col().gap(14.).child(first).child(second).child(list)
-    } else {
-        row()
-            .gap(16.)
-            .child(col().w(0.).grow(1.).gap(16.).child(first).child(list))
-            .child(col().w(0.).grow(1.).child(second))
-    };
+    let hero = look::today(s, t, compact);
     // Expanding the focus field must move the hit targets below it in the same frame.
-    let mut day = col().instant_changes().w_full().gap(14.).child(hero);
+    let mut day = col()
+        .instant_changes()
+        .w_full()
+        .max_w(1000.)
+        .gap(18.)
+        .child(hero);
     if !s.demo {
         let can_write = !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready();
         if can_write {
             day = day.child(notes::today(s, t));
         }
-        let shortcuts = row().w_full().center_y().flex_wrap().gap(12.);
-        #[cfg(not(target_os = "android"))]
-        let shortcuts = if can_write && !s.scripted && s.data.vault.is_none() {
-            shortcuts.child(
-                notes::reader::choose(t)
-                    .fill(t.bg)
-                    .px(4.)
-                    .help("Open a read-only preview"),
-            )
-        } else {
-            shortcuts
-        };
-        day = day.child(shortcuts.child(moment::today(s, t)));
+        if s.moment.has_draft() || (can_write && s.library.saved.pending) {
+            day = day.child(row().w_full().child(moment::today(s, t)));
+        }
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged() {
             day = day.child(t.button("today-graph", "Review today in my graph", onboarding::build));
         }
     }
-    day.child(layout.w_full())
+    let schedule_visible = (show_tasks && (timed || !dismissed.is_empty()))
+        || review_calendar
+        || s.plan.next.is_some();
+    let mut body = col().w_full().gap(16.);
+    if show_tasks {
+        let list = today_tasks(s, t, open);
+        if !compact && schedule_visible {
+            body = body.child(
+                row()
+                    .w_full()
+                    .gap(28.)
+                    .child(col().w(0.).grow(1.1).child(list))
+                    .child(col().w(0.).grow(1.).child(schedule)),
+            );
+        } else {
+            body = body.child(schedule).child(list);
+        }
+    } else {
+        body = body.child(schedule);
+    }
+    if !s.demo && !s.brief_ready() && !assistant::search_only(s) && s.enabled(Page::Ask) {
+        body = body.child(
+            row().child(
+                t.button(
+                    "refresh-brief",
+                    "Make today’s brief available in Chat",
+                    |s| {
+                        s.update(|d, now| {
+                            d.prepared_at = Some(now);
+                            Ok(())
+                        })?;
+                        s.notice = "You can now ask about today in Chat.".into();
+                        Ok(())
+                    },
+                )
+                .fill(t.bg)
+                .px(0.),
+            ),
+        );
+    }
+    day.child(body)
         .child(modules::today(s, t))
         .child(sources::today(s, t))
+}
+
+fn today_tasks(s: &State, t: Theme, open: usize) -> El {
+    let mut head = row()
+        .w_full()
+        .center_y()
+        .child(t.heading("Tasks").w(0.).grow(1.));
+    if !s.tasks.is_empty() {
+        head = head.child(
+            t.action("tasks", "View all tasks  →", |s, tx| {
+                nav::select(s, tx, Page::Tasks);
+                Ok(())
+            })
+            .fill(t.bg)
+            .px(0.),
+        );
+    }
+    let mut list = col().w_full().gap(3.).child(head);
+    if s.tasks_unavailable {
+        list = list.child(t.small("Couldn’t read your tasks. Check the folder in Settings."));
+    } else if open == 0 && s.navigation.completed.is_none() {
+        list = list.child(t.small(if s.tasks.is_empty() {
+            "Add a task here or use a checklist in a note."
+        } else {
+            "No open tasks on this list."
+        }));
+    }
+    let tasks = ordered_tasks(s);
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let remaining = 5usize.saturating_sub(tasks.len());
+    for i in tasks.into_iter().take(5) {
+        list = list.child(task_row(s, t, i));
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    for reminder in s.apple.selected_reminders().take(remaining) {
+        list = list
+            .child(t.body(&reminder.title).wrap_anywhere())
+            .child(t.small("Apple Reminders · Read only"));
+    }
+    if let Some(id) = &s.navigation.completed
+        && let Some((i, task)) = s
+            .tasks
+            .iter()
+            .enumerate()
+            .find(|(_, task)| task.done && &task.id == id)
+    {
+        let expected = task.clone();
+        list = list.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.)
+                .child(
+                    t.small(format!("Completed · {}", task.title))
+                        .w(0.)
+                        .grow(1.)
+                        .wrap_anywhere(),
+                )
+                .child(t.button("undo-complete", "Undo", move |s| {
+                    if s.tasks.get(i) != Some(&expected) {
+                        return Err("Tasks changed. Open Tasks to review them.".into());
+                    }
+                    s.edit_task(Some(i))?;
+                    s.navigation.completed = None;
+                    Ok(())
+                })),
+        );
+    }
+    if !s.tasks_unavailable {
+        list = list.child(
+            row().child(
+                t.action("plan-add-task", "+ Add task", |s, tx| {
+                    nav::select(s, tx, Page::Tasks);
+                    if s.page == Page::Tasks {
+                        tx.focus("input", false);
+                    }
+                    Ok(())
+                })
+                .fill(t.bg)
+                .px(0.),
+            ),
+        );
+    }
+    list
+}
+
+fn task_date(s: &State, task: &sakina_planner::Task) -> Option<chrono::NaiveDate> {
+    if let Some(ms) = task.due {
+        return Some(
+            chrono::DateTime::from_timestamp_millis(ms)?
+                .with_timezone(&s.zone)
+                .date_naive(),
+        );
+    }
+    sakina_planner::parse_deadline(&task.title).map(|(_, date)| date)
+}
+
+fn ordered_tasks(s: &State) -> Vec<usize> {
+    let mut rows: Vec<_> = (0..s.tasks.len()).filter(|&i| !s.tasks[i].done).collect();
+    rows.sort_by_cached_key(|&i| {
+        let task = &s.tasks[i];
+        let date = task_date(s, task);
+        (date.is_none(), date, task.due)
+    });
+    rows
+}
+
+fn task_row(s: &State, t: Theme, i: usize) -> El {
+    let task = &s.tasks[i];
+    let done = task.done;
+    let displayed = task.clone();
+    let title = if task.due.is_none()
+        && let Some((label, _)) = sakina_planner::parse_deadline(&task.title)
+    {
+        label
+    } else {
+        task.title.clone()
+    };
+    let due = task_date(s, task).map(|date| {
+        let today = chrono::DateTime::from_timestamp_millis(s.now)
+            .unwrap_or_default()
+            .with_timezone(&s.zone)
+            .date_naive();
+        let mut label = if date == today {
+            "Due today".to_owned()
+        } else if date < today {
+            format!("Overdue · {}", date.format("%b %-d, %Y"))
+        } else {
+            format!("Due {}", date.format("%b %-d, %Y"))
+        };
+        if let Some(ms) = task.due.filter(|_| !task.all_day) {
+            label.push_str(&format!(" · {}", s.time(ms)));
+        }
+        label
+    });
+    let mut name = text(title.clone())
+        .font(TextStyle::new(16., 460.).lh(23.))
+        .wrap_anywhere()
+        .color(if done { t.quiet } else { t.ink })
+        .w_full();
+    if done {
+        name = name.text_decorations(vec![rune::TextDecoration::strikethrough(0..title.len())]);
+    }
+    let action = if done {
+        "Mark incomplete"
+    } else {
+        "Mark complete"
+    };
+    let line = row()
+        .w_full()
+        .min_h(48.)
+        .px(8.)
+        .py(7.)
+        .center_y()
+        .gap(6.)
+        .child(row().w(36.).child(markdown::checkmark(t, done)));
+    let mut info = col().w(0.).min_w(0.).grow(1.).gap(3.).child(name);
+    if let Some(date) = &due
+        && !done
+    {
+        info = info.child(t.small(date));
+    }
+    let deadline = due.map(|d| format!(" · {d}")).unwrap_or_default();
+    line.child(info)
+        .key(format!("toggle-{i}"))
+        .role("button")
+        .focusable(true)
+        .label(format!("{action} · {title}{deadline}"))
+        .radius(7.)
+        .hover(t.tint)
+        .press(t.line)
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            s.notice = if s.tasks.get(i) != Some(&displayed) {
+                "Tasks changed. Review the list again.".into()
+            } else {
+                let result = s.edit_task(Some(i));
+                if result.is_ok() && s.page == Page::Today {
+                    s.navigation.completed = Some(displayed.id.clone());
+                }
+                result.err().unwrap_or_default()
+            };
+        })
 }
 fn tasks(s: &State, t: Theme) -> El {
     let mut c = col()
@@ -868,7 +1011,7 @@ fn tasks(s: &State, t: Theme) -> El {
                 .gap(8.)
                 .center_y()
                 .child(
-                    t.input(s, "Add a task…")
+                    t.input(s, "What needs doing?")
                         .w(0.)
                         .min_w(0.)
                         .grow(1.)
@@ -883,8 +1026,8 @@ fn tasks(s: &State, t: Theme) -> El {
                         .min_h(46.),
                 ),
         );
-    if s.tasks.is_empty() && !s.tasks_unavailable {
-        c = c.child(t.small("For a deadline, end the task with “due YYYY-MM-DD”."));
+    if !s.tasks_unavailable && (s.tasks.is_empty() || !s.input.text.is_empty()) {
+        c = c.child(t.small(format!("For a deadline, end with “due {}”.", s.day())));
     }
     if s.tasks_unavailable {
         c = c.child(
@@ -901,75 +1044,12 @@ fn tasks(s: &State, t: Theme) -> El {
             .w_full()
             .gap(2.)
             .child(labelled(format!("{label}  ·  {count}"), 14., 600., t.quiet).pb(6.));
-        for (i, task) in s
-            .tasks
-            .iter()
-            .enumerate()
-            .filter(|(_, task)| task.done == done)
-        {
-            let displayed = task.clone();
-            let (title, due) = if let Some(ms) = task.due {
-                (
-                    task.title.clone(),
-                    Some(s.display(
-                        ms,
-                        if task.all_day {
-                            "%b %-d"
-                        } else {
-                            "%b %-d · %-I:%M %p"
-                        },
-                    )),
-                )
-            } else if let Some((label, date)) = sakina_planner::parse_deadline(&task.title) {
-                (label, Some(date.format("%b %-d, %Y").to_string()))
-            } else {
-                (task.title.clone(), None)
-            };
-            let mut name = text(title.clone())
-                .font(TextStyle::new(16., 460.).lh(23.))
-                .wrap_anywhere()
-                .color(if done { t.quiet } else { t.ink })
-                .w_full();
-            if done {
-                name = name
-                    .text_decorations(vec![rune::TextDecoration::strikethrough(0..title.len())]);
-            }
-            let action = if done {
-                "Mark incomplete"
-            } else {
-                "Mark complete"
-            };
-            let mut line = row()
-                .w_full()
-                .min_h(48.)
-                .px(8.)
-                .py(7.)
-                .center_y()
-                .gap(6.)
-                .child(row().w(36.).child(markdown::checkmark(t, done)))
-                .child(name.w(0.).min_w(0.).grow(1.));
-            if let Some(date) = &due
-                && !done
-            {
-                line = line.child(labelled(date, 13., 490., t.quiet));
-            }
-            let deadline = due.map(|d| format!(" · Due {d}")).unwrap_or_default();
-            list = list.child(
-                line.key(format!("toggle-{i}"))
-                    .role("button")
-                    .focusable(true)
-                    .label(format!("{action} · {title}{deadline}"))
-                    .radius(7.)
-                    .hover(t.tint)
-                    .press(t.line)
-                    .on_press(move |s: &mut State, _: &mut Tx| {
-                        s.notice = if s.tasks.get(i) != Some(&displayed) {
-                            "Tasks changed. Review the list again.".into()
-                        } else {
-                            s.edit_task(Some(i)).err().unwrap_or_default()
-                        };
-                    }),
-            );
+        for i in if done {
+            (0..s.tasks.len()).filter(|&i| s.tasks[i].done).collect()
+        } else {
+            ordered_tasks(s)
+        } {
+            list = list.child(task_row(s, t, i));
         }
         c = c.child(list);
     }
@@ -986,7 +1066,15 @@ fn tasks(s: &State, t: Theme) -> El {
         c = c.child(notes::agenda::view(s, t));
     }
     if !s.demo {
-        c = c.child(t.files(FileKind::Tasks, "tasks"));
+        c = c.child(
+            col()
+                .w_full()
+                .gap(6.)
+                .pt(14.)
+                .border_sides([1., 0., 0., 0.], t.line)
+                .child(t.small("Task file · Sakina Tasks.md"))
+                .child(t.files(FileKind::Tasks, "tasks")),
+        );
     }
     c
 }

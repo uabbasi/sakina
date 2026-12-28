@@ -164,7 +164,42 @@ impl Page {
     }
 }
 
+// Keep only destinations in memory. Resolve note paths again after a folder refresh.
+#[derive(Default)]
+pub(crate) struct Navigation {
+    pub back: Vec<Visit>,
+    pub forward: Vec<Visit>,
+    task_input: String,
+    pub completed: Option<String>,
+}
+
+pub(crate) struct Visit {
+    pub page: Page,
+    note: Option<String>,
+    query: String,
+}
+
+impl Visit {
+    fn current(s: &State) -> Self {
+        Self {
+            page: s.page,
+            note: if s.page == Page::Notes {
+                s.selected
+                    .and_then(|i| s.visible_notes().nth(i))
+                    .map(|n| n.path.clone())
+            } else {
+                None
+            },
+            query: if s.page == Page::Search {
+                s.input.text.clone()
+            } else {
+                String::new()
+            },
+        }
+    }
+}
 pub struct State {
+    pub(crate) navigation: Navigation,
     pub moment: crate::ui::moment::Session,
     pub pilot: crate::ui::pilot::Session,
     pub onboarding: crate::ui::onboarding::Session,
@@ -342,6 +377,7 @@ impl State {
             notes: vec![],
             note_index: Default::default(),
             plan: Plan::default(),
+            navigation: Default::default(),
             page: Page::Today,
             more_open: false,
             sidebar_hidden: false,
@@ -714,6 +750,10 @@ impl State {
         self.set_notes(next.notes);
         self.task_bytes = next.task_bytes;
         self.library = Default::default();
+        self.navigation = Default::default();
+        if self.panel.from.unwrap_or(self.page) == Page::Tasks {
+            self.input = TextEdit::default();
+        }
         self.vault_io = next.vault_io;
         crate::ui::notes::recovery::load(self);
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -1139,6 +1179,54 @@ impl State {
         Ok(())
     }
     pub fn navigate(&mut self, page: Page) {
+        let main = |page| !matches!(page, Page::Settings | Page::Sources | Page::Welcome);
+        if !self.demo && self.page != page && main(self.page) && main(page) && self.enabled(page) {
+            let here = Visit::current(self);
+            if self.navigation.back.len() == 32 {
+                self.navigation.back.remove(0);
+            }
+            self.navigation.back.push(here);
+            self.navigation.forward.clear();
+        }
+        self.enter(page);
+    }
+
+    pub(crate) fn revisit(&mut self, forward: bool) {
+        let here = Visit::current(self);
+        let nav = &mut self.navigation;
+        let from = if forward {
+            &mut nav.forward
+        } else {
+            &mut nav.back
+        };
+        let Some(target) = from.pop() else { return };
+        if !self.enabled(target.page) {
+            self.notice = "That page is turned off in Settings.".into();
+            return;
+        }
+        if forward {
+            self.navigation.back.push(here);
+        } else {
+            self.navigation.forward.push(here);
+        }
+        self.enter(target.page);
+        if self.page == Page::Search {
+            self.input = TextEdit::new(target.query);
+        }
+        if let Some(path) = target.note {
+            let found = self.visible_notes().position(|n| n.path == path);
+            self.selected = found;
+            if found.is_none() {
+                self.notice = "That note moved or is no longer available.".into();
+            }
+        }
+    }
+
+    pub(crate) fn enter(&mut self, page: Page) {
+        self.navigation.completed = None;
+        if self.page == Page::Tasks {
+            self.navigation.task_input = std::mem::take(&mut self.input.text);
+        }
         self.panel = Default::default();
         self.settings = Default::default();
         self.map = None;
@@ -1172,7 +1260,11 @@ impl State {
             Page::Settings
         };
         self.page = page;
-        self.input = TextEdit::default();
+        self.input = if page == Page::Tasks {
+            TextEdit::new(std::mem::take(&mut self.navigation.task_input))
+        } else {
+            TextEdit::default()
+        };
         self.body = TextEdit::default();
         self.preview = None;
         self.selected = None;

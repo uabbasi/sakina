@@ -5,6 +5,7 @@ use std::{sync::mpsc, time::Duration};
 
 pub(super) struct Viewer {
     origin: Option<(Page, Option<network::Map>)>,
+    query: String,
     name: String,
     total: usize,
     visible: std::ops::Range<usize>,
@@ -151,13 +152,23 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
             }
         })
         .map_err(|_| "Cannot start preview.")?;
-    let origin =
-        (s.map.is_some() || (s.demo && s.page == Page::Sources)).then_some((s.page, s.map));
+    let origin = (s.map.is_some() || s.page == Page::Search || (s.demo && s.page == Page::Sources))
+        .then_some((s.page, s.map));
+    let query = if s.page == Page::Search && s.library.reader.is_none() {
+        s.input.text.clone()
+    } else {
+        String::new()
+    };
     if s.library.reader.is_none() && s.page != Page::Notes {
-        s.navigate(Page::Notes);
+        if origin.is_some() {
+            s.enter(Page::Notes);
+        } else {
+            s.navigate(Page::Notes);
+        }
     }
     *slot(s) = Some(Viewer {
         origin,
+        query,
         name: path.to_owned(),
         total: 0,
         visible: initial..initial + 1,
@@ -216,9 +227,14 @@ pub(super) fn close(s: &mut State) {
         }
         return;
     }
-    if let Some((page, map)) = s.notebook.viewer.take().and_then(|v| v.origin) {
-        s.navigate(page);
+    if let Some(v) = s.notebook.viewer.take()
+        && let Some((page, map)) = v.origin
+    {
+        s.enter(page);
         s.map = map;
+        if page == Page::Search {
+            s.input = TextEdit::new(v.query);
+        }
     }
 }
 

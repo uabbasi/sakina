@@ -153,6 +153,15 @@ fn controls(s: &State, t: Theme) -> El {
             .fill(t.bg),
         );
     }
+    if let Some(id) = s.knowledge.forward.last().cloned() {
+        controls = controls.child(
+            t.button("graph-forward", "Next node", move |s| {
+                s.knowledge.follow(&id)
+            })
+            .px(6.)
+            .fill(t.bg),
+        );
+    }
     controls.child(reader::map_directory(s, t))
 }
 

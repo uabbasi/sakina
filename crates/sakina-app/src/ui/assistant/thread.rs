@@ -332,7 +332,7 @@ pub(super) fn local_tools(s: &State, t: Theme, mut page: El) -> El {
         }));
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if !query.is_empty() && s.enabled(Page::Knowledge) {
+    if !query.is_empty() && s.enabled(Page::Knowledge) && s.knowledge.attached() {
         page = page.child(
             t.button("chat-graph", "Search my open knowledge graph", |s| {
                 s.assistant.lookup = None;

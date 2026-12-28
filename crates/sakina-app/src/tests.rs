@@ -417,9 +417,9 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             let mut previous = -40.;
             for key in [
                 "nav-today",
-                "nav-ask",
                 "nav-notes",
-                if graph { "nav-knowledge" } else { "nav-tasks" },
+                "nav-tasks",
+                if graph { "nav-knowledge" } else { "nav-ask" },
                 if graph { "nav-more" } else { "nav-settings" },
             ] {
                 let (x, y) = rt.find(key).unwrap();
@@ -597,4 +597,82 @@ fn settings_panel_keeps_the_draft_and_respects_safe_areas() {
         assert_eq!(rt.state.page, Page::Notes);
         assert_eq!(rt.state.body.text, "A private draft");
     }
+}
+
+#[test]
+fn task_capture_survives_navigation_and_today_completion_can_be_undone() {
+    for size in [(320., 640.), (393., 852.), (1120., 780.)] {
+        let dir = tempdir().unwrap();
+        let s = State::open(dir.path()).unwrap();
+        let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.find("review-calendar").is_none());
+        tap(&mut rt, "plan-add-task");
+        rt.key(Key::Text("Buy stamps".into()).into());
+        rt.frame(0.1);
+        tap(&mut rt, "page-back");
+        assert_eq!(rt.state.page, Page::Today);
+        assert!(rt.state.input.text.is_empty());
+        assert!(rt.state.tasks.is_empty());
+        tap(&mut rt, "page-forward");
+        assert_eq!(rt.state.input.text, "Buy stamps");
+        tap(&mut rt, "capture");
+        tap(&mut rt, "page-back");
+        tap(&mut rt, "toggle-0");
+        assert!(rt.state.tasks[0].done);
+        tap(&mut rt, "undo-complete");
+        assert!(!rt.state.tasks[0].done);
+        tap(&mut rt, "tasks");
+        assert_eq!(rt.state.page, Page::Tasks);
+        assert!(rt.state.input.text.is_empty());
+        assert!(rt.find("page-forward").is_none());
+        assert!(!State::open(dir.path()).unwrap().tasks[0].done);
+    }
+}
+
+#[test]
+fn editor_only_continues_to_requested_page_after_a_decision() {
+    for (button, saved) in [("create", true), ("discard-note", false)] {
+        let dir = tempdir().unwrap();
+        let s = State::open(dir.path()).unwrap();
+        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 1.));
+        rt.frame(0.);
+        tap(&mut rt, "today-blank");
+        rt.key(Key::Text("A thought".into()).into());
+        rt.frame(0.1);
+        tap(&mut rt, "nav-tasks");
+        assert_eq!(rt.state.page, Page::Notes);
+        assert!(rt.find("page-back").is_none());
+        tap(&mut rt, "keep-writing");
+        assert_eq!(rt.state.body.text, "A thought");
+        assert_eq!(rt.state.page, Page::Notes);
+        tap(&mut rt, "nav-tasks");
+        tap(&mut rt, button);
+        assert_eq!(rt.state.page, Page::Tasks);
+        assert_eq!(!State::open(dir.path()).unwrap().notes.is_empty(), saved);
+    }
+}
+
+#[test]
+fn today_prioritizes_deadlines_and_respects_disabled_sections() {
+    let dir = tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    for name in [
+        "Unscheduled",
+        "Due later due 2099-01-01",
+        "Send mail due 2001-01-01",
+    ] {
+        s.input = rune::TextEdit::new(name);
+        s.edit_task(None).unwrap();
+    }
+    let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+    rt.frame(0.);
+    assert!(rt.find("toggle-2").unwrap().1 < rt.find("toggle-1").unwrap().1);
+    assert!(rt.find("toggle-1").unwrap().1 < rt.find("toggle-0").unwrap().1);
+    assert!(rt.find("review-calendar").is_none());
+    rt.state.data.rhythm.tasks = false;
+    rt.state.refresh().unwrap();
+    rt.invalidate();
+    rt.frame(0.2);
+    assert!(rt.find("toggle-0").is_none() && rt.find("tasks").is_none());
 }

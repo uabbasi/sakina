@@ -40,6 +40,7 @@ pub(crate) struct Session {
     missing_link: Option<String>,
     link_vault: Option<Box<reader::Book>>,
     confirming_discard: bool,
+    pub(super) leaving_for: Option<Page>,
     daily: Option<String>,
     command: TextEdit,
     panel: Option<desk::Panel>,
@@ -59,6 +60,9 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(super) fn viewing_file(&self) -> bool {
+        self.viewer.is_some()
+    }
     pub(crate) fn clear_search(&mut self) {
         self.cursor = 0;
         self.section = 0;
@@ -217,6 +221,17 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
             return true;
         }
         return false;
+    }
+    if (ev.is_command('[') || ev.is_command(']')) && s.notebook.viewer.is_none() {
+        let forward = ev.is_command(']');
+        let within_note = if forward {
+            !s.notebook.forward.is_empty()
+        } else {
+            !s.notebook.trail.is_empty()
+        };
+        if !within_note && nav::revisit(s, tx, forward) {
+            return true;
+        }
     }
     if ev.is_command('o') && s.page != Page::Welcome {
         quick_switch(s, tx);
@@ -397,6 +412,7 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     onboarding::accept_notebook(s)?;
     recovery::clear(s)?;
     s.notebook.confirming_discard = false;
+    let destination = s.notebook.leaving_for.take();
     s.notebook.daily = None;
     s.markdown_editor.reset();
     s.body = TextEdit::default();
@@ -405,7 +421,12 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.notebook.draft = None;
     s.notebook.missing_link = None;
     s.notebook.link_vault = None;
-    if s.notebook.tour {
+    if let Some(page) = destination {
+        if page == Page::Today {
+            s.onboarding.tour_step = 1;
+        }
+        s.navigate(page);
+    } else if s.notebook.tour {
         s.navigate(Page::Today);
         s.onboarding.tour_step = 2;
     }
@@ -438,7 +459,9 @@ fn save(s: &mut State) -> Outcome {
     match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
         Draft::New => {
             let path = format!("{}.md", s.input.text.trim());
+            let destination = s.notebook.leaving_for;
             s.create_note()?;
+            s.notebook.leaving_for = destination;
             s.selected = local(s, &path);
             desk::track(s);
         }
@@ -672,7 +695,8 @@ pub(super) fn today(s: &State, t: Theme) -> El {
             t.action("today-blank", "+  New note", new_note)
                 .fill(t.bg)
                 .px(8.),
-        );
+        )
+        .child(moment::today(s, t));
     if let Some(note) = index.and_then(|i| s.notes.get(i)) {
         line = col()
             .w_full()
@@ -1173,20 +1197,25 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
         page = page.child(links);
     }
     if s.notebook.confirming_discard {
+        let question = if let Some(dest) = s.notebook.leaving_for {
+            format!(
+                "Save or discard your changes before going to {}?",
+                nav::page_name(dest)
+            )
+        } else {
+            "Discard unsaved changes?".to_owned()
+        };
         page = page.child(
             row()
                 .w_full()
                 .center_y()
                 .gap(8.)
                 .flex_wrap()
-                .child(
-                    t.body("Discard unsaved changes?")
-                        .w(0.)
-                        .min_w(180.)
-                        .grow(1.),
-                )
+                .key("draft-decision")
+                .child(t.body(question).w(0.).min_w(180.).grow(1.))
                 .child(t.button("keep-writing", "Keep writing", |s| {
                     s.notebook.confirming_discard = false;
+                    s.notebook.leaving_for = None;
                     Ok(())
                 }))
                 .child(
@@ -1586,7 +1615,19 @@ mod tests {
             rt.key(Key::Text("Herbs".into()).into());
             rt.frame(0.1);
             assert!(rt.find("source-0").is_some());
+            tap(&mut rt, "source-0");
+            assert_eq!(rt.state.selected, Some(note));
+            tap(&mut rt, "page-back");
+            assert_eq!(rt.state.input.text, "Herbs");
+            assert!(rt.find("source-0").is_some());
+            tap(&mut rt, "page-forward");
+            assert_eq!(rt.state.selected, Some(note));
+            tap(&mut rt, "page-back");
+            if rt.find("nav-ask").is_none() {
+                tap(&mut rt, "nav-more");
+            }
             tap(&mut rt, "nav-ask");
+            assert!(rt.find("page-forward").is_none());
             assert!(rt.state.input.text.is_empty());
             assert!(rt.find("nav-sources").is_none());
         }

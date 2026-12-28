@@ -18,16 +18,24 @@ impl Session {
         let previous = self.current().ok_or(GONE)?.id.clone();
         let id = self.graph.lookup(target)?.id.clone();
         let mut trail = std::mem::take(&mut self.trail);
+        let mut forward = std::mem::take(&mut self.forward);
         self.select(&id)?;
         if trail.last() == Some(&id) {
             trail.pop();
+            forward.push(previous);
         } else if previous != id {
             if trail.len() >= 32 {
                 trail.remove(0);
             }
             trail.push(previous);
+            if forward.last() == Some(&id) {
+                forward.pop();
+            } else {
+                forward.clear();
+            }
         }
         self.trail = trail;
+        self.forward = forward;
         self.show(Pane::Note);
         Ok(())
     }
@@ -247,12 +255,14 @@ fn header(s: &State, t: Theme) -> El {
                 .wrap(),
         );
     }
-    bar.child(network::button(t).fill(t.bg)).child(to(
-        t,
-        "knowledge-browse",
-        "Browse",
-        Pane::Browse,
-    ))
+    if let Some(id) = g.forward.last().cloned() {
+        bar = bar.child(go(t, "knowledge-forward", "Forward  ›", move |s| {
+            s.knowledge.follow(&id)
+        }));
+    }
+    bar.flex_wrap()
+        .child(network::button(t).fill(t.bg))
+        .child(to(t, "knowledge-browse", "Browse", Pane::Browse))
 }
 
 pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {

@@ -703,10 +703,14 @@ fn whole_graph_keeps_distant_links_and_selection_across_views() {
     assert_eq!(rt.state.map, Some(network::Map::Whole));
     tap(&mut rt, "graph-back");
     assert_eq!(rt.state.knowledge.current().unwrap().name, selected);
+    tap(&mut rt, "graph-forward");
+    assert_eq!(rt.state.knowledge.current().unwrap().kind(), "Source");
+    tap(&mut rt, "graph-back");
     let location = rt.find(&far_key).unwrap();
     tap(&mut rt, &far_key);
     assert_eq!(rt.state.knowledge.current().unwrap().id, far);
     assert_eq!(rt.find(&far_key).unwrap(), location);
+    assert!(rt.find("graph-forward").is_none());
     assert!(rt.find("graph-preview").is_some());
     tap(&mut rt, "graph-relation-0");
     assert_eq!(rt.state.knowledge.current().unwrap().name, "Next visit");

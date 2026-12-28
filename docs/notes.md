@@ -6,9 +6,11 @@ Choose **Get started** and start writing in Notes. The title is optional. Your n
 
 Choose **Start today’s note**. After a restart, choose **Resume today’s note** to continue your unsaved draft. If you left a different note unfinished, choose **Resume draft** to review it before starting another. Type your first priority and press Return to continue the list. Press Return on an empty item to finish the list. Save the note. Today shows your progress and up to three checklist items. Checking a box updates the original Markdown file. Choose **Open today’s note** to come back to it. A new day gets its own file when you save it.
 
-To add your first task, tap the empty **Day plan** card on Today. Type the task and press Return. If you’ve started writing in **One thing for today**, save or discard that line before switching to Tasks.
+Choose **+ Add task** on Today. Type a task and press Return. To set a deadline, end the title with \`due YYYY-MM-DD\`. Today shows up to five open tasks, with the earliest deadlines first. Check a task to complete it or choose **Undo** to put it back. **View all tasks** includes completed items.
 
-When an event appears in **Up next**, choose **Prepare for event** if the preparation tools are hidden. Choose **Start prep note** to open a Markdown draft with the event, time, goal, questions, decisions and follow-up checklist. The draft has local recovery. **Save** creates the note in your working notebook. Neither action changes your calendar.
+When an event appears in **Next event**, choose **Prepare for event** if the preparation tools are hidden. Choose **Start prep note** to open a Markdown draft with the event, time, goal, questions, decisions and follow-up checklist. The draft has local recovery. **Save** creates the note in your working notebook. Neither action changes your calendar.
+
+Use the top arrows to go back and forward between pages. Search remembers your query. An unfinished task stays in the input field while you move around the app. Save it before quitting. When leaving a note with unsaved changes, choose **Save** or **Discard changes** to continue, or **Keep writing** to stay in the editor.
 
 Open **Tasks → From notes** to see checklist items across visible Markdown files. Click a title to open its source. Checking a writable item updates its original line. Dated items come first. A reminder here is a label, with no system alert or calendar event. On Apple devices, selected Apple Reminders can also appear read-only. Apple Notes is separate and is not imported.
 

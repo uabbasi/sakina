@@ -98,6 +98,7 @@ pub(crate) struct Session {
     all_notes: bool,
     selected: Option<String>,
     trail: Vec<String>,
+    forward: Vec<String>,
     question: Option<String>,
     pane: Pane,
     search: TextEdit,
@@ -175,6 +176,7 @@ impl Session {
         let note = self.graph.lookup(id)?;
         if self.selected.as_ref() != Some(&note.id) {
             self.trail.clear();
+            self.forward.clear();
         }
         self.selected = Some(note.id.clone());
         self.all_notes |= !note.person && !note.owner;
@@ -195,6 +197,7 @@ impl Session {
         self.graph = graph;
         if self.current().is_none() {
             self.trail.clear();
+            self.forward.clear();
             self.selected = self
                 .graph
                 .notes

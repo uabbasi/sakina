@@ -8,7 +8,7 @@ Choose **Get started → Setup options → Explore a sample notebook** or **Take
 
 <a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and Get started."></a>
 
-On desktop, the first icon hides or shows the sidebar. The folder opens **File explorer** and the magnifying glass opens **Search**. At the bottom of the sidebar, select the current theme to change the look or open **Settings**. On phones, open **Settings** for appearance controls. Select File explorer again to return to the open note. Search stays on your device even when Chat is enabled. On desktop, **Quick switch** (⌘O or Ctrl+O) opens the note finder.
+On desktop, the first icon hides or shows the sidebar. The folder opens **File explorer** and the magnifying glass opens **Search**. At the bottom of the sidebar, select the current theme to change the look or open **Settings**. On phones, use the bottom tabs for Today, Notes, Tasks and Graph. If **More** appears, open it to reach Settings. Select File explorer again to return to the open note. Search stays on your device even when Chat is enabled. On desktop, **Quick switch** (⌘O or Ctrl+O) opens the note finder.
 
 ## Today
 

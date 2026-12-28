@@ -514,7 +514,7 @@ fn calendar(s: &State, t: Theme) -> El {
     c.child(pick(t,Source::Calendar,"calendar-import","Choose calendar (.ics)"))
         .child(t.small(if confirmed{"You confirmed all of today’s commitments. Availability expires at midnight or when you replace the calendar."}
             else{"Confirm only if all your commitments for today are included. If the calendar is empty, confirming means you have no commitments."}))
-        .child(t.button("coverage",if confirmed{"Stop using availability"}else{"Confirm coverage for today"},move |s|coverage(s,!confirmed)))
+        .child(t.button("coverage",if confirmed{"Stop suggesting times today"}else{"This is my full schedule today"},move |s|coverage(s,!confirmed)))
 }
 
 fn study(
@@ -796,13 +796,22 @@ static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
     ))
 });
 fn reading(s: &State, t: Theme, controls: bool) -> El {
-    let mut c = t.card().child(t.small("Daily reading"));
+    let mut c = if controls {
+        t.card()
+    } else {
+        col()
+            .w_full()
+            .gap(8.)
+            .pt(18.)
+            .border_sides([1., 0., 0., 0.], t.line)
+    };
+    c = c.child(t.small("Daily reading"));
     let module = s.data.sources.module.as_ref();
     if let Some(q) = selection(s) {
         if module.is_none_or(|m| m.presentation == inputs::Presentation::ReadingPage) {
             c = c.child(
                 t.look
-                    .display(format!("“{}”", q.text), 22., t.ink)
+                    .display(format!("“{}”", q.text), 19., t.ink)
                     .w_full()
                     .wrap_anywhere(),
             );
@@ -833,7 +842,7 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
             c = c.child(
                 row().child(
                     link(t, "reading-link".into(), "Read original  ↗", url)
-                        .fill(t.card)
+                        .fill(if controls { t.card } else { t.bg })
                         .px(0.),
                 ),
             );
@@ -969,6 +978,15 @@ pub(super) fn sources(s: &State, t: Theme) -> El {
         .child(news(s, t, true))
 }
 
+pub(super) fn open_settings(s: &mut State, tx: &mut Tx) -> Outcome {
+    nav::select(s, tx, Page::Settings);
+    if s.page == Page::Settings {
+        s.settings = Settings::Sources;
+        s.panel.detail = true;
+        s.page = Page::Sources;
+    }
+    Ok(())
+}
 pub(super) fn today(s: &State, t: Theme) -> El {
     let mut c = col().w_full().gap(14.);
     if let Some(course) = s.data.sources.course
@@ -981,10 +999,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
                 .child(t.heading(&a.course))
                 .child(t.body(&a.title))
                 .child(t.small(when(s, a.due, a.all_day)))
-                .child(t.button("study-options", "View assignments", |s| {
-                    s.navigate(Page::Sources);
-                    Ok(())
-                })),
+                .child(t.action("study-options", "View assignments", open_settings)),
         );
     }
     c = c.child(reading(s, t, false));
