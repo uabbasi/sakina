@@ -44,6 +44,7 @@ function fail(error) {
   alert.scrollIntoView({ block: "nearest" });
 }
 function invalidate() {
+  noteVisits.clear();
   clearTimeout(todayTimer);
   stream?.abort();
   token = "";
@@ -314,6 +315,14 @@ document.querySelector(".skip").addEventListener("click", event => {
 main.addEventListener("input", event => {
   if (current && event.target.type !== "search") current.dirty = true;
 });
+// Keep private filenames out of URLs and persisted browser history.
+const noteVisits = new Map();
+window.addEventListener("popstate", () => {
+  if (current?.route === "notes" && location.hash === "#notes") {
+    current.redraw();
+    main.focus();
+  }
+});
 window.addEventListener("hashchange", () => {
   // Opening another private link in this tab only changes the fragment.
   // Reinitialize before allowing requests against the new session.
@@ -427,24 +436,25 @@ function tasks(ctx) {
 }
 
 function notes(ctx) {
-  const note = ctx.data.find(row => row.path === ctx.state.path);
+  const path = noteVisits.get(history.state?.visit);
+  const note = ctx.data.find(row => row.path === path);
   if (note) {
-    return box("stack", title("Notes"), actions(button("All notes", () => {
-      delete ctx.state.path;
-      ctx.redraw();
-    })), card(small(note.path), p(note.body, "prose")));
+    return box("stack", title("Notes"), actions(button("Back to notes", () => history.back())), card(small(note.path), p(note.body, "prose")));
   }
   const list = box("compact");
   const paths = ctx.data.map(n => n.path.toLowerCase());
   let timer, seq = 0;
   function show(matching, query) {
     list.replaceChildren(listing(matching, n => button(n.path, () => {
-      ctx.state.path = n.path;
+      const visit = crypto.randomUUID();
+      noteVisits.set(visit, n.path);
+      history.pushState({ visit }, "");
       ctx.redraw();
       main.focus();
     }), query ? "No matching notes." : "No notes in this workspace.", "compact"));
   }
   function filter(query) {
+    ctx.state.query = query;
     clearTimeout(timer);
     const request = ++seq;
     const term = query.trim().toLowerCase();
@@ -470,14 +480,14 @@ function notes(ctx) {
       }
     }, 180);
   }
-  filter("");
+  filter(ctx.state.query || "");
   return box("stack", title("Notes"),
     ctx.editable && (ctx.state.capture ??= card(form(data => ctx.write("notes.create", {
       title: data.get("title").trim(), body: data.get("body"),
     }, "Note saved.", () => { delete ctx.state.capture; }), input("title", "Note title", { required: true }),
     el("textarea", { "aria-label": "Note body", name: "body", placeholder: "Write a note", rows: 4 }),
     submit("Save note")))),
-    ctx.data.length > 0 && input("query", "Find a note", { type: "search", input: e => filter(e.target.value) }),
+    ctx.data.length > 0 && input("query", "Find a note", { type: "search", value: ctx.state.query, input: e => filter(e.target.value) }),
     list);
 }
 

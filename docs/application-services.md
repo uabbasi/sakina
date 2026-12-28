@@ -2,6 +2,8 @@
 
 Sakina runs on your computer. The web app and CLI use the same workspace, permission checks and Rust code. The native apps use the same file formats, plugin choices and domain libraries. No account or network service is required.
 
+For the proposed invite-only hosted version, see the [GCP launch plan](gcp-launch.md).
+
 ## Try the web app
 
 From the Sakina repository, run
