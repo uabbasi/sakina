@@ -5,9 +5,20 @@ pub(in crate::ui) fn connections(s: &State, t: Theme) -> El {
     if !enabled(s) {
         return card.child(t.small("Turn on Sources in your workspace to connect Apple services."));
     }
-    if let Some(job) = &s.apple.job {
-        let service = job.source().service();
-        return card
+    if let Some(status) = reading(s, t) {
+        return status;
+    }
+    card.child(calendar(s,t))
+        .child(reminders(s,t))
+        .child(contacts(s,t))
+        .child(t.small("Disconnect here to stop using a source. To remove system access, open Privacy & Security in Settings."))
+}
+
+fn reading(s: &State, t: Theme) -> Option<El> {
+    let job = s.apple.job.as_ref()?;
+    let service = job.source().service();
+    Some(
+        t.card()
             .child(t.body(match service {
                 Service::Calendar => "Reading Calendar…",
                 Service::Reminders => "Reading Reminders…",
@@ -22,20 +33,73 @@ pub(in crate::ui) fn connections(s: &State, t: Theme) -> El {
                     s.apple.clear(service);
                 }
                 s.refresh()
-            }));
-    }
-    card.child(calendar(s,t))
-        .child(reminders(s,t))
-        .child(contacts(s,t))
-        .child(t.small("Disconnect here to stop using a source. To remove system access, open Privacy & Security in Settings."))
+            })),
+    )
 }
 
+#[cfg(target_os = "macos")]
+pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
+    let mut page = col().w_full().gap(16.).child(
+        t.body("Choose what Sakina can read on this Mac. Your originals stay in their apps."),
+    );
+    if s.demo || s.scripted || s.blocked {
+        return page.child(t.small("Open your own workspace to connect Apple apps."));
+    }
+    if s.enabled(Page::Notes) {
+        page = page.child(service(t, &nav::NOTES, notes::reader::apple_selection(t)));
+    } else {
+        page = page.child(t.small("Turn on Notes in Settings → Pages to preview Apple Notes."));
+    }
+    if !enabled(s) {
+        return page
+            .child(t.small("Turn on Sources in Settings → Pages to use Calendar and Reminders."));
+    }
+    if let Some(status) = reading(s, t) {
+        return page.child(status);
+    }
+    page.child(service(t, &nav::CALENDAR, calendar(s,t)))
+        .child(service(t, &nav::TASKS, reminders(s,t)))
+        .child(t.small("Disconnect in Sakina to stop reading. Manage Mac permissions in System Settings → Privacy & Security."))
+}
+
+#[cfg(target_os = "macos")]
+fn service(t: Theme, glyph: &'static rune::Icon, content: El) -> El {
+    row()
+        .w_full()
+        .gap(14.)
+        .pt(14.)
+        .border_sides([1., 0., 0., 0.], t.line)
+        .child(rune::icon(glyph, 21.).color(t.accent).pt(2.))
+        .child(content.w(0.).min_w(0.).grow(1.))
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
+    let card = t
+        .card()
+        .child(t.heading("Apple"))
+        .child(
+            row().child(t.button("apple-setup", "Open Apple settings  ›", |s| {
+                s.settings = Settings::Apple;
+                Ok(())
+            })),
+        );
+    if !enabled(s) {
+        return card;
+    }
+    if let Some(status) = reading(s, t) {
+        return card.child(status);
+    }
+    card.child(contacts(s, t))
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     connections(s, t)
 }
 
 fn calendar(s: &State, t: Theme) -> El {
-    let mut section = col().w_full().gap(10.).child(t.body("Calendar"));
+    let mut section = col().w_full().gap(8.).child(t.heading("Calendar"));
     if let Some(lists) = &s.apple.calendars {
         section = section.child(t.small(if lists.is_empty() {
             "No calendars found. Check the accounts in Calendar or try again later."
@@ -53,16 +117,31 @@ fn calendar(s: &State, t: Theme) -> El {
         }
     } else {
         let scoped = s.data.apple_calendar_scoped;
-        if !scoped {
-            section = section.child(t.small("Apple asks for full access. Sakina reads today’s events across your calendars and checks again each day. Only the connection choice is saved."))
-                .child(t.action("apple-calendar", if s.apple.connected() {"Refresh Calendar"} else {"Connect Apple Calendar"},connect));
-        }
+        let mut actions = row().w_full().gap(8.).flex_wrap();
         if !s.apple.connected() && (!s.data.apple_calendar || scoped) {
-            section = section.child(t.small(if scoped {
-                "Choose your calendar again to resume. Disconnect to switch to all calendars."
+            actions = actions.child(t.action("apple-calendars", "Choose one calendar", |s, tx| {
+                begin(s, tx, Read::Calendars)
+            }));
+        }
+        if !scoped {
+            let label = if s.apple.connected() {
+                "Refresh Calendar"
             } else {
-                "Prefer one calendar? Choose it before reading events. Apple still asks for full access."
-            })).child(t.action("apple-calendars","Choose one calendar", |s,tx| begin(s,tx,Read::Calendars)));
+                "Use all calendars"
+            };
+            actions = actions.child(t.action("apple-calendar", label, connect));
+        }
+        let hint = if scoped {
+            "Choose your calendar again to resume. Disconnect to switch to all calendars."
+        } else if s.apple.connected() {
+            "Showing today’s events from all calendars. Disconnect to choose a single calendar."
+        } else {
+            "Show today’s events. Choose one calendar for this session, or use all calendars each day until you disconnect."
+        };
+        section = section.child(t.small(hint)).child(actions);
+        if !s.apple.connected() {
+            section = section
+                .child(t.small("Apple asks for full calendar access. Sakina won’t change events."));
         }
     }
     if let Some(day) = &s.apple.day {
@@ -109,10 +188,11 @@ fn label(list: &ReminderList, selected: Option<&String>) -> String {
 }
 
 fn reminders(s: &State, t: Theme) -> El {
-    let mut section = col().w_full().gap(10.).child(t.body("Reminders"));
+    let mut section = col().w_full().gap(8.).child(t.heading("Reminders"));
     let Some(lists) = &s.apple.lists else {
-        return section.child(t.small("Apple asks for full access. Show unfinished reminders from one list until you disconnect or quit."))
-            .child(t.action("apple-lists","Choose a Reminders list",|s,tx|begin(s,tx,Read::Lists)));
+        return section.child(t.small("See unfinished reminders from one list in Tasks until you disconnect or quit. Edit them in Reminders."))
+            .child(row().child(t.action("apple-lists","Choose a list",|s,tx|begin(s,tx,Read::Lists))))
+            .child(t.small("Apple asks for full Reminders access. Sakina reads list names, then reminders from your chosen list."));
     };
     section = section.child(t.small(if lists.is_empty() {
         "No Reminders lists were found."

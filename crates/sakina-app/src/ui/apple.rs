@@ -17,6 +17,8 @@ use std::time::Duration;
 
 pub(super) use matching::match_names;
 pub(super) use people::people;
+#[cfg(target_os = "macos")]
+pub(super) use views::setup;
 pub(super) use views::{connections, settings};
 
 #[derive(Default)]

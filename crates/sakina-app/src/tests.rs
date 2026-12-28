@@ -165,6 +165,45 @@ fn all_phone_sections_are_reachable_without_gestures() {
         assert_eq!(rt.state.page, page);
     }
 }
+#[cfg(target_os = "macos")]
+#[test]
+fn apple_settings_show_all_three_choices_without_starting_access() {
+    for size in [(1120., 780.), (393., 852.)] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Today);
+        let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+        rt.frame(0.);
+        if rt.find("nav-settings").is_none() {
+            tap(&mut rt, "nav-more");
+        }
+        tap(&mut rt, "nav-settings");
+        tap(&mut rt, "settings-Apple");
+        for key in [
+            "apple-selection",
+            "apple-calendars",
+            "apple-calendar",
+            "apple-lists",
+        ] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            assert!(
+                (0.0..size.0).contains(&x) && (0.0..size.1).contains(&y),
+                "{key} offscreen"
+            );
+        }
+        assert!(!rt.state.data.apple_calendar);
+        assert!(rt.find("apple-cancel").is_none());
+        assert!(rt.find("reader-close").is_none());
+        if size.0 > 760. {
+            tap(&mut rt, "settings-Connections");
+            tap(&mut rt, "apple-setup");
+            assert!(rt.find("apple-selection").is_some());
+        }
+        tap(&mut rt, "settings-close");
+        assert_eq!(rt.state.page, Page::Today);
+    }
+}
+
 #[test]
 fn sources_is_a_settings_tab_and_the_tour_only_shows_sample_records() {
     for (width, demo) in [(1120., false), (1120., true), (320., true)] {
@@ -184,6 +223,8 @@ fn sources_is_a_settings_tab_and_the_tour_only_shows_sample_records() {
         if width < 760. {
             tap(&mut rt, "settings-back");
         }
+        #[cfg(target_os = "macos")]
+        assert_eq!(rt.find("settings-Apple").is_none(), demo);
         assert_eq!(rt.find("settings-Connections").is_none(), demo);
         tap(&mut rt, "settings-General");
         assert_eq!(rt.state.page, Page::Settings);

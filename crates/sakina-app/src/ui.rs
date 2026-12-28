@@ -1173,6 +1173,8 @@ pub(crate) enum Settings {
     General,
     Notebook,
     Day,
+    #[cfg(target_os = "macos")]
+    Apple,
     Sources,
     Connections,
     Pages,
@@ -1235,6 +1237,8 @@ fn sections(s: &State) -> impl Iterator<Item = (Settings, &'static str)> + '_ {
         (General, "General"),
         (Notebook, "Notes"),
         (Day, "Today"),
+        #[cfg(target_os = "macos")]
+        (Apple, "Apple"),
         (Sources, "Sources"),
         (Connections, "Connections"),
         (Pages, "Pages"),
@@ -1550,6 +1554,8 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                 .child(plugins::settings(s, t))
                 .child(modules::settings(s, t));
         }
+        #[cfg(target_os = "macos")]
+        Apple => c = c.child(apple::setup(s, t)),
         Connections => {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {

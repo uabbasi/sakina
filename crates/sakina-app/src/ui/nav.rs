@@ -100,11 +100,24 @@ symbol!(
     DATA,
     r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>"#
 );
+#[cfg(target_os = "macos")]
+symbol!(
+    MAC,
+    r#"<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/>"#
+);
+#[cfg(target_os = "macos")]
+symbol!(
+    CALENDAR,
+    r#"<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3"/>"#
+);
+
 pub(super) fn settings_icon(section: Settings, t: Theme, selected: bool) -> El {
     let glyph = match section {
         Settings::General => &SETTINGS,
         Settings::Notebook => &NOTES,
         Settings::Day => &TODAY,
+        #[cfg(target_os = "macos")]
+        Settings::Apple => &MAC,
         Settings::Sources => &FILES,
         Settings::Connections => &PLUG,
         Settings::Pages => &SIDEBAR,

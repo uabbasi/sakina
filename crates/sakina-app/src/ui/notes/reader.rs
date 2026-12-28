@@ -255,7 +255,16 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                     ..Default::default()
                 };
             }
-            Err(err) => s.notice = err,
+            Err(err) => {
+                if s.page == Page::Settings
+                    && !r.local
+                    && r.book.folder.is_none()
+                    && r.book.notes.is_empty()
+                {
+                    s.library.reader = None;
+                }
+                s.notice = err;
+            }
         }
         return true;
     }
@@ -634,6 +643,17 @@ fn picker(t: Theme, for_link: bool) -> El {
     })
 }
 
+#[cfg(target_os = "macos")]
+pub(in crate::ui) fn apple_selection(t: Theme) -> El {
+    col().w_full().gap(8.)
+        .child(t.heading("Apple Notes"))
+        .child(t.small("Select up to 50 unlocked notes in Apple Notes. Preview their text here without attachments. Close the preview to clear it."))
+        .child(row().child(t.action("apple-selection", "Preview selected notes", |s, tx| {
+            start(s, tx, || Ok(plain(sakina_apple::selected_notes()?)))
+        })))
+        .child(t.small("macOS asks for Automation access to control Notes. Sakina only reads your selection."))
+}
+
 pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     let mut c = col().w_full().gap(12.);
     if s.demo || s.scripted || !s.enabled(Page::Notes) {
@@ -651,17 +671,7 @@ pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     }
     #[cfg(target_os = "macos")]
     {
-        let info = "Select notes in Apple Notes to preview their text here. Sakina skips locked notes and attachments. Nothing is saved. The first time, macOS will ask for Automation access.";
-        c = c.child(
-            t.card()
-                .child(t.heading("Apple Notes"))
-                .child(t.small(info))
-                .child(
-                    t.action("apple-selection", "Preview selected notes", |s, tx| {
-                        start(s, tx, || Ok(plain(sakina_apple::selected_notes()?)))
-                    }),
-                ),
-        );
+        c = c.child(t.card().child(apple_selection(t)));
     }
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
@@ -1074,6 +1084,23 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&a).unwrap(), source);
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
         }
+    }
+
+    #[test]
+    fn failed_preview_from_settings_leaves_the_error_in_settings() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Settings);
+        let (send, recv) = mpsc::channel();
+        assert!(send.send(Err("Select a note first.".into())).is_ok());
+        s.library.reader = Some(Reader {
+            loading: Some(recv),
+            ..Default::default()
+        });
+        assert!(poll(&mut s, &mut Tx::default()));
+        assert!(s.library.reader.is_none());
+        assert_eq!(s.page, Page::Settings);
+        assert_eq!(s.notice, "Select a note first.");
     }
 
     #[test]

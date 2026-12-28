@@ -18,7 +18,15 @@ To edit the originals, select a note and choose **Enable editing…** in the foo
 
 Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose writable folder** is a separate action that changes where Sakina saves notes and tasks.
 
-On Mac, select up to 50 notes in Apple Notes, then choose **Settings → Notes → Preview selected notes**. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
+## Apple on Mac
+
+Open **Settings → Apple**. Opening the panel does not request access. Each service has its own permission.
+
+- **Notes** — Select up to 50 notes in Apple Notes, then click **Preview selected notes**. The same action is available under **Settings → Notes**. Close the preview to clear it. Attachments stay in Apple Notes. macOS Automation grants control of Notes. Sakina only requests the selected unlocked notes' titles and plain text, up to 4 MB, when you press the button. You can revoke access under **System Settings → Privacy & Security → Automation**. On mobile, use **Open exported note** for a Markdown or text file.
+- **Calendar** — Select **Choose one calendar** for this session or **Use all calendars** to check each day until you disconnect. Sakina reads today’s events. Choosing one calendar never switches to all calendars on restart.
+- **Reminders** — Select **Choose a list** and pick one list. See unfinished items in Tasks and edit them in Reminders. Disconnect or quit to clear the list.
+
+Disconnecting in Sakina leaves macOS permissions in place. Change them under **System Settings → Privacy & Security**.
 
 ## Setup options
 
@@ -51,7 +59,7 @@ Signing in leaves your privacy settings unchanged. You can keep answers on your 
 
 ## Connect a calendar
 
-**Apple on Mac and iPhone.** Choose **Connect Apple Calendar**. This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
+**Apple on Mac and iPhone.** During setup, choose **Connect Apple Calendar**. On Mac you can also use [Settings → Apple](#apple-on-mac). This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
 
 The quick action remembers the all-calendars choice. To limit reads, open **Calendars, Contacts and Reminders → Choose one calendar** before connecting. Pick it again after restarting. This avoids saving its identifier. You can disconnect in Sakina and change permissions in device settings.
 
