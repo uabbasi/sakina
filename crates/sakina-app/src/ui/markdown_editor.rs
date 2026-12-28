@@ -1,62 +1,62 @@
 //! Shared Markdown source editor. The caller owns the text and the save
 //! operation. Suggestions and editing state never cross folder boundaries.
 use super::*;
-use rune::{Icon, Key, KeyEvent, icon};
+use rune::{Icon, Key, KeyEvent};
 
-nav::symbol!(
+controls::symbol!(
     HEADING,
     r#"<path d="M3 5v14M13 5v14M3 12h10M17 13a2.2 2.2 0 014 1c0 2-4 3-4 5h4"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     BOLD,
     r#"<path stroke-width="2.8" d="M7 4h6a4 4 0 010 8H7zm0 8h7a4 4 0 010 8H7z"/>"#
 );
-nav::symbol!(ITALIC, r#"<path d="M10 5h9M5 19h9M15 5L9 19"/>"#);
-nav::symbol!(
+controls::symbol!(ITALIC, r#"<path d="M10 5h9M5 19h9M15 5L9 19"/>"#);
+controls::symbol!(
     TASK,
     r#"<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M7 12l3 3 7-7"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     LIST,
     r#"<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     LINK,
     r#"<path d="M9 15l6-6M10 7l3-3a5 5 0 017 7l-3 3M14 17l-3 3a5 5 0 01-7-7l3-3"/>"#
 );
-nav::symbol!(UNDO, r#"<path d="M9 5l-6 6 6 6M3 11h11a6 6 0 016 6v2"/>"#);
-nav::symbol!(REDO, r#"<path d="M15 5l6 6-6 6M21 11H10a6 6 0 00-6 6v2"/>"#);
-nav::symbol!(
+controls::symbol!(UNDO, r#"<path d="M9 5l-6 6 6 6M3 11h11a6 6 0 016 6v2"/>"#);
+controls::symbol!(REDO, r#"<path d="M15 5l6 6-6 6M21 11H10a6 6 0 00-6 6v2"/>"#);
+controls::symbol!(
     TABLE,
     r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M12 9v11"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     NUMBER,
     r#"<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15a2 2 0 014 0c0 1-4 4-4 4h4"/>"#
 );
-nav::symbol!(QUOTE, r#"<path d="M4 5v14M9 7h12M9 12h10M9 17h6"/>"#);
-nav::symbol!(CODE, r#"<path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/>"#);
-nav::symbol!(
+controls::symbol!(QUOTE, r#"<path d="M4 5v14M9 7h12M9 12h10M9 17h6"/>"#);
+controls::symbol!(CODE, r#"<path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/>"#);
+controls::symbol!(
     STRIKE,
     r#"<path d="M18 7c-1-5-12-4-11 1 0 2 3 3 5 4m4 1c5 5-5 11-11 4M3 12h18"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     MARK,
     r#"<path d="M3 21h9M5 16l3-3 4 4-3 3H5zM7 12l9-9 5 5-9 9z"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     OUTBOUND,
     r#"<path d="M13 4h7v7M20 4l-9 9M10 5H5v14h14v-5"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     INDENT,
     r#"<path d="M3 5h18M3 19h18M12 10h9M12 14h9M3 9l4 3-4 3"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     OUTDENT,
     r#"<path d="M3 5h18M3 19h18M12 10h9M12 14h9M7 9l-4 3 4 3"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     SPLIT,
     r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>"#
 );
@@ -282,23 +282,7 @@ impl Field {
     }
 
     fn tool(t: Theme, id: &str, label: &str, glyph: &'static Icon) -> El {
-        let size = if cfg!(any(target_os = "ios", target_os = "android")) {
-            44.
-        } else {
-            36.
-        };
-        row()
-            .key(format!("md-{id}"))
-            .label(label)
-            .help(label)
-            .role("button")
-            .focusable(true)
-            .size(size, size)
-            .radius(7.)
-            .center()
-            .hover(t.card)
-            .press(t.tint)
-            .child(icon(glyph, 18.).color(t.ink))
+        t.icon_button(format!("md-{id}"), label, glyph, t.ink)
     }
 
     fn format(
@@ -466,12 +450,7 @@ impl Field {
                 29.
             };
             colors = colors.child(
-                row()
-                    .key(format!("md-{name}"))
-                    .size(size, size)
-                    .role("button")
-                    .focusable(true)
-                    .label(&label)
+                controls::pressable(row().key(format!("md-{name}")).size(size, size), &label)
                     .help(label)
                     .center()
                     .radius(6.)
@@ -525,46 +504,29 @@ impl Field {
                 let (edit, tools) = (self.access)(s);
                 tools.find(edit, replace)
             };
-            panel = panel.child(
-                row()
-                    .w_full()
-                    .gap(8.)
-                    .child(
-                        text_input(edit, TextStyle::new(15., 450.))
-                            .key(id)
-                            .label(label)
-                            .placeholder(label, t.quiet)
-                            .single_line()
-                            .w(0.)
-                            .grow(1.)
-                            .h(42.)
-                            .px(10.)
-                            .py(10.)
-                            .fill(t.bg)
-                            .color(t.ink)
-                            .radius(8.)
-                            .on_edit(move |s: &mut State| {
-                                let tools = (self.access)(s).1;
-                                if replace {
-                                    &mut tools.replacement
-                                } else {
-                                    &mut tools.query
-                                }
-                            })
-                            .on_key_preview(move |s: &mut State, ev, tx| {
-                                if ev.key != Key::Escape {
-                                    return false;
-                                }
-                                (self.access)(s).1.finding = false;
-                                tx.focus(self.key, true);
-                                true
-                            })
-                            .on_submit(move |s: &mut State, _| {
-                                s.notice = find(s).err().unwrap_or_default()
-                            }),
-                    )
-                    .child(t.button(format!("{id}-go"), action, find).w(90.)),
-            );
+            panel = panel.child(controls::field_action(
+                t.field(edit, id, label)
+                    .on_edit(move |s: &mut State| {
+                        let tools = (self.access)(s).1;
+                        if replace {
+                            &mut tools.replacement
+                        } else {
+                            &mut tools.query
+                        }
+                    })
+                    .on_key_preview(move |s: &mut State, ev, tx| {
+                        if ev.key != Key::Escape {
+                            return false;
+                        }
+                        (self.access)(s).1.finding = false;
+                        tx.focus(self.key, true);
+                        true
+                    })
+                    .on_submit(move |s: &mut State, _| {
+                        s.notice = find(s).err().unwrap_or_default()
+                    }),
+                t.button(format!("{id}-go"), action, find).w(90.),
+            ));
         }
         panel
     }
@@ -663,18 +625,15 @@ impl Field {
         } else {
             None
         };
-        let field = text_input(edit, markdown::type_style(t, 0))
+        let field = t
+            .document(edit, markdown::type_style(t, 0))
             .key(self.key)
             .label("Note body")
             .placeholder("Start writing, or type / for commands", t.quiet)
             .min_h(height)
-            .wrap_anywhere()
-            .w_full()
-            .color(t.ink)
             .smart_quotes(false)
             .smart_dashes(false)
             .line_home_end(true)
-            .return_inserts_newline(true)
             .on_edit(move |s: &mut State| (self.access)(s).0)
             .on_key_preview(move |s: &mut State, ev, tx| {
                 if ev.key == Key::Tab

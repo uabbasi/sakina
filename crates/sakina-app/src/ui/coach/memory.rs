@@ -187,15 +187,8 @@ pub(super) fn panel(s: &State, t: Theme) -> El {
                 note.path.display()
             )))
             .child(
-                text_input(edit, TextStyle::new(15., 450.))
-                    .key("coach-reflection")
-                    .label("Reflection to save")
+                t.text_area(edit, "coach-reflection", "Reflection to save")
                     .h(160.)
-                    .w_full()
-                    .padding(10.)
-                    .fill(t.bg)
-                    .color(t.ink)
-                    .return_inserts_newline(true)
                     .on_edit(|s: &mut State| s.coach.memory.draft.get_or_insert_default()),
             )
             .child(t.button("coach-save-reflection", "Save reflection", save))

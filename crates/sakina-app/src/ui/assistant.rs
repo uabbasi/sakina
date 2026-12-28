@@ -467,15 +467,8 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
         c = c
             .child(t.body("Keep the full excerpt or trim either end."))
             .child(
-                text_input(&s.body, TextStyle::new(15., 450.))
-                    .key("excerpt")
-                    .label("Quoted excerpt")
-                    .w_full()
+                t.text_area(&s.body, "excerpt", "Quoted excerpt")
                     .h(124.)
-                    .padding(12.)
-                    .fill(t.bg)
-                    .color(t.ink)
-                    .radius(10.)
                     .on_edit(|s: &mut State| &mut s.body),
             );
     }
@@ -628,8 +621,7 @@ pub(super) fn local_search(s: &State, t: Theme) -> El {
         .child(t.look.display("Search", 30., t.ink))
         .child(
             t.input(s, "Find notes, attachments or ideas")
-                .py(12.)
-                .single_line()
+                .placeholder("Find notes, files or ideas", t.quiet)
                 .on_key_preview(notes::keys)
                 .on_submit(notes::submit),
         );
@@ -690,7 +682,12 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
         .w_full()
         .child(t.heading(name))
         .child(t.small("Ask about your day, find a note or start with your own words."))
-        .child(t.input(s, "What can I help with?"));
+        .child(
+            t.text_area(&s.input, "input", "Message")
+                .max_h(110.)
+                .placeholder("What can I help with?", t.quiet)
+                .on_edit(|s: &mut State| &mut s.input),
+        );
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if !s.demo && !s.blocked {
         c = chatgpt::composer(s, t, c);

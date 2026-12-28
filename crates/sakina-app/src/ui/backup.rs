@@ -264,18 +264,13 @@ fn server(s: &State, t: Theme) -> El {
                 "Connect through Tailscale. Leaving Settings forgets the address and account.",
             ))
             .child(
-                text_input(&session.address, TextStyle::new(16., 450.))
-                    .key("backup-address")
-                    .label("Private Daybook HTTPS address")
-                    .placeholder("https://device.tailnet.ts.net", t.quiet)
-                    .h(46.)
-                    .w_full()
-                    .px(12.)
-                    .radius(10.)
-                    .fill(t.bg)
-                    .border(1., t.line)
-                    .color(t.ink)
-                    .on_edit(|s: &mut State| &mut s.backup.address),
+                t.field(
+                    &session.address,
+                    "backup-address",
+                    "Private Daybook HTTPS address",
+                )
+                .placeholder("https://device.tailnet.ts.net", t.quiet)
+                .on_edit(|s: &mut State| &mut s.backup.address),
             )
             .child(t.action("backup-check", "Check server", check));
     };

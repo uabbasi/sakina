@@ -403,16 +403,7 @@ fn input(
     model: fn(&Session) -> &TextEdit,
     edit: fn(&mut Session) -> &mut TextEdit,
 ) -> El {
-    text_input(model(session), TextStyle::new(15., 450.))
-        .key(key)
-        .label(label)
-        .placeholder(label, t.quiet)
-        .h(46.)
-        .w_full()
-        .px(12.)
-        .fill(t.bg)
-        .color(t.ink)
-        .radius(10.)
+    t.field(model(session), key, label)
         .on_edit(move |s: &mut State| edit(&mut s.paired))
 }
 
@@ -438,17 +429,8 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             return c
                 .child(t.body("Keep one shorter, continuous part of this excerpt."))
                 .child(
-                    text_input(edit, TextStyle::new(15., 450.))
-                        .key("paired-excerpt")
-                        .label("Shorter excerpt")
-                        .w_full()
+                    t.text_area(edit, "paired-excerpt", "Shorter excerpt")
                         .h(150.)
-                        .px(10.)
-                        .py(10.)
-                        .radius(10.)
-                        .fill(t.bg)
-                        .color(t.ink)
-                        .return_inserts_newline(true)
                         .on_edit(|s: &mut State| s.paired.excerpt.get_or_insert_default()),
                 )
                 .child(

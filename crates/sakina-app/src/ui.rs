@@ -1,7 +1,7 @@
 use super::*;
 use rune::{
     Color, Cx, El, FileDialogOptions, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
-    el, row, text, text_input,
+    el, row, text,
 };
 use rune_kit_core::{ScrollBar, ScrollBarStyle};
 use sakina_planner::meeting_passages;
@@ -17,6 +17,7 @@ pub(crate) mod backup;
 pub(crate) mod chatgpt;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
+mod controls;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod conversations;
 pub(crate) mod daybook;
@@ -125,80 +126,6 @@ impl Theme {
     }
     fn small(self, label: impl Into<String>) -> El {
         labelled(label, 13., 450., self.quiet).wrap().w_full()
-    }
-    fn input(self, s: &State, hint: &str) -> El {
-        text_input(&s.input, TextStyle::new(16., 450.))
-            .key("input")
-            .label(hint.to_owned())
-            .placeholder(hint.to_owned(), self.quiet)
-            .h(46.)
-            .w_full()
-            .px(12.)
-            .radius(10.)
-            .fill(self.bg)
-            .border(1., self.line)
-            .color(self.ink)
-            .on_edit(|s: &mut State| &mut s.input)
-    }
-    fn primary(
-        self,
-        key: &str,
-        name: &str,
-        f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
-    ) -> El {
-        self.control(key.into(), name.into(), self.accent, self.bg, f)
-            .min_h(44.)
-            .hover(self.accent.alpha(0.9))
-            .press(self.accent.alpha(0.8))
-    }
-    fn button(
-        self,
-        key: impl Into<String>,
-        name: impl Into<String>,
-        f: impl Fn(&mut State) -> Outcome + 'static,
-    ) -> El {
-        self.action(key, name, move |s, _| f(s))
-    }
-    fn action(
-        self,
-        key: impl Into<String>,
-        name: impl Into<String>,
-        f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
-    ) -> El {
-        self.control(key.into(), name.into(), self.tint, self.accent, f)
-    }
-    fn control(
-        self,
-        key: String,
-        name: String,
-        fill: Color,
-        ink: Color,
-        f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
-    ) -> El {
-        row()
-            .key(key)
-            .label(name.clone())
-            .role("button")
-            .focusable(true)
-            .center()
-            .px(13.)
-            .min_h(42.)
-            .radius(self.look.rounding() * 0.7)
-            .fill(fill)
-            .hover(self.accent.alpha(0.14))
-            .press(self.accent.alpha(0.22))
-            .child(labelled(name, 14., 600., ink))
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                // A disappearing button would transfer keyboard focus to the
-                // next editor and scroll the timer out of view on phones.
-                if cfg!(any(target_os = "ios", target_os = "android")) {
-                    tx.blur();
-                }
-                s.notice.clear();
-                if let Err(e) = f(s, tx) {
-                    s.notice = e;
-                }
-            })
     }
     fn files(self, kind: FileKind, key: &str) -> El {
         row()
@@ -981,25 +908,24 @@ fn task_row(s: &State, t: Theme, i: usize) -> El {
         info = info.child(t.small(date));
     }
     let deadline = due.map(|d| format!(" · {d}")).unwrap_or_default();
-    line.child(info)
-        .key(format!("toggle-{i}"))
-        .role("button")
-        .focusable(true)
-        .label(format!("{action} · {title}{deadline}"))
-        .radius(7.)
-        .hover(t.tint)
-        .press(t.line)
-        .on_press(move |s: &mut State, _: &mut Tx| {
-            s.notice = if s.tasks.get(i) != Some(&displayed) {
-                "Tasks changed. Review the list again.".into()
-            } else {
-                let result = s.edit_task(Some(i));
-                if result.is_ok() && s.page == Page::Today {
-                    s.navigation.completed = Some(displayed.id.clone());
-                }
-                result.err().unwrap_or_default()
-            };
-        })
+    controls::pressable(
+        line.child(info).key(format!("toggle-{i}")),
+        format!("{action} · {title}{deadline}"),
+    )
+    .radius(7.)
+    .hover(t.tint)
+    .press(t.line)
+    .on_press(move |s: &mut State, _: &mut Tx| {
+        s.notice = if s.tasks.get(i) != Some(&displayed) {
+            "Tasks changed. Review the list again.".into()
+        } else {
+            let result = s.edit_task(Some(i));
+            if result.is_ok() && s.page == Page::Today {
+                s.navigation.completed = Some(displayed.id.clone());
+            }
+            result.err().unwrap_or_default()
+        };
+    })
 }
 fn tasks(s: &State, t: Theme) -> El {
     let mut c = col()
@@ -1007,27 +933,13 @@ fn tasks(s: &State, t: Theme) -> El {
         .max_w(860.)
         .gap(18.)
         .child(t.look.display("Tasks", 30., t.ink))
-        .child(
-            row()
-                .w_full()
-                .gap(8.)
-                .center_y()
-                .child(
-                    t.input(s, "What needs doing?")
-                        .w(0.)
-                        .min_w(0.)
-                        .grow(1.)
-                        .py(12.)
-                        .single_line()
-                        .on_submit(|s: &mut State, _| {
-                            s.notice = s.edit_task(None).err().unwrap_or_default();
-                        }),
-                )
-                .child(
-                    t.button("capture", "Add task", |s| s.edit_task(None))
-                        .min_h(46.),
-                ),
-        );
+        .child(controls::field_action(
+            t.input(s, "What needs doing?")
+                .on_submit(|s: &mut State, _| {
+                    s.notice = s.edit_task(None).err().unwrap_or_default();
+                }),
+            t.button("capture", "Add task", |s| s.edit_task(None)),
+        ));
     if !s.tasks_unavailable && (s.tasks.is_empty() || !s.input.text.is_empty()) {
         c = c.child(t.small(format!("For a deadline, end with “due {}”.", s.day())));
     }
@@ -1165,6 +1077,7 @@ pub(crate) struct Panel {
     detail: bool,
     notices: bool,
     notice: String,
+    brief_time: TextEdit,
     feed: TextEdit,
     school: TextEdit,
     #[cfg(target_os = "macos")]
@@ -1318,11 +1231,8 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
     }
     for (section, label) in sections(s) {
         let selected = section == active && !compact;
-        let mut item = row()
-            .key(format!("settings-{label}"))
-            .label(label)
-            .role("button")
-            .focusable(true)
+        let mut item = t
+            .button_row(format!("settings-{label}"), label)
             .h(if compact { 54. } else { 44. })
             .w_full()
             .center_y()
@@ -1363,7 +1273,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
                 s.notice.clear();
             });
         if compact {
-            item = item.child(labelled("›", 24., 430., t.quiet));
+            item = item.child(rune::icon(&nav::NEXT, 16.).color(t.quiet));
         }
         menu = menu.child(item);
     }
@@ -1381,16 +1291,13 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
         .py(6.);
     if compact && !list {
         head = head.child(
-            t.action("settings-back", "‹", |s, tx| {
-                tx.blur();
-                tx.instant();
-                s.panel.detail = false;
-                Ok(())
-            })
-            .label("Back to settings")
-            .w(44.)
-            .min_h(44.)
-            .fill(t.bg),
+            t.icon_button("settings-back", "Back to settings", &nav::PREV, t.quiet)
+                .size(44., 44.)
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    tx.blur();
+                    tx.instant();
+                    s.panel.detail = false;
+                }),
         );
     }
     head = head
@@ -1619,11 +1526,7 @@ fn preference(
     on: bool,
     action: impl Fn(&mut State) -> Outcome + 'static,
 ) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(format!("{label} · {}", if on { "On" } else { "Off" }))
-        .focusable(true)
+    t.button_row(key, &format!("{label} · {}", if on { "On" } else { "Off" }))
         .center_y()
         .w_full()
         .min_h(46.)
@@ -1659,7 +1562,7 @@ fn preference(
 
 fn today_settings(s: &State, t: Theme) -> El {
     let r = &s.data.rhythm;
-    let mut c = t.card().child(t.heading("Today"));
+    let mut c = t.card();
     for (key, label, on) in [
         ("calendar", "Calendar", r.calendar),
         ("tasks", "Tasks", r.tasks),
@@ -1679,22 +1582,58 @@ fn today_settings(s: &State, t: Theme) -> El {
             })
         }));
     }
-    c.child(t.small(format!(
-        "Morning brief at {:02}:{:02} local time",
-        r.brief_minute / 60,
-        r.brief_minute % 60
-    )))
-    .child(t.input(s, "Brief time, e.g. 07:30"))
-    .child(t.button("brief-time", "Set brief time", |s| {
-        use chrono::Timelike;
-        let time = chrono::NaiveTime::parse_from_str(s.input.text.trim(), "%H:%M")
-            .map_err(|_| "Enter a 24-hour time such as 07:30.")?;
-        s.update(|d, _| {
-            d.rhythm.brief_minute = (time.hour() * 60 + time.minute()) as i32;
-            d.prepared_at = None;
-            Ok(())
-        })?;
-        s.input = TextEdit::default();
+    c.child(
+        row()
+            .w_full()
+            .flex_wrap()
+            .gap(12.)
+            .center_y()
+            .px(5.)
+            .pt(12.)
+            .border_sides([1., 0., 0., 0.], t.line)
+            .child(
+                col()
+                    .min_w(150.)
+                    .grow(1.)
+                    .gap(4.)
+                    .child(labelled("Morning brief", 16., 500., t.ink))
+                    .child(t.small(format!(
+                        "{:02}:{:02} local time",
+                        r.brief_minute / 60,
+                        r.brief_minute % 60
+                    ))),
+            )
+            .child(
+                controls::field_action(
+                    t.field(
+                        &s.panel.brief_time,
+                        "brief-time-input",
+                        "Morning brief time",
+                    )
+                    .placeholder("HH:MM", t.quiet)
+                    .on_edit(|s: &mut State| &mut s.panel.brief_time)
+                    .on_submit(|s: &mut State, tx| {
+                        s.notice = set_brief_time(s).err().unwrap_or_default();
+                        if s.notice.is_empty() {
+                            tx.blur();
+                        }
+                    }),
+                    t.button("brief-time", "Set time", set_brief_time),
+                )
+                .w(190.),
+            ),
+    )
+}
+
+fn set_brief_time(s: &mut State) -> Outcome {
+    use chrono::Timelike;
+    let time = chrono::NaiveTime::parse_from_str(s.panel.brief_time.text.trim(), "%H:%M")
+        .map_err(|_| "Enter a 24-hour time such as 07:30.")?;
+    s.update(|d, _| {
+        d.rhythm.brief_minute = (time.hour() * 60 + time.minute()) as i32;
+        d.prepared_at = None;
         Ok(())
-    }))
+    })?;
+    s.panel.brief_time = TextEdit::default();
+    Ok(())
 }

@@ -167,7 +167,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             Ok(())
         }))
         .child(t.body(if cfg.schedule_set {format!("Start time   ·   {:02}:{:02}",minute/60,minute%60)}else{"Set a start time to schedule evening reminders.".into()}))
-        .child(text_input(&s.body,TextStyle::new(15.,450.)).key("fast-start-time").label("Fast start time").placeholder("20:00",t.quiet).w_full().h(44.).px(10.).radius(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.body))
+        .child(t.field(&s.body,"fast-start-time","Fast start time").placeholder("20:00", t.quiet).on_edit(|s:&mut State|&mut s.body))
         .child(t.button("fast-schedule","Save start time",schedule));
     for group in sakina_daybook::weekdays().chunks(4) {
         let mut days = row().w_full().gap(6.);

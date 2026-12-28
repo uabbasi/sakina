@@ -188,17 +188,7 @@ pub(super) fn confirm(t: Theme, draft: &Draft) -> El {
 }
 
 fn input(s: &Session, t: Theme, hint: &'static str) -> El {
-    text_input(&s.input, TextStyle::new(16., 450.))
-        .key("knowledge-input")
-        .label(hint)
-        .placeholder(hint, t.quiet)
-        .h(46.)
-        .w_full()
-        .px(12.)
-        .radius(10.)
-        .fill(t.bg)
-        .border(1., t.line)
-        .color(t.ink)
+    t.field(&s.input, "knowledge-input", hint)
         .on_edit(|s: &mut State| &mut s.knowledge.input)
 }
 
@@ -222,7 +212,7 @@ fn relation(s: &Session, t: Theme) -> El {
     col()
         .w_full()
         .gap(8.)
-        .child(input(s, t, "Choose a connection or start typing"))
+        .child(input(s, t, "Find a connection"))
         .child(list)
 }
 

@@ -123,16 +123,8 @@ fn check_in(s: &State, t: Theme) -> El {
         .child(t.small("Activities"))
         .child(activity)
         .child(
-            text_input(&s.body, TextStyle::new(15., 450.))
-                .key("reflection")
-                .label("Reflection")
+            t.field(&s.body, "reflection", "Reflection")
                 .placeholder("Add a reflection", t.quiet)
-                .w_full()
-                .h(46.)
-                .px(12.)
-                .radius(10.)
-                .fill(t.bg)
-                .color(t.ink)
                 .on_edit(|s: &mut State| &mut s.body),
         )
         .child(t.button("save-entry", "Save check-in", save_entry))

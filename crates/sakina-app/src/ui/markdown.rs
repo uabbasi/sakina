@@ -977,24 +977,23 @@ fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &s
         "Mark complete"
     };
     let title: String = words.chars().take(90).collect();
-    box_area
-        .key(format!("md-task-{line}"))
-        .role("button")
-        .focusable(true)
-        .label(format!("{status} · {title}"))
-        .hover(t.tint)
-        .press(t.tint)
-        .radius(6.)
-        .on_press(move |s: &mut State, _tx: &mut Tx| {
-            s.notice.clear();
-            if let Err(message) = toggle(s, line) {
-                s.notice = message;
-            }
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-            if s.page == Page::Knowledge {
-                _tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
-            }
-        })
+    controls::pressable(
+        box_area.key(format!("md-task-{line}")),
+        format!("{status} · {title}"),
+    )
+    .hover(t.tint)
+    .press(t.tint)
+    .radius(6.)
+    .on_press(move |s: &mut State, _tx: &mut Tx| {
+        s.notice.clear();
+        if let Err(message) = toggle(s, line) {
+            s.notice = message;
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        if s.page == Page::Knowledge {
+            _tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
+        }
+    })
 }
 
 /// Keep the tree flat for nested lists and quotes. Very large or adversarial

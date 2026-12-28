@@ -644,24 +644,10 @@ fn course_brief(s: &State, t: Theme, rows: &[&Assignment]) -> El {
     c
 }
 
-fn source_field(t: Theme, edit: &TextEdit, hint: &str) -> El {
-    text_input(edit, TextStyle::new(16., 450.))
-        .placeholder(hint.to_owned(), t.quiet)
-        .single_line()
-        .h(46.)
-        .w_full()
-        .px(12.)
-        .py(12.)
-        .radius(10.)
-        .fill(t.bg)
-        .border(1., t.line)
-        .color(t.ink)
-}
-
 fn canvas(s: &State, t: Theme) -> El {
     let store = &s.data.sources;
     let mut c=t.card().child(t.heading("Courses")).child(t.small("Enter the school host and choose its Canvas calendar export. Sakina checks assignment links against this host."))
-        .child(source_field(t, &s.panel.school, "school.instructure.com").key("canvas-host").label("Canvas school host")
+        .child(t.field(&s.panel.school, "canvas-host", "Canvas school host").placeholder("school.instructure.com",t.quiet)
               .on_edit(|s:&mut State| &mut s.panel.school))
         .child(pick(t,Source::Canvas,"canvas-import","Choose Canvas (.ics)"));
     let courses: BTreeMap<_, _> = store
@@ -1035,7 +1021,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
 fn live(s: &State, t: Theme) -> El {
     let mut c=t.card().child(t.heading("Canvas and Trello"))
         .child(t.small("Paste a Canvas Calendar Feed link, a Trello calendar link or a public Trello board URL. Sakina requests one preview. After approval you can refresh the feed until you close the app. Keep personal calendar links private."))
-        .child(source_field(t, &s.panel.feed, "Paste a link").secure().key("source-address").label("Private feed link")
+        .child(t.field(&s.panel.feed, "source-address", "Private feed link").placeholder("Paste a link",t.quiet).secure()
             .on_edit(|s:&mut State|&mut s.panel.feed));
     if !s.panel.feed.text.is_empty() {
         match inputs::feed_host(s.panel.feed.text.trim()) {

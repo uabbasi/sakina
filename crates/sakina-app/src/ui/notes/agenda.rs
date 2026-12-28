@@ -160,20 +160,19 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
             .center_y()
             .child(markdown::checkmark(t, task.done));
         if task.note < s.notes.len() {
-            control = control
-                .key(format!("note-check-{i}"))
-                .role("button")
-                .label(format!(
+            control = controls::pressable(
+                control.key(format!("note-check-{i}")),
+                format!(
                     "{} · {}",
                     if task.done { "Reopen" } else { "Complete" },
                     task.title
-                ))
-                .focusable(true)
-                .radius(6.)
-                .hover(t.tint)
-                .on_press(move |s: &mut State, _: &mut Tx| {
-                    s.notice = check(s, &snap, i).err().unwrap_or_default()
-                });
+                ),
+            )
+            .radius(6.)
+            .hover(t.tint)
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                s.notice = check(s, &snap, i).err().unwrap_or_default()
+            });
         }
         let mut labels = row().w_full().gap(10.).flex_wrap().child(labelled(
             title(&target),
@@ -186,32 +185,32 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
         }
         list = list.child(
             row().w_full().px(8.).center_y().child(control).child(
-                col()
-                    .w(0.)
-                    .min_w(0.)
-                    .grow(1.)
-                    .gap(3.)
-                    .py(8.)
-                    .radius(6.)
-                    .hover(t.card)
-                    .key(format!("note-origin-{i}"))
-                    .role("button")
-                    .focusable(true)
-                    .label(format!("Open {target}"))
-                    .child(
-                        labelled(
-                            &task.title,
-                            16.,
-                            470.,
-                            if task.done { t.quiet } else { t.ink },
-                        )
-                        .w_full()
-                        .wrap_anywhere(),
+                controls::pressable(
+                    col()
+                        .w(0.)
+                        .min_w(0.)
+                        .grow(1.)
+                        .gap(3.)
+                        .py(8.)
+                        .radius(6.)
+                        .hover(t.card)
+                        .key(format!("note-origin-{i}")),
+                    format!("Open {target}"),
+                )
+                .child(
+                    labelled(
+                        &task.title,
+                        16.,
+                        470.,
+                        if task.done { t.quiet } else { t.ink },
                     )
-                    .child(labels)
-                    .on_press(move |s: &mut State, _: &mut Tx| {
-                        s.notice = desk::open_path(s, &target).err().unwrap_or_default()
-                    }),
+                    .w_full()
+                    .wrap_anywhere(),
+                )
+                .child(labels)
+                .on_press(move |s: &mut State, _: &mut Tx| {
+                    s.notice = desk::open_path(s, &target).err().unwrap_or_default()
+                }),
             ),
         );
     }

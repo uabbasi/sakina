@@ -225,15 +225,12 @@ impl Grid {
             let mut line = row();
             for (j, cell) in row_data.iter().enumerate() {
                 line = line.child(
-                    text_input(cell, TextStyle::new(15., if i == 0 { 640. } else { 440. }))
-                        .single_line()
+                    t.line_input(cell, TextStyle::new(15., if i == 0 { 640. } else { 440. }))
                         .key(format!("cell-{i}-{j}"))
                         .label(format!("Row {}, column {}", i + 1, j + 1))
                         .w(w)
                         .h(48.)
-                        .py(13.)
                         .px(9.)
-                        .color(t.ink)
                         .fill(if i == 0 { t.tint } else { t.card })
                         .border(
                             1.,

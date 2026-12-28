@@ -1,34 +1,25 @@
 use super::*;
-use rune::{Icon, Key, KeyEvent, icon};
+use rune::{Key, KeyEvent, icon};
 
-nav::symbol!(BACK, r#"<path d="M15 5l-7 7 7 7"/>"#);
-nav::symbol!(UP, r#"<path d="M12 20V4m-7 7 7-7 7 7"/>"#);
-nav::symbol!(
+controls::symbol!(UP, r#"<path d="M12 20V4m-7 7 7-7 7 7"/>"#);
+controls::symbol!(
     TAG,
     r#"<path d="M3 4h10l8 8-9 9-9-9Z"/><circle cx="8" cy="9" r="1.3"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     PIN,
     r#"<path d="M14 3l7 7m-8-6-5 6-4 1 9 9 1-4 6-7M8.5 15.5 3 21"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     DOCUMENT,
     r#"<path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/>"#
 );
-nav::symbol!(
+controls::symbol!(
     LOCK,
     r#"<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>"#
 );
 
 const LIBRARY_INSET: f32 = 18.;
-
-fn control_height() -> f32 {
-    if cfg!(any(target_os = "ios", target_os = "android")) {
-        44.
-    } else {
-        36.
-    }
-}
 
 fn current(s: &mut State) -> &mut Reader {
     s.library.reader.as_mut().expect("library is visible")
@@ -214,11 +205,7 @@ fn top(tx: &mut Tx) {
 
 fn location(t: Theme, key: String, path: &str, label: &str) -> El {
     let path = path.to_owned();
-    row()
-        .key(key)
-        .role("button")
-        .focusable(true)
-        .label(label.to_owned())
+    t.button_row(key, label)
         .min_h(if cfg!(any(target_os = "ios", target_os = "android")) {
             44.
         } else {
@@ -389,11 +376,7 @@ impl Reader {
             let active = self.tags_open == tags;
             let ink = if active { t.accent } else { t.quiet };
             tabs = tabs.child(
-                row()
-                    .key(key)
-                    .label(label)
-                    .role("button")
-                    .focusable(true)
+                controls::pressable(row().key(key), label)
                     .w(0.)
                     .grow(1.)
                     .min_h(if small { 44. } else { 34. })
@@ -533,11 +516,7 @@ impl Reader {
                     move |_: &State, i| {
                         let (name, count) = &dirs[i];
                         let path = format!("{folder}{name}/");
-                        row()
-                            .w_full()
-                            .label(name.clone())
-                            .role("button")
-                            .focusable(true)
+                        controls::pressable(row().w_full(), name.clone())
                             .center_y()
                             .px(9.)
                             .py(6.)
@@ -579,27 +558,27 @@ impl Reader {
                     let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
                     let path = path.clone();
                     pane = pane.child(
-                        row()
-                            .key(format!("{label}-{i}"))
-                            .w_full()
-                            .center_y()
-                            .label(name.to_owned())
-                            .help(path.clone())
-                            .role("button")
-                            .focusable(true)
-                            .gap(8.)
-                            .px(8.)
-                            .min_h(if small { 44. } else { 36. })
-                            .radius(6.)
-                            .hover(t.card)
-                            .press(t.tint)
-                            .child(icon(&nav::FILES, 16.).color(t.quiet))
-                            .child(labelled(name, 14., 460., t.ink).w(0.).grow(1.).truncate())
-                            .on_press(move |s: &mut State, tx: &mut Tx| {
-                                tx.blur();
-                                current(s).goto(path.clone());
-                                top(tx);
-                            }),
+                        controls::pressable(
+                            row()
+                                .key(format!("{label}-{i}"))
+                                .w_full()
+                                .center_y()
+                                .help(path.clone()),
+                            name.to_owned(),
+                        )
+                        .gap(8.)
+                        .px(8.)
+                        .min_h(if small { 44. } else { 36. })
+                        .radius(6.)
+                        .hover(t.card)
+                        .press(t.tint)
+                        .child(icon(&nav::FILES, 16.).color(t.quiet))
+                        .child(labelled(name, 14., 460., t.ink).w(0.).grow(1.).truncate())
+                        .on_press(move |s: &mut State, tx: &mut Tx| {
+                            tx.blur();
+                            current(s).goto(path.clone());
+                            top(tx);
+                        }),
                     );
                 }
             }
@@ -662,19 +641,9 @@ impl Reader {
             tags.push((name.clone(), prefix.len(), *n, false));
         }
         let count = tags.len();
-        let field = text_input(&self.tag_search, TextStyle::new(14., 450.))
-            .key("tag-search")
-            .label("Filter tags")
-            .placeholder("Filter tags", t.quiet)
-            .single_line()
-            .w_full()
-            .h(38.)
-            .px(9.)
-            .py(9.)
-            .radius(8.)
+        let field = t
+            .field(&self.tag_search, "tag-search", "Filter tags")
             .fill(t.card)
-            .border(1., t.line)
-            .color(t.ink)
             .on_edit(|s: &mut State| &mut current(s).tag_search);
         let rows = col()
             .key("tag-rows")
@@ -707,11 +676,7 @@ impl Reader {
                         .as_ref()
                         .is_some_and(|r| r.query.text == *name);
                     let tag = name.clone();
-                    row()
-                        .role("button")
-                        .label(tag.clone())
-                        .help(tag.clone())
-                        .focusable(true)
+                    controls::pressable(row().help(tag.clone()), tag.clone())
                         .w_full()
                         .radius(6.)
                         .center_y()
@@ -921,27 +886,23 @@ impl Reader {
                             &note.path
                         };
                         let chosen = active == Some(i);
-                        let item = row()
-                            .key(format!("reader-item-{i}"))
-                            .role("button")
-                            .label(note.path.clone())
-                            .help(note.path.clone())
-                            .focusable(true)
-                            .w_full()
-                            .min_h(44.)
-                            .px(10.)
-                            .py(8.)
-                            .gap(9.)
-                            .center_y()
-                            .radius(7.)
-                            .fill(if chosen { t.tint } else { t.bg })
-                            .hover(t.card)
-                            .press(t.tint)
-                            .child(icon(&DOCUMENT, 16.).color(if chosen {
-                                t.accent
-                            } else {
-                                t.quiet
-                            }));
+                        let item = controls::pressable(
+                            row()
+                                .key(format!("reader-item-{i}"))
+                                .help(note.path.clone()),
+                            note.path.clone(),
+                        )
+                        .w_full()
+                        .min_h(44.)
+                        .px(10.)
+                        .py(8.)
+                        .gap(9.)
+                        .center_y()
+                        .radius(7.)
+                        .fill(if chosen { t.tint } else { t.bg })
+                        .hover(t.card)
+                        .press(t.tint)
+                        .child(icon(&DOCUMENT, 16.).color(if chosen { t.accent } else { t.quiet }));
                         let mut lines = col().w(0.).min_w(0.).grow(1.).gap(4.).child(
                             matched(
                                 name,
@@ -1059,7 +1020,7 @@ impl Reader {
                         tx.scroll_to_instant(scroll_key(s), 0., 0.);
                         Ok(())
                     })
-                    .min_h(control_height()),
+                    .min_h(controls::TOOL_SIZE),
                 );
             }
             panel = panel.child(bar.border_sides([0., 0., 1., 0.], t.line));
@@ -1346,7 +1307,7 @@ impl Reader {
                 } else {
                     "Back"
                 },
-                &BACK,
+                &nav::PREV,
                 false,
                 back,
             ));
@@ -1422,7 +1383,7 @@ impl Reader {
                 || !self.query.text.is_empty()
                 || (!split && folders)
             {
-                header = header.child(nav::tool(t, "reader-back", "Back", &BACK, false, back));
+                header = header.child(nav::tool(t, "reader-back", "Back", &nav::PREV, false, back));
             } else if !plain {
                 header = header.child(nav::tool(
                     t,
@@ -1456,7 +1417,8 @@ impl Reader {
                 header = header.child(labelled(label, 14., 530., t.ink).pr(9.));
             }
             if !small || searching {
-                let field = text_input(&self.query, TextStyle::new(15., 450.))
+                let field = t
+                    .line_input(&self.query, TextStyle::new(15., 450.))
                     .key("reader-search")
                     .label("Search library")
                     .placeholder(
@@ -1467,13 +1429,9 @@ impl Reader {
                         },
                         t.quiet,
                     )
-                    .single_line()
                     .w(0.)
                     .grow(1.)
-                    .min_w(0.)
-                    .h(36.)
-                    .py(9.)
-                    .color(t.ink)
+                    .h(controls::TOOL_SIZE)
                     .on_edit(|s: &mut State| &mut current(s).query)
                     .on_key_preview(keys)
                     .on_submit(submit);
@@ -1671,10 +1629,10 @@ impl Reader {
                         Ok(())
                     },
                 )
-                .min_h(control_height()),
+                .min_h(controls::TOOL_SIZE),
             );
         } else if self.local && !s.demo && !s.scripted {
-            foot = foot.child(choose(t).min_h(control_height()));
+            foot = foot.child(choose(t).min_h(controls::TOOL_SIZE));
         }
         panel.child(layout).child(foot)
     }

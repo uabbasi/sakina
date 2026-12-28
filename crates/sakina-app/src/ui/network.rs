@@ -149,45 +149,44 @@ pub(super) fn view(
         shape = shape.line(dot, dot, 6., LineCap::Round, color);
         let id = n.id;
         labels.push(
-            col()
-                .key(format!("neighbor-{i}"))
-                .focusable(true)
-                .role("button")
-                .label(format!("{} · {} · {}", n.label, n.kind, n.relation))
-                .absolute(pt[0] - card_w / 2., pt[1] - 46.)
-                .size(card_w, 92.)
-                .radius(t.look.rounding())
-                .fill(t.bg)
-                .border(1., color.alpha(0.68))
-                .hover(t.tint)
-                .press(t.line)
-                .center()
-                .gap(3.)
-                .px(5.)
-                .child(
-                    row()
-                        .gap(5.)
-                        .center_y()
-                        .child(el().size(7., 7.).radius(4.).fill(color))
-                        .child(labelled(n.kind, 12., 500., t.quiet)),
+            controls::pressable(
+                col().key(format!("neighbor-{i}")),
+                format!("{} · {} · {}", n.label, n.kind, n.relation),
+            )
+            .absolute(pt[0] - card_w / 2., pt[1] - 46.)
+            .size(card_w, 92.)
+            .radius(t.look.rounding())
+            .fill(t.bg)
+            .border(1., color.alpha(0.68))
+            .hover(t.tint)
+            .press(t.line)
+            .center()
+            .gap(3.)
+            .px(5.)
+            .child(
+                row()
+                    .gap(5.)
+                    .center_y()
+                    .child(el().size(7., 7.).radius(4.).fill(color))
+                    .child(labelled(n.kind, 12., 500., t.quiet)),
+            )
+            .child(
+                labelled(
+                    shortened(&n.label, if small { 21 } else { 33 }),
+                    if small { 14. } else { 15. },
+                    630.,
+                    t.ink,
                 )
-                .child(
-                    labelled(
-                        shortened(&n.label, if small { 21 } else { 33 }),
-                        if small { 14. } else { 15. },
-                        630.,
-                        t.ink,
-                    )
-                    .w_full()
-                    .align(rune::Align::Center)
-                    .wrap_anywhere(),
-                )
-                .child(labelled(shortened(&n.relation, 19), 12., 460., t.quiet))
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    s.notice = jump(s, &id).err().unwrap_or_default();
-                    s.map = Some(Map::Local(0));
-                    tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                }),
+                .w_full()
+                .align(rune::Align::Center)
+                .wrap_anywhere(),
+            )
+            .child(labelled(shortened(&n.relation, 19), 12., 460., t.quiet))
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.notice = jump(s, &id).err().unwrap_or_default();
+                s.map = Some(Map::Local(0));
+                tx.scroll_to_instant(scroll_key(s), 0., 0.);
+            }),
         );
     }
     let mid = if small { w * 0.62 } else { w * 0.30 };
@@ -199,11 +198,7 @@ pub(super) fn view(
         .child(canvas(shape).absolute(0., 0.).size(w, h))
         .children(labels)
         .child(
-            col()
-                .key("map-focus")
-                .role("button")
-                .label(focus)
-                .focusable(true)
+            controls::pressable(col().key("map-focus"), focus)
                 .absolute((w - mid) / 2., h / 2. - 44.)
                 .size(mid, 88.)
                 .px(8.)

@@ -55,16 +55,12 @@ pub(super) fn tabs(session: &Session, t: Theme) -> El {
 
 // Never use a name, path or source identifier as a Rune key.
 fn entry(key: String, label: String, choose: impl Fn(&mut Session) -> Outcome + 'static) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .on_press(move |s: &mut State, tx: &mut Tx| {
+    controls::pressable(col().key(key).w_full(), label).on_press(
+        move |s: &mut State, tx: &mut Tx| {
             s.notice = choose(&mut s.knowledge).err().unwrap_or_default();
             tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
-        })
+        },
+    )
 }
 
 pub(super) fn item(
@@ -153,20 +149,13 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
     pane = pane
         .child(t.heading(format!("{what}   ·   {}", notes.len())))
         .child(
-            text_input(&s.search, TextStyle::new(15., 450.))
-                .key("knowledge-search")
-                .label("Find by name, type, tag or file")
-                .placeholder("Search notes", t.quiet)
-                .single_line()
-                .py(10.)
-                .h(40.)
-                .w_full()
-                .px(12.)
-                .radius(10.)
-                .fill(t.bg)
-                .border(1., t.line)
-                .color(t.ink)
-                .on_edit(|s: &mut State| &mut s.knowledge.search),
+            t.field(
+                &s.search,
+                "knowledge-search",
+                "Find by name, type, tag or file",
+            )
+            .placeholder("Search notes", t.quiet)
+            .on_edit(|s: &mut State| &mut s.knowledge.search),
         );
     if notes.is_empty() {
         return pane.child(t.small("No matching notes."));

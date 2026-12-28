@@ -1,7 +1,6 @@
 //! A notebook in the user's Markdown folder. Resolve links against the visible
 //! catalog only. A draft always retains its original path and exact source.
 use super::*;
-use rune::Icon;
 use sakina_planner::Note;
 pub(super) mod agenda;
 pub(crate) mod attachment;
@@ -160,7 +159,7 @@ pub(super) fn toggle_files(s: &mut State, tx: &mut Tx) {
     reader::show(s, tx)
 }
 
-nav::symbol!(
+controls::symbol!(
     SWITCH,
     r#"<path d="M8.5 8.5h7v7h-7zM8.5 8.5H6a3 3 0 1 1 3-3v3M15.5 8.5H18a3 3 0 1 0-3-3v3M8.5 15.5H6a3 3 0 1 0 3 3v-3M15.5 15.5H18a3 3 0 1 1-3 3v-3"/>"#
 );
@@ -773,22 +772,16 @@ fn library(s: &State, t: Theme) -> El {
                 .child(t.action("new-note", "New note", new_note)),
         )
         .child(
-            text_input(&s.notebook.query, TextStyle::new(16., 450.))
-                .key("notes-search")
-                .label("Search notes")
-                .placeholder("Search notes, attachments and #tags", t.quiet)
-                .single_line()
-                .h(46.)
-                .w_full()
-                .px(12.)
-                .py(12.)
-                .radius(10.)
-                .fill(t.card)
-                .border(1., t.line)
-                .color(t.ink)
-                .on_edit(|s: &mut State| &mut s.notebook.query)
-                .on_key_preview(keys)
-                .on_submit(submit),
+            t.field(
+                &s.notebook.query,
+                "notes-search",
+                "Search notes, attachments and #tags",
+            )
+            .placeholder("Search notes, files or #tags", t.quiet)
+            .fill(t.card)
+            .on_edit(|s: &mut State| &mut s.notebook.query)
+            .on_key_preview(keys)
+            .on_submit(submit),
         )
         .child(
             row()
@@ -897,13 +890,7 @@ pub(super) fn submit(s: &mut State, tx: &mut Tx) {
 }
 
 fn result_row(t: Theme, note: &Note) -> El {
-    let mut item = col()
-        .w_full()
-        .py(12.)
-        .gap(4.)
-        .role("button")
-        .focusable(true)
-        .label(note.path.clone())
+    let mut item = controls::pressable(col().w_full().py(12.).gap(4.), note.path.clone())
         .hover(t.tint)
         .press(t.line)
         .child(
@@ -1307,14 +1294,12 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
                             t.accent,
                         ))
                         .child(
-                            text_input(&s.input, t.look.display_style(size))
+                            t.line_input(&s.input, t.look.display_style(size))
                                 .key("input")
-                                .single_line()
                                 .label("Note title, optional")
                                 .placeholder("Untitled", t.quiet)
                                 .w_full()
                                 .h(size * 1.45)
-                                .color(t.ink)
                                 .on_edit(|s: &mut State| &mut s.input)
                                 .on_submit(|_: &mut State, tx| tx.focus("body", true)),
                         );

@@ -19,21 +19,7 @@ pub(super) const EXIT: &str = if HAS_GRAPH {
 };
 type Item = (Page, &'static str);
 
-macro_rules! symbol {
-    ($name:ident, $body:literal) => {
-        pub(super) static $name: Icon = Icon {
-            name: concat!("sakina-", stringify!($name)),
-            view: 24.,
-            body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#,
-                $body,
-                "</g>"
-            ),
-        };
-    };
-}
-
-pub(super) use symbol;
+use controls::symbol;
 
 symbol!(
     TODAY,
@@ -155,11 +141,7 @@ fn glyph(page: Page) -> &'static Icon {
 }
 
 fn link(t: Theme, key: &str, name: &'static str, action: fn(&mut State) -> Outcome) -> El {
-    row()
-        .key(key.to_owned())
-        .label(name)
-        .role("button")
-        .focusable(true)
+    t.button_row(key, name)
         .h(if cfg!(target_os = "macos") { 38. } else { 44. })
         .min_w(44.)
         .center()
@@ -206,11 +188,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         .map(|&(page, name)| {
             let selected = page == current(s);
             let color = if selected { t.accent } else { t.quiet };
-            row()
-                .key(format!("nav-{}", page.key()))
-                .role("button")
-                .label(name)
-                .focusable(true)
+            t.button_row(format!("nav-{}", page.key()), name)
                 .w_full()
                 .min_h(44.)
                 .gap(12.)
@@ -236,11 +214,8 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         current(s) == Page::Settings,
         |s, tx| select(s, tx, Page::Settings),
     );
-    let theme = row()
-        .key("nav-theme")
-        .role("button")
-        .focusable(true)
-        .label(format!("Theme, {}", t.look.label()))
+    let theme = t
+        .button_row("nav-theme", &format!("Theme, {}", t.look.label()))
         .help("Change theme")
         .center_y()
         .h(40.)
@@ -295,25 +270,8 @@ pub(super) fn tool(
     active: bool,
     action: fn(&mut State, &mut Tx),
 ) -> El {
-    let size = if cfg!(any(target_os = "ios", target_os = "android")) {
-        44.
-    } else {
-        36.
-    };
-    row()
-        .key(key)
-        .label(name)
-        .help(name)
-        .role("button")
-        .focusable(true)
-        .w(size)
-        .h(size)
-        .center()
-        .radius(8.)
+    t.icon_button(key, name, glyph, if active { t.accent } else { t.quiet })
         .fill(if active { t.tint } else { t.bg })
-        .hover(t.card)
-        .press(t.tint)
-        .child(icon(glyph, 18.).color(if active { t.accent } else { t.quiet }))
         .on_press(action)
 }
 
@@ -422,13 +380,7 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
                     .help(hint),
                 );
             } else if !compact {
-                header = header.child(el().w(
-                    if cfg!(any(target_os = "ios", target_os = "android")) {
-                        44.
-                    } else {
-                        36.
-                    },
-                ));
+                header = header.child(el().w(controls::TOOL_SIZE));
             }
         }
     }
@@ -538,11 +490,7 @@ impl Tabs {
         for &(page, name) in &self.more {
             let active = page == current(s);
             list = list.child(rule(0.5, t.line).w_full()).child(
-                row()
-                    .key(format!("nav-{}", page.key()))
-                    .role("button")
-                    .label(name)
-                    .focusable(true)
+                t.button_row(format!("nav-{}", page.key()), name)
                     .w_full()
                     .h(56.)
                     .center_y()
@@ -568,32 +516,31 @@ impl Tabs {
 
 fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
     let ink = if active { t.accent } else { t.quiet };
-    col()
-        .key(format!("nav-{}", page.map_or("more", Page::key)))
-        .role("button")
-        .label(if active {
+    controls::pressable(
+        col().key(format!("nav-{}", page.map_or("more", Page::key))),
+        if active {
             format!("{name}, selected")
         } else {
             name.into()
-        })
-        .focusable(true)
-        .w(0.)
-        .grow(1.)
-        .h_full()
-        .center()
-        .gap(3.)
-        .press_scale(0.94)
-        .child(icon(page.map_or(&MORE, glyph), 23.).color(ink))
-        .child(labelled(name, 11., if active { 720. } else { 500. }, ink))
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            if let Some(page) = page {
-                select(s, tx, page);
-            } else {
-                tx.blur();
-                tx.instant();
-                s.more_open = !s.more_open;
-            }
-        })
+        },
+    )
+    .w(0.)
+    .grow(1.)
+    .h_full()
+    .center()
+    .gap(3.)
+    .press_scale(0.94)
+    .child(icon(page.map_or(&MORE, glyph), 23.).color(ink))
+    .child(labelled(name, 11., if active { 720. } else { 500. }, ink))
+    .on_press(move |s: &mut State, tx: &mut Tx| {
+        if let Some(page) = page {
+            select(s, tx, page);
+        } else {
+            tx.blur();
+            tx.instant();
+            s.more_open = !s.more_open;
+        }
+    })
 }
 
 pub(super) fn current(s: &State) -> Page {

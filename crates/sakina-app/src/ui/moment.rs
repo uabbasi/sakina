@@ -141,23 +141,12 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
     let date = s.day();
     let name = title(&date, reflection);
     let hint = if reflection {
-        "What happened, or what changed?"
+        "What changed today?"
     } else {
         "What matters to you today?"
     };
-    let field = text_input(&s.moment.draft, TextStyle::new(16., 450.))
-        .key("moment-input")
-        .label(hint)
-        .placeholder(hint, t.quiet)
-        .single_line()
-        .h(46.)
-        .py(12.)
-        .w_full()
-        .px(12.)
-        .radius(10.)
-        .fill(t.bg)
-        .border(1., t.line)
-        .color(t.ink)
+    let field = t
+        .field(&s.moment.draft, "moment-input", hint)
         .on_edit(|s: &mut State| &mut s.moment.draft);
     card = card.child(field);
     let mut actions = row().key("moment-actions").center_y().flex_wrap().gap(8.);

@@ -479,44 +479,43 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
     for (i, person) in people.iter().enumerate() {
         let active = person.address == top.address;
         list = list.child(
-            row()
-                .key(format!("recent-{i}"))
-                .role("button")
-                .focusable(true)
-                .label(format!(
+            controls::pressable(
+                row().key(format!("recent-{i}")),
+                format!(
                     "See activity for {}, {} distinct days{}",
                     person.display(),
                     person.days(),
                     if active { ", selected" } else { "" }
-                ))
-                .w_full()
-                .min_h(56.)
-                .center_y()
-                .px(10.)
-                .gap(12.)
-                .radius(t.look.rounding())
-                .fill(if active { t.tint } else { t.bg })
-                .hover(t.line)
-                .press(t.accent.alpha(0.16))
-                .child(avatar(t, &person.name, i, 40.))
-                .child(
-                    labelled(
-                        person.display(),
-                        16.,
-                        if active { 640. } else { 480. },
-                        t.ink,
-                    )
-                    .w(0.)
-                    .grow(1.)
-                    .wrap_anywhere(),
+                ),
+            )
+            .w_full()
+            .min_h(56.)
+            .center_y()
+            .px(10.)
+            .gap(12.)
+            .radius(t.look.rounding())
+            .fill(if active { t.tint } else { t.bg })
+            .hover(t.line)
+            .press(t.accent.alpha(0.16))
+            .child(avatar(t, &person.name, i, 40.))
+            .child(
+                labelled(
+                    person.display(),
+                    16.,
+                    if active { 640. } else { 480. },
+                    t.ink,
                 )
-                .child(labelled(
-                    format!("{} days", person.days()),
-                    14.,
-                    570.,
-                    if active { t.accent } else { t.quiet },
-                ))
-                .on_press(move |s: &mut State, _: &mut Tx| s.onboarding.selected_person = i),
+                .w(0.)
+                .grow(1.)
+                .wrap_anywhere(),
+            )
+            .child(labelled(
+                format!("{} days", person.days()),
+                14.,
+                570.,
+                if active { t.accent } else { t.quiet },
+            ))
+            .on_press(move |s: &mut State, _: &mut Tx| s.onboarding.selected_person = i),
         );
     }
     let invites = top.invites().count_ones();

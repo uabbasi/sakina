@@ -443,16 +443,12 @@ fn name_card(s: &State, person: &familiar::Person, t: Theme) -> El {
         .child(t.heading("What do you call this person?"))
         .child(t.small(&person.address).wrap_anywhere())
         .child(
-            text_input(&s.knowledge.starter.input, TextStyle::new(16., 450.))
-                .w_full()
-                .h(48.)
-                .px(12.)
-                .radius(8.)
-                .color(t.ink)
-                .fill(t.bg)
-                .key("start-name-input")
-                .label("Name for the note")
-                .on_edit(|s: &mut State| &mut s.knowledge.starter.input),
+            t.field(
+                &s.knowledge.starter.input,
+                "start-name-input",
+                "Name for the note",
+            )
+            .on_edit(|s: &mut State| &mut s.knowledge.starter.input),
         )
         .child(t.button("start-name-done", "Use this name", move |s| {
             current(s)?;

@@ -510,18 +510,16 @@ fn section(t: Theme, title: &str) -> El {
 fn link(t: Theme, note: &Note, i: usize, when: Option<&str>) -> El {
     let title = day_title(note);
     let id = note.id.clone();
-    let mut button = row()
-        .w_full()
-        .key(format!("knowledge-follow-{i}"))
-        .role("button")
-        .label(title.clone())
-        .focusable(true)
-        .center_y()
-        .min_h(54.)
-        .py(7.)
-        .gap(12.)
-        .press(t.tint)
-        .hover(t.tint.alpha(0.6));
+    let mut button = controls::pressable(
+        row().w_full().key(format!("knowledge-follow-{i}")),
+        title.clone(),
+    )
+    .center_y()
+    .min_h(54.)
+    .py(7.)
+    .gap(12.)
+    .press(t.tint)
+    .hover(t.tint.alpha(0.6));
     if note.person {
         button = button.child(familiar::avatar(t, &note.name, i, 36.));
     } else if let Some(time) = when {

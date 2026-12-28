@@ -67,6 +67,8 @@ You can open these files in a Markdown editor such as Obsidian. In Today, Notes 
 
 Choose **Settings** at the bottom of the sidebar. On a phone, tap **Settings** or **More → Settings** in the bottom bar. On a phone, open a section and use the back arrow to return to the list. Close with **×** or Escape to return to your work. Save drafts before changing folders or importing data.
 
+In **Settings → Today**, the morning brief shows its current local time. Enter a new time in 24-hour format and choose **Set time** or press Return. Your open note or task stays intact.
+
 ### Reading and writing Markdown
 
 Select a phrase and choose **••• → Highlight** to wrap it in `==`. Use **Strike** for `~~old text~~`. The editor reveals the markers on the active line. Highlights work within a single run of plain text. Code and escaped markers stay literal. Return continues quotes, lists and checkboxes. Shift-Return inserts a hard line break.

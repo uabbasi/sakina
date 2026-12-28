@@ -968,7 +968,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     } else {
         let mut pair=t.card().child(t.heading("Pair a private chat"))
  .child(t.small("One connection per session. Check for messages manually. Credentials and unanswered questions are forgotten on disconnect. Replies require a separate review."))
- .child(text_input(&s.coach.credential,TextStyle::new(15.,450.)).secure().key("coach-credential").label("Messenger credential").placeholder("Bot token or personal agent key",t.quiet).h(44.).w_full().px(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.coach.credential));
+ .child(t.field(&s.coach.credential,"coach-credential","Messenger credential").placeholder("Bot token or agent key",t.quiet).secure().on_edit(|s:&mut State|&mut s.coach.credential));
         for channel in [Channel::Telegram, Channel::WhatsApp] {
             pair = pair.child(t.action(
                 format!("connect-{channel:?}"),
@@ -1019,15 +1019,9 @@ pub(super) fn room(s: &State, t: Theme) -> El {
     }
     panel = panel
         .child(
-            text_input(&s.coach.question, TextStyle::new(15., 450.))
-                .key("coach-question")
-                .label("Coach question")
-                .placeholder("Ask about these lines", t.quiet)
-                .w_full()
+            t.text_area(&s.coach.question, "coach-question", "Coach question")
                 .h(64.)
-                .padding(10.)
-                .fill(t.bg)
-                .color(t.ink)
+                .placeholder("Ask about these lines", t.quiet)
                 .on_edit(|s: &mut State| &mut s.coach.question),
         )
         .child(t.action("generate-coach", "Ask locally", |s, tx| {
@@ -1063,15 +1057,9 @@ pub(super) fn room(s: &State, t: Theme) -> El {
     if s.coach.opened.is_some() {
         panel = panel
             .child(
-                text_input(&s.coach.reply, TextStyle::new(15., 450.))
-                    .key("coach-reply")
-                    .label("Reply to paired chat")
-                    .placeholder("Write a reply", t.quiet)
-                    .w_full()
+                t.text_area(&s.coach.reply, "coach-reply", "Reply to paired chat")
                     .h(112.)
-                    .padding(10.)
-                    .fill(t.bg)
-                    .color(t.ink)
+                    .placeholder("Write a reply", t.quiet)
                     .on_edit(|s: &mut State| &mut s.coach.reply),
             )
             .child(t.button("review-coach", "Review reply", review));

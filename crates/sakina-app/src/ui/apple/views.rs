@@ -313,16 +313,7 @@ fn contacts(s: &State, t: Theme) -> El {
     }
     section = section
         .child(
-            text_input(&s.apple.search, TextStyle::new(16., 450.))
-                .key("apple-contact-search")
-                .label("Contact name")
-                .placeholder("Contact name", t.quiet)
-                .h(46.)
-                .px(12.)
-                .w_full()
-                .radius(10.)
-                .fill(t.bg)
-                .color(t.ink)
+            t.field(&s.apple.search, "apple-contact-search", "Contact name")
                 .on_edit(|s: &mut State| &mut s.apple.search),
         )
         .child(

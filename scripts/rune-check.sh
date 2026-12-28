@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
+# Keep native text alignment, button semantics and focus behavior in one place.
+if grep -rnE --include='*.rs' --exclude='controls.rs' 'text_input[[:space:]]*\(|\.role\("button"\)' crates/sakina-app/src; then
+    echo "Use the shared fields and buttons in ui/controls.rs." >&2
+    exit 1
+fi
 # Headless scenes bypass the desktop picker, even when the native backend is missing.
 cargo tree --locked -p sakina-app -e normal --prefix none -f '{p} {f}' |
     grep -E '^rune-shell .*native-file-dialog' >/dev/null || {

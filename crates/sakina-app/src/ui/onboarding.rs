@@ -472,7 +472,6 @@ fn options(s: &State, t: Theme) -> El {
     if s.onboarding.naming {
         panel = panel.child(t.small("An assistant can answer questions about your notes. You can choose a name or keep using local search.")).child(
             t.input(s, "Assistant name · optional")
-                .single_line()
                 .on_submit(submit_name),
         );
     } else {

@@ -740,15 +740,8 @@ pub(in crate::ui) fn fields(s: &State, t: Theme, item: &Item) -> El {
             "Title"
         };
         page = page.child(t.small(label)).child(
-            text_input(text, TextStyle::new(16., 450.))
-                .key("record-value")
-                .label(label)
-                .h(46.)
-                .px(12.)
-                .w_full()
-                .radius(8.)
+            t.field(text, "record-value", label)
                 .fill(t.card)
-                .color(t.ink)
                 .on_edit(|s: &mut State| &mut s.apple.link.draft.as_mut().unwrap().1),
         );
         let mut actions = row().w_full().gap(8.).flex_wrap();

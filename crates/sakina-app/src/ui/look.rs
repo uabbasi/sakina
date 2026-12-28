@@ -140,41 +140,41 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
             el().w(9.).h(9.).radius(5.).fill(look.color())
         };
         bar = bar.child(
-            row()
-                .w(0.)
-                .grow(1.)
-                .h(44.)
-                .gap(7.)
-                .center()
-                .key(format!("look-{label}"))
-                .label(if active {
+            controls::pressable(
+                row()
+                    .w(0.)
+                    .grow(1.)
+                    .h(44.)
+                    .gap(7.)
+                    .center()
+                    .key(format!("look-{label}")),
+                if active {
                     format!("{label}, selected")
                 } else {
                     format!("Preview {label}")
-                })
-                .role("button")
-                .focusable(true)
-                .radius(if welcome {
-                    22.
-                } else {
-                    t.look.rounding() * 0.72
-                })
-                .fill(if active {
-                    t.tint
-                } else if welcome {
-                    t.bg
-                } else {
-                    t.card
-                })
-                .hover(t.accent.alpha(0.13))
-                .press(t.accent.alpha(0.2))
-                .child(swatch)
-                .child(labelled(label, 15., if active { 690. } else { 510. }, ink))
-                .on_press(move |s: &mut State, _: &mut Tx| {
-                    if let Err(e) = onboarding::choose(s, look) {
-                        s.notice = e
-                    }
-                }),
+                },
+            )
+            .radius(if welcome {
+                22.
+            } else {
+                t.look.rounding() * 0.72
+            })
+            .fill(if active {
+                t.tint
+            } else if welcome {
+                t.bg
+            } else {
+                t.card
+            })
+            .hover(t.accent.alpha(0.13))
+            .press(t.accent.alpha(0.2))
+            .child(swatch)
+            .child(labelled(label, 15., if active { 690. } else { 510. }, ink))
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                if let Err(e) = onboarding::choose(s, look) {
+                    s.notice = e
+                }
+            }),
         );
     }
     bar
@@ -236,11 +236,8 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
     } else {
         "Get started"
     };
-    let primary = row()
-        .key("welcome-start")
-        .label(action)
-        .role("button")
-        .focusable(true)
+    let primary = t
+        .button_row("welcome-start", action)
         .center()
         .gap(12.)
         .w_full()
@@ -382,37 +379,32 @@ fn week(s: &State, t: Theme) -> El {
         let active = selected == i;
         let ink = if active { t.bg } else { t.ink };
         strip = strip.child(
-            col()
-                .key(format!("week-{i}"))
-                .role("button")
-                .focusable(true)
-                .label(format!(
-                    "{}, {} tasks due",
-                    d.format("%A, %B %-d"),
-                    tasks.len()
-                ))
-                .w(0.)
-                .grow(1.)
-                .items_center()
-                .py(8.)
-                .gap(3.)
-                .radius(8.)
-                .fill(if active { t.ink } else { t.card })
-                .press(t.accent.alpha(0.3))
-                .child(labelled(d.format("%a").to_string(), 12., 520., ink))
-                .child(
-                    t.look
-                        .display(d.format("%-d").to_string(), 21., ink)
-                        .w(27.)
-                        .center(),
-                )
-                .child(
-                    el().h(5.)
-                        .w(5.)
-                        .radius(3.)
-                        .fill(ink.alpha(if tasks.is_empty() { 0. } else { 1. })),
-                )
-                .on_press(move |s: &mut State, _: &mut Tx| s.onboarding.week_day = i),
+            controls::pressable(
+                col().key(format!("week-{i}")),
+                format!("{}, {} tasks due", d.format("%A, %B %-d"), tasks.len()),
+            )
+            .w(0.)
+            .grow(1.)
+            .items_center()
+            .py(8.)
+            .gap(3.)
+            .radius(8.)
+            .fill(if active { t.ink } else { t.card })
+            .press(t.accent.alpha(0.3))
+            .child(labelled(d.format("%a").to_string(), 12., 520., ink))
+            .child(
+                t.look
+                    .display(d.format("%-d").to_string(), 21., ink)
+                    .w(27.)
+                    .center(),
+            )
+            .child(
+                el().h(5.)
+                    .w(5.)
+                    .radius(3.)
+                    .fill(ink.alpha(if tasks.is_empty() { 0. } else { 1. })),
+            )
+            .on_press(move |s: &mut State, _: &mut Tx| s.onboarding.week_day = i),
         );
         if active {
             due.append(&mut tasks)

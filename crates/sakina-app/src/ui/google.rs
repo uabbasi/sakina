@@ -993,16 +993,8 @@ pub(super) fn finance(s: &State, t: Theme) -> El {
     }
     c = c
         .child(
-            text_input(&session.input, TextStyle::new(15., 450.))
-                .key("tiller-link")
-                .label("Workbook link")
+            t.field(&session.input, "tiller-link", "Workbook link")
                 .placeholder("Google Sheets link or ID", t.quiet)
-                .h(44.)
-                .w_full()
-                .px(12.)
-                .radius(10.)
-                .fill(t.bg)
-                .color(t.ink)
                 .on_edit(|s: &mut State| &mut s.google.input),
         )
         .child(t.action("read-tiller", "Preview workbook", |s, tx| {

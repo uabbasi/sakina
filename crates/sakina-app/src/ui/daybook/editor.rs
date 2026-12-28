@@ -66,19 +66,10 @@ pub(super) fn field(
     edit: impl Fn(&mut State) -> &mut TextEdit + 'static,
 ) -> El {
     let label = label.into();
-    let input = text_input(value, TextStyle::new(15., 450.))
-        .key(key.into())
-        .label(label.clone())
-        .w_full()
-        .px(10.)
-        .radius(10.)
-        .fill(t.bg)
-        .border(1., t.line)
-        .color(t.ink);
     let input = if multiline {
-        input.h(140.).py(10.).return_inserts_newline(true)
+        t.text_area(value, key, &label).h(140.)
     } else {
-        input.h(44.).single_line().align_y(rune::Align::Center)
+        t.field(value, key, &label).placeholder("", t.quiet)
     };
     col()
         .w_full()

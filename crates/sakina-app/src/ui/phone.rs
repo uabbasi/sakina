@@ -527,8 +527,8 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     #[cfg(target_os = "macos")]
     let card = setup(s, t, card);
     card.child(t.small("For an existing private Tailscale Serve link to 127.0.0.1:47832, enter the HTTPS address and your exact account login."))
-        .child(text_input(&s.phone.origin,TextStyle::new(15.,450.)).key("phone-origin").label("Private HTTPS address").placeholder("https://device.example.ts.net",t.quiet).h(46.).px(12.).w_full().radius(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.phone.origin))
-        .child(text_input(&s.phone.owner,TextStyle::new(15.,450.)).key("phone-owner").label("Tailscale login").placeholder("Tailscale login",t.quiet).h(46.).px(12.).w_full().radius(10.).fill(t.bg).color(t.ink).on_edit(|s:&mut State|&mut s.phone.owner))
+        .child(t.field(&s.phone.origin,"phone-origin","Private HTTPS address").placeholder("https://device.example.ts.net",t.quiet).on_edit(|s:&mut State|&mut s.phone.origin))
+        .child(t.field(&s.phone.owner,"phone-owner","Tailscale login").on_edit(|s:&mut State|&mut s.phone.owner))
         .child(t.action("phone-start","Start sharing tasks",|s,tx|{
             let gate=Gate::new(s.phone.origin.text.trim(),s.phone.owner.text.trim()).map_err(message)?;
             start(s,tx,gate)

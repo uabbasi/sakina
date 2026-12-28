@@ -309,19 +309,15 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         &e.links
     };
     let limit = 30 + s.knowledge.more_links;
-    let find = text_input(&s.knowledge.search, TextStyle::new(15., 450.))
-        .key("vault-search")
-        .label("Find a name, tag or type in your graph")
+    let find = t
+        .field(
+            &s.knowledge.search,
+            "vault-search",
+            "Find a name, tag or type in your graph",
+        )
         .placeholder("Find in graph", t.quiet)
-        .single_line()
-        .py(10.)
-        .h(40.)
         .w(190.)
-        .px(12.)
-        .radius(9.)
         .fill(t.card)
-        .border(1., t.line)
-        .color(t.ink)
         .on_edit(|s: &mut State| &mut s.knowledge.search);
     controls = controls.child(find);
     if searching {
@@ -339,29 +335,29 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     for (pos, &(j, label)) in rows.iter().take(limit).enumerate() {
         let key = map.keys[j].clone();
         details = details.child(
-            col()
-                .w_full()
-                .gap(3.)
-                .padding(7.)
-                .radius(7.)
-                .hover(t.tint)
-                .role("button")
-                .focusable(true)
-                .key(format!("vault-link-{pos}"))
-                .label(format!("{label} {}", map.entities[j].name))
-                .child(t.small(label))
-                .child(
-                    t.body(&map.entities[j].name)
-                        .color(t.accent)
-                        .wrap_anywhere(),
-                )
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if searching && j == i {
-                        s.knowledge.search = Default::default();
-                    } else {
-                        pick(s, tx, &key)
-                    }
-                }),
+            controls::pressable(
+                col()
+                    .w_full()
+                    .gap(3.)
+                    .padding(7.)
+                    .radius(7.)
+                    .hover(t.tint)
+                    .key(format!("vault-link-{pos}")),
+                format!("{label} {}", map.entities[j].name),
+            )
+            .child(t.small(label))
+            .child(
+                t.body(&map.entities[j].name)
+                    .color(t.accent)
+                    .wrap_anywhere(),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                if searching && j == i {
+                    s.knowledge.search = Default::default();
+                } else {
+                    pick(s, tx, &key)
+                }
+            }),
         );
     }
     if rows.len() > limit {

@@ -255,21 +255,12 @@ pub(super) fn tools(s: &State, t: Theme, mut controls: El, can_ask: bool) -> El 
         return controls.child(t.small("This request is private. Ollama and ComfyUI can forward data to other services, so Sakina keeps this request off both."));
     }
     let custom = &s.assistant.providers;
-    let field = |key: &'static str, hint: &'static str, value: &TextEdit| {
-        text_input(value, TextStyle::new(15., 450.))
-            .key(key)
-            .label(hint)
-            .placeholder(hint, t.quiet)
-            .w_full()
-            .h(46.)
-            .px(12.)
-            .fill(t.bg)
-            .radius(10.)
-            .color(t.ink)
-    };
-    let first = field("model-tag", "Model tag", &custom.model)
+    let first = t
+        .field(&custom.model, "model-tag", "Model tag")
         .on_edit(|s: &mut State| &mut s.assistant.providers.model);
-    let second = field("second-tag", "Second model for comparison", &custom.peer)
+    let second = t
+        .field(&custom.peer, "second-tag", "Second model for comparison")
+        .placeholder("Second model tag", t.quiet)
         .on_edit(|s: &mut State| &mut s.assistant.providers.peer);
     controls = controls
         .child(t.heading("My Ollama models"))

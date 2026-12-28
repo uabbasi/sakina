@@ -85,12 +85,12 @@ pub(super) fn nav(s: &State, t: Theme) -> El {
         );
         if active {
             bar = bar.child(
-                t.button("close-tab", "×", move |s| {
-                    close(s, &path);
-                    Ok(())
-                })
-                .label("Close current tab")
-                .px(9.),
+                t.icon_button("close-tab", "Close current tab", &nav::CLOSE, t.quiet)
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        tx.blur();
+                        s.notice.clear();
+                        close(s, &path);
+                    }),
             );
         }
     }
@@ -112,11 +112,7 @@ pub(super) fn item(
     hint: &str,
     action: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
 ) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(name)
-        .focusable(true)
+    t.button_row(key, name)
         .w_full()
         .center_y()
         .min_h(44.)
@@ -154,19 +150,9 @@ pub(super) fn panel(s: &State, t: Theme, p: Panel) -> El {
     if p == Panel::Commands {
         let actions = commands(s);
         page = page.child(
-            text_input(&s.notebook.command, TextStyle::new(16., 450.))
-                .key("command-filter")
-                .label("Command palette")
+            t.field(&s.notebook.command, "command-filter", "Command palette")
                 .placeholder("Find a command", t.quiet)
-                .single_line()
-                .h(46.)
-                .w_full()
-                .px(12.)
-                .py(12.)
-                .radius(10.)
                 .fill(t.card)
-                .border(1., t.line)
-                .color(t.ink)
                 .on_edit(|s: &mut State| &mut s.notebook.command)
                 .on_submit(|s: &mut State, tx| {
                     if let Some(&name) = commands(s).first() {

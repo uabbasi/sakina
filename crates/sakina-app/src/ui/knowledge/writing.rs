@@ -102,19 +102,7 @@ pub(super) fn editor(s: &Session, t: Theme) -> El {
         card = card.child(t.small(&o.path).wrap_anywhere());
     } else {
         card = card.child(
-            text_input(&s.writing.title, TextStyle::new(16., 500.))
-                .key("knowledge-title")
-                .label("Note title")
-                .placeholder("Note title", t.quiet)
-                .single_line()
-                .h(44.)
-                .py(11.)
-                .w_full()
-                .px(12.)
-                .radius(10.)
-                .fill(t.bg)
-                .border(1., t.line)
-                .color(t.ink)
+            t.field(&s.writing.title, "knowledge-title", "Note title")
                 .on_edit(|s: &mut State| &mut s.knowledge.writing.title)
                 .on_submit(|_: &mut State, tx| tx.focus("knowledge-body", true)),
         );

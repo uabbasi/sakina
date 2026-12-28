@@ -110,23 +110,22 @@ fn tiles(buckets: &[Tile<'_>], width: f32, height: f32, offset: usize) -> El {
         } else {
             "allocation"
         };
-        let mut item = col()
-            .key(format!("tile-{key}-{offset}"))
-            .role("button")
-            .focusable(true)
-            .label(format!("{} · {}", name, first.value))
-            .w(width)
-            .h(height)
-            .center()
-            .fill(color(offset))
-            .border(1., Color::srgb(0xffffff))
-            .on_press(move |s: &mut State, _: &mut Tx| {
-                if let Some(id) = &account {
-                    s.finance_view.balance_account = Some(id.clone());
-                } else {
-                    inspect(s, &name)
-                }
-            });
+        let mut item = controls::pressable(
+            col().key(format!("tile-{key}-{offset}")),
+            format!("{} · {}", name, first.value),
+        )
+        .w(width)
+        .h(height)
+        .center()
+        .fill(color(offset))
+        .border(1., Color::srgb(0xffffff))
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            if let Some(id) = &account {
+                s.finance_view.balance_account = Some(id.clone());
+            } else {
+                inspect(s, &name)
+            }
+        });
         if width > 32. && height > 24. {
             let label = first
                 .name
@@ -189,17 +188,14 @@ fn history(t: Theme, days: &[Snapshot], rank: Rank) -> El {
         let index = i * (days.len() - 1) / (count - 1);
         let day = &days[index];
         let width = 248. / count as f32 - 1.;
-        let mut bar = col()
-            .w(width)
-            .h(114.)
-            .key(format!("bar-{i}"))
-            .label(format!("{} · {}", day.date, day.total))
-            .role("button")
-            .focusable(true)
-            .on_press(move |s: &mut State, _: &mut Tx| {
-                s.selected = Some(index);
-                s.finance_view.lens = Lens::Map;
-            });
+        let mut bar = controls::pressable(
+            col().w(width).h(114.).key(format!("bar-{i}")),
+            format!("{} · {}", day.date, day.total),
+        )
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            s.selected = Some(index);
+            s.finance_view.lens = Lens::Map;
+        });
         bar = bar.child(
             el().w(width)
                 .h(114. * (max - day.total.cents()) as f32 / max as f32),
@@ -703,7 +699,10 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
     let rows = selected(s, f);
     c = c
         .child(t.heading(format!("Transactions · {}", rows.len())))
-        .child(t.input(s, "Search description, account or category"));
+        .child(
+            t.input(s, "Search description, account or category")
+                .placeholder("Search transactions", t.quiet),
+        );
     let limit = 30 + s.finance_view.extra;
     for item in rows.iter().take(limit) {
         c = c
@@ -790,7 +789,7 @@ pub(super) fn overview(s: &State, t: Theme) -> El {
     if !s.demo {
         if std::ptr::eq(f, &s.data.finance) {
             let mut files=t.card().child(t.heading("Statements")).child(t.small("Choose a CSV file and review the totals. Enter the statement date for undated holdings."))
-            .child(text_input(&s.body,TextStyle::new(15.,450.)).key("as-of").label("Statement date").placeholder("YYYY-MM-DD",t.quiet).w_full().h(44.).px(12.).radius(10.).color(t.ink).fill(t.bg).on_edit(|s:&mut State|&mut s.body));
+            .child(t.field(&s.body,"as-of","Statement date").placeholder("YYYY-MM-DD",t.quiet).on_edit(|s:&mut State|&mut s.body));
             for k in [
                 Kind::Transactions,
                 Kind::Balances,

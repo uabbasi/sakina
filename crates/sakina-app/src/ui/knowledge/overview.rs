@@ -371,29 +371,28 @@ pub(super) fn draw(
         boxes.push([x - size / 2. - 3., y - size / 2. - 3., size + 6., size + 6.]);
         let id = p.id.clone();
         plot = plot.child(
-            row()
-                .key(format!("graph-node-{i}"))
-                .role("button")
-                .focusable(true)
-                .label(format!("{} · {} · {} links", p.name, p.kind, p.degree))
-                .size(36., 36.)
-                .absolute(x - 18., y - 18.)
-                .center()
-                .radius(18.)
-                .fill(if selected {
-                    color.alpha(0.28)
-                } else {
-                    color.alpha(0.)
-                })
-                .hover(color.alpha(0.32))
-                .press(t.tint)
-                .child(
-                    el().size(size, size)
-                        .radius(size / 2.)
-                        .fill(color)
-                        .border(2., if selected { t.ink } else { t.card }),
-                )
-                .on_press(move |s: &mut State, tx: &mut Tx| pick(s, tx, &id)),
+            controls::pressable(
+                row().key(format!("graph-node-{i}")),
+                format!("{} · {} · {} links", p.name, p.kind, p.degree),
+            )
+            .size(36., 36.)
+            .absolute(x - 18., y - 18.)
+            .center()
+            .radius(18.)
+            .fill(if selected {
+                color.alpha(0.28)
+            } else {
+                color.alpha(0.)
+            })
+            .hover(color.alpha(0.32))
+            .press(t.tint)
+            .child(
+                el().size(size, size)
+                    .radius(size / 2.)
+                    .fill(color)
+                    .border(2., if selected { t.ink } else { t.card }),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| pick(s, tx, &id)),
         );
     }
     // Place captions in free space, starting with the selected note and hubs.
