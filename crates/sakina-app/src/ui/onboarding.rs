@@ -595,7 +595,7 @@ fn connect(s: &State, t: Theme) -> El {
         #[cfg(target_os = "macos")]
         {
             body=body.child(t.card().child(t.heading("Apple"))
-                .child(t.small("Read all unlocked notes, today’s calendar events and unfinished reminders on this Mac."))
+                .child(t.small("Search unlocked notes, calendars, reminders and contacts together. Your Mac asks for each permission."))
                 .child(row().child(t.action("welcome-apple","Connect Apple",|s,tx|{
                     go(s,Step::Apple)?;
                     apple::connect_all(s,tx)

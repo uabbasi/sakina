@@ -14,6 +14,7 @@ use tempfile::TempDir;
 mod browse;
 mod contacts;
 pub(super) mod start;
+pub(in crate::ui) mod vault;
 pub(super) use contacts::contact_entry;
 mod edit;
 pub(super) mod overview;
@@ -94,6 +95,8 @@ pub(crate) struct Session {
     folder: Option<Folder>,
     graph: Graph,
     layout: std::sync::OnceLock<overview::Layout>,
+    other_graph: bool,
+    more_links: usize,
     all_notes: bool,
     selected: Option<String>,
     trail: Vec<String>,
@@ -147,6 +150,15 @@ impl Session {
             separate(&folder.path, notes)?;
         }
         Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    pub(super) fn clear_vault_history(&mut self) {
+        if self.folder.is_none() {
+            self.selected = None;
+            self.trail.clear();
+            self.forward.clear();
+            self.search = Default::default();
+        }
     }
     pub(super) fn attached(&self) -> bool {
         self.folder.is_some()
@@ -466,6 +478,19 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                     s.knowledge.cancel_edit();
                     Ok(())
                 }));
+        }
+        if !s.demo && s.enabled(Page::Notes) && s.visible_notes().next().is_some() {
+            if !session.other_graph {
+                return vault::page(s, t, width);
+            }
+            return col()
+                .w_full()
+                .gap(10.)
+                .child(row().child(t.button("graph-my-vault", "‹  My vault", |s| {
+                    s.knowledge.other_graph = false;
+                    Ok(())
+                })))
+                .child(welcome(s, t));
         }
         return welcome(s, t);
     };

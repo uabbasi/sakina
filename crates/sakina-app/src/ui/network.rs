@@ -19,6 +19,7 @@ pub(super) fn color(t: Theme, kind: &str) -> Color {
         "Project" => Color::srgb(0x85ae4d),
         "Source" => Color::srgb(0x33abba),
         "Event" => Color::srgb(0xe58165),
+        "Task" => Color::srgb(0xb3aa59),
         _ => Color::srgb(0x649fc7),
     }
 }

@@ -12,7 +12,7 @@ private struct Name: Encodable {
     }
 }
 
-private func displayName(_ person: CNContact) -> String {
+func displayName(_ person: CNContact) -> String {
     var components = PersonNameComponents()
     components.givenName = person.givenName
     components.familyName = person.familyName

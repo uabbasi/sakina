@@ -237,6 +237,8 @@ const PAGES: &[(Page, &str)] = &[
 pub(crate) fn has_draft(s: &State) -> bool {
     let page = s.panel.from.unwrap_or(s.page);
     let writing = (page == Page::Notes && s.notebook.editing()) || s.moment.has_draft();
+    #[cfg(target_os = "macos")]
+    let writing = writing || apple::mac::editing(s);
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     let writing = writing || (page == Page::Knowledge && s.knowledge.writing_note());
     writing

@@ -66,6 +66,10 @@ pub(crate) fn load(s: &mut State) {
 }
 
 pub(super) fn bookmark(s: &mut State) -> Outcome {
+    #[cfg(target_os = "macos")]
+    if apple::mac::selected(s).is_some() {
+        return Err("Only Markdown files can be bookmarked.".into());
+    }
     let path = s
         .selected
         .and_then(|i| s.visible_notes().nth(i))
@@ -125,6 +129,10 @@ pub(in crate::ui) fn clear(s: &mut State) -> Outcome {
 
 pub(crate) fn flush(s: &mut State) -> Outcome {
     grid::sync(s);
+    #[cfg(target_os = "macos")]
+    if s.notebook.apple_original.is_some() {
+        return Ok(());
+    }
     if s.demo || s.scripted || s.blocked || !s.enabled(Page::Notes) {
         return Ok(());
     }
@@ -246,7 +254,11 @@ pub(super) fn history(s: &mut State) -> Outcome {
         s.notebook.versions.clear();
         return Ok(());
     }
-    let path = &s.notes[s.selected.ok_or("Open a note.")?].path;
+    let path = &s
+        .selected
+        .and_then(|i| s.notes.get(i))
+        .ok_or("Open a Markdown file for version history.")?
+        .path;
     s.notebook.versions = read(s, &key(s, "history", path))?.1;
     if s.notebook.versions.is_empty() {
         return Err("No earlier versions saved by Sakina yet.".into());

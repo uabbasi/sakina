@@ -120,6 +120,10 @@ pub(in crate::ui) fn request(s: &mut State, key: &str, tx: &mut Tx, explicit: bo
     {
         return;
     }
+    enqueue(s, key, tx, explicit);
+}
+
+pub(in crate::ui) fn enqueue(s: &mut State, key: &str, tx: &mut Tx, explicit: bool) {
     let c = active(s);
     if c.worker.as_ref().is_some_and(|(k, _)| k == key)
         || c.pending.iter().any(|k| k == key)
@@ -178,9 +182,22 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             .as_ref()
             .and_then(|r| r.attachment_path(&key))
             .map(str::to_owned);
+        #[cfg(target_os = "macos")]
+        let apple = key
+            .strip_prefix("apple-attachment:")
+            .and_then(|file| apple::mac::attachment_id(s, file).map(|id| (id, file.to_owned())));
         let name = key.clone();
         let (send, rx) = mpsc::channel();
         let _worker = std::thread::Builder::new().spawn(move || {
+            #[cfg(target_os = "macos")]
+            if let Some((id, file)) = apple {
+                let data = attachment::apple_bytes(&id, &file);
+                let _ = send.send(
+                    data.ok()
+                        .and_then(|data| attachment::image_frame(data).ok()),
+                );
+                return;
+            }
             let data = if name.contains(':') {
                 download(&name)
             } else if let Some(path) = indexed {

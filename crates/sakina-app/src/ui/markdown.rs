@@ -1164,8 +1164,18 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
             }
             Event::End(TagEnd::Table) => {
                 if !grid.is_empty() {
+                    #[cfg(target_os = "macos")]
+                    let apple_table = actions.workspace.is_some_and(|s| {
+                        s.library.reader.is_none()
+                            && apple::mac::selected(s).is_some_and(|v| v.html.is_some())
+                            && s.selected
+                                .and_then(|i| s.visible_notes().nth(i))
+                                .is_some_and(|n| n.path == actions.origin)
+                    });
+                    #[cfg(not(target_os = "macos"))]
+                    let apple_table = false;
                     if let Some(s) = actions.workspace
-                        && (s.notebook.editing() || actions.toggle.is_some())
+                        && (s.notebook.editing() || actions.toggle.is_some() || apple_table)
                     {
                         let line =
                             actions.line_offset + lines.partition_point(|i| *i < range.start);

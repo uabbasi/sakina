@@ -35,10 +35,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.70</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSContactsUsageDescription</key><string>Choose a contact to review, or match recent email addresses and phone numbers to names in the contacts you allow.</string>
-<key>NSAppleEventsUsageDescription</key><string>Connect Apple reads the titles and text of all unlocked notes. A separate request can preview selected notes or check dates, senders and direct recipients in Sent Mail. It skips attachments and email bodies.</string>
-<key>NSCalendarsFullAccessUsageDescription</key><string>Sakina reads events for your day plan, meeting preparation and, when you ask, suggestions from recent invitations.</string>
-<key>NSRemindersFullAccessUsageDescription</key><string>Sakina shows unfinished reminders from all lists in Tasks.</string>
+<key>NSContactsUsageDescription</key><string>Search names and organizations and show connections in your graph. Save organization changes when you choose. You can also look up individual cards and match email addresses or numbers.</string>
+<key>NSAppleEventsUsageDescription</key><string>Search unlocked notes, preview attachments and save edits you make in Sakina. A separate Mail request checks dates, senders and direct recipients in Sent Mail.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Search events from the past and next year, connect people and places, plan your day and save event title changes you make.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Search all lists, show unfinished reminders in Tasks and save changes to titles and completion when you choose.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

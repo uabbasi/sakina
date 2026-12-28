@@ -23,7 +23,6 @@ pub(crate) struct Reader {
     draft_vault: bool,
     #[cfg(target_os = "macos")]
     apple_selection: bool,
-    apple_library: bool,
     pub(super) anchor: Option<usize>,
     pub(super) scroll: f32,
     draft_sections: std::sync::OnceLock<Vec<markdown::Section>>,
@@ -146,33 +145,11 @@ pub(in crate::ui) fn plain_notes(rows: Vec<(String, String)>) -> Arc<Vec<Note>> 
 
 #[cfg(target_os = "macos")]
 pub(in crate::ui) fn apple_library(s: &mut State, tx: &mut Tx) -> Outcome {
-    let notes = s
-        .apple
-        .notes()
-        .filter(|rows| !rows.is_empty())
-        .ok_or("No unlocked notes to show.")?
-        .clone();
-    let query = s
-        .library
-        .reader
-        .as_ref()
-        .map(|r| r.query.text.as_str())
-        .unwrap_or_else(|| {
-            if matches!(s.page, Page::Settings | Page::Welcome) {
-                ""
-            } else {
-                s.notebook.query(s)
-            }
-        });
-    let query = TextEdit::new(query);
     close(s, tx);
+    close_settings(s, tx);
     s.library.reader = Some(Reader {
-        apple_library: true,
-        book: Book {
-            notes,
-            ..Default::default()
-        },
-        query,
+        local: true,
+        folder: "Apple Notes/".into(),
         ..Default::default()
     });
     Ok(())

@@ -331,7 +331,7 @@ fn key(from: &str, relation: &str, to: &str) -> (String, String, String) {
 
 impl Note {
     pub const KINDS: &[&str] = &[
-        "Person", "Group", "Place", "Project", "Concept", "Source", "Event", "Day", "Note",
+        "Person", "Group", "Place", "Project", "Concept", "Source", "Event", "Day", "Task", "Note",
     ];
 
     /// Display classification only. A type tag never grants person or owner status.

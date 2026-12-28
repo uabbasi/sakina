@@ -22,11 +22,14 @@ Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's 
 
 Choose **Settings → Apple → Connect Apple**. Allow access in the Mac prompts. Keep the panel open while connecting. There are no calendars, lists or folders to pick. You can decline one app and still use the others.
 
-- **Calendar** shows today’s events from all calendars in **Today**.
-- **Reminders** shows unfinished items from all lists in **Tasks**.
-- **Notes** shows the titles and plain text of all unlocked notes under **Library → Apple Notes**. Attachments and locked notes stay in Notes. The text response must fit in 64 MB. If Notes is closed when you reopen Sakina, use **Refresh Apple** to launch it and read again.
+Use **Library** to browse the working notebook alongside Apple records. Search by title or text, or choose **Knowledge graph** to explore links, tags, people and places. A name match is a suggestion. Different people can share the same name.
 
-Each successful read shows **Connected** and a count, even for an empty result. Use **Refresh Apple** after changes. Sakina remembers which apps worked and checks them on reopening without requesting new permissions. Calendar also checks for a new day. Edit originals in the Apple apps.
+- **Calendar** includes events within 365 days of today in either direction. Today shows today’s schedule. You can edit titles for writable, nonrepeating events without invitees.
+- **Reminders** includes all lists and completed items. Open Tasks for unfinished reminders. Change the title or completion of writable, nonrepeating reminders in the Library.
+- **Notes** includes unlocked notes. Open a note and choose **Edit** to use the Markdown editor for supported formatting and simple tables. Save writes to the original. Apple drafts stay in memory until you save. For attachments, shared notes and complex formatting, choose **Open in Apple Notes**. You can preview supported images and PDFs up to 64 MB in Sakina. The library response must fit in 64 MB. If Notes is closed on startup, choose **Refresh Apple** to launch it.
+- **Contacts** includes names and organizations. Edit the organization from the contact in the Library.
+
+Use **Refresh Apple** after external changes. Sakina remembers successful connections and checks them on reopening without requesting new permissions. Calendar also checks for a new day.
 
 **Disconnect Apple** clears these reads and stops automatic checks. To revoke permission, use **System Settings → Privacy & Security**. Notes access is under **Automation**.
 
@@ -61,7 +64,7 @@ Signing in leaves your privacy settings unchanged. You can keep answers on your 
 
 ## Connect a calendar
 
-**Apple on Mac and iPhone.** On Mac, choose [Connect Apple](#apple-on-mac). On iPhone, choose **Connect Apple Calendar**. This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. Sakina only reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
+**Apple on Mac and iPhone.** On Mac, choose [Connect Apple](#apple-on-mac). On iPhone, choose **Connect Apple Calendar**. This starts the [system permission request](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) when needed. Apple asks for full access to read events. On iPhone, Sakina reads today's events. This includes Google calendars already syncing through Apple Calendar. No Apple account password or developer key goes into Sakina.
 
 The quick action remembers the all-calendars choice. On iPhone, to limit reads, open **Calendars, Contacts and Reminders → Choose one calendar** before connecting. Pick it again after restarting. This avoids saving its identifier. You can disconnect in Sakina and change permissions in device settings.
 

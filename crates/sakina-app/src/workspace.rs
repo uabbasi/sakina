@@ -590,6 +590,8 @@ impl State {
     }
     pub fn visible_notes(&self) -> impl Iterator<Item = &Note> {
         let notes = self.notes.iter();
+        #[cfg(target_os = "macos")]
+        let notes = notes.chain(self.apple.visible());
         #[cfg(target_os = "android")]
         let notes = notes.chain(self.android_folder.notes());
         notes
@@ -861,6 +863,8 @@ impl State {
             self.opened_prep = None;
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
+                #[cfg(target_os = "macos")]
+                crate::ui::apple::mac::invalidate(self);
                 self.apple = Default::default();
             }
         }
@@ -899,6 +903,8 @@ impl State {
             }
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
+                #[cfg(target_os = "macos")]
+                crate::ui::apple::mac::invalidate(self);
                 self.apple = Default::default();
             }
             #[cfg(any(target_os = "macos", target_os = "linux"))]

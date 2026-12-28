@@ -111,21 +111,51 @@ fn open_inner(s: &mut State, path: &str, initial: usize, indexed: bool) -> Outco
     if folder.is_none() && path != guide.file {
         return Err("Only the sample guide is available here.".into());
     }
+    let key = path.to_owned();
+    preview(s, path, initial, move || {
+        let name = key;
+        folder.map_or_else(
+            || Ok(guide.pdf.to_vec()),
+            |f| {
+                if indexed {
+                    f.indexed_attachment(&name)
+                } else {
+                    f.attachment(&name)
+                }
+            },
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::ui) fn apple(s: &mut State, path: &str, note: String, file: String) -> Outcome {
+    preview(s, path, 0, move || apple_bytes(&note, &file))
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn apple_bytes(note: &str, file: &str) -> std::io::Result<Vec<u8>> {
+    let temporary = tempfile::tempdir()?;
+    let path = temporary.path().join("attachment");
+    sakina_apple::vault::export_attachment(note, file, &path).map_err(std::io::Error::other)?;
+    let meta = path.symlink_metadata()?;
+    if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
+        return Err(std::io::Error::other("Unsupported attachment."));
+    }
+    std::fs::read(path)
+}
+
+fn preview(
+    s: &mut State,
+    path: &str,
+    initial: usize,
+    load: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+) -> Outcome {
     let name = path.to_owned();
     let (requests, pages) = mpsc::channel();
     let (output, frames) = mpsc::channel();
     std::thread::Builder::new()
         .spawn(move || {
-            let data = match folder.map_or_else(
-                || Ok(guide.pdf.to_vec()),
-                |f| {
-                    if indexed {
-                        f.indexed_attachment(&name)
-                    } else {
-                        f.attachment(&name)
-                    }
-                },
-            ) {
+            let data = match load() {
                 Ok(data) => data,
                 Err(e) => {
                     let _ = output.send(Err(if e.kind() == std::io::ErrorKind::AlreadyExists {

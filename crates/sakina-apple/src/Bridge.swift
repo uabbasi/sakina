@@ -21,13 +21,17 @@ import FoundationModels
 
 private struct Input: Decodable {
     enum Kind: String, Decodable {
-        case calendar, calendars, lists, reminders, allReminders, contacts, contact, answer, timer
+        case catalog, change, calendar, calendars, lists, reminders, allReminders, contacts, contact, answer, timer
         case people, phone, match
     }
     var kind: Kind
     var list: String?
     var day, zone: String?
-    var promptAllowed: Bool?
+    var promptAllowed, events, reminders, directory, done: Bool?
+    var value: String?
+    #if os(macOS)
+    var item: VaultItem?
+    #endif
     var name: String?
     var handles: [String]?
     var revision: UInt64?
@@ -48,7 +52,7 @@ private struct Reminder: Encodable {
     let allDay: Bool
 }
 
-private func milliseconds(_ date: Date) -> Int64 {
+func milliseconds(_ date: Date) -> Int64 {
     Int64((date.timeIntervalSince1970 * 1000).rounded())
 }
 
@@ -74,6 +78,15 @@ public func allowed(_ events: Bool) -> Bool {
 @MainActor
 private func read(_ input: Input) async throws -> Data? {
     let encoder = JSONEncoder()
+    #if os(macOS)
+    if input.kind == .catalog {
+        return try await catalog(events: input.events == true, reminders: input.reminders == true,
+                                 directory: input.directory == true, prompt: input.promptAllowed == true)
+    }
+    if input.kind == .change, let item = input.item, let value = input.value {
+        return try change(item, value, input.done == true) ? try encoder.encode(VaultCatalog()) : nil
+    }
+    #endif
     if input.kind == .timer, let timer = input.timer { return try await applyTimer(timer) }
     if input.kind == .answer {
         #if canImport(FoundationModels)

@@ -24,7 +24,7 @@ pub(crate) mod meaning;
 pub(crate) mod media;
 pub(crate) use index::Index;
 pub(super) use index::properties;
-use index::{index, title};
+pub(in crate::ui) use index::{index, title};
 
 enum Draft {
     New,
@@ -37,6 +37,8 @@ pub(crate) struct Session {
     pub(super) formulas: markdown::math::Cache,
     grid: Option<grid::Grid>,
     draft: Option<Draft>,
+    #[cfg(target_os = "macos")]
+    pub(crate) apple_original: Option<sakina_apple::vault::Item>,
     missing_link: Option<String>,
     link_vault: Option<Box<reader::Book>>,
     confirming_discard: bool,
@@ -379,6 +381,19 @@ pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
 
 fn edit(s: &mut State) -> Outcome {
     recovery::available(s)?;
+    #[cfg(target_os = "macos")]
+    if let Some(item) = apple::mac::selected(s) {
+        if item.html.is_none() {
+            return Err("Open the original to edit this item.".into());
+        }
+        let item = item.clone();
+        let note = s.visible_notes().nth(s.selected.unwrap()).unwrap().clone();
+        s.markdown_editor.reset();
+        s.body = TextEdit::new(&note.body);
+        s.notebook.apple_original = Some(item);
+        s.notebook.draft = Some(Draft::Edit(note));
+        return Ok(());
+    }
     let note = s
         .selected
         .and_then(|i| s.notes.get(i))
@@ -409,6 +424,10 @@ pub(super) fn blank(s: &State) -> bool {
 }
 
 pub(super) fn finish(s: &mut State) -> Outcome {
+    #[cfg(target_os = "macos")]
+    if apple::mac::saving(s) {
+        return Err("Wait for Apple Notes to finish saving.".into());
+    }
     onboarding::accept_notebook(s)?;
     recovery::clear(s)?;
     s.notebook.confirming_discard = false;
@@ -419,6 +438,10 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.input = TextEdit::default();
     s.notebook.grid = None;
     s.notebook.draft = None;
+    #[cfg(target_os = "macos")]
+    {
+        s.notebook.apple_original = None;
+    }
     s.notebook.missing_link = None;
     s.notebook.link_vault = None;
     if let Some(page) = destination {
@@ -449,6 +472,14 @@ fn unique_title(s: &State, date: String) -> String {
 }
 
 fn save(s: &mut State) -> Outcome {
+    grid::sync(s);
+    #[cfg(target_os = "macos")]
+    if s.notebook.apple_original.is_some() {
+        if matches!(&s.notebook.draft,Some(Draft::Edit(n)) if n.body==s.body.text) {
+            return finish(s);
+        }
+        return apple::mac::write_note(s);
+    }
     if matches!(s.notebook.draft, Some(Draft::New)) && s.input.text.trim().is_empty() {
         if s.body.text.trim().is_empty() {
             return Err("Write something before saving.".into());
@@ -512,7 +543,7 @@ fn follow(s: &mut State, target: &str) -> Outcome {
     Ok(())
 }
 
-fn jump(s: &mut State, i: usize) -> Outcome {
+pub(in crate::ui) fn jump(s: &mut State, i: usize) -> Outcome {
     if let Some(path) = s
         .selected
         .and_then(|id| s.visible_notes().nth(id))
@@ -894,17 +925,26 @@ fn result_row(t: Theme, note: &Note) -> El {
     item
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn sources_changed(s: &mut State) {
+    s.notebook.media = Default::default();
+    s.notebook.related = None;
+    s.notebook.cursor = 0;
+    if s.selected.is_some_and(|i| i >= s.notes.len()) {
+        s.selected = None;
+        s.notebook.anchor = None;
+        s.map = None;
+    }
+    if let Some(reader) = s.library.reader.as_mut().filter(|r| r.local) {
+        reader.reset_selection();
+    }
+    s.library
+        .tabs
+        .retain(|path| s.notes.iter().any(|n| &n.path == path));
+}
+
 pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
     let query = s.notebook.query(s);
-    #[cfg(target_os = "macos")]
-    if let Some(rows) = s.apple.notes().filter(|rows| !rows.is_empty()) {
-        let label = if query.is_empty() {
-            format!("Apple Notes · {}", rows.len())
-        } else {
-            "Search Apple Notes  ›".to_owned()
-        };
-        page = page.child(row().child(t.action("apple-library", label, reader::apple_library)));
-    }
     let limit = s.notebook.limit.max(40);
     let hits = s.notebook.results(s, limit + 1);
     let files = watch::matches(s, query);
@@ -1138,6 +1178,10 @@ pub(super) fn request_close(s: &mut State) -> Outcome {
 }
 
 fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
+    #[cfg(target_os = "macos")]
+    if apple::mac::saving(s) {
+        return t.body("Saving in Apple Notes…");
+    }
     if let Some(grid) = &s.notebook.grid {
         return grid.view(t, width, height);
     }
@@ -1276,7 +1320,16 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
                         );
                 }
             }
-            Draft::Edit(old) => paper = paper.child(t.small(&old.path).wrap_anywhere()),
+            Draft::Edit(old) => {
+                let label = old.path.as_str();
+                #[cfg(target_os = "macos")]
+                let label = if s.notebook.apple_original.is_some() {
+                    "Apple Notes   ·   Save updates the original. Drafts stay in this window."
+                } else {
+                    label
+                };
+                paper = paper.child(t.small(label).wrap_anywhere());
+            }
         }
     }
     let h = (height
@@ -1323,6 +1376,10 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
 }
 
 pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
+    #[cfg(target_os = "macos")]
+    if let Some(form) = apple::mac::form(s, t) {
+        return form;
+    }
     if let Some(viewer) = &s.notebook.viewer {
         return viewer.view(s, t, width, height);
     }
@@ -1355,18 +1412,34 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     if width < 760. || cfg!(any(target_os = "ios", target_os = "android")) {
         bar = bar.child(history(s, t));
     }
-    bar = bar.child(
-        t.button(
-            "bookmark",
-            if s.library.saved.marks.contains(&note.path) {
-                "Unbookmark"
-            } else {
-                "Bookmark"
-            },
-            recovery::bookmark,
-        )
-        .px(7.),
-    );
+    #[cfg(target_os = "macos")]
+    let original = apple::mac::selected(s);
+    #[cfg(target_os = "macos")]
+    let show_bookmark = original.is_none();
+    #[cfg(not(target_os = "macos"))]
+    let show_bookmark = true;
+    if show_bookmark {
+        bar = bar.child(
+            t.button(
+                "bookmark",
+                if s.library.saved.marks.contains(&note.path) {
+                    "Unbookmark"
+                } else {
+                    "Bookmark"
+                },
+                recovery::bookmark,
+            )
+            .px(7.),
+        );
+    }
+    #[cfg(target_os = "macos")]
+    if original.is_some_and(|item| item.html.is_some()) {
+        bar = bar.child(t.button("edit-note", "Edit", edit));
+    }
+    #[cfg(target_os = "macos")]
+    if original.is_some_and(|v| v.kind == "Notes") {
+        bar = bar.child(apple::mac::open_original(t));
+    }
     bar = bar.child(network::button(t));
     let writable = s.selected.is_some_and(|i| i < s.notes.len());
     if writable {
@@ -1378,8 +1451,16 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
         .key("notes-read")
         .child(bar.flex_wrap())
         .child(recovery::versions(s, t));
-    if let Some((folder, _)) = note.path.rsplit_once('/') {
+    if let Some((folder, _)) = note.path.rsplit_once('/')
+        && (show_bookmark || folder != "Apple Notes")
+    {
         page = page.child(t.small(folder).wrap_anywhere());
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(item) = original
+        && item.html.is_none()
+    {
+        page = page.child(apple::mac::fields(s, t, item));
     }
     let row = &index(s).rows[s.selected.unwrap()];
     let mut start = s.notebook.anchor.unwrap_or(row.start);
@@ -1467,6 +1548,12 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 line_offset: note.body[..start].matches('\n').count(),
             },
         ));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(item) = original
+        && !item.files.is_empty()
+    {
+        page = page.child(apple::mac::attachments(t, item, &s.notebook.media));
     }
     let incoming = index(s).backlinks(s, s.selected.unwrap());
     if !incoming.is_empty() {

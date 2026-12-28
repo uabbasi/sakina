@@ -1,4 +1,4 @@
-//! Read-only Apple host services. System permission is only requested from
+//! Apple host services. System permission is only requested from
 //! explicit user requests. Refreshes and detail reads never prompt.
 
 use serde::Deserialize;
@@ -10,6 +10,9 @@ pub mod messages;
 pub mod people;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod sent;
+
+#[cfg(target_os = "macos")]
+pub mod vault;
 
 #[cfg(target_os = "macos")]
 pub fn open_notes() -> bool {
@@ -27,12 +30,12 @@ pub fn selected_notes() -> Result<Vec<(String, String)>> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn library_notes(prompt: bool) -> Result<Vec<(String, String)>> {
+pub fn library_notes(prompt: bool) -> Result<Vec<vault::NativeNote>> {
     read_notes(true, prompt)
 }
 
 #[cfg(target_os = "macos")]
-fn read_notes(library: bool, prompt: bool) -> Result<Vec<(String, String)>> {
+fn read_notes<T: serde::de::DeserializeOwned>(library: bool, prompt: bool) -> Result<T> {
     unsafe extern "C" {
         fn sakina_notes_read(bytes: *mut u8, capacity: usize, library: bool, prompt: bool)
         -> isize;

@@ -20,7 +20,9 @@ pub(super) use people::people;
 #[cfg(target_os = "macos")]
 pub(super) use views::calendar_status;
 #[cfg(target_os = "macos")]
-mod mac;
+pub(crate) mod mac;
+#[cfg(target_os = "macos")]
+mod rich;
 #[cfg(target_os = "macos")]
 pub(super) use mac::{connect_all, setup, setup as connections};
 #[cfg(not(target_os = "macos"))]
@@ -302,6 +304,8 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
 }
 
 fn disconnect(s: &mut State, service: Service) -> Outcome {
+    #[cfg(target_os = "macos")]
+    mac::forget(s, service);
     s.apple.clear(service);
     s.refresh()?;
     if service == Service::Calendar && s.data.apple_calendar {
@@ -365,6 +369,8 @@ fn finish(s: &mut State, records: Records) -> Outcome {
 }
 
 fn invalidate(s: &mut State, service: Service, error: impl Into<String>) {
+    #[cfg(target_os = "macos")]
+    mac::forget(s, service);
     s.apple.clear(service);
     s.notice = error.into();
 }
@@ -385,6 +391,8 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             || s.apple.labels.is_some()
             || !s.apple.search.text.is_empty();
         if active {
+            #[cfg(target_os = "macos")]
+            mac::invalidate(s);
             s.apple = Session::default();
             s.tick();
         }

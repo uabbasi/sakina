@@ -5,25 +5,27 @@ use std::{collections::HashMap, sync::OnceLock};
 
 #[derive(Default)]
 pub(crate) struct Index {
-    pub(super) rows: Vec<std::sync::Arc<Row>>,
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    pub(in crate::ui) graph: OnceLock<knowledge::vault::Map>,
+    pub(in crate::ui) rows: Vec<std::sync::Arc<Row>>,
     incoming: Vec<OnceLock<Vec<usize>>>,
     pub(super) tasks: OnceLock<Vec<agenda::Item>>,
     targets: HashMap<String, Option<usize>>,
 }
 
-pub(super) struct Row {
+pub(in crate::ui) struct Row {
     pub(super) path: String,
     pub(super) body: String,
     pub(super) properties: Vec<(String, String)>,
     aliases: Vec<String>,
-    pub(super) tags: Vec<String>,
+    pub(in crate::ui) tags: Vec<String>,
     pub(super) start: usize,
     pub(super) byline: OnceLock<String>,
     pub(super) vector: OnceLock<Option<Box<sakina_search::Vector>>>,
     pub(super) sections: OnceLock<Vec<markdown::Section>>,
 }
 
-pub(super) fn title(path: &str) -> &str {
+pub(in crate::ui) fn title(path: &str) -> &str {
     let leaf = path.rsplit('/').next().unwrap_or(path);
     leaf.rsplit_once('.').map_or(leaf, |(name, _)| name)
 }
@@ -166,7 +168,7 @@ impl Index {
         }
         self.targets.get(&key).copied()
     }
-    pub(super) fn resolve(&self, target: &str) -> Outcome<usize> {
+    pub(in crate::ui) fn resolve(&self, target: &str) -> Outcome<usize> {
         match self.lookup(target) {
             Some(Some(i)) => Ok(i),
             Some(None) => Err("Several notes match. Include the folder in the link.".into()),
@@ -281,9 +283,43 @@ impl Index {
     }
 }
 
-pub(super) fn index(s: &State) -> &std::sync::Arc<Index> {
+pub(in crate::ui) fn index(s: &State) -> &std::sync::Arc<Index> {
     s.note_index
-        .get_or_init(|| Index::new(s.visible_notes()).into())
+        .get_or_init(|| workspace(s, &HashMap::new()).into())
+}
+
+pub(super) fn workspace(s: &State, old: &HashMap<String, std::sync::Arc<Row>>) -> Index {
+    let index = Index::reuse(s.visible_notes(), old);
+    #[cfg(target_os = "macos")]
+    let index = {
+        let mut index = index;
+        for (i, row) in index.rows.iter_mut().skip(s.notes.len()).enumerate() {
+            if let Some(item) = s.apple.item(i)
+                && let Some(row) = std::sync::Arc::get_mut(row)
+            {
+                // Notes normally repeats the name in its first line. Suppress only
+                // the matching prefix in reading views. Editing uses the entire body.
+                if item.kind == "Notes"
+                    && row.start == 0
+                    && let Some(note) = s.apple.visible().nth(i)
+                    && let Some(first) = note.body.lines().next()
+                    && !item.title.is_empty()
+                    && (first == item.title || first == format!("**{}**", item.title))
+                {
+                    row.start = note.body.len()
+                        - note.body[first.len()..]
+                            .trim_start_matches(['\n', '\r'])
+                            .len();
+                }
+                for (_, name) in &item.files {
+                    row.body.push(' ');
+                    row.body.push_str(&name.to_lowercase());
+                }
+            }
+        }
+        index
+    };
+    index
 }
 
 #[cfg(test)]

@@ -186,7 +186,7 @@ impl Grid {
 
     pub(super) fn view(&self, t: Theme, width: f32, height: f32) -> El {
         let (y, x) = self.selected;
-        let mut tools = row().w_full().gap(5.).scroll_x();
+        let mut tools = row().w_full().gap(5.).flex_wrap();
         for (id, name) in [
             ("row", "+ Row"),
             ("column", "+ Column"),
@@ -219,7 +219,7 @@ impl Grid {
                 .min_h(44.),
             );
         }
-        let w = ((width - 80.) / self.align.len() as f32).clamp(128., 224.);
+        let w = ((width - 80.) / self.align.len() as f32).clamp(128., 340.);
         let mut rows = col().w(w * self.align.len() as f32);
         for (i, row_data) in self.rows.iter().enumerate() {
             let mut line = row();
@@ -231,6 +231,7 @@ impl Grid {
                         .label(format!("Row {}, column {}", i + 1, j + 1))
                         .w(w)
                         .h(48.)
+                        .py(13.)
                         .px(9.)
                         .color(t.ink)
                         .fill(if i == 0 { t.tint } else { t.card })
@@ -310,8 +311,8 @@ pub(in crate::ui) fn open(s: &mut State, line: usize) -> Outcome {
     let text = if s.notebook.editing() {
         &s.body.text
     } else {
-        &s.notes
-            .get(s.selected.ok_or("Select a note.")?)
+        &s.visible_notes()
+            .nth(s.selected.ok_or("Select a note.")?)
             .ok_or("Read-only note.")?
             .body
     };

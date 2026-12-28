@@ -1,6 +1,7 @@
 use super::*;
+use sakina_apple::vault::{Item, Request};
 use sakina_planner::Note;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 
 const KEY: &str = "apple-access.json";
 
@@ -9,6 +10,10 @@ const KEY: &str = "apple-access.json";
 pub(super) struct Access {
     pub reminders: bool,
     pub notes: bool,
+    #[serde(default)]
+    pub catalog: bool,
+    #[serde(default)]
+    pub directory: bool,
 }
 
 #[derive(Default)]
@@ -17,14 +22,109 @@ pub(super) struct Link {
     pub saved: Access,
     pending: Access,
     prompt: bool,
-    worker: Option<mpsc::Receiver<Outcome<Arc<Vec<Note>>>>>,
-    notes: Option<Arc<Vec<Note>>>,
+    worker: Option<mpsc::Receiver<Outcome<Vec<NoteRow>>>>,
+    entries: Vec<(Item, Note)>,
+    note_count: Option<usize>,
+    revision: Option<u64>,
+    fetch: Option<Request>,
+    change: Option<(Request, Item)>,
+    draft: Option<(Item, TextEdit, bool)>,
+    return_from_notes: bool,
+    saving: Option<String>,
     error: Option<String>,
 }
 
+type NoteRow = (Item, String);
 impl Session {
-    pub(in crate::ui) fn notes(&self) -> Option<&Arc<Vec<Note>>> {
-        self.link.notes.as_ref()
+    pub(crate) fn visible(&self) -> impl Iterator<Item = &Note> {
+        self.link.entries.iter().map(|(_, note)| note)
+    }
+    pub(in crate::ui) fn item(&self, i: usize) -> Option<&Item> {
+        self.link.entries.get(i).map(|(item, _)| item)
+    }
+}
+pub(crate) fn invalidate(s: &mut State) {
+    s.knowledge.clear_vault_history();
+    s.note_index.take();
+    notes::sources_changed(s);
+}
+fn replace(
+    s: &mut State,
+    keep: impl Fn(&Item) -> bool,
+    rows: impl Iterator<Item = (Item, String)>,
+) {
+    let selected = s
+        .selected
+        .and_then(|i| i.checked_sub(s.notes.len()))
+        .and_then(|i| s.apple.item(i))
+        .map(|v| (v.kind.clone(), v.id.clone(), v.start));
+    s.apple.link.entries.retain(|(item, _)| keep(item));
+    let mut suffix = std::collections::HashMap::new();
+    let mut taken: std::collections::HashSet<_> =
+        s.visible_notes().map(|n| n.path.to_lowercase()).collect();
+    for (item, body) in rows {
+        let leaf = item
+            .title
+            .replace(['/', '\\', '\n', '\r'], " ")
+            .trim()
+            .to_owned();
+        let leaf = if leaf.is_empty() { "Untitled" } else { &leaf };
+        let base = format!("Apple {}/{}", item.kind, leaf);
+        let mut path = format!("{base}.md");
+        let count = suffix.entry(base.to_lowercase()).or_insert(1);
+        while !taken.insert(path.to_lowercase()) {
+            *count += 1;
+            path = format!("{base} ({count}).md");
+        }
+        s.apple.link.entries.push((
+            item,
+            Note {
+                path,
+                body,
+                modified: 0,
+            },
+        ));
+    }
+    invalidate(s);
+    if let Some((kind, id, start)) = selected
+        && let Some(pos) = s
+            .apple
+            .link
+            .entries
+            .iter()
+            .position(|(v, _)| v.id == id && v.kind == kind && v.start == start)
+    {
+        s.selected = Some(s.notes.len() + pos);
+    }
+}
+pub(super) fn forget(s: &mut State, service: Service) {
+    let kind = match service {
+        Service::Contacts => "Contacts",
+        Service::Calendar => "Calendar",
+        Service::Reminders => "Reminders",
+    };
+    if s.apple
+        .link
+        .draft
+        .as_ref()
+        .is_some_and(|(item, _, _)| item.kind == kind)
+    {
+        s.apple.link.draft = None;
+    }
+    if s.apple
+        .link
+        .entries
+        .iter()
+        .any(|(item, _)| item.kind == kind)
+    {
+        replace(s, |item| item.kind != kind, std::iter::empty());
+    }
+}
+fn refresh_catalog(s: &mut State, prompt: bool, directory: bool) {
+    let events = s.apple.day.as_ref().is_some_and(|day| day.scope.is_none());
+    match Request::fetch(prompt, events, s.apple.all_reminders, directory) {
+        Ok(req) => s.apple.link.fetch = Some(req),
+        Err(e) => s.notice = e.into(),
     }
 }
 
@@ -40,9 +140,17 @@ pub(super) fn remember(s: &mut State, next: Access) -> Outcome {
 }
 
 pub(in crate::ui) fn connect_all(s: &mut State, tx: &mut Tx) -> Outcome {
-    if !enabled(s) || s.apple.job.is_some() || s.apple.link.worker.is_some() {
+    if s.notebook.apple_original.is_some()
+        || !enabled(s)
+        || s.apple.job.is_some()
+        || s.apple.link.worker.is_some()
+        || s.apple.link.fetch.is_some()
+        || s.apple.link.change.is_some()
+        || s.apple.link.draft.is_some()
+    {
         return Err("Wait for the current request to finish.".into());
     }
+    invalidate(s);
     s.apple.link = Link {
         started: true,
         prompt: true,
@@ -50,6 +158,8 @@ pub(in crate::ui) fn connect_all(s: &mut State, tx: &mut Tx) -> Outcome {
         pending: Access {
             reminders: true,
             notes: s.enabled(Page::Notes),
+            catalog: true,
+            directory: true,
         },
         ..Default::default()
     };
@@ -64,6 +174,13 @@ pub(in crate::ui) fn connect_all(s: &mut State, tx: &mut Tx) -> Outcome {
 }
 
 fn stop(s: &mut State) -> Outcome {
+    if s.apple.link.change.is_some()
+        || s.notebook.apple_original.is_some()
+        || s.apple.link.draft.is_some()
+    {
+        return Err("Finish the open Apple edit first.".into());
+    }
+    invalidate(s);
     s.apple.link = Link {
         started: true,
         ..Default::default()
@@ -103,7 +220,131 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if !s.enabled(Page::Notes) {
         s.apple.link.pending.notes = false;
         s.apple.link.worker = None;
-        s.apple.link.notes = None;
+        if s.apple.link.note_count.take().is_some() {
+            replace(s, |item| item.kind != "Notes", std::iter::empty());
+        }
+    }
+    if let Some((request, item)) = &s.apple.link.change {
+        let Some(result) = request.poll() else {
+            tx.wake_after(Duration::from_millis(100));
+            return false;
+        };
+        let kind = item.kind.clone();
+        let saved = s.apple.link.saving.take();
+        s.apple.link.change = None;
+        if result.is_err() {
+            s.notice =
+                format!("Couldn’t update {kind}. Check access or refresh if the original changed.");
+        } else if kind == "Notes" {
+            if let Some(sent) = saved {
+                if s.body.text == sent && s.notebook.apple_original.is_some() {
+                    if let Err(e) = notes::finish(s) {
+                        s.notice = e;
+                    } else {
+                        s.notice = "Saved in Apple Notes.".into();
+                    }
+                } else {
+                    s.notice =
+                        "The previous version was saved. Keep your newer edits before refreshing."
+                            .into();
+                }
+                s.apple.link.prompt = false;
+                s.apple.link.pending.notes = true;
+            } else {
+                s.apple.link.return_from_notes = true;
+            }
+        } else {
+            s.apple.link.draft = None;
+            s.notice = format!("Saved in {kind}.");
+            s.apple.link.prompt = false;
+            s.apple.link.pending.catalog = true;
+            if kind == "Reminders" {
+                s.apple.link.pending.reminders = true;
+            }
+            if kind == "Calendar" && s.apple.job.is_none() {
+                match Read::resume_calendar() {
+                    Ok(job) => s.apple.job = Some(job),
+                    Err(e) => s.notice = e.into(),
+                }
+            }
+        }
+        tx.wake_after(Duration::from_millis(100));
+        return true;
+    }
+    if s.apple
+        .link
+        .revision
+        .is_some_and(|v| v != contacts_revision())
+    {
+        s.apple.link.revision = None;
+        forget(s, Service::Contacts);
+        if contacts_revision() != 0 && s.apple.link.fetch.is_none() {
+            s.apple.link.prompt = false;
+            s.apple.link.pending.catalog = true;
+            s.apple.link.pending.directory = true;
+        }
+        tx.wake_after(Duration::from_millis(100));
+        return true;
+    }
+    if let Some(request) = &s.apple.link.fetch {
+        let Some(result) = request.poll() else {
+            tx.wake_after(Duration::from_millis(100));
+            return false;
+        };
+        s.apple.link.fetch = None;
+        match result {
+            Err(e) => s.notice = e.into(),
+            Ok(catalog) => {
+                let revision = catalog
+                    .contacts
+                    .filter(|&rev| rev != 0 && rev == contacts_revision());
+                s.apple.link.revision = revision;
+                let events = Read::Calendar.permitted() && s.apple.connected();
+                let reminders = Read::Lists.permitted() && s.apple.all_reminders;
+                let rows = catalog
+                    .items
+                    .into_iter()
+                    .filter(|item| match item.kind.as_str() {
+                        "Contacts" => revision.is_some(),
+                        "Calendar" => events,
+                        "Reminders" => reminders,
+                        _ => false,
+                    })
+                    .map(|item| {
+                        let mut parts = vec![item.detail.clone()];
+                        if let Some(ms) = item.start {
+                            parts.push(s.display(ms, "%Y-%m-%d %H:%M"));
+                        }
+                        if !item.location.is_empty() {
+                            parts.push(item.location.clone());
+                        }
+                        if !item.people.is_empty() {
+                            parts.push(item.people.join(", "));
+                        }
+                        if item.kind == "Reminders" {
+                            parts
+                                .push(if item.completed { "Completed" } else { "Open" }.to_owned());
+                        }
+                        (item, parts.join("\n\n"))
+                    })
+                    .collect::<Vec<_>>();
+                replace(s, |v| v.kind == "Notes", rows.into_iter());
+                if prompt
+                    && let Err(e) = remember(
+                        s,
+                        Access {
+                            catalog: events || reminders || revision.is_some(),
+                            directory: revision.is_some(),
+                            ..s.apple.link.saved
+                        },
+                    )
+                {
+                    s.notice = e;
+                }
+            }
+        }
+        tx.wake_after(Duration::from_millis(100));
+        return true;
     }
     if let Some(worker) = &s.apple.link.worker {
         let result = match worker.try_recv() {
@@ -118,7 +359,8 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         match result {
             Ok(notes) => {
                 s.apple.link.error = None;
-                s.apple.link.notes = Some(notes);
+                s.apple.link.note_count = Some(notes.len());
+                replace(s, |v| v.kind != "Notes", notes.into_iter());
                 if prompt
                     && !s.apple.link.saved.notes
                     && let Err(e) = remember(
@@ -132,7 +374,11 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                     s.notice = e;
                 }
             }
-            Err(e) => s.apple.link.error = Some(e),
+            Err(e) => {
+                s.apple.link.error = Some(e);
+                s.apple.link.note_count = None;
+                replace(s, |item| item.kind != "Notes", std::iter::empty());
+            }
         }
         return true;
     }
@@ -149,11 +395,14 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             Ok(job) => s.apple.job = Some(job),
             Err(e) => s.notice = e.into(),
         }
+    } else if std::mem::take(&mut s.apple.link.pending.catalog) {
+        let directory = std::mem::take(&mut s.apple.link.pending.directory);
+        refresh_catalog(s, prompt, directory || s.apple.link.saved.directory);
     } else if std::mem::take(&mut s.apple.link.pending.notes) {
         let (send, recv) = mpsc::channel();
         match std::thread::Builder::new().spawn(move || {
             let result = sakina_apple::library_notes(prompt)
-                .map(notes::reader::plain_notes)
+                .map(|notes| notes.into_iter().map(super::rich::read).collect())
                 .map_err(message);
             let _ = send.send(result);
         }) {
@@ -179,9 +428,13 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         || a.connected()
         || a.selected.is_some()
         || a.all_reminders
-        || link.notes.is_some()
+        || link.note_count.is_some()
         || link.saved != Access::default();
-    let busy = a.job.is_some() || link.worker.is_some() || link.pending != Access::default();
+    let busy = link.fetch.is_some()
+        || link.change.is_some()
+        || a.job.is_some()
+        || link.worker.is_some()
+        || link.pending != Access::default();
     let mut actions = row().gap(10.).w_full().flex_wrap().items_center();
     if busy {
         actions = actions.child(
@@ -203,12 +456,12 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
             connect_all,
         ));
     }
-    if connected || busy {
+    if (connected || busy) && link.change.is_none() {
         actions = actions.child(t.button("apple-disconnect", "Disconnect Apple", stop));
     }
     page = page
         .child(t.body(if connected {
-            "Refresh to see changes from all three apps. Your originals stay in Apple’s apps."
+            "Refresh to see changes from all four apps. Your originals stay in Apple’s apps."
         } else {
             "Allow access when your Mac asks. Your originals stay in Apple’s apps."
         }))
@@ -218,9 +471,9 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
     let mut calendar = section(
         "Calendar",
         if s.data.rhythm.calendar {
-            "See events from all calendars in Today."
+            "Search all calendars for the past and next year. Today shows your schedule."
         } else {
-            "Read today’s events from all calendars. Calendar is hidden in Today."
+            "Search the past and next year. Calendar is hidden in Today."
         },
     );
     if let Some(status) = views::calendar_status(s) {
@@ -232,12 +485,14 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         );
     } else if a.loading(Service::Calendar) {
         calendar = calendar.child(t.body("Reading Calendar…"));
-    } else if link.prompt || s.data.apple_calendar {
+    } else if !busy && (link.prompt || s.data.apple_calendar) {
         calendar = calendar.child(t.body("Calendar unavailable. Check access and try again."));
+    } else if !busy {
+        calendar = calendar.child(t.small("Not connected"));
     }
     let mut reminders = section(
         "Reminders",
-        "Unfinished reminders from all lists appear in Tasks.",
+        "Search all lists. Unfinished reminders also appear in Tasks.",
     );
     if a.all_reminders || a.selected.is_some() {
         let name = a
@@ -261,15 +516,17 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         reminders = reminders.child(t.body("Reading Reminders…"));
     } else if !link.pending.reminders && (link.prompt || link.saved.reminders) {
         reminders = reminders.child(t.body("Reminders unavailable. Check access and try again."));
+    } else if !busy {
+        reminders = reminders.child(t.small("Not connected"));
     }
     let mut notes = section(
         "Notes",
-        "Browse and search all unlocked notes as plain text in Library → Apple Notes.",
+        "Edit supported notes here. Open complex notes in Apple Notes to keep their formatting.",
     );
     if !s.enabled(Page::Notes) {
         notes = notes.child(t.small("Notes is turned off in this workspace."));
-    } else if let Some(rows) = a.notes() {
-        let label = match rows.len() {
+    } else if let Some(count) = link.note_count {
+        let label = match count {
             0 => "No unlocked notes".into(),
             1 => "1 unlocked note".into(),
             n => format!("{n} unlocked notes"),
@@ -279,7 +536,7 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
                 .color(t.accent)
                 .key("apple-notes-status"),
         );
-        if !rows.is_empty() {
+        if count > 0 {
             notes = notes.child(row().child(t.action(
                 "apple-browse",
                 "Browse Apple Notes  ›",
@@ -290,16 +547,362 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         notes = notes.child(t.body("Reading Apple Notes…"));
     } else if let Some(e) = &link.error {
         notes = notes.child(t.body(e).wrap_anywhere());
+    } else if !busy {
+        notes = notes.child(t.small("Not connected"));
+    }
+    let mut contacts = section(
+        "Contacts",
+        "Find names and organizations in search and the graph.",
+    );
+    if link.revision.is_some() {
+        let count = link
+            .entries
+            .iter()
+            .filter(|(v, _)| v.kind == "Contacts")
+            .count();
+        contacts = contacts.child(
+            t.body(format!("Connected · {count} contacts"))
+                .color(t.accent)
+                .key("apple-contacts-status"),
+        );
+    } else if !busy && (link.prompt || link.saved.directory) {
+        contacts = contacts.child(t.small("Contacts unavailable. Check access and refresh."));
+    } else if !busy {
+        contacts = contacts.child(t.small("Not connected"));
     }
     page.child(views::service(t, &nav::CALENDAR, calendar))
         .child(views::service(t, &nav::TASKS, reminders))
         .child(views::service(t, &nav::NOTES, notes))
+        .child(views::service(t, &nav::GRAPH, contacts))
         .child(t.small("Manage Mac permissions in System Settings → Privacy & Security."))
+}
+
+pub(crate) fn refocus(s: &mut State) {
+    if std::mem::take(&mut s.apple.link.return_from_notes) && enabled(s) && s.apple.link.saved.notes
+    {
+        s.apple.link.prompt = false;
+        s.apple.link.pending.notes = true;
+    }
+}
+
+pub(in crate::ui) fn saving(s: &State) -> bool {
+    s.apple.link.saving.is_some()
+}
+pub(crate) fn editing(s: &State) -> bool {
+    s.apple.link.draft.is_some() || s.apple.link.change.is_some()
+}
+
+pub(in crate::ui) fn write_note(s: &mut State) -> Outcome {
+    let original = s
+        .notebook
+        .apple_original
+        .as_ref()
+        .ok_or("Reopen this note.")?;
+    if s.apple.link.change.is_some() || !enabled(s) || original.html.is_none() {
+        return Err("Finish the current Apple request first.".into());
+    }
+    let html = super::rich::html(&s.body.text)?;
+    let job = Request::change(original, &html, true).map_err(message)?;
+    s.apple.link.change = Some((job, original.clone()));
+    s.apple.link.saving = Some(s.body.text.clone());
+    Ok(())
+}
+
+pub(in crate::ui) fn open_original(t: Theme) -> El {
+    t.action("apple-original", "Open in Apple Notes  ↗", |s, tx| {
+        let item = selected(s).ok_or("Reopen the note.")?.clone();
+        if s.apple.link.change.is_some() || !enabled(s) {
+            return Err("Finish the current request first.".into());
+        }
+        s.apple.link.change = Some((
+            Request::change(&item, "open", false).map_err(message)?,
+            item,
+        ));
+        tx.wake_after(Duration::from_millis(100));
+        Ok(())
+    })
+    .fill(t.bg)
+}
+pub(in crate::ui) fn form(s: &State, t: Theme) -> Option<El> {
+    let (item, _, _) = s.apple.link.draft.as_ref()?;
+    Some(
+        col()
+            .w_full()
+            .max_w(720.)
+            .gap(12.)
+            .child(t.small(format!("Apple {}", item.kind)))
+            .child(t.heading(&item.title).wrap_anywhere())
+            .child(fields(s, t, item)),
+    )
+}
+
+pub(in crate::ui) fn fields(s: &State, t: Theme, item: &Item) -> El {
+    let mut page = col().w_full().gap(9.);
+    if let Some((original, text, done)) = &s.apple.link.draft
+        && original.id == item.id
+        && original.kind == item.kind
+    {
+        if s.apple.link.change.is_some() {
+            return page.child(t.body("Saving changes…"));
+        }
+        let label = if item.kind == "Contacts" {
+            "Organization"
+        } else {
+            "Title"
+        };
+        page = page.child(t.small(label)).child(
+            text_input(text, TextStyle::new(16., 450.))
+                .key("record-value")
+                .label(label)
+                .h(46.)
+                .px(12.)
+                .w_full()
+                .radius(8.)
+                .fill(t.card)
+                .color(t.ink)
+                .on_edit(|s: &mut State| &mut s.apple.link.draft.as_mut().unwrap().1),
+        );
+        let mut actions = row().w_full().gap(8.).flex_wrap();
+        if item.kind == "Reminders" {
+            actions = actions.child(t.button(
+                "record-done",
+                if *done {
+                    "Completed  ✓"
+                } else {
+                    "Mark complete"
+                },
+                |s| {
+                    let done = &mut s.apple.link.draft.as_mut().unwrap().2;
+                    *done = !*done;
+                    Ok(())
+                },
+            ));
+        }
+        return page.child(
+            actions
+                .child(
+                    t.action("record-save", format!("Save to {}", item.kind), |s, tx| {
+                        let (original, text, done) =
+                            s.apple.link.draft.as_ref().ok_or("Reopen the item.")?;
+                        if s.apple.link.change.is_some() || !enabled(s) {
+                            return Err("Finish the current request first.".into());
+                        }
+                        let req =
+                            Request::change(original, text.text.trim(), *done).map_err(message)?;
+                        s.apple.link.change = Some((req, original.clone()));
+                        tx.wake_after(Duration::from_millis(100));
+                        Ok(())
+                    }),
+                )
+                .child(
+                    t.button("record-cancel", "Cancel", |s| {
+                        s.apple.link.draft = None;
+                        Ok(())
+                    })
+                    .fill(t.bg),
+                ),
+        );
+    }
+    if item.kind == "Notes" {
+        if item.html.is_none() {
+            page = page.child(
+                t.small("Edit this note in Apple Notes to keep all formatting and attachments."),
+            );
+        }
+    } else if item.writable {
+        let label = if item.kind == "Contacts" {
+            "Edit organization"
+        } else {
+            "Edit"
+        };
+        page = page.child(row().child(t.action("record-edit", label, |s, tx| {
+            if editing(s) {
+                return Err("Finish the open Apple edit first.".into());
+            }
+            let item = selected(s).ok_or("Reopen the item.")?.clone();
+            let value = TextEdit::new(if item.kind == "Contacts" {
+                &item.detail
+            } else {
+                &item.title
+            });
+            let done = item.completed;
+            s.apple.link.draft = Some((item, value, done));
+            tx.focus("record-value", false);
+            Ok(())
+        })));
+    } else {
+        page = page.child(t.small(format!(
+            "Edit shared, repeating or restricted items in {}.",
+            item.kind
+        )));
+    }
+    page
+}
+
+pub(in crate::ui) fn attachments(t: Theme, item: &Item, cache: &notes::media::Cache) -> El {
+    let mut page = col().w_full().gap(5.);
+    for (i, (file, name)) in item.files.iter().enumerate() {
+        let (file, name, id) = (file.clone(), name.clone(), item.id.clone());
+        if sakina_storage::is_attachment(&name) {
+            if !name.to_lowercase().ends_with(".pdf") {
+                let key = format!("apple-attachment:{file}");
+                if let Some(Some(image)) = cache.images.get(&key) {
+                    let (w, h) = image.size();
+                    page = page.child(
+                        el().w_full()
+                            .h((h as f32).min(320.).min(520. * h as f32 / w.max(1) as f32))
+                            .pixels_fit(image, SurfaceFit::Fit)
+                            .label(&name),
+                    );
+                } else if !cache.images.contains_key(&key) {
+                    page = page.child(el().w_full().h(1.).key(key.clone()).on_visible(
+                        move |s: &mut State, visible, tx| {
+                            if visible {
+                                notes::media::enqueue(s, &key, tx, false);
+                            }
+                        },
+                    ));
+                }
+            }
+            page = page.child(row().child(t.button(
+                format!("apple-file-{i}"),
+                format!("Open {name}"),
+                move |s| {
+                    if !s.apple.link.entries.iter().any(|(v, _)| {
+                        v.kind == "Notes" && v.id == id && v.files.iter().any(|(f, _)| f == &file)
+                    }) {
+                        return Err("Reopen this attachment.".into());
+                    }
+                    notes::attachment::apple(s, &name, id.clone(), file.clone())
+                },
+            )));
+        } else {
+            page = page.child(t.small(format!("{name} · Open in Apple Notes")));
+        }
+    }
+    page
+}
+
+pub(in crate::ui) fn attachment_id(s: &State, file: &str) -> Option<String> {
+    s.apple
+        .link
+        .entries
+        .iter()
+        .find(|(v, _)| v.files.iter().any(|(f, _)| f == file))
+        .map(|(v, _)| v.id.clone())
+}
+pub(in crate::ui) fn selected(s: &State) -> Option<&Item> {
+    s.selected
+        .and_then(|i| i.checked_sub(s.notes.len()))
+        .and_then(|i| s.apple.item(i))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unified_index_keeps_originals_distinct_and_revokes_rows() {
+        use rune::{Env, Runtime};
+        let temp = tempfile::tempdir().unwrap();
+        let mut s = State::open(temp.path()).unwrap();
+        s.set_notes(vec![Note {
+            path: "Garden.md".into(),
+            body: "Mira Patel #garden".into(),
+            modified: 0,
+        }]);
+        let record = |kind: &str, id: &str, title: &str| Item {
+            kind: kind.into(),
+            id: id.into(),
+            title: title.into(),
+            writable: true,
+            ..Default::default()
+        };
+        let note = |id: &str| Item {
+            html: Some("<div>Mira Patel</div>".into()),
+            ..record("Notes", id, "Garden")
+        };
+        replace(
+            &mut s,
+            |_| false,
+            [
+                (
+                    record("Contacts", "card", "Mira Patel"),
+                    "Garden Club".into(),
+                ),
+                (record("Calendar", "event", "Meet"), "Meeting".into()),
+                (record("Reminders", "task", "Water"), "Water plants".into()),
+                (note("a"), "First".into()),
+                (note("b"), "Mira Patel".into()),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            notes::index(&s)
+                .resolve("Apple Notes/Garden (2).md")
+                .unwrap(),
+            5
+        );
+        s.navigate(Page::Knowledge);
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        rt.frame(0.1);
+        assert!(rt.find("vault-link-0").is_some());
+        assert!(rt.find("vault-search").is_some());
+        let s = &mut rt.state;
+        notes::open(s, 5).unwrap();
+        forget(s, Service::Calendar);
+        assert_eq!(selected(s).unwrap().id, "b");
+        assert!(notes::index(s).resolve("Apple Calendar/Meet.md").is_err());
+        rt.invalidate();
+        rt.frame(0.2);
+        let (x, y) = rt.find("edit-note").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        let s = &mut rt.state;
+        assert_eq!(s.notebook.apple_original.as_ref().unwrap().id, "b");
+        assert_eq!(s.body.text, "Mira Patel");
+        s.body = TextEdit::new("changed");
+        notes::recovery::flush(s).unwrap();
+        assert!(!State::open(temp.path()).unwrap().library.saved.pending);
+        notes::finish(s).unwrap();
+        stop(s).unwrap();
+        assert_eq!(s.visible_notes().count(), 1);
+        assert_eq!(s.notes[0].body, "Mira Patel #garden");
+        assert!(notes::index(s).resolve("Apple Notes/Garden.md").is_err());
+    }
+    #[test]
+    fn table_uses_the_same_grid_and_write_destination() {
+        use rune::{Env, Runtime};
+        let temp = tempfile::tempdir().unwrap();
+        let mut s = State::open(temp.path()).unwrap();
+        let row=super::super::rich::read(sakina_apple::vault::NativeNote{
+            id:"native".into(),title:"Orchard".into(),
+            html:"<div><b>Orchard</b></div><table><tr><th>Tree</th><th>Fruit</th></tr><tr><td>Plum</td><td>3</td></tr></table>".into(),
+            ..Default::default()
+        });
+        replace(&mut s, |_| false, std::iter::once(row));
+        notes::open(&mut s, 0).unwrap();
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        for key in ["edit-table-4", "grid-row"] {
+            rt.frame(0.15);
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        }
+        rt.frame(0.1);
+        assert!(rt.find("cell-2-0").is_some());
+        let s = &mut rt.state;
+        notes::recovery::flush(s).unwrap();
+        assert!(s.notes.is_empty());
+        assert_eq!(s.notebook.apple_original.as_ref().unwrap().id, "native");
+        assert_eq!(
+            super::super::rich::html(&s.body.text)
+                .unwrap()
+                .matches("<tr>")
+                .count(),
+            3
+        );
+    }
     #[test]
     fn restore_only_successful_reads_and_disconnect_without_copying_data() {
         let root = tempfile::tempdir().unwrap();
@@ -317,7 +920,7 @@ mod tests {
         send.send(Err("Notes unavailable".into())).unwrap();
         s.apple.link.worker = Some(recv);
         assert!(poll(&mut s, &mut tx));
-        assert!(s.apple.notes().is_none());
+        assert!(s.apple.link.note_count.is_none());
         assert!(s.storage.read(KEY).unwrap().is_none());
         let rows = ["home", "work"].map(|list| Reminder {
             id: list.into(),
@@ -332,14 +935,20 @@ mod tests {
             s.apple.link.saved,
             Access {
                 reminders: true,
-                notes: false
+                notes: false,
+                ..Default::default()
             }
         );
         let (send, recv) = mpsc::channel();
-        send.send(Ok(notes::reader::plain_notes(vec![(
-            "Garden".into(),
+        send.send(Ok(vec![(
+            Item {
+                kind: "Notes".into(),
+                id: "id".into(),
+                title: "Garden".into(),
+                ..Default::default()
+            },
             "Sample text".into(),
-        )])))
+        )]))
         .unwrap();
         s.apple.link.worker = Some(recv);
         assert!(poll(&mut s, &mut tx));
@@ -348,7 +957,7 @@ mod tests {
         notes::reader::close(&mut s, &mut tx);
         assert_eq!(
             s.storage.read(KEY).unwrap().unwrap(),
-            br#"{"reminders":true,"notes":true}"#
+            br#"{"reminders":true,"notes":true,"catalog":false,"directory":false}"#
         );
         assert!(s.notes.is_empty());
         let mut reopened = State::open(root.path()).unwrap();
@@ -360,11 +969,11 @@ mod tests {
         assert!(!reopened.apple.link.prompt);
         assert!(reopened.apple.link.pending.reminders && reopened.apple.link.pending.notes);
         stop(&mut s).unwrap();
-        assert!(s.apple.notes().is_none());
+        assert!(s.apple.link.note_count.is_none());
         assert_eq!(s.apple.selected_reminders().count(), 0);
         assert_eq!(
             s.storage.read(KEY).unwrap().unwrap(),
-            br#"{"reminders":false,"notes":false}"#
+            br#"{"reminders":false,"notes":false,"catalog":false,"directory":false}"#
         );
     }
 }

@@ -91,6 +91,11 @@ pub fn start() {
         ..AppSpec::new("Sakina", (1120., 780.), State::launch, view)
     })
     .on_quit_request(|s, _| {
+        #[cfg(target_os = "macos")]
+        if s.notebook.apple_original.is_some() || ui::apple::mac::editing(s) {
+            s.notice = "Save or discard the Apple edit before quitting.".into();
+            return rune::QuitResponse::Defer;
+        }
         if let Err(e) = ui::notes::recovery::flush(s) {
             s.notice = e;
             rune::QuitResponse::Defer
@@ -112,6 +117,8 @@ pub fn start() {
             ui::notes::watch::refocus(s);
             #[cfg(target_os = "macos")]
             ui::conversations::refocus(s);
+            #[cfg(target_os = "macos")]
+            ui::apple::mac::refocus(s);
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             if s.page == Page::Knowledge {
                 ui::knowledge::refresh(s);

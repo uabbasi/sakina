@@ -66,6 +66,7 @@ fn apply(s: &mut State, changes: Changes) {
     if !changed {
         return;
     }
+    let extra = s.selected.and_then(|i| i.checked_sub(s.notes.len()));
     let selected = s
         .selected
         .and_then(|i| s.notes.get(i))
@@ -92,7 +93,9 @@ fn apply(s: &mut State, changes: Changes) {
     });
     s.library.tabs.retain(|p| w.files.contains_key(p));
     if s.page == Page::Notes {
-        s.selected = selected.and_then(|p| local(s, &p));
+        s.selected = extra
+            .map(|i| s.notes.len() + i)
+            .or_else(|| selected.and_then(|p| local(s, &p)));
         if s.selected.is_none() {
             s.map = None;
         }
@@ -106,9 +109,7 @@ fn apply(s: &mut State, changes: Changes) {
     s.notebook.related = None;
     s.notebook.cursor = 0;
     if !old.is_empty() {
-        let _ = s
-            .note_index
-            .set(Index::reuse(s.visible_notes(), &old).into());
+        let _ = s.note_index.set(index::workspace(s, &old).into());
     }
 }
 

@@ -808,11 +808,7 @@ impl Reader {
                 .next()
                 .unwrap()
         } else if query.is_empty() && self.idx(s).is_none() {
-            if self.apple_library {
-                "Apple Notes"
-            } else {
-                "Selected notes"
-            }
+            "Selected notes"
         } else if query.is_empty() {
             "Recent notes"
         } else {
@@ -1121,6 +1117,16 @@ impl Reader {
                     },
                 )
             });
+        }
+        #[cfg(target_os = "macos")]
+        if self.local
+            && self.section == 0
+            && let Some(item) = note
+                .and_then(|i| i.checked_sub(s.notes.len()))
+                .and_then(|i| s.apple.item(i))
+            && !item.files.is_empty()
+        {
+            page = page.child(apple::mac::attachments(t, item, &self.images));
         }
         panel.child(page.grow(1.).scroll_bar_styled(t.scrollbar()))
     }
@@ -1527,16 +1533,6 @@ impl Reader {
                         .align(rune::Align::Center),
                 )
                 .child(row().w_full().center().pt(6.).child(choose(t)));
-            #[cfg(target_os = "macos")]
-            let prompt = if s.apple.notes().is_some_and(|rows| !rows.is_empty()) {
-                prompt.child(row().w_full().center().child(t.action(
-                    "reader-apple",
-                    "Apple Notes",
-                    apple_library,
-                )))
-            } else {
-                prompt
-            };
             return panel.child(
                 col()
                     .grow(1.)
@@ -1599,6 +1595,10 @@ impl Reader {
         let count = self
             .idx(s)
             .map_or(self.book.notes.len(), |idx| idx.rows.len());
+        #[cfg(target_os = "macos")]
+        let mixed = self.local && s.apple.item(0).is_some();
+        #[cfg(not(target_os = "macos"))]
+        let mixed = false;
         let mut foot = row()
             .key("library-footer")
             .flex_wrap()
@@ -1610,7 +1610,13 @@ impl Reader {
             .px(LIBRARY_INSET)
             .border_sides([1., 0., 0., 0.], t.line)
             .child(labelled(
-                if count == 1 {
+                if mixed {
+                    if count == 1 {
+                        "1 item".into()
+                    } else {
+                        format!("{count} items")
+                    }
+                } else if count == 1 {
                     "1 note".into()
                 } else {
                     format!("{count} notes")
@@ -1668,13 +1674,6 @@ impl Reader {
                 .min_h(control_height()),
             );
         } else if self.local && !s.demo && !s.scripted {
-            #[cfg(target_os = "macos")]
-            if s.apple.notes().is_some_and(|rows| !rows.is_empty()) {
-                foot = foot.flex_wrap().child(
-                    t.action("reader-apple", "Apple Notes", apple_library)
-                        .min_h(control_height()),
-                );
-            }
             foot = foot.child(choose(t).min_h(control_height()));
         }
         panel.child(layout).child(foot)

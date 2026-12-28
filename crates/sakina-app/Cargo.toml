@@ -38,10 +38,13 @@ sakina-storage = { path = "../sakina-storage" }
 mailparse = "0.19"
 memchr = "2"
 percent-encoding = "2"
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features=["html"] }
 
 url = "2"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_os="macos")'.dependencies]
+roxmltree = "0.21"
 
 [lib]
 crate-type = ["rlib", "cdylib"]

@@ -17,7 +17,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn new(graph: &Graph) -> Self {
+    pub(super) fn new(graph: &Graph) -> Self {
         let mut points: Vec<_> = graph
             .current_notes()
             .map(|n| Point {
@@ -166,6 +166,10 @@ fn controls(s: &State, t: Theme) -> El {
 }
 
 fn pick(s: &mut State, tx: &mut Tx, id: &str) {
+    if !s.knowledge.attached() {
+        super::vault::pick(s, tx, id);
+        return;
+    }
     if s.knowledge.selected.as_deref() == Some(id) {
         s.map = None;
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
@@ -252,8 +256,30 @@ fn inspector(s: &State, t: Theme, n: &Note) -> El {
 pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
     let g = &s.knowledge;
     let layout = g.layout.get_or_init(|| Layout::new(&g.graph));
+    let details = if layout.points.iter().any(|p| p.id == n.id) {
+        inspector(s, t, n)
+    } else {
+        t.card()
+            .child(t.small("Choose a current item to see its connections."))
+            .child(t.button("map-read", "Return to note", |s| {
+                s.map = None;
+                Ok(())
+            }))
+    };
+    draw(s, t, width, layout, &n.id, controls(s, t), details)
+}
+
+pub(super) fn draw(
+    s: &State,
+    t: Theme,
+    width: f32,
+    layout: &Layout,
+    id: &str,
+    controls: El,
+    details: El,
+) -> El {
     let points = &layout.points;
-    let focus = points.iter().position(|p| p.id == n.id);
+    let focus = points.iter().position(|p| p.id == id);
     let outer = (nav::content_width(s, width) - 2.).clamp(260., 1460.);
     let side = outer >= 760.;
     let w = if side { outer - 276. } else { outer };
@@ -267,7 +293,15 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
     };
     let mut head = row().w_full().gap(6.).center_y().flex_wrap().child(
         t.look
-            .display("Whole graph", if small { 21. } else { 26. }, t.ink)
+            .display(
+                if s.knowledge.attached() {
+                    "Whole graph"
+                } else {
+                    "Your graph"
+                },
+                if small { 21. } else { 26. },
+                t.ink,
+            )
             .min_w(130.)
             .w(0.)
             .grow(1.),
@@ -411,16 +445,6 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
             break;
         }
     }
-    let details = if focus.is_some() {
-        inspector(s, t, n)
-    } else {
-        t.card()
-            .child(t.small("Choose a current item to see its connections."))
-            .child(t.button("map-read", "Return to note", |s| {
-                s.map = None;
-                Ok(())
-            }))
-    };
     let body = if side {
         row()
             .w_full()
@@ -434,11 +458,13 @@ pub(super) fn view(s: &State, t: Theme, width: f32, n: &Note) -> El {
         .w(outer)
         .gap(10.)
         .instant_changes()
-        .child(controls(s, t).w_full())
+        .child(controls.w_full())
         .child(head)
-        .child(t.small(
-            "Select a dot or name to see its connections. Select it again to open the note.",
-        ))
+        .child(t.small(if s.knowledge.attached() {
+            "Select a dot or name to see its connections. Select it again to open the note."
+        } else {
+            "Select a dot or name to see its connections. Use Open to view the original."
+        }))
         .child(legend)
         .child(body)
 }
