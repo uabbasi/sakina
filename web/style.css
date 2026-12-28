@@ -217,8 +217,6 @@ td.money, th.money, .date { white-space: nowrap; }
   .workspace { padding-inline: 20px; }
   .notebook { grid-template-columns: 200px minmax(0, 1fr); }
   .split { grid-template-columns: 1fr; }
-  .daily > .stack { display: contents; }
-  .daily > .stack > :last-child { order: 1; }
 }
 @media (max-width: 759px) {
   .shell { display: flex; flex-direction: column; }
@@ -252,8 +250,6 @@ td.money, th.money, .date { white-space: nowrap; }
   }
   .tabs:has(button:nth-child(6):last-child), .presets { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .tabs button, .presets button, .graph-nav button { padding-inline:5px; }
-  .daily > .stack { display: contents; }
-  .daily > .stack > :last-child { order: 1; }
   .graph-title h1 { font-size: 24px; }
   .graph-title + .actions { flex: 1 1 100%; }
   .graph-title + .actions > button { flex: 1; }

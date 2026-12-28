@@ -32,11 +32,13 @@ In a second terminal, run
 
 Watch the browser for changes. If you are editing when a change arrives, Sakina warns you before refreshing. Copy any draft you want to keep before choosing **Refresh now**. A revoked page closes even if you have a draft. See the [full CLI guide](../crates/sakina-cli/README.md) for the commands and JSON output.
 
+Today puts current and upcoming events in local time before the task list on a phone. It shows saved headlines only when available. Use **View sources** for the full list. The web app never fetches publisher pages or exposes article links. In the Mac app, choose **Settings → Sources → Headlines** to review an RSS file or choose a publisher. Saving a file replaces the previous file import.
+
 ## What each plugin does
 
 | Page | Available in the browser and CLI | Needs |
 | --- | --- | --- |
-| Today | See the day plan, upcoming event and relevant passages. Accept, remove, dismiss and restore proposed blocks. | Tasks and Sources. Meeting passages also require Notes. |
+| Today | See the day plan, remaining schedule, due tasks, meeting passages and up to three saved headlines. Accept, remove, dismiss and restore proposed blocks. | Tasks and Sources. Meeting passages also require Notes. |
 | Tasks | Add tasks, include due dates, complete or reopen them. | Local task file |
 | Notes | Browse and create Markdown notes. Edit existing files in your preferred editor. | Local Notes folder |
 | Ask Sakina | Search passages and see where each came from. | Notes |

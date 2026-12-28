@@ -160,6 +160,6 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
     });
     Ok(
         json!({"now":w.now,"zone":w.zone.name(),"day":day,"plan":plan,"events":events,"tasks":tasks,"covered":covered,
-        "brief_ready":ready,"prepared_at":prepared,"prep":prep,"prep_hidden":prep_hidden,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
+        "news":reports::today_news(w),"brief_ready":ready,"prepared_at":prepared,"prep":prep,"prep_hidden":prep_hidden,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
     )
 }

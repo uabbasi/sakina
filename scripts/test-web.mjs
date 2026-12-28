@@ -94,6 +94,8 @@ try {
     assert.match(shell.headers.get('content-security-policy'),/frame-ancestors 'none'/)
     assert(!(await shell.text()).includes('Coast train'))
     await page.waitForFunction(() => window.eventReady)
+    await see('Saved headlines')
+    await see('How to find a dark sky near the coast')
     await click('Dismiss prep')
     await see('Meeting prep dismissed.')
     const check = page.waitForResponse(r => r.url().endsWith('/api') && r.request().postDataJSON().method === 'settings')

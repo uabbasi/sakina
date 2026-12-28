@@ -71,6 +71,7 @@ impl Service {
             all_day: false
         }]);
         data["sources"] = json!({"quotes":[{"text":"A good map starts with a walk.","attribution":"Workshop notebook"}],
+            "news":[{"title":"How to find a dark sky near the coast","description":"Give your eyes time to adjust before looking for meteors.","url":"https://example.org/sky"}],
             "cards":[{"id":"route","title":"Choose a walking route","due":start,"all_day":false}],
             "assignments":[{"id":1,"course_id":1,"course":"Astronomy","title":"Bring the telescope","due":start+86400000,"all_day":false,"url":"https://example.org/"}]});
         s.folder

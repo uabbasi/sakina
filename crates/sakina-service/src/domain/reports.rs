@@ -10,8 +10,8 @@ use std::collections::HashMap;
 struct Sources {
     assignments: Vec<Assignment>,
     cards: Vec<Card>,
-    news: Vec<Headline>,
-    published: HashMap<String, Vec<Headline>>,
+    #[serde(flatten)]
+    headlines: Headlines,
     quotes: Vec<Quote>,
     module: Option<Reading>,
     mix_quotes: bool,
@@ -30,6 +30,47 @@ pub(super) fn event(e: &planner::Event) -> Value {
     })
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Headlines {
+    news: Vec<Headline>,
+    published: HashMap<String, Vec<Headline>>,
+}
+
+fn headlines(saved: &Headlines, limit: usize) -> Vec<Value> {
+    let selected = sakina_sources::brief(&saved.published);
+    let feeds = selected.iter().map(|(id, story)| {
+        let name = sakina_sources::PUBLISHERS
+            .iter()
+            .find(|p| p.id == *id)
+            .map(|p| p.name);
+        (name, story)
+    });
+    let mut titles = std::collections::HashSet::new();
+    let mut links = std::collections::HashSet::new();
+    feeds
+        .chain(saved.news.iter().map(|story| (None, story)))
+        .filter(|(_, h)| {
+            let title = h.title.trim().to_lowercase();
+            if title.is_empty() || titles.contains(&title) || links.contains(&h.url) {
+                return false;
+            }
+            titles.insert(title);
+            links.insert(&h.url);
+            true
+        })
+        .take(limit)
+        .map(|(publisher, h)| json!({"publisher":publisher,"title":h.title,"description":h.description}))
+        .collect()
+}
+
+pub(super) fn today_news(w: &Workspace) -> Vec<Value> {
+    // A damaged optional import must not block calendar or task actions.
+    field(w, "sources")
+        .map(|saved| headlines(&saved, 3))
+        .unwrap_or_default()
+}
+
 pub(super) fn sources(w: &Workspace) -> Result<Value> {
     let events: Vec<planner::Event> = field(w, "events")?;
     let events: Vec<_> = events.iter().map(event).collect();
@@ -44,13 +85,7 @@ pub(super) fn sources(w: &Workspace) -> Result<Value> {
         .iter()
         .map(|c| json!({"title":c.title,"due":c.due,"all_day":c.all_day}))
         .collect();
-    let headlines = sakina_sources::brief(&saved.published);
-    let news: Vec<_> = saved
-        .news
-        .iter()
-        .chain(headlines.iter().map(|(_, h)| h))
-        .map(|h| json!({"title":h.title,"description":h.description}))
-        .collect();
+    let news = headlines(&saved.headlines, usize::MAX);
     let presets = saved
         .module
         .filter(|_| saved.mix_quotes || saved.quotes.is_empty())

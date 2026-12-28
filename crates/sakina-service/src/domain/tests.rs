@@ -240,6 +240,30 @@ fn reports_keep_decimal_precision_and_private_fields_out_of_the_response() {
     assert_eq!(sources["assignments"][0]["title"], "Review");
     assert_eq!(sources["news"][0]["title"], "Today");
     assert!(!sources.to_string().contains("secret"));
+    w.data["sources"]["published"] = json!({"nasa":[
+        {"title":"Today","url":"secret","description":"From NASA"},
+        {"title":"Tomorrow","url":"secret2","description":""},
+        {"title":"Third","url":"secret3","description":""},
+        {"title":"Fourth","url":"secret4","description":""}
+    ]});
+    let today = run(&mut w, "today", &json!({})).unwrap();
+    assert_eq!(today["news"][0]["publisher"], "NASA News");
+    assert_eq!(today["news"].as_array().unwrap().len(), 3);
+    assert!(!today.to_string().contains("secret"));
+    assert_eq!(
+        run(&mut w, "sources", &json!({})).unwrap()["news"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    w.data["sources"]["assignments"] = json!("broken");
+    assert_eq!(
+        run(&mut w, "today", &json!({})).unwrap()["news"],
+        today["news"]
+    );
+    w.data["sources"] = Value::Null;
+    assert_eq!(run(&mut w, "today", &json!({})).unwrap()["news"], json!([]));
     w.data["finance"] = Value::Null;
     assert!(run(&mut w, "finance", &json!({})).is_err());
 }

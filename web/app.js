@@ -363,59 +363,83 @@ function settings(ctx) {
 function passage(hit) {
   return box("compact", small(hit.path + (hit.line ? "  ·  Line " + hit.line : "")), p(hit.text, "prose"));
 }
+function headline(story) {
+  return box("compact", story.publisher && small(story.publisher),
+    el("h3", {}, story.title), story.description && p(story.description));
+}
+
 function today(ctx) {
-  const { plan, tasks, covered, now, zone, prep = [], brief_ready } = ctx.data;
-  const open = tasks.filter(task => !task.done);
+  const { plan, tasks, covered, now, zone, events, news, prep = [], brief_ready } = ctx.data;
+  const due = new Set(plan.due.map(task => task.id));
+  const open = tasks.filter(task => !task.done)
+    .sort((a, b) => Number(due.has(b.id)) - Number(due.has(a.id)) ||
+      (a.due ?? Infinity) - (b.due ?? Infinity));
   const range = step => time(step.start, zone) + " – " + time(step.end, zone);
   function choose(choice, step) {
     const params = {choice};
     if (step) params.id = step.task.id;
     if (choice === "accept" || choice === "dismiss") params.start = step.start;
-    return ctx.write("today.plan", params, choice === "prepare" ? "Brief refreshed." : "Day plan updated.");
+    return ctx.write("today.plan", params, choice === "prepare" ? "Brief ready." : "Day plan updated.");
   }
   const step = plan.step;
   const next = plan.next;
-  const agenda = card(heading("Next on your calendar"));
-  if (next) {
-    agenda.append(p(next.all_day ? "All day" : time(next.start, zone), "metric"),
-      p(next.title), small(next.source));
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  const localDay = date.format(now);
+  const remaining = events.filter(event => {
+    if (event.end != null && event.end <= now) return false;
+    if (event.start < now && !event.all_day) return event.end > now;
+    return date.format(event.start) === localDay;
+  }).sort((a, b) => a.start - b.start);
+  const upcoming = next && remaining.find(event => event.busy && !event.all_day &&
+    event.start === next.start && event.title === next.title && event.source === next.source);
+  function calendarRow(event) {
+    const stamp = event.all_day ? "All day" : event.start < now ? "Now · until " + time(event.end, zone)
+      : time(event.start, zone);
+    const row = box("compact", p(event === upcoming ? "Next · " + stamp : stamp, "accent"),
+      p(event.title), event.source && small(event.source));
+    if (event !== upcoming) return row;
     if (ctx.editable && (prep.length || ctx.data.prep_hidden)) {
       const hidden = ctx.data.prep_hidden;
-      if (!hidden) agenda.append(box("list", prep.map(passage)));
-      agenda.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () =>
+      if (!hidden) row.append(box("list", prep.map(passage)));
+      row.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () =>
         ctx.write("today.plan", {choice: hidden ? "show-prep" : "hide-prep", start: next.start},
           hidden ? "Meeting prep restored." : "Meeting prep dismissed.")));
     } else if (!ctx.editable && prep.length && !ctx.data.prep_hidden) {
       const hidden = ctx.state.hiddenPrep === next.start;
-      if (!hidden) agenda.append(box("list", prep.map(passage)));
-      agenda.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () => {
+      if (!hidden) row.append(box("list", prep.map(passage)));
+      row.append(button(hidden ? "Open meeting prep" : "Dismiss prep", () => {
         ctx.state.hiddenPrep = hidden ? null : next.start;
         ctx.redraw();
       }));
     }
-  } else {
-    agenda.append(small("No upcoming events in the available calendar."));
+    return row;
   }
-  const planCard = card(heading("Day plan"),
+  const agenda = card(heading("Today’s calendar"), listing(remaining, calendarRow,
+    covered ? "No more events today." : "No upcoming events in the saved calendar.", "list", 5),
+    !covered && open.length > 0 && small("Confirm your schedule in the desktop app to get suggested work times."));
+  const showPlan = step || plan.accepted.length > 0 || (ctx.data.has_dismissed && ctx.editable);
+  const planCard = showPlan && card(heading("Day plan"),
     plan.accepted.map(saved => box("compact", p(saved.task.title), small(range(saved)),
       ctx.editable && button("Remove from plan", () => choose("remove", saved)))),
     step && [p(step.task.title), p(range(step), "accent"), small(step.reason),
       ctx.editable && actions(button("Add to plan", () => choose("accept", step)),
         button("Dismiss", () => choose("dismiss", step)))],
-    !step && !plan.accepted.length && small(!open.length ? "Capture a task to start planning."
-      : !covered ? "Calendar coverage is incomplete. Planning needs a confirmed calendar."
-      : "No suggested block right now."),
     ctx.data.has_dismissed && ctx.editable && button("Restore dismissed", () => choose("restore")));
-  const openCard = card(heading("Open tasks"), open.slice(0, 5).map(task => p(task.title)),
+  const openCard = card(heading("Open tasks"), open.slice(0, 5).map(task =>
+    box("compact", p(task.title), task.due != null && small(due.has(task.id)
+      ? (task.all_day ? "Due today" : "Due today · " + time(task.due, zone))
+      : "Due " + (task.all_day ? day : dateTime)(task.due, zone)))),
     el("a", { class: "button", href: "#tasks" }, ctx.editable ? "View or add tasks" : "View tasks"),
-    ctx.editable && !ctx.config.example && button("Refresh brief", () => choose("prepare")));
+    ctx.editable && !ctx.config.example && !brief_ready && button("Prepare brief", () => choose("prepare")));
   return box("stack",
     ctx.config.example && p("EXAMPLE DAY   /   Changes stay in this example", "example"),
     box("intro", small(when(now, zone, { weekday: "long", month: "long", day: "numeric" })),
       title("Your day"), small((brief_ready ? "Morning brief" : "Today") + "   ·   " + open.length +
         (open.length === 1 ? " open task" : " open tasks") + "   /   " + plan.due.length + " due today"),
       box("landscape")),
-    box("split daily", box("stack", planCard, openCard), agenda));
+    box("split", agenda, box("stack", planCard, openCard)),
+    news.length > 0 && card(box("bar", heading("Saved headlines"),
+      el("a", { href: "#sources" }, "View sources")), box("list", news.map(headline))));
 }
 
 function tasks(ctx) {
@@ -613,6 +637,6 @@ function sources(ctx) {
     box("split", box("stack", agenda, work("Assignments", assignments), work("Trello", cards)),
       box("stack", card(heading("Reading"), listing(quotes, q => box("compact", p(q.text, "prose"),
         small([q.attribution, q.work].filter(Boolean).join("  ·  "))), "No saved quotes.")),
-      card(heading("News"), listing(news, n => box("compact", el("h3", {}, n.title), p(n.description)),
+      card(heading("News"), listing(news, headline,
         "No saved headlines.")))));
 }
