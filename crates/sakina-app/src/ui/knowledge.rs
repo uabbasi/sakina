@@ -65,7 +65,6 @@ impl Folder {
 #[derive(Default, PartialEq, Eq, Copy, Clone)]
 enum Pane {
     #[default]
-    Profile,
     Note,
     Mentions,
     Timeline,
@@ -162,9 +161,8 @@ impl Session {
         self.input = TextEdit::default();
         self.writing = Default::default();
         self.pane = match self.pane {
-            Pane::Write => Pane::Note,
             Pane::EditReview => Pane::Review,
-            Pane::Add | Pane::Initialize | Pane::Connect => Pane::Profile,
+            Pane::Write | Pane::Add | Pane::Initialize | Pane::Connect => Pane::Note,
             other => other,
         };
     }
@@ -180,9 +178,15 @@ impl Session {
         }
         self.selected = Some(note.id.clone());
         self.all_notes |= !note.person && !note.owner;
-        self.search = TextEdit::default();
-        self.show(Pane::Profile);
+        self.show(Pane::Note);
         Ok(())
+    }
+    pub(super) fn open_map(&mut self) {
+        self.selected = self.map_focus().map(|n| n.id.clone());
+        self.show(Pane::Note);
+    }
+    fn map_focus(&self) -> Option<&Note> {
+        self.current().or_else(|| self.graph.current_notes().next())
     }
     fn current(&self) -> Option<&Note> {
         self.selected.as_deref().and_then(|id| {
@@ -198,15 +202,18 @@ impl Session {
         if self.current().is_none() {
             self.trail.clear();
             self.forward.clear();
-            self.selected = self
-                .graph
-                .notes
-                .iter()
-                .find(|n| n.owner)
-                .or_else(|| self.graph.notes.iter().find(|n| n.person))
-                .or_else(|| self.graph.notes.iter().find(|n| !n.id.is_empty()))
-                .map(|n| n.id.clone());
-            self.all_notes = self.current().is_some_and(|n| !n.person && !n.owner);
+            let mut notes = self.graph.notes.iter().filter(|n| !n.id.is_empty());
+            let first = notes.next();
+            let selected = if notes.next().is_none() {
+                first
+            } else {
+                self.graph
+                    .notes
+                    .iter()
+                    .find(|n| n.owner && !n.id.is_empty())
+            };
+            self.selected = selected.map(|n| n.id.clone());
+            self.all_notes = selected.is_none_or(|n| !n.person && !n.owner);
         }
     }
     fn attach(&mut self, folder: Folder, graph: Graph) {
@@ -422,9 +429,9 @@ fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> E
             refresh(s);
             Ok(())
         }));
-    if session.current().is_some()
+    if session.map_focus().is_some()
         && session.draft.is_none()
-        && matches!(session.pane, Pane::Profile | Pane::Note | Pane::Browse)
+        && matches!(session.pane, Pane::Connections | Pane::Note | Pane::Browse)
     {
         actions = actions.child(network::button(t));
     }

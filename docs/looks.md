@@ -38,4 +38,4 @@ On iPhone, Mac or Linux, open the checklist in your tour and scroll down to **Fa
 
 ![A biology lab checklist with a link to Nadia and a view of recent contacts](looks/people.jpg)
 
-Tap **Nadia Rahman** in the checklist to read a tip. Try **Add a line**, then follow the date back to your day. Changes stay in the sample. To keep your own [Personal Knowledge Graph](personal-knowledge-graph/README.md), leave the example and [connect a source or start with a local note](onboarding.md#make-your-first-day).
+Tap **Nadia Rahman** in the checklist to read a tip. Try **Edit**, review and save your changes, then follow the date back to your day. Changes stay in the sample. To keep your own [Personal Knowledge Graph](personal-knowledge-graph/README.md), leave the example and [connect a source or start with a local note](onboarding.md#make-your-first-day).

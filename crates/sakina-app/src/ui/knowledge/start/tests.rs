@@ -362,9 +362,11 @@ fn welcome_to_edited_person_and_back_needs_no_account_or_personal_graph() {
                 .body
                 .contains("food web")
         );
-        tap(&mut rt, "knowledge-jot");
+        tap(&mut rt, "knowledge-write");
         tap(&mut rt, "knowledge-body");
-        let line = "Bring the field guide to lab.";
+        let body = &mut rt.state.knowledge.input;
+        body.set_caret(body.text.len());
+        let line = "\n\nBring the field guide to lab.";
         rt.key(KeyEvent::from(Key::Text(line.into())));
         rt.frame(0.02);
         tap(&mut rt, "knowledge-preview");

@@ -58,6 +58,44 @@ fn open_is_explicit_and_folder_never_enters_notes_or_saved_data() {
 }
 
 #[test]
+fn ordinary_folders_wait_for_a_choice_and_open_the_full_markdown() {
+    for width in [320., 1120.] {
+        let (_app, folder, mut s) = setup();
+        let books = folder.path().join("Books");
+        fs::create_dir(&books).unwrap();
+        let path = books.join("A book.md");
+        let source = "# **Metadata**\n\nA first paragraph.\n\n- [ ] Check later\n";
+        fs::write(&path, source).unwrap();
+        fs::write(folder.path().join("Work.md"), "# \"Work\"\n\nPlans").unwrap();
+        refresh(&mut s);
+        let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.state.knowledge.current().is_none());
+        assert!(rt.find("knowledge-write").is_none());
+        assert!(rt.find("open-map").is_some());
+        type_into(&mut rt, "knowledge-search", "metadata");
+        assert!(rt.find("knowledge-note-1").is_none());
+        tap(&mut rt, "knowledge-note-0");
+        let g = &rt.state.knowledge;
+        let note = g.current().unwrap();
+        assert!(g.pane == Pane::Note);
+        assert_eq!(browse::title(note), "A book");
+        assert_eq!(browse::prose(note), source.trim());
+        assert!(rt.find("md-task-4").is_some());
+        assert!(rt.find("knowledge-jot").is_none());
+        tap(&mut rt, "knowledge-write");
+        assert_eq!(rt.state.knowledge.input.text, source.trim());
+        tap(&mut rt, "knowledge-back");
+        if width < 760. {
+            tap(&mut rt, "knowledge-browse");
+        }
+        assert_eq!(rt.state.knowledge.search.text, "metadata");
+        assert!(rt.find("knowledge-note-0").is_some());
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    }
+}
+
+#[test]
 fn refresh_reads_external_edits_and_drops_the_snapshot_on_folder_replacement() {
     let (_app, graph, mut s) = setup();
     fs::write(graph.path().join("Me.md"), "# Jordan").unwrap();
@@ -83,6 +121,7 @@ fn scene_browses_real_links_mentions_and_evidence_in_a_disposable_example() {
     let copy = s.knowledge.folder.as_ref().unwrap().path.clone();
     let mut rt = runtime(s);
     assert_eq!(rt.state.knowledge.current().unwrap().name, "Alex Rivera");
+    tap(&mut rt, "knowledge-connections");
     tap(&mut rt, "knowledge-connection-0");
     assert_eq!(rt.state.knowledge.current().unwrap().name, "Sam Rivera");
     tap(&mut rt, "knowledge-mentions");
@@ -122,6 +161,7 @@ fn add_person_and_connection_require_separate_explicit_saves() {
     tap(&mut rt, "knowledge-save");
     assert!(nora.exists());
     tap(&mut rt, "knowledge-note-0");
+    tap(&mut rt, "knowledge-connections");
     tap(&mut rt, "knowledge-link");
     tap(&mut rt, "knowledge-input");
     rt.key(KeyEvent::from(Key::Text("Friend of".into())));
@@ -228,6 +268,7 @@ fn following_markdown_links_and_mentions_never_edits_the_notes() {
     }
     refresh(&mut s);
     let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-connections");
     tap(&mut rt, "knowledge-connection-0");
     assert_eq!(rt.state.knowledge.current().unwrap().name, "Lee");
     tap(&mut rt, "knowledge-mentions");
@@ -266,6 +307,7 @@ fn missing_default_notes_does_not_block_an_independent_graph_or_offer_bad_links(
     refresh(&mut s);
     assert_eq!(s.knowledge.graph.notes.len(), 6);
     let mut rt = runtime(s);
+    tap(&mut rt, "knowledge-connections");
     tap(&mut rt, "knowledge-link");
     tap(&mut rt, "knowledge-input");
     rt.key(KeyEvent::from(Key::Text("Friend of".into())));
@@ -380,6 +422,14 @@ fn type_into(rt: &mut Runtime<State>, key: &str, text: &str) {
     rt.frame(0.02);
 }
 
+fn append_text(rt: &mut Runtime<State>, line: &str) {
+    tap(rt, "knowledge-body");
+    let body = &mut rt.state.knowledge.input;
+    body.set_caret(body.text.len());
+    rt.key(KeyEvent::from(Key::Text(format!("\n\n{line}"))));
+    rt.frame(0.02);
+}
+
 fn first_day(s: &mut State) {
     let c = Change::Start {
         date: "2026-12-23".into(),
@@ -412,12 +462,12 @@ fn a_day_opens_a_person_and_back_again_then_saves_a_reviewed_line() {
     tap(&mut rt, "knowledge-follow-0");
     assert_eq!(rt.state.knowledge.current().unwrap().name, "2026-12-23");
     tap(&mut rt, "knowledge-follow-0");
-    tap(&mut rt, "knowledge-jot");
-    type_into(&mut rt, "knowledge-body", "Enjoys jazz.");
+    tap(&mut rt, "knowledge-write");
+    append_text(&mut rt, "Enjoys jazz.");
     tap(&mut rt, "knowledge-preview");
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     tap(&mut rt, "knowledge-cancel");
-    assert_eq!(rt.state.knowledge.input.text, "Enjoys jazz.");
+    assert!(rt.state.knowledge.input.text.ends_with("Enjoys jazz."));
     tap(&mut rt, "knowledge-preview");
     tap(&mut rt, "knowledge-save");
     let saved = Graph::open(folder.path()).unwrap();
@@ -477,8 +527,8 @@ fn stale_notebook_drafts_remain_copyable_and_cannot_overwrite_a_newer_edit() {
         let (_app, folder, mut s) = setup();
         first_day(&mut s);
         let mut rt = runtime(s);
-        tap(&mut rt, "knowledge-jot");
-        type_into(&mut rt, "knowledge-body", "A thought to keep.");
+        tap(&mut rt, "knowledge-write");
+        append_text(&mut rt, "A thought to keep.");
         if timing != 0 {
             tap(&mut rt, "knowledge-preview");
         }
@@ -492,7 +542,13 @@ fn stale_notebook_drafts_remain_copyable_and_cannot_overwrite_a_newer_edit() {
         } else {
             tap(&mut rt, "knowledge-refresh");
         }
-        assert_eq!(rt.state.knowledge.input.text, "A thought to keep.");
+        assert!(
+            rt.state
+                .knowledge
+                .input
+                .text
+                .ends_with("A thought to keep.")
+        );
         assert!(rt.find("knowledge-preview").is_none());
         assert!(rt.find("knowledge-save").is_none());
         assert_eq!(fs::read_to_string(&path).unwrap(), other);
@@ -517,7 +573,7 @@ fn narrow_window_opens_linked_people_above_the_note_list() {
     for (key, expected) in [
         ("knowledge-follow-0", "Morgan Lee"),
         ("knowledge-follow-0", "2026-12-23"),
-        ("knowledge-jot", "2026-12-23"),
+        ("knowledge-write", "2026-12-23"),
     ] {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("Missing {key}"));
         assert!(
@@ -537,8 +593,8 @@ fn disabling_the_graph_after_preview_blocks_a_save() {
     let (app, folder, mut s) = setup();
     first_day(&mut s);
     let mut rt = runtime(s);
-    tap(&mut rt, "knowledge-jot");
-    type_into(&mut rt, "knowledge-body", "This is private");
+    tap(&mut rt, "knowledge-write");
+    append_text(&mut rt, "This is private");
     tap(&mut rt, "knowledge-preview");
     State::open(app.path())
         .unwrap()
@@ -559,8 +615,8 @@ fn phone_reader_keeps_the_day_after_a_save_and_can_reopen_the_source() {
     assert!(rt.find("knowledge-tour").is_none());
     tap(&mut rt, "knowledge-follow-0");
     let id = rt.state.knowledge.current().unwrap().id.clone();
-    tap(&mut rt, "knowledge-jot");
-    type_into(&mut rt, "knowledge-body", "Bring seeds for the garden.");
+    tap(&mut rt, "knowledge-write");
+    append_text(&mut rt, "Bring seeds for the garden.");
     tap(&mut rt, "knowledge-preview");
     tap(&mut rt, "knowledge-save");
     let graph = Graph::open(folder.path()).unwrap();
@@ -593,7 +649,7 @@ fn scripted_nadia_note_returns_to_the_correct_day_then_back_to_the_tour() {
     assert_eq!(s.knowledge.current().unwrap().name, "Nadia Rahman");
     let mut rt = Runtime::new(s, view, (320., 640.), Env::new(true, 1.));
     rt.frame(0.);
-    let (x, y) = rt.find("knowledge-jot").unwrap();
+    let (x, y) = rt.find("knowledge-write").unwrap();
     assert!((0.0..320.).contains(&x) && (0.0..640.).contains(&y));
     assert!(rt.find("tour-graph").is_some());
     tap(&mut rt, "knowledge-previous");
@@ -629,6 +685,9 @@ fn native_markdown_links_and_tasks_respect_graph_resolution_and_review() {
         assert_eq!(rt.state.knowledge.current().unwrap().name, "Sam");
         tap(&mut rt, "knowledge-previous");
         assert_eq!(rt.state.knowledge.current().unwrap().name, "Alex");
+        tap(&mut rt, "knowledge-forward");
+        assert_eq!(rt.state.knowledge.current().unwrap().name, "Sam");
+        tap(&mut rt, "knowledge-previous");
         tap(&mut rt, "md-task-2");
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
         assert!(rt.state.knowledge.draft.is_some());

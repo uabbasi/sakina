@@ -24,9 +24,9 @@ Choose **Next · Checklist**. Check off the notebook and jars. Watch the count c
 
 ## Nadia’s note
 
-Tap **Nadia Rahman** or **Next · Linked note** to read a study tip. Try **Add a line**, write “Bring the field guide to lab,” then **Review changes** and **Save changes**. Choose **Back** in the tour bar to return to the checklist or **Back to day** to see the connections.
+Tap **Nadia Rahman** or **Next · Linked note** to read a study tip. Try **Edit**, write “Bring the field guide to lab,” then **Review changes** and **Save changes**. Choose **Back** in the tour bar to return to the checklist or **Back to day** to see the connections.
 
-<a href="#your-day-in-the-graph"><img width="345" src="looks/phone-tour-person.png" alt="Nadia’s note with a study tip, the option to add a line and a link back to the day."></a>
+<a href="#your-day-in-the-graph"><img width="345" src="looks/phone-tour-person.png" alt="Nadia’s note with a study tip, an Edit button and a link back to the day."></a>
 
 ## Your day in the graph
 

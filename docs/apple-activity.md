@@ -8,7 +8,7 @@ Start in the **Rune preview**. You can do the whole review on an iPhone. [Walk t
 
 1. Choose **Connect Apple Calendar**. After today's events load, choose **Check 30 days of Apple Calendar**. A Google calendar synced to iPhone works here too.
 2. If someone appears on at least two dates, tap a name or address to see the activity. **Match names with Contacts** checks up to 30 frequent email addresses or numbers against the contacts you allow. You can also supply a name yourself.
-3. Choose **Review my day and people**. Include the people you want, pick a separate folder in Files and preview the Markdown. Choose **Save my Personal Knowledge Graph → Explore my day**. Open a name and try **Add a line**.
+3. Choose **Review my day and people**. Include the people you want, pick a separate folder in Files and preview the Markdown. Choose **Save my Personal Knowledge Graph → Explore my day**. Open a name and try **Edit**.
 
 To add another source, go to **Settings → Manage connections → Mail and Messages** (on a phone, find Settings under **More**). Each check is optional. You can review several together, or open an existing day and add people to it.
 

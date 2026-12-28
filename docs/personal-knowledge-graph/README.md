@@ -18,7 +18,7 @@ After a [check you start](../onboarding.md#make-your-first-day), Sakina looks fo
 
 The preview can miss someone who uses several addresses. A shared address can represent several people. You can use a name from a contact preview, choose your own, or leave the person out. New notes for these suggestions contain the chosen name, date range, sources and day counts. Different sources can cover the same dates. [What each check can read](../privacy.md#people-in-your-last-30-days)
 
-Open **Explore my day** and choose a name. Try **Add a line** or **Edit note**, review the change and save. Follow the incoming link back to your day. Use **New note** to start another page. If you edit a file in Obsidian during review, refresh and check the new version before saving.
+Open **Explore my day** and choose a name. Try **Edit**, review the change and save. Follow the incoming link back to your day. Use **New note** to start another page. If you edit a file in Obsidian during review, refresh and check the new version before saving.
 
 ## Start your own
 

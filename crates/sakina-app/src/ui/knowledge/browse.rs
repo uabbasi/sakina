@@ -2,39 +2,37 @@ use super::*;
 
 pub(super) fn tabs(session: &Session, t: Theme) -> El {
     let graph = &session.graph;
-    let mut tabs = row()
-        .w_full()
-        .scroll_x()
-        .gap(7.)
-        .child(t.button("knowledge-people", "People", |s| {
-            let g = &mut s.knowledge;
-            g.all_notes = false;
-            g.search = TextEdit::default();
-            g.show(Pane::Profile);
-            if !g.current().is_some_and(|n| n.owner || n.person) {
-                g.selected = g
-                    .graph
-                    .notes
-                    .iter()
-                    .find(|n| n.owner || n.person)
-                    .map(|n| n.id.clone());
-            }
-            Ok(())
-        }))
-        .child(t.button("knowledge-notes", "All notes", |s| {
-            s.knowledge.all_notes = true;
-            s.knowledge.search = TextEdit::default();
-            s.knowledge.show(Pane::Profile);
-            Ok(())
-        }))
-        .child(t.button(
+    let mut tabs = row().w_full().scroll_x().gap(7.);
+    for (key, name, all) in [
+        ("knowledge-notes", "All notes", true),
+        ("knowledge-people", "People", false),
+    ] {
+        tabs = tabs.child(
+            t.button(key, name, move |s| {
+                let g = &mut s.knowledge;
+                g.all_notes = all;
+                g.search = TextEdit::default();
+                g.show(Pane::Browse);
+                Ok(())
+            })
+            .fill(if all == session.all_notes {
+                t.tint
+            } else {
+                t.bg
+            }),
+        );
+    }
+    tabs = tabs.child(
+        t.button(
             "knowledge-review",
             format!("Review  ·  {}", graph.suggestions.len()),
             |s| {
                 s.knowledge.show(Pane::Review);
                 Ok(())
             },
-        ));
+        )
+        .fill(t.bg),
+    );
     if !graph.issues.is_empty() {
         tabs = tabs.child(t.button(
             "knowledge-issues",
@@ -45,14 +43,30 @@ pub(super) fn tabs(session: &Session, t: Theme) -> El {
             },
         ));
     }
-    tabs.child(t.button("knowledge-add", "Add person", |s| {
-        s.knowledge.show(Pane::Add);
-        Ok(())
-    }))
+    tabs.child(
+        t.button("knowledge-add", "Add person", |s| {
+            s.knowledge.show(Pane::Add);
+            Ok(())
+        })
+        .fill(t.bg),
+    )
     .child(writing::create(t))
 }
 
 // Never use a name, path or source identifier as a Rune key.
+fn entry(key: String, label: String, choose: impl Fn(&mut Session) -> Outcome + 'static) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            s.notice = choose(&mut s.knowledge).err().unwrap_or_default();
+            tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
+        })
+}
+
 pub(super) fn item(
     t: Theme,
     key: String,
@@ -61,12 +75,7 @@ pub(super) fn item(
     selected: bool,
     choose: impl Fn(&mut Session) -> Outcome + 'static,
 ) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
+    entry(key, label.clone(), choose)
         .px(12.)
         .py(9.)
         .gap(4.)
@@ -79,10 +88,6 @@ pub(super) fn item(
                 .w_full(),
         )
         .child(t.small(caption).wrap_anywhere())
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            s.notice = choose(&mut s.knowledge).err().unwrap_or_default();
-            tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
-        })
 }
 
 fn note_link(t: Theme, key: String, title: String, caption: String, id: &str) -> El {
@@ -99,6 +104,20 @@ fn can_link(note: &Note) -> bool {
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(folder))
         })
+}
+
+// A section heading such as "Metadata" may be the only H1 in a vault note.
+pub(super) fn title(n: &Note) -> &str {
+    if n.kind() == "Note"
+        && !n.path.starts_with("History/")
+        && let Some(stem) = Path::new(&n.path).file_stem().and_then(|s| s.to_str())
+        && !["index", "readme", "untitled"]
+            .iter()
+            .any(|v| stem.eq_ignore_ascii_case(v))
+    {
+        return stem;
+    }
+    &n.name
 }
 
 pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
@@ -123,7 +142,7 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
                     .any(|name| name.to_lowercase().contains(&query)))
         })
         .collect();
-    notes.sort_by_cached_key(|n| (!n.owner, n.name.to_lowercase()));
+    notes.sort_by_cached_key(|n| (!n.owner, title(n).to_lowercase()));
     let what = if link {
         "Choose a note"
     } else if s.all_notes {
@@ -137,7 +156,9 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
             text_input(&s.search, TextStyle::new(15., 450.))
                 .key("knowledge-search")
                 .label("Find by name, type, tag or file")
-                .placeholder("Find by name, type, tag or file", t.quiet)
+                .placeholder("Search notes", t.quiet)
+                .single_line()
+                .py(10.)
                 .h(40.)
                 .w_full()
                 .px(12.)
@@ -152,39 +173,64 @@ pub(super) fn choices(s: &Session, t: Theme, link: bool) -> El {
     }
     let mut list = col()
         .w_full()
-        .gap(5.)
-        .max_h(360.)
+        .gap(2.)
+        .max_h(490.)
         .scroll(ScrollSpec::default());
     for (i, n) in notes.iter().enumerate() {
         let id = n.id.clone();
+        let name = title(n);
+        let location = n.location();
         let caption = if n.owner {
-            format!("Me   ·   {}", n.path)
+            "Me"
+        } else if location != n.path {
+            &location
         } else {
-            format!("{}   ·   {}", n.kind(), n.location())
+            location
+                .rsplit_once('/')
+                .map_or(n.kind(), |(folder, _)| folder)
         };
-        list = list.child(item(
-            t,
-            format!("knowledge-note-{i}"),
-            n.name.clone(),
-            caption,
-            s.selected.as_ref() == Some(&id),
-            move |session| {
-                if link {
-                    let from = session
-                        .current()
-                        .ok_or("Choose the first note again.")?
-                        .id
-                        .clone();
-                    session.preview(Change::Link {
-                        from,
-                        relation: session.input.text.trim().to_owned(),
-                        to: id.clone(),
-                    })
-                } else {
-                    session.select(&id)
-                }
-            },
-        ));
+        let selected = s.pane != Pane::Browse && s.selected.as_ref() == Some(&id);
+        list = list.child(
+            entry(
+                format!("knowledge-note-{i}"),
+                format!("{name}, {location}"),
+                move |session| {
+                    if link {
+                        let from = session
+                            .current()
+                            .ok_or("Choose the first note again.")?
+                            .id
+                            .clone();
+                        session.preview(Change::Link {
+                            from,
+                            relation: session.input.text.trim().to_owned(),
+                            to: id.clone(),
+                        })
+                    } else {
+                        session.select(&id)
+                    }
+                },
+            )
+            .help(location.clone())
+            .px(10.)
+            .py(8.)
+            .gap(3.)
+            .radius(7.)
+            .fill(if selected { t.tint } else { t.bg })
+            .hover(t.accent.alpha(0.10))
+            .press(t.accent.alpha(0.2))
+            .child(
+                labelled(name, 15., 540., if selected { t.accent } else { t.ink })
+                    .w_full()
+                    .wrap_anywhere()
+                    .max_lines(2),
+            )
+            .child(
+                labelled(caption.replace('/', "  ›  "), 13., 440., t.quiet)
+                    .w_full()
+                    .truncate(),
+            ),
+        );
     }
     pane.child(list)
 }
@@ -202,19 +248,16 @@ pub(super) fn notebook(s: &Session, t: Theme, split: bool) -> El {
                 Ok(())
             }));
     }
-    let list = t.card().padding(14.).child(choices(s, t, false));
-    let details = match s.current() {
-        Some(note) => profile(s, t, note),
-        None => t
-            .card()
-            .child(t.heading("Choose a note"))
-            .child(t.small("Check for duplicate notes if a page won’t open.")),
+    let list = choices(s, t, false);
+    let Some(note) = s.current().filter(|_| s.pane != Pane::Browse) else {
+        return list.max_w(680.);
     };
+    let details = profile(s, t, note);
     if split {
         row()
             .w_full()
             .gap(16.)
-            .child(list.w(244.))
+            .child(list.w(264.))
             .child(details.w(0.).min_w(0.).grow(1.))
     } else {
         // Following a link should land on its content even in a narrow window.
@@ -223,42 +266,44 @@ pub(super) fn notebook(s: &Session, t: Theme, split: bool) -> El {
 }
 
 fn profile(s: &Session, t: Theme, note: &Note) -> El {
-    let mut card = t
-        .card()
-        .child(t.heading(&note.name).wrap_anywhere())
-        .child(t.small(note.location()).wrap_anywhere());
-    if !note.aliases.is_empty() {
-        card = card.child(
-            t.small(format!("Also known as {}", note.aliases.join(", ")))
-                .wrap_anywhere(),
-        );
+    let mut heading = row().w_full().gap(12.).center_y().child(
+        t.look
+            .display(reader::day_title(note), 26., t.ink)
+            .wrap_anywhere()
+            .w(0.)
+            .min_w(0.)
+            .grow(1.),
+    );
+    for (key, label, id) in [
+        ("knowledge-previous", "‹  Back", s.trail.last()),
+        ("knowledge-forward", "Forward  ›", s.forward.last()),
+    ] {
+        if let Some(id) = id.cloned() {
+            heading = heading.child(
+                t.button(key, label, move |s| s.knowledge.follow(&id))
+                    .fill(t.bg),
+            );
+        }
     }
     if s.graph.current_source(&note.path).is_some() {
-        card = card.child(writing::actions(t, note));
+        heading = heading.child(writing::edit(t, note));
     }
-    let prose = prose(note);
-    if !matches!(s.pane, Pane::Note | Pane::Markdown)
-        && !prose.starts_with('#')
-        && !prose.is_empty()
-    {
-        let excerpt = prose
-            .lines()
-            .take_while(|line| !line.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut text: String = excerpt.chars().take(300).collect();
-        if text.len() < excerpt.len() {
-            text.push('…');
+    let mut card = col().w_full().gap(12.).child(heading);
+    if s.pane != Pane::Note {
+        card = card.child(t.small(note.location()).wrap_anywhere());
+        if !note.aliases.is_empty() {
+            card = card.child(
+                t.small(format!("Also known as {}", note.aliases.join(", ")))
+                    .wrap_anywhere(),
+            );
         }
-        card = card
-            .child(markdown::notes(t, &text, None, reader::follow_link).key("knowledge-excerpt"));
     }
     let mut tabs = row().w_full().gap(6.).scroll_x();
     for (key, name, pane) in [
-        ("connections", "Connections", Pane::Profile),
+        ("note", "Note", Pane::Note),
+        ("connections", "Connections", Pane::Connections),
         ("mentions", "Mentions", Pane::Mentions),
         ("timeline", "Timeline", Pane::Timeline),
-        ("note", "Full note", Pane::Note),
         ("source", "Markdown", Pane::Markdown),
     ] {
         tabs = tabs.child(
@@ -266,19 +311,17 @@ fn profile(s: &Session, t: Theme, note: &Note) -> El {
                 s.knowledge.show(pane);
                 Ok(())
             })
-            .fill(if s.pane == pane { t.tint } else { t.bg }),
+            .px(7.)
+            .radius(0.)
+            .fill(t.bg)
+            .border_sides([0., 0., if s.pane == pane { 2. } else { 0. }, 0.], t.accent),
         );
     }
     card = card.child(tabs.key("knowledge-detail-tabs"));
     match s.pane {
         Pane::Note => {
-            if let Some(id) = s.trail.last() {
-                let id = id.clone();
-                card = card.child(t.button("knowledge-previous", "‹  Back", move |s| {
-                    s.knowledge.follow(&id)
-                }));
-            }
-            linked(s, t, note, card).child(reader::article(s, t, note, prose))
+            let article = reader::article(s, t, note, prose(note));
+            linked(s, t, note, card.child(article))
         }
         Pane::Markdown => {
             let source = s
@@ -300,7 +343,7 @@ pub(super) fn prose(note: &Note) -> &str {
         .and_then(|first| {
             first
                 .strip_prefix("# ")
-                .filter(|h| h.trim() == note.name)
+                .filter(|h| h.trim().trim_matches('"').eq_ignore_ascii_case(title(note)))
                 .map(|_| body[first.len()..].trim())
         })
         .unwrap_or(body)
@@ -360,11 +403,7 @@ fn linked(s: &Session, t: Theme, note: &Note, card: El) -> El {
             other.name.clone(),
             format!("{caption}   ·   {}", other.path),
             false,
-            move |session| {
-                session.select(&id)?;
-                session.show(Pane::Note);
-                Ok(())
-            },
+            move |session| session.follow(&id),
         ));
     }
     card.child(links)

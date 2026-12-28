@@ -36,7 +36,6 @@ impl Session {
         }
         self.trail = trail;
         self.forward = forward;
-        self.show(Pane::Note);
         Ok(())
     }
 }
@@ -80,9 +79,10 @@ fn index(s: &State, t: Theme, folder: &Folder) -> El {
     let mut page = col().w_full().gap(12.);
     let mut top = row().w_full().center_y().justify_between();
     if g.current().is_some() {
-        top = top
-            .child(to(t, "knowledge-return", "‹  Back to note", Pane::Note))
-            .child(network::button(t).fill(t.bg));
+        top = top.child(to(t, "knowledge-return", "‹  Back to note", Pane::Note));
+    }
+    if g.map_focus().is_some() {
+        top = top.child(network::button(t).fill(t.bg));
     }
     top = top.child(refresh_button(t));
     page = page.child(top).child(t.heading("Personal Knowledge Graph"));
@@ -285,7 +285,7 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
     ) {
         page = page
             .child(to(t, "knowledge-return", "‹  Back to note", Pane::Note))
-            .child(t.heading(&note.name).wrap_anywhere())
+            .child(t.heading(browse::title(note)).wrap_anywhere())
             .child(t.small(note.location()).wrap_anywhere());
         return match g.pane {
             Pane::Connections => {
@@ -329,22 +329,19 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
             t.ink,
         )
         .wrap_anywhere();
+    let mut heading = row().w_full().center_y().gap(12.);
     if note.person {
         let index = familiar::example_people(s)
             .iter()
             .position(|p| p.name == note.name)
             .unwrap_or(0);
-        page = page.child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(14.)
-                .child(familiar::avatar(t, &note.name, index, 52.))
-                .child(title.w(0.).min_w(0.).grow(1.)),
-        );
-    } else {
-        page = page.child(title);
+        heading = heading.child(familiar::avatar(t, &note.name, index, 52.));
     }
+    heading = heading.child(title.w(0.).min_w(0.).grow(1.));
+    if g.graph.current_source(&note.path).is_some() {
+        heading = heading.child(writing::edit(t, note));
+    }
+    page = page.child(heading);
     if !note.aliases.is_empty() {
         page = page.child(
             t.small(format!("Also known as {}", note.aliases.join(", ")))
@@ -355,8 +352,6 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
         page = page.child(t.body("Your calendar and notes for the day, together."));
     }
     let prose = browse::prose(note);
-    let editable = g.graph.current_source(&note.path).is_some();
-    let mut showed_actions = false;
     if date.is_some()
         && let Some(entry) = daily(prose, &links)
     {
@@ -369,10 +364,6 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
                 page = page.child(article(g, t, note, rest));
             } else if tour && note.name == "Nadia Rahman" {
                 page = page.child(t.body("What would you like to remember about Nadia?"));
-            }
-            if editable {
-                page = page.child(writing::actions(t, note));
-                showed_actions = true;
             }
             page = page.child(evidence);
         } else if !prose.is_empty() {
@@ -393,9 +384,6 @@ pub(super) fn page(s: &State, t: Theme, folder: &Folder) -> El {
             }
             page = page.child(related);
         }
-    }
-    if editable && !showed_actions {
-        page = page.child(writing::actions(t, note));
     }
     if folder.example.is_some() && !s.demo {
         page = page.child(t.small("Changes stay in this example."));
@@ -420,7 +408,7 @@ fn day(note: &Note) -> Option<NaiveDate> {
 pub(super) fn day_title(n: &Note) -> String {
     day(n)
         .map(|d| d.format("%A, %b %-d, %Y").to_string())
-        .unwrap_or_else(|| n.name.clone())
+        .unwrap_or_else(|| browse::title(n).to_owned())
 }
 
 pub(super) fn source_view(t: Theme, source: &str) -> El {

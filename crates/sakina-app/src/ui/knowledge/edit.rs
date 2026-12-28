@@ -47,7 +47,7 @@ impl Session {
         self.replace(graph);
         self.question = None;
         self.search = TextEdit::default();
-        self.show(Pane::Profile);
+        self.show(Pane::Note);
         match draft.change {
             Change::Review { .. } => self.show(Pane::Review),
             Change::AddPerson { name } | Change::AddContact { name, .. } => {
@@ -68,11 +68,9 @@ impl Session {
             }
             Change::EditNote { id, .. } => {
                 self.select(&id)?;
-                self.show(Pane::Note);
             }
             Change::AddNote { title, .. } => {
                 self.select(&format!("Notes/{title}.md"))?;
-                self.show(Pane::Note);
             }
             Change::Start { .. } | Change::AddToDay { .. } => {
                 unreachable!("review the day in setup")

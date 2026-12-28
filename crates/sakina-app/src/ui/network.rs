@@ -35,6 +35,7 @@ pub(super) fn button(t: Theme) -> El {
         s.map = Some(Map::Local(0));
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if s.page == Page::Knowledge {
+            s.knowledge.open_map();
             s.map = Some(Map::Whole);
         }
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
