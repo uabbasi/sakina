@@ -264,7 +264,7 @@ fn restore_requires_saved_opt_in_and_must_never_widen_to_all_calendars() {
     assert!(reopened.apple.wants_resume(&reopened.data, &today));
     reopened.data.rhythm.calendar = false;
     assert!(!reopened.apple.wants_resume(&reopened.data, &today));
-    invalidate(&mut s, Service::Calendar, "Denied");
+    invalidate(&mut s, Service::Calendar, None);
     assert!(!s.apple.wants_resume(&s.data, &today));
     finish(&mut s, scoped).unwrap();
     let mut other = s.reopen().unwrap();

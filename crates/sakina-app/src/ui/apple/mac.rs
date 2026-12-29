@@ -289,6 +289,41 @@ fn complete(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub(in crate::ui) fn receipt(s: &State, t: Theme) -> Option<El> {
+    let a = &s.apple;
+    if s.page == Page::Today && enabled(s) && a.link.started && !a.link.prompt && a.job.is_none() {
+        let calendar = s.data.apple_calendar
+            && !s.data.apple_calendar_scoped
+            && s.data.rhythm.calendar
+            && a.paused
+            && !a.connected();
+        let reminders = a.link.saved.reminders && !a.link.pending.reminders && !a.all_reminders;
+        let status = match (calendar, reminders) {
+            (true, true) => Some("Calendar and Reminders haven’t loaded."),
+            (true, false) => Some("Calendar hasn’t loaded."),
+            (false, true) => Some("Reminders haven’t loaded."),
+            _ => None,
+        };
+        if let Some(status) = status {
+            return Some(
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .center_y()
+                    .flex_wrap()
+                    .child(t.body(status).color(t.error))
+                    .child(
+                        t.action("apple-recover", "Check Apple settings  ›", |s, tx| {
+                            nav::select(s, tx, Page::Settings);
+                            if s.page == Page::Settings {
+                                s.settings = Settings::Apple;
+                                s.panel.detail = true;
+                            }
+                            Ok(())
+                        }),
+                    ),
+            );
+        }
+    }
     let (page, first) = s.apple.link.receipt?;
     if page != s.page || !enabled(s) {
         return None;
@@ -779,7 +814,7 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
             "Allow access when your Mac asks. Your originals stay in Apple’s apps."
         }))
         .child(actions);
-    if !busy && (link.error.is_some() || link.contacts_error.is_some()) {
+    if !busy && statuses(s).iter().any(|(_, ready)| !ready) {
         let ready = statuses(s)
             .into_iter()
             .filter_map(|(name, ok)| ok.then_some(name))
@@ -831,8 +866,12 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         calendar = calendar.child(t.body("Reading Calendar…"));
     } else if !busy && (link.attempted || s.data.apple_calendar) {
         calendar = calendar.child(
-            t.body("Calendar unavailable. Check access and try again.")
-                .color(t.error),
+            t.body(if Read::Calendar.permitted() {
+                "Calendar access is allowed. Refresh Apple to reload events."
+            } else {
+                access_message(Service::Calendar)
+            })
+            .color(t.error),
         );
     } else if !busy {
         calendar = calendar.child(t.small("Not connected"));
@@ -863,8 +902,12 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         reminders = reminders.child(t.body("Reading Reminders…"));
     } else if !link.pending.reminders && (link.attempted || link.saved.reminders) {
         reminders = reminders.child(
-            t.body("Reminders unavailable. Check access and try again.")
-                .color(t.error),
+            t.body(if Read::Lists.permitted() {
+                "Reminders access is allowed. Refresh Apple to reload lists."
+            } else {
+                access_message(Service::Reminders)
+            })
+            .color(t.error),
         );
     } else if !busy {
         reminders = reminders.child(t.small("Not connected"));
@@ -1732,6 +1775,22 @@ mod tests {
         complete(&mut s, &mut tx);
         assert!(s.page == Page::Tasks && s.panel.from.is_none());
     }
+    #[test]
+    fn saved_reminders_recover_without_a_stale_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Today);
+        s.apple.link.started = true;
+        s.apple.link.saved.reminders = true;
+        let t = Theme::new(false);
+        super::super::invalidate(&mut s, Service::Reminders, None);
+        assert!(s.notice.is_empty() && receipt(&s, t).is_some());
+        s.apple.apply(Records::AllReminders(vec![]));
+        assert!(receipt(&s, t).is_none());
+        super::super::invalidate(&mut s, Service::Reminders, Some("Read failed".into()));
+        assert_eq!(s.notice, "Read failed");
+    }
+
     #[test]
     fn restore_only_successful_reads_and_disconnect_without_copying_data() {
         let root = tempfile::tempdir().unwrap();

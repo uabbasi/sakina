@@ -61,6 +61,22 @@ impl Map {
             None,
         )
     }
+    fn tags(&mut self, i: usize, tags: &[String]) {
+        for tag in tags {
+            if !tag.starts_with("#type/") {
+                let leaf = self.concept(tag, "Concept");
+                self.edge(i, leaf, "Tagged", "On");
+                let mut child = leaf;
+                let mut path = tag.as_str();
+                while let Some((prefix, _)) = path.rsplit_once('/') {
+                    let parent = self.concept(prefix, "Concept");
+                    self.edge(child, parent, "Broader tag", "Narrower tag");
+                    child = parent;
+                    path = prefix;
+                }
+            }
+        }
+    }
     fn build(s: &State, mail: HashMap<String, u32>) -> Self {
         let idx = notes::index(s);
         let mut map = Self {
@@ -188,33 +204,36 @@ impl Map {
                 }
             }
             for link in markdown::note_links(&n.body, &n.path) {
-                if let Ok(target) = idx.resolve(&link) {
-                    map.edge(i, target, "Links to", "Linked from");
-                }
-            }
-            for tag in &idx.rows[i].tags {
-                if !tag.starts_with("#type/") {
-                    let leaf = map.concept(tag, "Concept");
-                    map.edge(i, leaf, "Tagged", "On");
-                    let mut child = leaf;
-                    let mut path = tag.as_str();
-                    while let Some((prefix, _)) = path.rsplit_once('/') {
-                        let parent = map.concept(prefix, "Concept");
-                        map.edge(child, parent, "Broader tag", "Narrower tag");
-                        child = parent;
-                        path = prefix;
+                match idx.lookup(&link) {
+                    Some(Some(target)) => map.edge(i, target, "Links to", "Linked from"),
+                    // Keep explicit references distinct from files and ambiguous names.
+                    None => {
+                        let name = link
+                            .rsplit_once('.')
+                            .filter(|(_, ext)| ext.eq_ignore_ascii_case("md"))
+                            .map_or(link.as_str(), |(name, _)| name)
+                            .trim();
+                        if name.chars().any(char::is_alphabetic) {
+                            let target = map.concept(name, "Reference");
+                            map.edge(i, target, "Unresolved link", "Linked from");
+                        }
                     }
+                    Some(None) => {}
                 }
             }
+            map.tags(i, &idx.rows[i].tags);
         }
         if s.enabled(Page::Tasks) {
             for task in &s.tasks {
-                map.add(
+                let i = map.add(
                     format!("task:{}", task.id),
                     task.title.clone(),
                     "Task",
                     None,
                 );
+                let mut tags = Vec::new();
+                markdown::collect_tags(&task.title, &mut tags);
+                map.tags(i, &tags);
             }
         }
         for task in sources::deadlines(s) {
@@ -299,7 +318,8 @@ impl Map {
             scores.push((
                 e.collection.is_none(),
                 count > 0,
-                kinds.len() + notes.min(2),
+                kinds.len() + (notes + usize::from(e.kind == "Note")).min(2),
+                e.source.is_some() && e.kind == "Note",
                 count.min(12),
             ));
         }
@@ -534,15 +554,20 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     }
     let filter = s.knowledge.filter;
     let mut filters = row().w_full().flex_wrap().gap(5.);
+    let one_kind = map.ranked.iter().all(|&j| map.entities[j].kind == e.kind);
     for (kind, label) in [
         ("", "All"),
         ("Person", "People"),
         ("Note", "Notes"),
+        ("Reference", "Unresolved"),
         ("Concept", "Topics"),
         ("Event", "Events"),
         ("Task", "Tasks"),
         ("Place", "Places"),
     ] {
+        if one_kind && filter.is_empty() {
+            break;
+        }
         if !kind.is_empty()
             && kind != filter
             && !map.ranked.iter().any(|&j| map.entities[j].kind == kind)
@@ -570,18 +595,39 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
     {
         details = details.child(t.small(format!("Email name match · {days} of the past 30 days")));
     }
-    if let Some(target) = e.source {
+    if e.kind == "Reference" {
+        details = details.child(t.small("No matching note in this library. If it’s in another folder, connect that folder in Notes settings."));
+        if !e.name.contains('/') && e.name.len() <= 252 && s.vault_ready() && !has_draft(s) {
+            let title = e.name.clone();
+            details = details.child(t.primary("graph-draft", "Draft this note", move |s, tx| {
+                notes::compose(s, &title, "")?;
+                tx.focus("body", true);
+                Ok(())
+            }));
+        }
+    } else if let Some(target) = e.source {
         if let Some(note) = s.visible_notes().nth(target) {
             details = details.child(
                 t.small(context(s, target).unwrap_or_else(|| note.path.clone()))
                     .wrap_anywhere(),
             );
+            if e.kind == "Note" {
+                let preview = markdown::preview(&note.body);
+                if !preview.is_empty() {
+                    details = details.child(t.body(preview).wrap_anywhere().key("vault-preview"));
+                }
+            }
         }
         let id = map.keys[i].clone();
-        details = details.child(t.action("vault-open", "Open original  ›", move |s, tx| {
+        let label = if e.kind == "Note" {
+            "Open note  ›"
+        } else {
+            "Open original  ›"
+        };
+        details = details.child(row().child(t.action("vault-open", label, move |s, tx| {
             pick(s, tx, &id);
             Ok(())
-        }));
+        })));
     } else if let Some((source, time, all_day)) = map.imports.get(&i) {
         let when = s.display(
             *time,
@@ -624,14 +670,22 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             details.child(t.small("Suggested topic from words that appear in multiple items."));
     }
     let q = s.knowledge.search.text.trim().to_lowercase();
-    let searching = !q.is_empty();
-    let rows: Vec<_> = if searching {
+    let references = filter == "Reference" && s.knowledge.selected.is_none() && q.is_empty();
+    let searching = !q.is_empty() || references;
+    let unlinked = !searching
+        && e.links.is_empty()
+        && !map.ranked.iter().any(|&j| {
+            let item = &map.entities[j];
+            (filter.is_empty() || item.kind == filter) && !item.links.is_empty()
+        });
+    let rows: Vec<_> = if searching || unlinked {
         map.ranked
             .iter()
             .copied()
             .filter(|&j| {
                 let entry = &map.entities[j];
-                (filter.is_empty() || entry.kind == filter)
+                (!unlinked || j != i)
+                    && (filter.is_empty() || entry.kind == filter)
                     && (entry.name.to_lowercase().contains(&q)
                         || entry.kind.to_lowercase().contains(&q))
             })
@@ -666,7 +720,11 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         .gap(4.)
         .child(controls.child(find))
         .child(filters);
-    if searching {
+    if references {
+        details = t.card().child(t.heading("Unresolved links")).child(t.small(
+            "Choose a title to see where it’s linked. A matching note will connect automatically.",
+        ));
+    } else if searching {
         details = t
             .card()
             .child(t.small(format!("{} results", rows.len())))
@@ -675,12 +733,48 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 s.knowledge.more_links = 0;
                 Ok(())
             }));
-    } else if rows.is_empty() {
-        details = details.child(
-            t.small("No connections yet. Add a shared #tag or a [[note link]] to connect notes."),
-        );
+    } else if e.links.is_empty() {
+        if let Some(path) = map.keys[i].strip_prefix("file:")
+            && !path.contains(['[', ']', '|', '#', '?'])
+            && notes::index(s).resolve(path) == Ok(i)
+            && s.vault_ready()
+            && !has_draft(s)
+        {
+            let body = format!("\n\n[[{path}]]");
+            details = details
+                .child(t.small(
+                    "Write a new note with a link back to this one. Save it to see the connection.",
+                ))
+                .child(row().child(t.primary(
+                    "graph-draft",
+                    "Write a linked note",
+                    move |s, tx| {
+                        notes::compose(s, "", &body)?;
+                        s.body.set_caret(0);
+                        tx.focus("body", true);
+                        Ok(())
+                    },
+                )));
+        } else {
+            details = details.child(t.small("No connections yet. Notes with a shared #tag or a [[note link]] appear together here."));
+        }
+        if unlinked && !rows.is_empty() {
+            details = details.child(t.heading("Other items"));
+        }
     } else {
-        details = details.child(t.small(format!("{} connections", rows.len())));
+        let count = rows.len();
+        let missing = rows
+            .iter()
+            .filter(|(_, label)| *label == "Unresolved link")
+            .count();
+        let text = if missing > 0 {
+            format!("{count} connections · {missing} unresolved")
+        } else if count == 1 {
+            "1 connection".into()
+        } else {
+            format!("{count} connections")
+        };
+        details = details.child(t.small(text));
     }
     for (pos, &(j, label)) in rows.iter().take(limit).enumerate() {
         let key = map.keys[j].clone();
@@ -708,7 +802,11 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             .child(t.small(label))
             .child(t.body(&title).color(t.accent).wrap_anywhere())
             .on_press(move |s: &mut State, tx: &mut Tx| {
-                if searching && j == i {
+                if filter == "Reference" && s.knowledge.selected.is_none() {
+                    s.knowledge.search = Default::default();
+                    s.knowledge.selected = Some(key.clone());
+                    s.knowledge.more_links = 0;
+                } else if searching && j == i {
                     s.knowledge.search = Default::default();
                 } else {
                     pick(s, tx, &key)
@@ -721,6 +819,14 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
             s.knowledge.more_links += 30;
             Ok(())
         }));
+    }
+    if unlinked || references {
+        return col()
+            .w_full()
+            .gap(12.)
+            .child(t.heading("Your graph"))
+            .child(controls)
+            .child(details);
     }
     let key = (
         i,
@@ -749,6 +855,40 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn references_are_explicit_and_resolve_on_save() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note(
+            "Garden",
+            "[[Basil]] [[basil.md|herbs]] [[2026-12-01]] ![[photo.png]] `[[Code]]`",
+        )
+        .unwrap();
+        let map = current(&s);
+        let i = map.ids["file:Garden.md"];
+        assert_eq!(focus(&s, &map), i);
+        assert_eq!(
+            map.entities[i].links,
+            [(map.ids["Reference:basil"], "Unresolved link")]
+        );
+        s.write_note("Basil", "#garden").unwrap();
+        s.input = TextEdit::new("Water #garden");
+        s.edit_task(None).unwrap();
+        let map = current(&s);
+        assert!(!map.ids.contains_key("Reference:basil"));
+        let leaf = map.ids["file:Basil.md"];
+        assert!(
+            map.entities[leaf]
+                .links
+                .contains(&(map.ids["file:Garden.md"], "Linked from"))
+        );
+        let tag = &map.entities[map.ids["Concept:#garden"]];
+        assert!(tag.links.contains(&(leaf, "On")));
+        assert!(
+            tag.links
+                .contains(&(map.ids[&format!("task:{}", s.tasks[0].id)], "On"))
+        );
+    }
     #[test]
     fn imported_items_leave_the_graph_when_sources_are_disabled() {
         let root = tempfile::tempdir().unwrap();

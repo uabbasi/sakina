@@ -13,6 +13,7 @@ pub(super) fn color(t: Theme, kind: &str) -> Color {
     match kind {
         "Person" => t.accent,
         "Concept" => Color::srgb(0xd16b88),
+        "Reference" => t.quiet,
         "Day" => Color::srgb(0x8391dc),
         "Place" => Color::srgb(0xd29650),
         "Group" => Color::srgb(0xb487cd),

@@ -31,6 +31,32 @@ fn setup() -> (TempDir, TempDir, State) {
 }
 
 #[test]
+fn sparse_graph_starts_drafts_without_writing_notes() {
+    for (text, title) in [("Water the plants", ""), ("See [[Basil]]", "Basil")] {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.write_note("Garden", text).unwrap();
+        s.navigate(Page::Knowledge);
+        let mut rt = runtime(s);
+        assert!(rt.find("vault-preview").is_some());
+        if title.is_empty() {
+            assert!(rt.find("graph-node-0").is_none());
+        } else {
+            tap(&mut rt, "graph-filter-Unresolved");
+            tap(&mut rt, "vault-link-0");
+        }
+        tap(&mut rt, "graph-draft");
+        assert_eq!(rt.state.page, Page::Notes);
+        assert_eq!(rt.state.input.text, title);
+        assert_eq!(
+            rt.state.body.text.contains("[[Garden.md]]"),
+            title.is_empty()
+        );
+        assert_eq!(rt.state.notes.len(), 1);
+    }
+}
+
+#[test]
 fn one_library_graph_without_a_picker_or_sample() {
     for width in [320., 1120.] {
         let app = tempdir().unwrap();

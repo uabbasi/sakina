@@ -161,7 +161,7 @@ impl Index {
         (path == &key || path.rsplit('/').next() == Some(key.as_str())).then_some(path)
     }
 
-    pub(super) fn lookup(&self, target: &str) -> Option<Option<usize>> {
+    pub(in crate::ui) fn lookup(&self, target: &str) -> Option<Option<usize>> {
         let mut key = target.trim().to_lowercase();
         if !key.ends_with(".md") {
             key.push_str(".md");

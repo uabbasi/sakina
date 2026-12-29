@@ -305,7 +305,9 @@ pub(super) fn draw(
     let side = outer >= 760.;
     let w = if side { outer - 276. } else { outer };
     let small = outer < 580.;
-    let h = if side {
+    let h = if points.len() <= 4 && !s.knowledge.attached() {
+        if side { 320. } else { 220. }
+    } else if side {
         530.
     } else if small {
         388.
@@ -341,7 +343,7 @@ pub(super) fn draw(
         ));
     }
     let mut legend = row().w_full().gap(12.).center_y().flex_wrap();
-    for &kind in Note::KINDS {
+    for kind in Note::KINDS.iter().copied().chain(["Reference"]) {
         if points.iter().any(|p| p.kind == kind) {
             legend = legend.child(
                 row()

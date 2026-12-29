@@ -390,11 +390,36 @@ fn finish(s: &mut State, records: Records) -> Outcome {
     Ok(())
 }
 
-fn invalidate(s: &mut State, service: Service, error: impl Into<String>) {
+fn access_message(service: Service) -> &'static str {
+    match service {
+        Service::Calendar => {
+            "Sakina couldn't read Calendar. Check Full Access under Privacy & Security → Calendars, then retry."
+        }
+        Service::Reminders => {
+            "Sakina couldn't read Reminders. Check Privacy & Security → Reminders, then retry."
+        }
+        Service::Contacts => {
+            "Sakina couldn't read Contacts. Check Privacy & Security → Contacts, then retry."
+        }
+    }
+}
+
+fn invalidate(s: &mut State, service: Service, error: Option<String>) {
     #[cfg(target_os = "macos")]
     mac::forget(s, service);
     s.apple.clear(service);
-    s.notice = error.into();
+    if let Some(error) = error {
+        s.notice = error;
+        return;
+    }
+    // Saved Mac sources report lost access inline, so a successful refresh clears the warning.
+    #[cfg(target_os = "macos")]
+    if (service == Service::Calendar && s.data.apple_calendar && !s.data.apple_calendar_scoped)
+        || (service == Service::Reminders && s.apple.link.saved.reminders)
+    {
+        return;
+    }
+    s.notice = access_message(service).into();
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
@@ -439,7 +464,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                     .map_err(message)
                     .and_then(|records| finish(s, records))
             } else {
-                Err("Access is off. Allow Sakina in Privacy & Security, then try again.".into())
+                Err(access_message(service).into())
             };
             if let Err(error) = result {
                 if s.page == Page::Welcome {
@@ -449,7 +474,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                     s.apple.labels = None;
                     s.notice = error;
                 } else {
-                    invalidate(s, service, error);
+                    invalidate(s, service, permitted.then_some(error));
                 }
             }
             changed = true;
@@ -458,19 +483,11 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         }
     }
     if (s.apple.connected() || s.apple.calendars.is_some()) && !Read::Calendar.permitted() {
-        invalidate(
-            s,
-            Service::Calendar,
-            "Calendar access changed. Check Privacy & Security, then reconnect.",
-        );
+        invalidate(s, Service::Calendar, None);
         changed = true;
     }
     if (s.apple.all_reminders || s.apple.lists.is_some()) && !Read::Lists.permitted() {
-        invalidate(
-            s,
-            Service::Reminders,
-            "Reminders access changed. Reconnect to refresh.",
-        );
+        invalidate(s, Service::Reminders, None);
         changed = true;
     }
     let revision = s
@@ -483,7 +500,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         invalidate(
             s,
             Service::Contacts,
-            "Contacts changed. Search again to select a card.",
+            Some("Contacts changed. Search again to select a card.".into()),
         );
         changed = true;
     }
@@ -501,7 +518,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 Err(error) => s.notice = error.into(),
             }
         } else {
-            s.notice = "Calendar is paused. Check Privacy & Security, then reconnect.".into();
+            invalidate(s, Service::Calendar, None);
         }
         changed = true;
     }
