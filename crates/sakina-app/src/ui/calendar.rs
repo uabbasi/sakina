@@ -131,6 +131,67 @@ pub(super) fn create_local(s: &mut State) -> Outcome {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Ready,
+    Loading,
+    Reconnect,
+    Missing,
+    RefreshFile,
+    RefreshGoogle,
+}
+
+// A device read includes every selected calendar, even on days with zero events.
+// Never fall back to a file when a required device calendar is unavailable.
+pub(crate) fn status(s: &State) -> Status {
+    if s.demo {
+        return Status::Ready;
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    if let Some(status) = s.apple.calendar_status(&s.day(), s.data.apple_calendar) {
+        return status;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    if s.data.apple_calendar {
+        return Status::Reconnect;
+    }
+    #[cfg(target_os = "android")]
+    if s.android_calendar.connected() || s.data.android_calendar_required {
+        return s.android_calendar.status(&s.day(), s.zone.name());
+    }
+    #[cfg(not(target_os = "android"))]
+    if s.data.android_calendar_required {
+        return Status::Reconnect;
+    }
+    if s.imported_calendar_covered() {
+        Status::Ready
+    } else if s.data.google_calendar_zone.is_some() {
+        Status::RefreshGoogle
+    } else if s.data.calendar_zone.is_some() || !s.data.events.is_empty() {
+        Status::RefreshFile
+    } else {
+        Status::Missing
+    }
+}
+
+fn open_connections(s: &mut State, tx: &mut Tx) -> Outcome {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    if status(s) != Status::RefreshGoogle && !s.data.apple_calendar_scoped {
+        return apple::connect(s, tx);
+    }
+    #[cfg(target_os = "android")]
+    if status(s) != Status::RefreshGoogle {
+        return android::connect_calendar(s, tx);
+    }
+    nav::select(s, tx, Page::Settings);
+    if s.page == Page::Settings {
+        s.settings = Settings::Connections;
+        s.panel.detail = true;
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    }
+    Ok(())
+}
+
 pub(super) fn header(s: &State, t: Theme) -> El {
     t.card_header(&nav::CALENDAR, "Calendar").child(
         t.button(
@@ -150,7 +211,7 @@ pub(super) fn header(s: &State, t: Theme) -> El {
     )
 }
 
-pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
+pub(super) fn view(s: &State, t: Theme) -> El {
     let mut c = col().w_full().gap(8.);
     if s.enabled(Page::Notes)
         && let Err(e) = local(&s.notes)
@@ -205,6 +266,7 @@ pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
                     ),
             );
     }
+    let availability = status(s);
     if s.agenda_open {
         let (mut events, _, _) = s.planning_inputs();
         let day = s.day();
@@ -215,8 +277,8 @@ pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
                         .is_some_and(|end| s.display(end.saturating_sub(1), "%F") >= day))
         });
         events.sort_by_key(|e| e.start);
-        if events.is_empty() {
-            c = c.child(t.small("No events in today’s connected calendars."));
+        if events.is_empty() && availability == Status::Ready {
+            c = c.child(t.small("No events today."));
         }
         for e in events {
             let time = if e.all_day {
@@ -229,42 +291,72 @@ pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
                 .child(t.small(e.source));
         }
     }
-    if s.plan.next.is_none() && !s.agenda_open && !review {
-        c = c.child(t.small("No upcoming events marked busy."));
-    }
+    let mut actions = t.card_footer();
     let add = !has_draft(s) && s.enabled(Page::Notes) && s.vault_ready();
-    if review || add {
-        let mut actions = t.card_footer();
-        if review {
-            if s.plan.next.is_none() && !s.agenda_open {
-                c = c.child(t.body("Is your schedule complete?"));
-            }
-            c = c.child(t.small("Confirm your events to get suggested task times."));
+    if add {
+        actions = actions.child(
+            t.action("new-event", "+ Add event", |s, tx| {
+                s.event_draft = Some(Draft {
+                    title: Default::default(),
+                    date: TextEdit::new(s.day()),
+                    start: Default::default(),
+                    end: Default::default(),
+                });
+                tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                tx.focus("event-title", true);
+                Ok(())
+            })
+            .fill(t.card)
+            .px(0.),
+        );
+    }
+    let mut setup = None;
+    match availability {
+        Status::Ready if !s.agenda_open && s.plan.next.is_none() => {
+            c = c.child(t.small("No upcoming events marked busy."));
         }
-        if add {
-            actions = actions.child(
-                t.action("new-event", "+ Add event", |s, tx| {
-                    s.event_draft = Some(Draft {
-                        title: Default::default(),
-                        date: TextEdit::new(s.day()),
-                        start: Default::default(),
-                        end: Default::default(),
-                    });
-                    tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                    tx.focus("event-title", true);
-                    Ok(())
-                })
-                .fill(t.card)
-                .px(0.),
+        Status::Ready => {}
+        Status::Loading => c = c.child(t.small("Updating today’s schedule…")),
+        Status::Missing if !s.enabled(Page::Sources) => {
+            c = c.child(t.small("To connect a calendar, turn on Sources in Settings → Pages."));
+        }
+        Status::Missing => {
+            c = c.child(t.small("Connect a calendar to find time around your events."));
+            setup = Some(if cfg!(any(target_os = "macos", target_os = "ios")) {
+                "Connect Apple Calendar"
+            } else {
+                "Connect calendar"
+            });
+        }
+        Status::Reconnect => {
+            c = c.child(
+                t.small("Calendar unavailable. Time suggestions are paused.")
+                    .color(t.error),
             );
+            setup = Some("Reconnect");
         }
-        if review {
-            actions = actions.child(el().grow(1.)).child(t.action(
-                "review-calendar",
-                "Review calendar",
-                sources::open_settings,
-            ));
+        Status::RefreshFile => {
+            c = c.child(t.small("Import a calendar with today’s events for time suggestions."));
+            setup = Some("Import calendar");
         }
+        Status::RefreshGoogle => {
+            c = c.child(t.small("Refresh and save Google Calendar for today’s suggestions."));
+            setup = Some("Google setup");
+        }
+    }
+    let setup = setup.filter(|_| s.enabled(Page::Sources) && !has_draft(s));
+    if let Some(label) = setup {
+        if add {
+            actions = actions.child(el().grow(1.));
+        }
+        let open = if availability == Status::RefreshFile {
+            sources::open_settings
+        } else {
+            open_connections
+        };
+        actions = actions.child(t.action("calendar-setup", label, open).fill(t.card).px(0.));
+    }
+    if add || setup.is_some() {
         c = c.child(el().grow(1.)).child(actions);
     }
     c

@@ -482,10 +482,7 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 s.apple.link.pending.reminders = true;
             }
             if kind == "Calendar" && s.apple.job.is_none() {
-                match Read::resume_calendar() {
-                    Ok(job) => s.apple.job = Some(job),
-                    Err(e) => s.notice = e.into(),
-                }
+                resume_calendar(s);
             }
         }
         tx.wake_after(Duration::from_millis(100));
@@ -958,6 +955,16 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
         .child(t.small("Manage Mac permissions in System Settings → Privacy & Security."))
 }
 
+fn resume_calendar(s: &mut State) {
+    match Read::resume_calendar() {
+        Ok(job) => s.apple.job = Some(job),
+        Err(e) => {
+            s.apple.clear(Service::Calendar);
+            s.notice = e.into();
+        }
+    }
+}
+
 fn reconcile(s: &mut State, notes: bool) {
     let calendar = s.apple.day.as_ref().is_some_and(|d| d.scope.is_none())
         && !s.data.apple_calendar_scoped
@@ -970,10 +977,7 @@ fn reconcile(s: &mut State, notes: bool) {
     link.pending.reminders |= reminders;
     link.pending.catalog |= link.saved.catalog && (calendar || reminders);
     if calendar {
-        match Read::resume_calendar() {
-            Ok(job) => s.apple.job = Some(job),
-            Err(e) => s.notice = e.into(),
-        }
+        resume_calendar(s);
     }
 }
 
@@ -999,6 +1003,9 @@ pub(crate) fn refocus(s: &mut State) {
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(15))
     {
         reconcile(s, true);
+        if let Err(error) = s.refresh() {
+            s.notice = error;
+        }
     }
 }
 

@@ -163,11 +163,12 @@ private func read(_ input: Input) async throws -> Data? {
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             return try encoder.encode(["calendars": calendars])
         }
-        var scope: [EKCalendar]?
+        // No accessible calendars is different from a calendar with an empty day.
+        var scope = store.calendars(for: .event)
         if let id = input.list {
-            guard let selected = store.calendars(for: .event).first(where: { $0.calendarIdentifier == id }) else { return nil }
-            scope = [selected]
+            scope = scope.filter { $0.calendarIdentifier == id }
         }
+        guard !scope.isEmpty else { return nil }
         let predicate = store.predicateForEvents(withStart: day.start, end: day.end, calendars: scope)
         let events = store.events(matching: predicate).enumerated().compactMap { index, event -> Event? in
             if let id = input.list, event.calendar?.calendarIdentifier != id { return nil }

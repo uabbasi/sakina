@@ -47,7 +47,7 @@ pub struct Data {
     pub finance: Finance,
     pub choices: Choices,
     pub events: Vec<Event>,
-    // Availability is valid only for the local date the owner confirmed.
+    // Time zones of the saved calendar snapshots.
     #[serde(default)]
     pub calendar_zone: Option<String>,
     #[serde(default)]
@@ -989,27 +989,23 @@ impl State {
         result.and(refreshed)
     }
 
-    // A saved confirmation can outlive the phone session that supplied the
-    // events. Consumers without the device rows must never assume free time.
-    pub(crate) fn calendar_confirmed(&self) -> bool {
-        #[cfg(any(test, target_os = "android"))]
-        let phone = self.android_calendar.connected();
-        #[cfg(not(any(test, target_os = "android")))]
-        let phone = false;
-        self.data.covered_day.as_deref() == Some(&self.day())
-            && (!self.data.android_calendar_required || phone)
-            && (!self.data.apple_calendar || cfg!(any(target_os = "macos", target_os = "ios")))
-    }
-
+    // Only saved snapshots can supply availability to consumers without device rows.
     pub(crate) fn imported_calendar_covered(&self) -> bool {
         !self.data.apple_calendar
             && !self.data.android_calendar_required
-            && self.calendar_confirmed()
+            && self.data.covered_day.as_deref() == Some(&self.day())
+            && (self.demo
+                || self
+                    .data
+                    .google_calendar_zone
+                    .as_deref()
+                    .or(self.data.calendar_zone.as_deref())
+                    == Some(self.zone.name()))
     }
 
     pub(crate) fn planning_inputs(&self) -> (Vec<Event>, Vec<Task>, bool) {
         let mut events = self.data.events.clone();
-        let mut covered = self.calendar_confirmed();
+        let mut covered = crate::ui::calendar::status(self) == crate::ui::calendar::Status::Ready;
         if self.enabled(Page::Notes) {
             match crate::ui::calendar::local(&self.notes) {
                 Ok(local) => events.extend(local.into_iter().map(|(_, e)| e)),

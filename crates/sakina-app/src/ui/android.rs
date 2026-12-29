@@ -21,6 +21,8 @@ pub(crate) use folder::{PhoneFolder, poll_folder};
 mod nano;
 pub(crate) use calendar::Calendar;
 #[cfg(target_os = "android")]
+pub(super) use calendar::connect as connect_calendar;
+#[cfg(target_os = "android")]
 pub(crate) use calendar::poll;
 #[cfg(target_os = "android")]
 pub(crate) use nano::nano;

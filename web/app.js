@@ -416,7 +416,7 @@ function today(ctx) {
   }
   const agenda = card(heading("Today’s calendar"), listing(remaining, calendarRow,
     covered ? "No more events today." : "No upcoming events in the saved calendar.", "list", 5),
-    !covered && open.length > 0 && small("Confirm your schedule in the desktop app to get suggested work times."));
+    !covered && open.length > 0 && small("Time suggestions need a calendar saved today. Device calendars stay in the native app."));
   const showPlan = step || plan.accepted.length > 0 || (ctx.data.has_dismissed && ctx.editable);
   const planCard = showPlan && card(heading("Day plan"),
     plan.accepted.map(saved => box("compact", p(saved.task.title), small(range(saved)),

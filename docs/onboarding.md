@@ -26,7 +26,7 @@ Changing a default leaves existing items in place. A new note keeps the destinat
 
 After you approve a Canvas or Trello import, upcoming deadlines appear in Tasks and Today. These feeds don’t report completion, so update the original service and refresh the import. Removing the import removes its deadlines from Sakina.
 
-**Today → Today’s schedule** combines connected calendars with timed events from your notebook. Use **Add event** for a same-day time range in the displayed time zone. With Sakina selected, events go in **Sakina Calendar.md** next to **Sakina Tasks.md**. Keep the identifiers in those files intact. Tasks includes Apple Reminders alongside your Markdown tasks. You can mark eligible reminders complete or reopen them there.
+**Today → Show schedule** combines connected calendars with timed events from your notebook. Use **Add event** for a same-day time range in the displayed time zone. With Sakina selected, events go in **Sakina Calendar.md** next to **Sakina Tasks.md**. Keep the identifiers in those files intact. Tasks includes Apple Reminders alongside your Markdown tasks. You can mark eligible reminders complete or reopen them there.
 
 On each Mac, select the same synced folder and connect the same Apple accounts. Defaults are per Mac. Apple and your folder sync service move changes between machines. Sakina checks locally and keeps different items with identical names separate. It cannot prevent simultaneous offline edits. If two versions of an event disagree, reconcile the copies in your folder before relying on time suggestions. If Tasks finds a second Markdown file starting with **Sakina Tasks** that contains different Sakina task data, choose **Review other file** to inspect it. Sakina never deletes the extra copy.
 
@@ -94,7 +94,7 @@ Google sign-in ends when you quit unless you opt into **Keep me signed in on thi
 
 **Android.** Use **Read today’s calendar** for visible calendars syncing to the phone. The connection lasts for this session. On iPhone and Android, add a Google account in device settings to make its calendars available. Direct Google OAuth is desktop only.
 
-**Availability.** Before accepting a time suggestion, check for missing meetings or duplicates from overlapping calendars. In **Settings → Sources**, confirm coverage only if all of today's commitments are included. This expires at midnight. The browser and CLI cannot use private device calendar rows to plan time.
+**Availability.** Today suggests 15-minute task slots around busy events from your connected calendars and notebook. A successful read works even on an empty day. Suggestions pause if the device calendar is unavailable or out of date. A saved Google snapshot or a calendar file containing today’s events can supply availability for the day you save it. Choose **Reserve 15 min** to add a block to Sakina only. Turn off suggestions in **Settings → Today**. The browser and CLI cannot use private device calendar rows to plan time.
 
 ## Bring a few things with you
 

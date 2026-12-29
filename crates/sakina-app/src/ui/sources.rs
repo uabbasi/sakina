@@ -213,7 +213,11 @@ fn commit(s: &mut State) -> Outcome {
         return Err("Return to your workspace to import.".into());
     }
     let zone = s.zone.name().to_owned();
+    let day = s.day();
     let draft = s.source_draft.take().ok_or("Choose a file to review.")?;
+    // A historical export alone says nothing about free time today.
+    let file_covers_today =
+        matches!(&draft, Draft::Calendar(rows) if rows.iter().any(|e| occurs_on(s, e, &day)));
     let clearing = matches!(
         draft,
         Draft::ClearBoard
@@ -228,7 +232,10 @@ fn commit(s: &mut State) -> Outcome {
                 d.events.retain(|e| e.source == "Google Calendar");
                 d.events.extend(rows);
                 d.calendar_zone = Some(zone);
-                d.covered_day = None;
+                // A file cannot refresh an expired Google snapshot.
+                if d.google_calendar_zone.is_none() {
+                    d.covered_day = file_covers_today.then_some(day);
+                }
             }
             Draft::Canvas(rows, link) => {
                 let same_course = d.sources.course.filter(|id| {
@@ -347,20 +354,6 @@ fn pick(t: Theme, kind: Source, key: &'static str, label: &'static str) -> El {
                 }
             },
         );
-        Ok(())
-    })
-}
-
-fn coverage(s: &mut State, confirm: bool) -> Outcome {
-    s.tick();
-    let day = s.day();
-    #[cfg(any(test, target_os = "android"))]
-    let phone_required = confirm && s.android_calendar.connected();
-    #[cfg(not(any(test, target_os = "android")))]
-    let phone_required = false;
-    s.update(move |d, _| {
-        d.android_calendar_required = phone_required;
-        d.covered_day = confirm.then_some(day);
         Ok(())
     })
 }
@@ -488,8 +481,14 @@ fn review(s: &State, t: Theme, draft: &Draft) -> El {
     )
 }
 
+fn occurs_on(s: &State, e: &sakina_planner::Event, day: &str) -> bool {
+    s.display(e.start, "%F").as_str() <= day
+        && s.display(e.end.map_or(e.start, |end| end.saturating_sub(1)), "%F")
+            .as_str()
+            >= day
+}
+
 fn calendar(s: &State, t: Theme) -> El {
-    let confirmed = s.calendar_confirmed();
     let mut c = t.card().child(t.heading("Calendar"));
     #[cfg(target_os = "macos")]
     if let Some(status) = apple::calendar_status(s) {
@@ -499,20 +498,19 @@ fn calendar(s: &State, t: Theme) -> El {
                 .wrap_anywhere(),
         );
     }
-    c = c.child(t.small(format!(
-        "From files · {} events · {}",
-        s.data.events.len(),
-        s.zone
-    )));
+    if !s.data.events.is_empty() {
+        c = c.child(t.small(format!(
+            "Saved events · {} · {}",
+            s.data.events.len(),
+            s.zone
+        )));
+    }
     let date = s.day();
     for event in s
         .data
         .events
         .iter()
-        .filter(|e| {
-            s.display(e.start, "%F") <= date
-                && s.display(e.end.map_or(e.start, |end| end.saturating_sub(1)), "%F") >= date
-        })
+        .filter(|e| occurs_on(s, e, &date))
         .take(20)
     {
         c = c.child(t.body(&event.title)).child(t.small(format!(
@@ -521,10 +519,12 @@ fn calendar(s: &State, t: Theme) -> El {
             if event.busy { "Busy" } else { "Available" }
         )));
     }
-    c.child(pick(t,Source::Calendar,"calendar-import","Choose calendar (.ics)"))
-        .child(t.small(if confirmed{"You confirmed all of today’s commitments. Availability expires at midnight or when you replace the calendar."}
-            else{"Confirm only if all your commitments for today are included. If the calendar is empty, confirming means you have no commitments."}))
-        .child(t.button("coverage",if confirmed{"Stop suggesting times today"}else{"This is my full schedule today"},move |s|coverage(s,!confirmed)))
+    c.child(pick(
+        t,
+        Source::Calendar,
+        "calendar-import",
+        "Choose calendar (.ics)",
+    ))
 }
 
 fn study(
@@ -607,9 +607,7 @@ fn course_brief(s: &State, t: Theme, rows: &[&Assignment]) -> El {
             step.task.title
         )));
     } else if !covered {
-        c = c.child(
-            t.small("Include your calendar and confirm today’s coverage to see a study slot."),
-        );
+        c = c.child(t.small("Connect or refresh your calendar to find time to study."));
     } else if s.data.rhythm.suggest {
         c = c.child(t.small("No verified 15-minute study slot today."));
     }
@@ -1169,16 +1167,24 @@ mod tests {
     }
 
     #[test]
-    fn calendar_needs_review_and_separate_daily_coverage() {
+    fn approved_import_supplies_only_today_without_a_second_confirmation() {
         let folder = tempdir().unwrap();
         let mut state = State::open(folder.path()).unwrap();
-        let ics=b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Meeting\nDTSTART:20261210T123000Z\nEND:VEVENT\nEND:VCALENDAR";
+        let export = |date: &str| {
+            format!(
+                "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Meeting\nDTSTART:{date}T123000\nEND:VEVENT\nEND:VCALENDAR"
+            )
+        };
+        stage(&mut state, Source::Calendar, export("20000101").as_bytes()).unwrap();
+        commit(&mut state).unwrap();
+        assert!(!state.planning_inputs().2);
+        let today = export(&state.display(state.now, "%Y%m%d"));
+        let ics = today.as_bytes();
         stage(&mut state, Source::Calendar, ics).unwrap();
-        assert!(state.data.events.is_empty());
+        assert!(!state.planning_inputs().2);
         commit(&mut state).unwrap();
         assert_eq!(state.data.events.len(), 1);
-        assert_eq!(state.data.covered_day, None);
-        coverage(&mut state, true).unwrap();
+        assert!(state.planning_inputs().2);
         assert_eq!(
             state.data.covered_day.as_deref(),
             Some(state.day().as_str())
@@ -1187,13 +1193,15 @@ mod tests {
         assert!(state.source_draft.is_none());
         stage(&mut state, Source::Calendar, ics).unwrap();
         commit(&mut state).unwrap();
-        let saved = State::open(folder.path()).unwrap();
-        assert!(saved.data.covered_day.is_none());
+        let mut saved = State::open(folder.path()).unwrap();
+        assert!(saved.planning_inputs().2);
+        saved.now += 86_400_000;
+        assert!(!saved.planning_inputs().2);
         assert_eq!(saved.data.events[0].title, "Meeting");
     }
 
     #[test]
-    fn confirmation_using_phone_rows_does_not_survive_session_loss() {
+    fn missing_phone_rows_never_enable_suggestions() {
         let folder = tempfile::tempdir().unwrap();
         let mut s = State::open(folder.path()).unwrap();
         let day = s.day();
@@ -1203,11 +1211,9 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let mut reopened = State::open(folder.path()).unwrap();
-        assert!(!reopened.calendar_confirmed());
+        let reopened = State::open(folder.path()).unwrap();
+        assert!(!reopened.planning_inputs().2);
         assert!(!reopened.imported_calendar_covered());
-        coverage(&mut reopened, true).unwrap();
-        assert!(reopened.imported_calendar_covered());
     }
 
     #[test]
@@ -1301,7 +1307,7 @@ mod tests {
     }
 
     #[test]
-    fn study_slot_needs_confirmed_coverage_and_a_real_open_window() {
+    fn study_slot_needs_current_data_and_a_real_open_window() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.zone = chrono_tz::UTC;
@@ -1328,6 +1334,7 @@ mod tests {
             all_day: false,
         });
         assert_eq!(study(&s, &[&a]), (false, None, None));
+        s.data.calendar_zone = Some(s.zone.name().into());
         s.data.covered_day = Some(s.day());
         let (covered, event, step) = study(&s, &[&a]);
         assert!(covered);

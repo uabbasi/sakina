@@ -447,7 +447,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
     if s.event_draft.is_some() {
-        return t.card().max_w(520.).child(calendar::view(s, t, false));
+        return t.card().max_w(520.).child(calendar::view(s, t));
     }
     if s.demo && s.onboarding.tour_step == 2 {
         return sample::checklist(s, t);
@@ -502,12 +502,16 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 t.accent,
             ))
             .child(t.small("Reserve this time in Sakina only. Your calendar won’t change."));
+        let step = step.clone();
         plan = plan.child(
             row()
                 .gap(8.)
                 .flex_wrap()
-                .child(t.button("accept", "Reserve 15 min", |s| {
-                    let step = s.plan.step.clone().ok_or("Suggestion expired")?;
+                .child(t.button("accept", "Reserve 15 min", move |s| {
+                    s.tick();
+                    if s.plan.step.as_ref() != Some(&step) {
+                        return Err("Your schedule changed. Check the latest suggestion.".into());
+                    }
                     s.update(|d, now| {
                         if step.start >= now && d.choices.add(&step) {
                             Ok(())
@@ -697,16 +701,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         }
     }
     if calendar_visible {
-        let review_calendar = s.enabled(Page::Sources)
-            && !has_draft(s)
-            && !s.calendar_confirmed()
-            && (!s.data.events.is_empty()
-                || s.data.apple_calendar
-                || s.data.android_calendar_required)
-            && rhythm.suggest
-            && show_tasks
-            && open > 0;
-        agenda = agenda.child(calendar::view(s, t, review_calendar).grow(1.));
+        agenda = agenda.child(calendar::view(s, t).grow(1.));
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let agenda = google::today(s, t, agenda);

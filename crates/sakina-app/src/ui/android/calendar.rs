@@ -1,6 +1,7 @@
 //! Phone calendar rows live for one consent session. Dropping a pending
 //! receiver discards its reply even if Android is still finishing the query.
 use super::*;
+use crate::ui::calendar::Status;
 use sakina_planner::Event;
 use std::sync::mpsc::Receiver;
 
@@ -25,6 +26,23 @@ impl Calendar {
         self.connected
     }
 
+    pub(in crate::ui) fn status(&self, date: &str, zone: &str) -> Status {
+        if !self.connected {
+            return Status::Reconnect;
+        }
+        if self.reading.is_some() || self.day.is_none() {
+            Status::Loading
+        } else if self
+            .day
+            .as_ref()
+            .is_some_and(|d| d.date == date && d.zone == zone)
+        {
+            Status::Ready
+        } else {
+            Status::Reconnect
+        }
+    }
+
     pub(crate) fn planning(
         &self,
         imported: &[Event],
@@ -42,11 +60,8 @@ impl Calendar {
                 .filter(|d| d.date == date && d.zone == zone)
         {
             events.extend(day.events.iter().cloned());
-            // A successful read only contributes events. Only the owner can
-            // confirm that they represent all commitments for this day.
             return (events, covered);
         }
-        // Even a prior confirmation cannot stand in for a pending or stale read.
         (events, covered && !self.connected())
     }
 
@@ -156,7 +171,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     }
     let session = &s.android_calendar;
     let mut card=t.card().child(t.heading("Phone calendar"))
-        .child(t.small("Read visible calendars that sync to this phone. Confirm today’s commitments in Sources before scheduling. Titles stay in memory. Dismissing prep saves the event ID. Sakina never edits your calendar."));
+        .child(t.small("Read visible calendars that sync to this phone. Sakina suggests task times around busy events. Titles stay in memory. Dismissing prep saves the event ID. Sakina never edits your calendar."));
     if !session.message.is_empty() {
         card = card.child(t.body(&session.message));
     }
@@ -174,36 +189,38 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
         card.child(
             t.button("phone-calendar-off", "Disconnect phone calendar", |s| {
                 s.android_calendar.disconnect("");
-                s.refresh()
+                s.update(|d, _| {
+                    d.android_calendar_required = false;
+                    d.covered_day = None;
+                    Ok(())
+                })
             }),
         )
     } else if !s.data.rhythm.calendar {
         card.child(t.small("Turn on Calendar in Today settings first."))
     } else {
-        card.child(
-            t.action("phone-calendar-on", "Read today’s calendar", |s, tx| {
-                if !available(s) || !s.data.rhythm.calendar {
-                    return Err("Open your personal calendar settings.".into());
-                }
-                // A confirmation made before adding this source cannot cover it.
-                if s.data.covered_day.is_some() {
-                    s.update(|d, _| {
-                        d.covered_day = None;
-                        Ok(())
-                    })?;
-                }
-                #[cfg(target_os = "android")]
-                bridge::calendar_request()?;
-                s.android_calendar = Calendar {
-                    connected: true,
-                    message: "Waiting for Android permission…".into(),
-                    ..Default::default()
-                };
-                tx.wake_after(std::time::Duration::from_millis(100));
-                s.refresh()
-            }),
-        )
+        card.child(t.action("phone-calendar-on", "Read today’s calendar", connect))
     }
+}
+
+pub(in crate::ui) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
+    if !available(s) || !s.data.rhythm.calendar {
+        return Err("Open your personal calendar settings.".into());
+    }
+    #[cfg(target_os = "android")]
+    bridge::calendar_request()?;
+    s.update(|d, _| {
+        d.android_calendar_required = true;
+        d.covered_day = None;
+        Ok(())
+    })?;
+    s.android_calendar = Calendar {
+        connected: true,
+        message: "Waiting for Android permission…".into(),
+        ..Default::default()
+    };
+    tx.wake_after(std::time::Duration::from_millis(100));
+    s.refresh()
 }
 
 #[cfg(test)]
@@ -270,8 +287,9 @@ mod tests {
             day: Some(occupied),
             ..Default::default()
         };
-        let suggestion = |session: &Calendar, confirmed: bool| {
-            let (events, covered) = session.planning(&[], confirmed, TODAY, "UTC", true);
+        let suggestion = |session: &Calendar| {
+            let ready = session.status(TODAY, "UTC") == Status::Ready;
+            let (events, covered) = session.planning(&[], ready, TODAY, "UTC", true);
             plan(
                 Policy::Android,
                 now,
@@ -284,13 +302,12 @@ mod tests {
             .unwrap()
             .step
         };
-        assert!(suggestion(&calendar, false).is_none());
-        assert_eq!(suggestion(&calendar, true).unwrap().start, end);
+        assert_eq!(suggestion(&calendar).unwrap().start, end);
         calendar.day = None;
-        assert!(suggestion(&calendar, true).is_none());
+        assert!(suggestion(&calendar).is_none());
         calendar.disconnect("");
         assert!(!calendar.connected());
-        assert!(suggestion(&calendar, false).is_none());
+        assert!(suggestion(&calendar).is_none());
     }
     #[test]
     fn consent_must_still_be_current_when_the_worker_returns() {
@@ -308,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn even_a_valid_empty_calendar_needs_explicit_confirmation() {
+    fn a_successful_empty_read_permits_suggestions_but_a_failed_read_does_not() {
         for success in [true, false] {
             let (send, rx) = std::sync::mpsc::channel();
             let mut session = Calendar {
@@ -326,11 +343,8 @@ mod tests {
             })
             .unwrap();
             assert!(session.receive(true, TODAY, "UTC"));
-            assert!(!session.planning(&[], false, TODAY, "UTC", true).1);
+            assert_eq!(session.status(TODAY, "UTC") == Status::Ready, success);
             assert_eq!(session.connected(), success);
-            if success {
-                assert!(session.planning(&[], true, TODAY, "UTC", true).1);
-            }
         }
     }
 

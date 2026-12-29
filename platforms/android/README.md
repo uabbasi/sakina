@@ -32,7 +32,7 @@ Choose a folder in Settings to grant read access through Android’s document pi
 
 In Settings, choose **Read today’s calendar** and authorize Android’s calendar permission. Today uses the visible calendars set to sync on the phone. The reader skips declined and canceled meetings. Free events leave time available. All-day events occupy the phone’s local day, including during daylight saving changes. A visible calendar with no events still confirms availability. A failed read or no visible calendar leaves phone availability unknown.
 
-Native events refresh every minute while connected. **Disconnect phone calendar** clears them from planning. Revoking Android permission or closing the session also clears them. Event titles stay in memory. Dismissing meeting prep keeps the event ID. An imported file and its separate daily confirmation survive disconnection.
+Native events refresh every minute while connected. **Disconnect phone calendar** clears them from planning. Revoking Android permission or closing the session also clears them. Event titles stay in memory. Dismissing meeting prep keeps the event ID. Your imported events remain visible. Reconnect to resume time suggestions.
 
 ## On-device answers
 

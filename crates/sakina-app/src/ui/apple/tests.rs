@@ -1,5 +1,84 @@
 use super::*;
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn today_uses_current_apple_calendar_without_daily_review() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.navigate(Page::Today);
+    s.zone = chrono_tz::UTC;
+    s.now = chrono::DateTime::parse_from_rfc3339("2026-11-24T09:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    s.tasks = vec![Task::new("task", "Work")];
+    s.refresh().unwrap();
+    assert!(s.plan.step.is_none());
+    s.data.apple_calendar = true;
+    let day = s.day();
+    let read = |events| {
+        Records::Calendar(Day {
+            day: day.clone(),
+            scope: None,
+            events,
+        })
+    };
+    s.apple.apply(read(vec![]));
+    s.refresh().unwrap();
+    assert!(s.plan.step.is_some());
+    let now = s.now;
+    s.data.events.push(Event {
+        id: "one".into(),
+        title: "First meeting".into(),
+        source: "Calendar".into(),
+        start: now,
+        end: Some(now + 30 * 60_000),
+        busy: true,
+        all_day: false,
+    });
+    s.apple.apply(read(vec![sakina_apple::Event {
+        id: "two".into(),
+        title: "Second meeting".into(),
+        start: now + 15 * 60_000,
+        end: now + 60 * 60_000,
+        busy: true,
+        all_day: false,
+    }]));
+    s.refresh().unwrap();
+    assert_eq!(s.plan.step.as_ref().unwrap().start, now + 60 * 60_000);
+    assert!(s.data.choices.saved.is_empty());
+
+    let mut rt = rune::Runtime::new(s, view, (1120., 960.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    assert!(rt.find("accept").is_some());
+    assert!(rt.find("review-calendar").is_none() && rt.find("calendar-setup").is_none());
+    let (x, y) = rt.find("agenda").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.1);
+    assert_eq!(rt.state.page, Page::Today);
+    for title in ["First meeting", "Second meeting"] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref().is_some_and(|t| t.contains(title))),
+            "{title}"
+        );
+    }
+
+    rt.state.data.calendar_zone = Some("UTC".into());
+    rt.state.data.covered_day = Some(day);
+    // The displayed suggestion can become stale between drawing and clicking.
+    let (x, y) = rt.find("accept").unwrap();
+    rt.state.apple.clear(Service::Calendar);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    assert!(rt.state.data.choices.saved.is_empty());
+    rt.invalidate();
+    rt.frame(0.2);
+    assert!(rt.state.plan.step.is_none());
+    assert!(rt.find("calendar-setup").is_some() && rt.find("accept").is_none());
+}
+
 #[test]
 fn selected_apple_sources_are_scoped_to_day_and_list() {
     let mut session = Session {
@@ -18,7 +97,10 @@ fn selected_apple_sources_are_scoped_to_day_and_list() {
     }
     let local = [Task::new("a", "Local")];
     let (events, tasks, covered) = session.planning(&[], &local, false, "2030-06-01", true);
-    assert!(!covered, "Apple access does not confirm coverage");
+    assert!(
+        !covered,
+        "Apple cannot override a conflict in another calendar"
+    );
     assert!(!events[0].busy);
     assert_eq!(tasks.len(), 2);
     assert_eq!(tasks[1].source, "Apple Reminders");
@@ -31,7 +113,7 @@ fn selected_apple_sources_are_scoped_to_day_and_list() {
     session.clear(Service::Calendar);
     assert!(
         !session.planning(&[], &local, true, "2030-06-01", true).2,
-        "an absent Apple read cannot be masked by a previous confirmation"
+        "a missing Apple read must pause suggestions"
     );
     let (events, tasks, covered) = session.planning(&[], &local, true, "2030-06-01", false);
     assert!(events.is_empty());

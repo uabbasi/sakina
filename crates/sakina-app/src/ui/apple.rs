@@ -113,14 +113,25 @@ impl Session {
             }));
         }
         tasks.extend(self.reminder_tasks());
-        // A successful read cannot establish that every commitment is known.
-        // Conversely, a prior confirmation cannot fill in missing Apple rows.
         let required = calendar_required || self.connected() || self.loading(Service::Calendar);
         (
             events,
             tasks,
             covered && (!required || (day.is_some() && !self.loading(Service::Calendar))),
         )
+    }
+
+    pub(super) fn calendar_status(&self, today: &str, required: bool) -> Option<calendar::Status> {
+        if self.loading(Service::Calendar) {
+            return Some(calendar::Status::Loading);
+        }
+        required.then(|| {
+            if self.day.as_ref().is_some_and(|d| d.day == today) {
+                calendar::Status::Ready
+            } else {
+                calendar::Status::Reconnect
+            }
+        })
     }
 
     fn loading(&self, service: Service) -> bool {
@@ -264,7 +275,6 @@ fn enabled(s: &State) -> bool {
     !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Sources)
 }
 
-#[cfg(not(target_os = "macos"))]
 pub(super) fn connect(s: &mut State, tx: &mut Tx) -> Outcome {
     // Re-entering welcome must not turn "one calendar" into "all".
     let read = if s.data.apple_calendar_scoped {

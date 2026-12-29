@@ -551,12 +551,12 @@ fn use_calendar(s: &mut State) -> Outcome {
         d.google_calendar_zone = Some(zone);
         d.events.retain(|e| e.source != "Google Calendar");
         d.events.extend(events);
-        d.covered_day = None;
+        d.covered_day = Some(date);
         Ok(())
     })?;
     invalidate_graph(s);
     s.google.for_graph = s.google.events.take();
-    s.google.status = "Calendar saved. Confirm coverage in Sources before scheduling.".into();
+    s.google.status = "Calendar saved. Today uses these events for time suggestions.".into();
     Ok(())
 }
 
@@ -1162,7 +1162,7 @@ mod tests {
         assert!(saved.google.client.is_none() && saved.google.preview.is_none());
     }
     #[test]
-    fn empty_calendar_inventory_survives_restart_without_planning_permission() {
+    fn saved_empty_calendar_is_available_today_after_restart() {
         use sakina_model::Kind;
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
@@ -1184,7 +1184,7 @@ mod tests {
         use_calendar(&mut s).unwrap();
         assert_eq!(count(&s), Some(0));
         let mut reopened = State::open(root.path()).unwrap();
-        assert!(reopened.data.covered_day.is_none());
+        assert!(reopened.planning_inputs().2);
         assert_eq!(count(&reopened), Some(0));
         reopened.data.rhythm.calendar = false;
         assert_eq!(count(&reopened), None);
@@ -1243,7 +1243,7 @@ mod tests {
     }
 
     #[test]
-    fn google_calendar_preview_is_explicit_and_does_not_confirm_availability() {
+    fn google_calendar_preview_only_supplies_availability_after_saving() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.google.apply(Ok(Reply::Calendar(
@@ -1266,7 +1266,7 @@ mod tests {
         use_calendar(&mut s).unwrap();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         assert!(s.google.graph_events(&s.day(), s.zone).is_empty());
-        assert!(s.data.covered_day.is_none());
+        assert!(s.planning_inputs().2);
         assert_eq!(
             State::open(root.path()).unwrap().data.events[0].title,
             "Test"
