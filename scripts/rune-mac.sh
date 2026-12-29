@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build an ad hoc preview with a distinct identity. No installed app is touched.
+# Build a preview with a distinct bundle ID. No installed app is touched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires an Apple silicon Mac with Xcode" >&2; exit 1; }
@@ -66,7 +66,7 @@ cp Native/Sakina.entitlements "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.apple.mail' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:1 string com.apple.Notes' "$rights"
 plutil -lint "$rights"
-codesign --sign - --entitlements "$rights" "$app"
+codesign --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --entitlements "$rights" "$app"
 codesign --verify --deep --strict "$app"
 test -s "$stage/Today.png"
 echo "$app"

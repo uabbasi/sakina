@@ -15,6 +15,8 @@ Install rustup. At the repository root, run `cargo run --locked -- --example` fo
 
 The Mac build uses Xcode, CMake and checksum-pinned upstream archives. The first build may take several minutes. `SAKINA_INCLUDE_MODELS=0 SAKINA_INCLUDE_SIGNAL=0` skips the optional bundled helpers for a UI-only build. Weights are a separate user-initiated download. See [iOS and iPadOS prerequisites and signing](../platforms/ios/README.md) and [Android prerequisites and widget tests](../platforms/android/README.md). The mobile builds require the matching Rust targets.
 
+The Mac preview defaults to ad hoc signing. macOS can ask again for access after each rebuild. For repeated local installs, set `EXPANDED_CODE_SIGN_IDENTITY` to the same Apple Development identity when running `scripts/rune-mac.sh`. The app, widget and bundled helpers use that identity. Switching identities can require new permissions once. See [Apple’s guide to code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+
 ## Try a copy
 
 1. Export a Daybook JSON backup from 0.65 and keep it outside the preview. Retain copies of the original vault, task Markdown and finance exports. Keep sensitive exports local. Sakina writes readable documents. On iPhone it requires protected data to be available and requests complete protection for new workspace saves. Existing files gain protection on their next save. Exports use the destination’s safeguards.

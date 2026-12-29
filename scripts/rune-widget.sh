@@ -24,6 +24,6 @@ if [[ $1 = device ]]; then exit 0; fi
 if [[ $1 = sim ]]; then
   codesign --force --sign - --entitlements platforms/ios/RuneTimer.entitlements "$ext"
 else
-  codesign --force --sign - --entitlements Widgets/Mac.entitlements "$ext"
+  codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --entitlements Widgets/Mac.entitlements "$ext"
 fi
 codesign --verify --strict "$ext"
