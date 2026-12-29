@@ -729,3 +729,36 @@ fn today_prioritizes_deadlines_and_respects_disabled_sections() {
     rt.frame(0.2);
     assert!(rt.find("toggle-0").is_none() && rt.find("tasks").is_none());
 }
+
+#[test]
+fn today_picture_stays_visible_when_background_notices_change() {
+    let root = tempdir().unwrap();
+    for size in [(1120., 780.), (390., 844.)] {
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Today);
+        let mut rt = Runtime::new(s, view, size, Env::new(true, 2.));
+        for notice in ["", "Calendar updated.", ""] {
+            rt.state.notice = notice.into();
+            rt.invalidate();
+            let frame = rt.frame_snapshot(0.016);
+            let elements = rt.elements();
+            let mut images = frame
+                .snapshot
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    rune::PaintCommand::Image {
+                        element_index: Some(i),
+                        ..
+                    } => Some(&elements[*i]),
+                    _ => None,
+                });
+            let picture = images.next().expect("Today landscape");
+            assert!(!picture.exiting && picture.opacity == 1.);
+            assert!(
+                images.next().is_none(),
+                "previous landscape is still fading out"
+            );
+        }
+    }
+}

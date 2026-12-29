@@ -717,6 +717,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
     let hero = look::today(s, t, compact);
     // Expanding the focus field must move the hit targets below it in the same frame.
     let mut day = col()
+        .key("today-content")
         .instant_changes()
         .w_full()
         .max_w(1000.)
