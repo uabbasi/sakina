@@ -790,14 +790,27 @@ static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
         "../../../../Native/Assets.xcassets/Tideland.imageset/landscape.jpg"
     ))
 });
+controls::symbol!(
+    BOOK,
+    r#"<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>"#
+);
 fn reading(s: &State, t: Theme, controls: bool) -> El {
-    let mut c = t.card().child(t.heading("Daily reading"));
+    let quote = selection(s);
+    let mut header = t.card_header(&BOOK, "Daily reading");
+    if let Some(url) = quote.and_then(|q| q.source.as_deref()) {
+        header = header.child(
+            link(t, "reading-link".into(), "Read original", url)
+                .fill(t.card)
+                .px(0.),
+        );
+    }
+    let mut c = t.day_card().pb(18.).child(header);
     let module = s.data.sources.module.as_ref();
-    if let Some(q) = selection(s) {
+    if let Some(q) = quote {
         if module.is_none_or(|m| m.presentation == inputs::Presentation::ReadingPage) {
             c = c.child(
-                t.look
-                    .display(format!("“{}”", q.text), 19., t.ink)
+                Look::Folio
+                    .display(format!("“{}”", q.text), 23., t.ink)
                     .w_full()
                     .wrap_anywhere(),
             );
@@ -823,15 +836,6 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
             .join(" · ");
         if !credit.is_empty() {
             c = c.child(t.small(credit));
-        }
-        if let Some(url) = &q.source {
-            c = c.child(
-                row().child(
-                    link(t, "reading-link".into(), "Read original  ↗", url)
-                        .fill(t.card)
-                        .px(0.),
-                ),
-            );
         }
     }
     if controls {
@@ -886,7 +890,10 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
 }
 
 fn news(s: &State, t: Theme, controls: bool) -> El {
-    let mut c = t.card().child(t.heading("Headlines"));
+    let mut c = t
+        .day_card()
+        .pb(18.)
+        .child(t.card_header(&nav::DAYBOOK, "Headlines"));
     if controls {
         c = c.child(pick(
             t,
@@ -1043,8 +1050,9 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         && let Some(a) = rows.first()
     {
         c = c.child(
-            t.card()
-                .child(t.heading(&a.course))
+            t.day_card()
+                .pb(18.)
+                .child(t.card_header(&BOOK, &a.course))
                 .child(t.body(&a.title))
                 .child(t.small(when(s, a.due, a.all_day)))
                 .child(t.action("study-options", "View assignments", open_settings)),

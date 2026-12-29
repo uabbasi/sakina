@@ -666,6 +666,11 @@ fn task_capture_survives_navigation_and_today_completion_can_be_undone() {
         assert_eq!(rt.state.input.text, "Buy stamps");
         tap(&mut rt, "capture");
         tap(&mut rt, "page-back");
+        if size.0 >= 760. {
+            let add_task = rt.find("plan-add-task").unwrap();
+            let add_event = rt.find("new-event").unwrap();
+            assert!((add_task.1 - add_event.1).abs() < 1.);
+        }
         tap(&mut rt, "toggle-0");
         assert!(rt.state.tasks[0].done);
         tap(&mut rt, "undo-complete");

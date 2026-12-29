@@ -135,17 +135,22 @@ fn check(s: &mut State, snapshot: &Arc<Index>, item: usize) -> Outcome {
     toggle_note(s, task.note, task.line)
 }
 
-pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
+pub(in crate::ui) fn view(s: &State, t: Theme) -> Option<El> {
     let snapshot = index(s);
     let items = snapshot.tasks.get_or_init(|| collect(s));
     if items.is_empty() {
-        return col();
+        return None;
     }
     let open = items.partition_point(|a| !a.done);
-    let mut list = t
-        .card()
-        .gap(3.)
-        .child(t.heading(format!("From notes   ·   {open} open")));
+    let mut list =
+        t.day_card()
+            .gap(3.)
+            .child(t.card_header(&nav::NOTES, "From notes").child(labelled(
+                format!("{open} open"),
+                14.,
+                500.,
+                t.quiet,
+            )));
     let limit = s.notebook.limit.max(40);
     for (i, task) in items.iter().enumerate().take(limit) {
         if i == open {
@@ -184,7 +189,7 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
             labels = labels.child(labelled(d.label(), 13., 480., t.quiet));
         }
         list = list.child(
-            row().w_full().px(8.).center_y().child(control).child(
+            row().w_full().center_y().child(control).child(
                 controls::pressable(
                     col()
                         .w(0.)
@@ -220,7 +225,7 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
             Ok(())
         }));
     }
-    list
+    Some(list)
 }
 
 #[test]

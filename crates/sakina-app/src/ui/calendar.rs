@@ -132,7 +132,7 @@ pub(super) fn create_local(s: &mut State) -> Outcome {
 }
 
 pub(super) fn header(s: &State, t: Theme) -> El {
-    t.card_header("Calendar").child(
+    t.card_header(&nav::CALENDAR, "Calendar").child(
         t.button(
             "agenda",
             if s.agenda_open {
@@ -229,16 +229,17 @@ pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
                 .child(t.small(e.source));
         }
     }
+    if s.plan.next.is_none() && !s.agenda_open && !review {
+        c = c.child(t.small("No upcoming events marked busy."));
+    }
     let add = !has_draft(s) && s.enabled(Page::Notes) && s.vault_ready();
     if review || add {
-        let mut actions = row().w_full().gap(12.).flex_wrap();
+        let mut actions = t.card_footer();
         if review {
-            c = c.child(t.small("Review today’s events to get suggested times for tasks."));
-            actions = actions.child(t.action(
-                "review-calendar",
-                "Review calendar",
-                sources::open_settings,
-            ));
+            if s.plan.next.is_none() && !s.agenda_open {
+                c = c.child(t.body("Is your schedule complete?"));
+            }
+            c = c.child(t.small("Confirm your events to get suggested task times."));
         }
         if add {
             actions = actions.child(
@@ -257,7 +258,14 @@ pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
                 .px(0.),
             );
         }
-        c = c.child(actions);
+        if review {
+            actions = actions.child(el().grow(1.)).child(t.action(
+                "review-calendar",
+                "Review calendar",
+                sources::open_settings,
+            ));
+        }
+        c = c.child(el().grow(1.)).child(actions);
     }
     c
 }

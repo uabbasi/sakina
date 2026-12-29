@@ -715,7 +715,12 @@ fn daily(s: &mut State, tx: &mut Tx) -> Outcome {
     }
 }
 
-pub(super) fn today(s: &State, t: Theme) -> El {
+pub(super) fn today(s: &State, t: Theme, compact: bool, export: Option<El>) -> El {
+    let mut header = t.card_header(&nav::NOTES, "Notes");
+    let simple = export.is_none() && moment::collapsed(s);
+    if let Some(action) = export {
+        header = header.child(action);
+    }
     let path = format!("{}.md", daily_title(s));
     let index = daily_index(s, &daily_title(s));
     if s.library.saved.pending {
@@ -725,11 +730,11 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         } else {
             "Resume draft"
         };
-        let mut card =
-            col()
-                .w_full()
-                .gap(6.)
-                .child(row().child(t.primary("today-note", label, daily)));
+        let mut card = col()
+            .w_full()
+            .gap(6.)
+            .child(header)
+            .child(row().child(t.primary("today-note", label, daily)));
         if !today {
             card = card.child(
                 t.small("Save or discard your unfinished draft before starting another note."),
@@ -742,17 +747,24 @@ pub(super) fn today(s: &State, t: Theme) -> El {
     } else {
         "Start today’s note"
     };
-    let mut line = row()
-        .w_full()
-        .flex_wrap()
-        .gap(8.)
-        .child(t.primary("today-note", label, daily))
-        .child(
-            t.action("today-blank", "+  New note", new_note)
-                .fill(t.card)
-                .px(8.),
-        )
-        .child(moment::inline(s, t));
+    let mut content = col().w_full().gap(6.);
+    let mut line = if simple && !compact {
+        header.flex_wrap()
+    } else {
+        if simple {
+            header = header.child(moment::inline(s, t));
+        }
+        content = content.child(header);
+        row().w_full().flex_wrap().gap(8.)
+    };
+    line = line.child(t.primary("today-note", label, daily)).child(
+        t.action("today-blank", "+ New note", new_note)
+            .fill(t.card)
+            .px(8.),
+    );
+    if !(simple && compact) {
+        line = line.child(moment::inline(s, t));
+    }
     if let Some(note) = index.and_then(|i| s.notes.get(i)) {
         line = col()
             .w_full()
@@ -765,7 +777,7 @@ pub(super) fn today(s: &State, t: Theme) -> El {
                 toggle_note(s, i, line)
             }));
     }
-    line
+    content.child(line)
 }
 
 pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {

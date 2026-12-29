@@ -309,6 +309,10 @@ pub(super) fn today(s: &State, t: Theme) -> El {
     }
 }
 
+pub(super) fn collapsed(s: &State) -> bool {
+    !s.moment.editing && s.moment.reflecting_on.is_none() && focus(s).is_none()
+}
+
 pub(super) fn inline(s: &State, t: Theme) -> El {
     if available(s) {
         card(s, t, false, col().w_full().gap(12.))
