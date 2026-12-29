@@ -13,6 +13,7 @@ pub(crate) struct Store {
     pub(super) news: Vec<Headline>,
     pub(super) published: std::collections::HashMap<String, Vec<Headline>>,
     quotes: Vec<Quote>,
+    saved_quotes: Vec<Quote>,
     quote_offset: i64,
     mix_quotes: bool,
     module: Option<Reading>,
@@ -391,12 +392,14 @@ fn when(s: &State, ms: i64, all_day: bool) -> String {
 
 fn link(t: Theme, key: String, label: &str, url: &str) -> El {
     let url = url.to_owned();
-    t.action(key, label, move |_, tx| {
-        if !url.starts_with("https://") {
-            return Err("Only HTTPS links can be opened.".into());
-        }
-        tx.open_url(&url).map_err(message)
-    })
+    t.action(key, label, move |_, tx| open_link(tx, &url))
+}
+
+fn open_link(tx: &mut Tx, url: &str) -> Outcome {
+    if !url.starts_with("https://") {
+        return Err("Only HTTPS links can be opened.".into());
+    }
+    tx.open_url(url).map_err(message)
 }
 
 fn review(s: &State, t: Theme, draft: &Draft) -> El {
@@ -750,6 +753,8 @@ fn trello(s: &State, t: Theme) -> El {
     c
 }
 
+mod quotes;
+
 static BUILTIN: LazyLock<Vec<Quote>> = LazyLock::new(|| {
     inputs::built_in_quotes()
         .expect("validated included quote module")
@@ -793,79 +798,8 @@ controls::symbol!(
     r#"<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>"#
 );
 fn reading(s: &State, t: Theme, controls: bool) -> El {
-    let mut header = t.card_header(&BOOK, "Quote of the day");
+    let mut c = quotes::card(s, t);
     let module = s.data.sources.module.as_ref();
-    let mut c = t.day_card().pb(18.);
-    if let Some(q) = selection(s) {
-        let plain = module.is_none_or(|m| m.presentation == inputs::Presentation::ReadingPage);
-        let words = if plain {
-            format!("“{}”", q.text)
-        } else {
-            q.text.clone()
-        };
-        let credit = [q.attribution.as_deref(), q.work.as_deref()]
-            .into_iter()
-            .flatten()
-            .filter(|value| !value.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let mut body = col()
-            .key("quote-content")
-            .selection_group(true)
-            .gap(6.)
-            .w_full();
-        let mut copy = words.clone();
-        if plain {
-            body = body.child(Look::Folio.display(words, 23., t.ink).wrap_anywhere());
-        } else {
-            let asset: &Pixels = match q.landscape.as_deref() {
-                Some("Tideland") => &TIDELAND,
-                Some("Moonlake") => &DARK,
-                _ => &LIGHT,
-            };
-            body = body
-                .child(
-                    el().w_full()
-                        .h(100.)
-                        .radius(12.)
-                        .pixels_fit(asset, SurfaceFit::Fill),
-                )
-                .child(t.body(words).wrap_anywhere());
-        }
-        if !credit.is_empty() {
-            copy.push('\n');
-            copy.push_str(&credit);
-            body = body.child(t.small(credit).wrap_anywhere());
-        }
-        header = header.child(
-            t.action("quote-copy", "Copy", move |_, tx| {
-                tx.copy_then(copy.clone(), |s: &mut State, result, tx| {
-                    if result.is_ok() {
-                        tx.select_all_text("quote-content");
-                    } else {
-                        s.notice =
-                            "Couldn’t copy the quote. Select the text and try Copy again.".into();
-                    }
-                });
-                Ok(())
-            })
-            .help("Copy quote and attribution")
-            .fill(t.card)
-            .px(6.),
-        );
-        c = c.child(header).child(body);
-        if let Some(url) = q.source.as_deref() {
-            c = c.child(
-                row().child(
-                    link(t, "reading-link".into(), "Read original", url)
-                        .fill(t.card)
-                        .px(0.),
-                ),
-            );
-        }
-    } else {
-        c = c.child(header);
-    }
     if controls {
         c = c
             .child(t.button("quote-next", "Next quote", |s| {
@@ -1277,7 +1211,7 @@ mod tests {
     }
 
     #[test]
-    fn copy_quote_keeps_the_credit_and_skips_controls() {
+    fn saved_quotes_keep_the_credit_and_source_across_restarts() {
         let folder = tempdir().unwrap();
         let mut s = State::open(folder.path()).unwrap();
         s.data.sources.quotes = vec![Quote {
@@ -1294,18 +1228,38 @@ mod tests {
                 (w, 480.),
                 rune::Env::new(true, 1.),
             );
-            let clipboard = rune::clipboard::memory();
-            rt.use_clipboard(&clipboard);
             rt.frame(0.);
-            rt.click("quote-copy");
-            rt.frame(0.1);
-            rt.frame(0.2);
-            let expected = "“A quiet morning.”\nRiver · Field notes";
+            rt.update(|_, tx| tx.select_all_text("quote-content"));
+            rt.frame(0.01);
             assert_eq!(
-                clipboard.text().as_deref().map(String::as_str),
-                Some(expected)
+                rt.selected_text().as_deref(),
+                Some("“A quiet morning.”\nRiver · Field notes")
             );
-            assert_eq!(rt.selected_text().as_deref(), Some(expected));
+            assert!(rt.find("quote-source").is_some());
+            assert!(rt.find("saved-quotes").is_none());
+            rt.click("quote-save");
+            rt.frame(0.1);
+            let mut reopened = State::open(folder.path()).unwrap();
+            assert_eq!(
+                reopened.data.sources.saved_quotes,
+                rt.state.data.sources.quotes
+            );
+            reopened.data.sources.quotes.clear();
+            assert_eq!(reopened.data.sources.saved_quotes.len(), 1);
+            rt.click("saved-quotes");
+            rt.frame(0.2);
+            assert!(rt.find("saved-0-source").is_some());
+            rt.click("saved-0-save");
+            rt.frame(0.3);
+            assert!(
+                State::open(folder.path())
+                    .unwrap()
+                    .data
+                    .sources
+                    .saved_quotes
+                    .is_empty()
+            );
+            assert!(rt.find("saved-quotes").is_none());
             s = rt.state;
         }
     }

@@ -250,6 +250,7 @@ pub struct State {
     pub chatgpt: crate::ui::chatgpt::Session,
     pub assistant: crate::ui::assistant::Session,
     pub source_draft: Option<crate::ui::sources::Draft>,
+    pub(crate) saved_quotes_limit: usize,
     pub now: i64,
     pub zone: Tz,
     pub tasks: Vec<Task>,
@@ -383,6 +384,7 @@ impl State {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             vault_scope: None,
             source_draft: None,
+            saved_quotes_limit: 0,
             raw: None,
             task_bytes: None,
             data: Data::default(),
