@@ -1008,6 +1008,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
     }
     let lines: Vec<usize> = source.match_indices('\n').map(|(i, _)| i).collect();
     let mut page = col()
+        .selection_group(true)
         .w_full()
         .gap(if t.look == Look::Pace { 5. } else { 8. });
     let mut block = Block::default();

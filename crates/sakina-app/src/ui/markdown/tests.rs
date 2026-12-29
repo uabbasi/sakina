@@ -2,6 +2,29 @@ use super::*;
 use rune::{Env, Runtime};
 
 #[test]
+fn copy_spans_paragraphs_and_uses_visible_link_text() {
+    let mut rt = Runtime::new(
+        (),
+        |_, _| {
+            render(
+                Theme::new(false),
+                "First **line**\n\nRead [[Basil|the guide]].",
+            )
+            .key("article")
+        },
+        (340., 300.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    rt.update(|_, tx| tx.select_all_text("article"));
+    rt.frame(0.1);
+    assert_eq!(
+        rt.selected_text().as_deref(),
+        Some("First line\nRead the guide.")
+    );
+}
+
+#[test]
 fn list_preview_reads_like_markdown() {
     let source =
         "---\ntags: [lab]\n---\n# Biology lab\n\nMeet [[Jamie Lee|Jamie]] at the **greenhouse**.";

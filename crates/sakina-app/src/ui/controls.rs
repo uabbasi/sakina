@@ -91,6 +91,7 @@ impl Theme {
 
     pub(super) fn button_row(self, key: impl Into<String>, label: &str) -> El {
         pressable(row(), label)
+            .selection_enabled(false)
             .key(key.into())
             .focus_ring(2., -2., self.accent)
     }
@@ -188,6 +189,92 @@ pub(super) fn field_action(field: El, action: El) -> El {
 mod tests {
     use super::*;
     use rune::{Env, Key, Runtime};
+
+    #[test]
+    fn select_copy_and_paste_use_the_current_card_or_editor() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = State::open(dir.path()).unwrap();
+        let mut rt = Runtime::new(
+            s,
+            |s, _| {
+                let t = Theme::new(false);
+                col()
+                    .w_full()
+                    .child(
+                        t.card()
+                            .child(t.heading("Title"))
+                            .child(t.body("Hello world").key("words"))
+                            .child(t.small("By River"))
+                            .child(t.button("skip", "Skip", |_| Ok(()))),
+                    )
+                    .child(
+                        t.text_area(&s.body, "edit", "Write")
+                            .h(140.)
+                            .on_edit(|s: &mut State| &mut s.body),
+                    )
+            },
+            (360., 480.),
+            Env::new(true, 1.),
+        );
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        rt.frame(0.);
+        let command = |rt: &mut Runtime<State>, c| {
+            rt.key(rune::KeyEvent {
+                key: Key::Command(c),
+                mods: rune::Mods {
+                    cmd: true,
+                    logo: cfg!(target_os = "macos"),
+                    ctrl: !cfg!(target_os = "macos"),
+                    ..Default::default()
+                },
+            });
+            rt.frame(0.05);
+        };
+        rt.update(|_, tx| tx.select_text("words", 0..5));
+        command(&mut rt, 'c');
+        assert_eq!(clipboard.text().unwrap().as_str(), "Hello");
+        command(&mut rt, 'a');
+        command(&mut rt, 'c');
+        let all = "Title\nHello world\nBy River";
+        assert_eq!(clipboard.text().unwrap().as_str(), all);
+        let (x, y) = rt.find("edit").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+        command(&mut rt, 'v');
+        // Apply the clipboard reply on the next frame.
+        rt.frame(0.05);
+        assert_eq!(rt.state.body.text, all);
+    }
+
+    #[test]
+    fn dragging_over_a_task_copies_its_title_without_completing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.input = TextEdit::new("Visit the garden");
+        s.edit_task(None).unwrap();
+        let mut rt = Runtime::new(
+            s,
+            |s, _| task_row(Theme::new(false), &TaskList::new(s, false), 0),
+            (360., 52.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let [x, y, w, h] = rt.presented("toggle-0").unwrap().0;
+        let y = y + h / 2.;
+        rt.pointer_down(x + 34., y);
+        rt.frame(0.02);
+        rt.pointer_move(x + w - 10., y);
+        rt.frame(0.02);
+        rt.pointer_up(x + w - 10., y);
+        rt.frame(0.02);
+        assert_eq!(rt.selected_text().as_deref(), Some("Visit the garden"));
+        assert!(!rt.state.tasks[0].done);
+        rt.click("toggle-0");
+        rt.frame(0.02);
+        assert!(rt.state.tasks[0].done);
+    }
 
     #[test]
     fn brief_time_is_centered_and_never_edits_the_underlying_draft() {

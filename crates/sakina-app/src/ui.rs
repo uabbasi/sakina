@@ -1,7 +1,7 @@
 use super::*;
 use rune::{
     Color, Cx, El, FileDialogOptions, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
-    el, row, text,
+    el, row,
 };
 use rune_kit_core::{ScrollBar, ScrollBarStyle};
 use sakina_planner::meeting_passages;
@@ -115,6 +115,7 @@ impl Theme {
     }
     fn card(self) -> El {
         col()
+            .selection_group(true)
             .w_full()
             .padding(18.)
             .gap(12.)
@@ -168,10 +169,13 @@ impl Theme {
             )
     }
 }
+// Readable text is selectable by default. Editable fields own their clipboard handling.
+fn text(words: impl Into<String>) -> El {
+    rune::text(words.into()).selectable(true)
+}
+
 fn labelled(label: impl Into<String>, size: f32, weight: f32, ink: Color) -> El {
-    text(label.into())
-        .font(TextStyle::new(size, weight))
-        .color(ink)
+    text(label).font(TextStyle::new(size, weight)).color(ink)
 }
 fn reload(s: &mut State) -> Outcome {
     s.reload()

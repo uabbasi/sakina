@@ -66,7 +66,7 @@ impl Look {
     }
 
     pub(super) fn display(self, words: impl Into<String>, size: f32, ink: Color) -> El {
-        text(words.into())
+        text(words)
             .font(self.display_style(size))
             .color(ink)
             .w_full()
