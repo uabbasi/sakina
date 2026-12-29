@@ -322,6 +322,12 @@ fn preview_counts_optional_notes_without_expanding_normal_authority() {
         ".hidden",
         "Archive/Wiki",
         "Wiki/Private",
+        ".trash",
+        "Trash",
+        "Projects/Deleted",
+        "Archives/Recently Deleted",
+        "Deleted Notes",
+        "DELETED ITEMS",
     ] {
         std::fs::create_dir_all(root.join(p)).unwrap();
         std::fs::write(root.join(p).join("Note.md"), "example").unwrap();

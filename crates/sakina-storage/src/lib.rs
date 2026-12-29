@@ -125,7 +125,7 @@ pub fn protect_new_file(_: &cap_std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
-fn excluded_directory(lower: &str) -> bool {
+pub fn excluded_directory(lower: &str) -> bool {
     matches!(
         lower,
         "ai" | "wiki"
@@ -140,6 +140,10 @@ fn excluded_directory(lower: &str) -> bool {
             | "archive"
             | "archives"
             | "trash"
+            | "deleted"
+            | "deleted notes"
+            | "deleted items"
+            | "recently deleted"
             | "cache"
             | "templates"
     ) || [".app", ".bundle", ".photoslibrary"]

@@ -1703,6 +1703,24 @@ mod tests {
         notes::recovery::flush(s).unwrap();
         assert!(!State::open(temp.path()).unwrap().library.saved.pending);
         notes::finish(s).unwrap();
+
+        // Refresh after both Apple notes moved to Recently Deleted.
+        let (send, recv) = mpsc::channel();
+        send.send(Ok((vec![], None))).unwrap();
+        s.apple.link.worker = Some(recv);
+        rt.update(|s, tx| {
+            poll(s, tx);
+        });
+        let s = &mut rt.state;
+        assert_eq!(s.apple.link.note_count, Some(0));
+        assert!(notes::index(s).resolve("Apple Notes/Garden.md").is_err());
+        assert!(
+            notes::index(s)
+                .resolve("Apple Notes/Garden (2).md")
+                .is_err()
+        );
+        assert_eq!(s.visible_notes().count(), 3);
+
         stop(s).unwrap();
         assert_eq!(s.visible_notes().count(), 1);
         assert_eq!(s.notes[0].body, "Mira Patel #garden");

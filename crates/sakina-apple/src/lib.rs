@@ -81,7 +81,9 @@ fn read_notes<T: serde::de::DeserializeOwned>(
             Err("Apple Notes timed out. Let Notes finish syncing, then choose Retry Notes.")
         }
         -600 => Err("Open Apple Notes, select a note, then return here and try again."),
-        -90003 => Err("No unlocked notes selected. Select a note in Apple Notes, then try again."),
+        -90003 => {
+            Err("Select an unlocked note outside Recently Deleted in Apple Notes, then try again.")
+        }
         -90002 => Err("Select fewer notes (up to 50 and 4 MB of text)."),
         -1743 | -1744 | -10004 => Err(
             "Access denied. Check System Settings → Privacy & Security → Automation → Sakina Rune.",

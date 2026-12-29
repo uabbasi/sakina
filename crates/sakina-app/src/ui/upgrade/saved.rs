@@ -177,27 +177,7 @@ impl Files {
             if kind.is_symlink() {
                 return Err(UNSAFE.into());
             }
-            if kind.is_dir()
-                && (matches!(
-                    lower.as_str(),
-                    "ai" | "wiki"
-                        | "node_modules"
-                        | "vendor"
-                        | "build"
-                        | "dist"
-                        | "deriveddata"
-                        | "__pycache__"
-                        | "generated"
-                        | "private"
-                        | "archive"
-                        | "archives"
-                        | "trash"
-                        | "cache"
-                        | "templates"
-                ) || [".app", ".bundle", ".photoslibrary"]
-                    .iter()
-                    .any(|s| lower.ends_with(s)))
-            {
+            if kind.is_dir() && sakina_storage::excluded_directory(&lower) {
                 continue;
             }
             if !kind.is_dir() && (!lower.ends_with(".md") || lower.starts_with("sakina coach - ")) {

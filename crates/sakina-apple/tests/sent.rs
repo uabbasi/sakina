@@ -53,7 +53,7 @@ fn sent_program_is_fixed_and_projects_only_direct_recipients() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn compile_mail_script_and_exercise_an_account_free_handler() {
+fn compile_mail_and_notes_scripts_and_exercise_account_free_handlers() {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let arch = if cfg!(target_arch = "aarch64") {
@@ -76,7 +76,11 @@ fn compile_mail_script_and_exercise_an_account_free_handler() {
     let source = concat!(
         include_str!("../src/Sent.swift"),
         "\n",
-        include_str!("sent.swift")
+        include_str!("sent.swift"),
+        "\n",
+        include_str!("../src/Notes.swift"),
+        "\n",
+        include_str!("notes.swift")
     );
     swift
         .stdin

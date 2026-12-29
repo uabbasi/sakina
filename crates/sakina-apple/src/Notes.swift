@@ -19,15 +19,29 @@ public func sakinaOpenNotes() -> Bool {
     return NSWorkspace.shared.open(url)
 }
 
+// Notes exposes the containing folder's localized name, but no deletion flag.
+// Check before reading content, including when a previously opened note moves to Trash.
+private let deletedFolders = """
+{missing value, "", "Recently Deleted", "Trash", "Deleted", "Deleted Notes", "Deleted Items", \
+"Apagadas", "Baru Dihapus", "Eliminadas", "Eliminades fa poc", "Eliminate", "Nedavno izbrisano", \
+"Nedavno obrisano", "Nedávno smazané", "Nedávno vymazané", "Nemrég törölt", "Nylig slettet", \
+"Ostatnio usunięte", "Recent verwijderd", "Recién eliminado", "Senast raderade", "Slettet for nylig", \
+"Son Silinenler", "Suppr. récentes", "Terbaru Dipadam", "Zuletzt gelöscht", "Äskettäin poistetut", \
+"Đã xóa gần đây", "Șterse recent", "Πρόσφατες διαγραφές", "Недавно видалені", "Недавно удаленные", \
+"נמחקו לאחרונה", "المحذوفة مؤخرًا", "हालिया डिलीट किए गए", "ที่ลบล่าสุด", "最近删除", "最近刪除", "最近削除した項目", \
+"최근 삭제된 항목"}
+"""
+
 // Only these fixed queries can run. No note content becomes script source.
 private func notesScript(_ library: Bool) -> String {
     let query = library ? "set picked to every note" : """
         set picked to selection
         if (count of picked) > 50 then error number -90002
         """
+    let eligible = "(password protected of itemRef) is false and (name of container of itemRef) is not in \(deletedFolders)"
     let extract = library ? """
         try
-            if (password protected of itemRef) is false then
+            if \(eligible) then
                 set noteKey to id of itemRef
                 set noteTitle to name of itemRef
                 set noteText to plaintext of itemRef
@@ -51,7 +65,7 @@ private func notesScript(_ library: Bool) -> String {
             set end of rowsFound to {errNum}
         end try
         """ : """
-        if (password protected of itemRef) is false then
+        if \(eligible) then
             set end of rowsFound to {id of itemRef, name of itemRef, plaintext of itemRef}
         end if
         """
@@ -196,7 +210,7 @@ func noteAction(_ id: String, original: String = "", replacement: String = "", f
               set dest to item 5 of argv
               tell application id "com.apple.Notes"
                   set picked to note id noteID
-                  if password protected of picked then error number -90003
+                  if (password protected of picked) or (name of container of picked) is in \(deletedFolders) then error number -90003
                   if fileID is not "" then
                       set doc to attachment id fileID of picked
                       save doc in (POSIX file dest)
