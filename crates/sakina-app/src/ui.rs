@@ -122,6 +122,14 @@ impl Theme {
             .fill(self.card)
             .border(1., self.line)
     }
+    fn card_header(self, title: &str) -> El {
+        row()
+            .w_full()
+            .gap(8.)
+            .min_h(44.)
+            .center_y()
+            .child(self.heading(title).w(0.).grow(1.))
+    }
     fn heading(self, label: impl Into<String>) -> El {
         self.look.heading(label, self.ink)
     }
@@ -426,7 +434,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 fn today(s: &State, t: Theme, compact: bool) -> El {
     if s.event_draft.is_some() {
-        return calendar::view(s, t).max_w(520.);
+        return t.card().max_w(520.).child(calendar::view(s, t, false));
     }
     if s.demo && s.onboarding.tour_step == 2 {
         return sample::checklist(s, t);
@@ -585,9 +593,18 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 )),
         );
     }
-    let mut agenda = col().w_full().gap(8.);
+    let calendar_visible = !s.demo && rhythm.calendar;
+    let mut agenda = t.card().key("today-calendar").gap(8.);
+    if calendar_visible {
+        agenda = agenda.child(calendar::header(s, t));
+    }
     if let Some(event) = &s.plan.next {
-        agenda = agenda.child(t.heading("Next event")).child(
+        let next = if calendar_visible {
+            t.small("Next event")
+        } else {
+            t.heading("Next event")
+        };
+        agenda = agenda.child(next).child(
             row()
                 .w_full()
                 .center_y()
@@ -650,7 +667,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                         s.opened_prep = None;
                         Ok(())
                     })
-                    .fill(t.bg)
+                    .fill(t.card)
                     .px(0.),
                 ),
             );
@@ -668,81 +685,85 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 );
         }
     }
-    if !s.demo && rhythm.calendar {
-        agenda = agenda.child(calendar::view(s, t));
-    }
-    let review_calendar = !s.demo
-        && s.enabled(Page::Sources)
-        && rhythm.calendar
-        && !has_draft(s)
-        && !s.calendar_confirmed()
-        && (!s.data.events.is_empty() || s.data.apple_calendar || s.data.android_calendar_required)
-        && rhythm.suggest
-        && show_tasks
-        && open > 0;
-    if review_calendar {
-        if s.plan.next.is_none() {
-            agenda = agenda.child(t.heading("Calendar"));
-        }
-        agenda = agenda
-            .child(t.small("Check today’s events before Sakina suggests time for tasks."))
-            .child(row().child(t.action(
-                "review-calendar",
-                "Review calendar",
-                sources::open_settings,
-            )));
+    if calendar_visible {
+        let review_calendar = s.enabled(Page::Sources)
+            && !has_draft(s)
+            && !s.calendar_confirmed()
+            && (!s.data.events.is_empty()
+                || s.data.apple_calendar
+                || s.data.android_calendar_required)
+            && rhythm.suggest
+            && show_tasks
+            && open > 0;
+        agenda = agenda.child(calendar::view(s, t, review_calendar));
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let agenda = google::today(s, t, agenda);
-    let schedule = if show_tasks && (timed || !dismissed.is_empty()) {
-        col()
-            .w_full()
-            .gap(20.)
-            .child(t.card().gap(8.).child(plan))
-            .child(agenda)
-    } else {
-        agenda
-    };
+    let has_plan = show_tasks && (timed || !dismissed.is_empty());
+    let has_calendar = calendar_visible || s.plan.next.is_some();
+    let mut schedule = col().w_full().gap(16.);
+    if has_plan {
+        schedule = schedule.child(t.card().gap(8.).child(plan));
+    }
+    if has_calendar {
+        schedule = schedule.child(agenda);
+    }
     let hero = look::today(s, t, compact);
     // Expanding the focus field must move the hit targets below it in the same frame.
     let mut day = col()
         .instant_changes()
         .w_full()
         .max_w(1000.)
-        .gap(18.)
+        .gap(16.)
         .child(hero);
     if !s.demo {
         let can_write = !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready();
-        if can_write {
-            day = day.child(notes::today(s, t));
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        let export =
+            (!s.moment.has_draft() && !s.onboarding.damaged() && knowledge::start::available(s))
+                .then(|| {
+                    t.button("today-graph", "Export to Markdown", onboarding::build)
+                        .fill(t.card)
+                        .px(0.)
+                        .help("Export today to Markdown")
+                });
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        let export: Option<El> = None;
+        if can_write || export.is_some() {
+            let mut header = t.card_header("Notes");
+            if let Some(action) = export {
+                header = header.child(action);
+            }
+            let mut notes = t.card().key("today-notes").gap(8.).child(header);
+            if can_write {
+                notes = notes.child(notes::today(s, t));
+            }
+            day = day.child(notes);
         }
         if s.moment.has_draft() || (can_write && s.library.saved.pending) {
             day = day.child(row().w_full().child(moment::today(s, t)));
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-        if !s.moment.has_draft() && knowledge::start::available(s) && !s.onboarding.damaged() {
-            day = day.child(t.button("today-graph", "Export today to Markdown", onboarding::build));
-        }
     }
-    let schedule_visible = (!s.demo && rhythm.calendar)
-        || (show_tasks && (timed || !dismissed.is_empty()))
-        || review_calendar
-        || s.plan.next.is_some();
+    let schedule_visible = has_plan || has_calendar;
     let mut body = col().w_full().gap(16.);
     if let Some(tasks) = list {
         let list = today_tasks(s, t, open, &tasks);
-        if !compact && schedule_visible {
+        if !schedule_visible {
+            body = body.child(list);
+        } else if !compact {
             body = body.child(
                 row()
                     .w_full()
-                    .gap(28.)
-                    .child(col().w(0.).grow(1.1).child(list))
+                    .gap(16.)
+                    .child(col().w(0.).grow(1.).child(list))
                     .child(col().w(0.).grow(1.).child(schedule)),
             );
-        } else {
+        } else if has_plan || s.plan.next.is_some() {
             body = body.child(schedule).child(list);
+        } else {
+            body = body.child(list).child(schedule);
         }
-    } else {
+    } else if schedule_visible {
         body = body.child(schedule);
     }
     if !s.demo && !s.brief_ready() && !assistant::search_only(s) && s.enabled(Page::Ask) {
@@ -765,32 +786,40 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             ),
         );
     }
-    day.child(body)
-        .child(modules::today(s, t))
-        .child(sources::today(s, t))
+    modules::today(s, t, day.child(body)).child(sources::today(s, t))
 }
 
 fn today_tasks(s: &State, t: Theme, open: usize, tasks: &TaskList) -> El {
-    let mut head = row()
-        .w_full()
-        .center_y()
-        .child(t.heading("Tasks").w(0.).grow(1.));
-    if open > 0 || !s.tasks.is_empty() {
+    let add = || {
+        t.action("plan-add-task", "+ Add task", |s, tx| {
+            nav::select(s, tx, Page::Tasks);
+            if s.page == Page::Tasks {
+                tx.focus("input", false);
+            }
+            Ok(())
+        })
+        .fill(t.card)
+        .px(0.)
+    };
+    let mut head = t.card_header("Tasks");
+    if s.tasks.is_empty() && !s.tasks_unavailable {
+        head = head.child(add());
+    } else if open > 0 || !s.tasks.is_empty() {
         head = head.child(
-            t.action("tasks", "View all tasks  →", |s, tx| {
+            t.action("tasks", "View all tasks", |s, tx| {
                 nav::select(s, tx, Page::Tasks);
                 Ok(())
             })
-            .fill(t.bg)
+            .fill(t.card)
             .px(0.),
         );
     }
-    let mut list = col().w_full().gap(3.).child(head);
+    let mut list = t.card().key("today-tasks").gap(8.).child(head);
     if s.tasks_unavailable {
         list = list.child(t.small("Couldn’t read your tasks. Check the folder in Settings."));
     } else if open == 0 && s.navigation.completed.is_none() {
         list = list.child(t.small(if s.tasks.is_empty() {
-            "Add a task here or use a checklist in a note."
+            "You can also use checklists in notes."
         } else {
             "No open tasks on this list."
         }));
@@ -827,20 +856,8 @@ fn today_tasks(s: &State, t: Theme, open: usize, tasks: &TaskList) -> El {
                 })),
         );
     }
-    if !s.tasks_unavailable {
-        list = list.child(
-            row().child(
-                t.action("plan-add-task", "+ Add task", |s, tx| {
-                    nav::select(s, tx, Page::Tasks);
-                    if s.page == Page::Tasks {
-                        tx.focus("input", false);
-                    }
-                    Ok(())
-                })
-                .fill(t.bg)
-                .px(0.),
-            ),
-        );
+    if !s.tasks_unavailable && !s.tasks.is_empty() {
+        list = list.child(row().child(add()));
     }
     list
 }
@@ -1038,18 +1055,18 @@ fn task_copy(s: &State) -> Option<&str> {
 }
 fn tasks(s: &State, t: Theme) -> El {
     let tasks = TaskList::new(s, true);
-    let mut c = col()
+    let mut page = col()
         .w_full()
         .max_w(860.)
         .gap(18.)
-        .child(t.look.display("Tasks", 30., t.ink))
-        .child(controls::field_action(
-            t.input(s, "What needs doing?")
-                .on_submit(|s: &mut State, _| {
-                    s.notice = capture_task(s).err().unwrap_or_default();
-                }),
-            t.button("capture", "Add task", capture_task),
-        ));
+        .child(t.look.display("Tasks", 30., t.ink));
+    let mut c = t.card().child(controls::field_action(
+        t.input(s, "What needs doing?")
+            .on_submit(|s: &mut State, _| {
+                s.notice = capture_task(s).err().unwrap_or_default();
+            }),
+        t.button("capture", "Add task", capture_task),
+    ));
     if !s.demo
         && let Some(label) = destinations::hint(s, sakina_model::Kind::Task)
     {
@@ -1073,14 +1090,15 @@ fn tasks(s: &State, t: Theme) -> El {
               notes::jump(s,i)
           })));
     }
+    page = page.child(c);
     for (done, label) in [(false, "To do"), (true, "Completed")] {
         let count = tasks.items.iter().filter(|task| task.done == done).count();
         if count == 0 {
             continue;
         }
-        let mut list = col()
+        let mut list = t
+            .card()
             .key(label)
-            .w_full()
             .gap(2.)
             .child(labelled(format!("{label}  ·  {count}"), 14., 600., t.quiet).pb(6.));
         let indices: Vec<usize> = if done {
@@ -1102,23 +1120,20 @@ fn tasks(s: &State, t: Theme) -> El {
                 }),
             );
         }
-        c = c.child(list);
+        page = page.child(list);
     }
     if s.enabled(Page::Notes) {
-        c = c.child(notes::agenda::view(s, t));
+        page = page.child(notes::agenda::view(s, t));
     }
     if !s.demo {
-        c = c.child(
-            col()
-                .w_full()
+        page = page.child(
+            t.card()
                 .gap(6.)
-                .pt(14.)
-                .border_sides([1., 0., 0., 0.], t.line)
                 .child(t.small("Task file · Sakina Tasks.md"))
                 .child(t.files(FileKind::Tasks, "tasks")),
         );
     }
-    c
+    page
 }
 fn notes_folder(s: &State, t: Theme) -> El {
     #[cfg(target_os = "android")]

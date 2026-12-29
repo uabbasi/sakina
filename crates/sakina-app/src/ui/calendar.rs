@@ -131,7 +131,26 @@ pub(super) fn create_local(s: &mut State) -> Outcome {
     Ok(())
 }
 
-pub(super) fn view(s: &State, t: Theme) -> El {
+pub(super) fn header(s: &State, t: Theme) -> El {
+    t.card_header("Calendar").child(
+        t.button(
+            "agenda",
+            if s.agenda_open {
+                "Hide schedule"
+            } else {
+                "Show schedule"
+            },
+            |s| {
+                s.agenda_open = !s.agenda_open;
+                Ok(())
+            },
+        )
+        .fill(t.card)
+        .px(0.),
+    )
+}
+
+pub(super) fn view(s: &State, t: Theme, review: bool) -> El {
     let mut c = col().w_full().gap(8.);
     if s.enabled(Page::Notes)
         && let Err(e) = local(&s.notes)
@@ -186,39 +205,6 @@ pub(super) fn view(s: &State, t: Theme) -> El {
                     ),
             );
     }
-    let mut actions = row().w_full().gap(8.).flex_wrap().child(
-        t.button(
-            "agenda",
-            if s.agenda_open {
-                "Hide schedule"
-            } else {
-                "Today’s schedule"
-            },
-            |s| {
-                s.agenda_open = !s.agenda_open;
-                Ok(())
-            },
-        )
-        .fill(t.bg)
-        .px(0.),
-    );
-    if !has_draft(s) && s.enabled(Page::Notes) && s.vault_ready() {
-        actions = actions.child(
-            t.action("new-event", "+ Add event", |s, tx| {
-                s.event_draft = Some(Draft {
-                    title: Default::default(),
-                    date: TextEdit::new(s.day()),
-                    start: Default::default(),
-                    end: Default::default(),
-                });
-                tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                tx.focus("event-title", true);
-                Ok(())
-            })
-            .fill(t.bg),
-        );
-    }
-    c = c.child(actions);
     if s.agenda_open {
         let (mut events, _, _) = s.planning_inputs();
         let day = s.day();
@@ -242,6 +228,36 @@ pub(super) fn view(s: &State, t: Theme) -> El {
                 .child(t.body(format!("{time}  ·  {}", e.title)).wrap_anywhere())
                 .child(t.small(e.source));
         }
+    }
+    let add = !has_draft(s) && s.enabled(Page::Notes) && s.vault_ready();
+    if review || add {
+        let mut actions = row().w_full().gap(12.).flex_wrap();
+        if review {
+            c = c.child(t.small("Review today’s events to get suggested times for tasks."));
+            actions = actions.child(t.action(
+                "review-calendar",
+                "Review calendar",
+                sources::open_settings,
+            ));
+        }
+        if add {
+            actions = actions.child(
+                t.action("new-event", "+ Add event", |s, tx| {
+                    s.event_draft = Some(Draft {
+                        title: Default::default(),
+                        date: TextEdit::new(s.day()),
+                        start: Default::default(),
+                        end: Default::default(),
+                    });
+                    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                    tx.focus("event-title", true);
+                    Ok(())
+                })
+                .fill(t.card)
+                .px(0.),
+            );
+        }
+        c = c.child(actions);
     }
     c
 }

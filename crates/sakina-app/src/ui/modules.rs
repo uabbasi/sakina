@@ -226,8 +226,7 @@ fn project_kind(s: &State, kind: Kind, index: &mut Index) -> Outcome {
     Ok(())
 }
 
-pub(super) fn today(s: &State, t: Theme) -> El {
-    let mut c = col().gap(8.).w_full();
+pub(super) fn today(s: &State, t: Theme, mut c: El) -> El {
     let Some(registry) = &s.modules else { return c };
     if registry.requested().is_empty() {
         return c;

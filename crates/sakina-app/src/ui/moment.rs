@@ -229,8 +229,8 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
     card
 }
 
-fn card(s: &State, t: Theme, welcome: bool) -> El {
-    let card = t.card().key("moment");
+fn card(s: &State, t: Theme, welcome: bool, card: El) -> El {
+    let card = card.key("moment");
     let Some(words) = focus(s) else {
         if s.moment.reflecting_on.is_some() {
             return card.child(t.small(CHANGED)).child(t.button(
@@ -250,7 +250,7 @@ fn card(s: &State, t: Theme, welcome: bool) -> El {
                     Ok(())
                 })
                 .px(4.)
-                .fill(t.bg);
+                .fill(t.card);
         }
         return compose(
             s,
@@ -294,7 +294,7 @@ fn card(s: &State, t: Theme, welcome: bool) -> El {
 
 pub(super) fn welcome(s: &State, t: Theme) -> El {
     if available(s) {
-        card(s, t, true)
+        card(s, t, true, t.card())
     } else {
         t.card()
             .child(t.small("Choose a notes folder in Settings to save a focus, or keep going."))
@@ -303,7 +303,15 @@ pub(super) fn welcome(s: &State, t: Theme) -> El {
 
 pub(super) fn today(s: &State, t: Theme) -> El {
     if available(s) {
-        card(s, t, false)
+        card(s, t, false, t.card())
+    } else {
+        col()
+    }
+}
+
+pub(super) fn inline(s: &State, t: Theme) -> El {
+    if available(s) {
+        card(s, t, false, col().w_full().gap(12.))
     } else {
         col()
     }

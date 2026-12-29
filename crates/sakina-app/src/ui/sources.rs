@@ -791,16 +791,7 @@ static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
     ))
 });
 fn reading(s: &State, t: Theme, controls: bool) -> El {
-    let mut c = if controls {
-        t.card()
-    } else {
-        col()
-            .w_full()
-            .gap(8.)
-            .pt(18.)
-            .border_sides([1., 0., 0., 0.], t.line)
-    };
-    c = c.child(t.small("Daily reading"));
+    let mut c = t.card().child(t.heading("Daily reading"));
     let module = s.data.sources.module.as_ref();
     if let Some(q) = selection(s) {
         if module.is_none_or(|m| m.presentation == inputs::Presentation::ReadingPage) {
@@ -837,7 +828,7 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
             c = c.child(
                 row().child(
                     link(t, "reading-link".into(), "Read original  ↗", url)
-                        .fill(if controls { t.card } else { t.bg })
+                        .fill(t.card)
                         .px(0.),
                 ),
             );

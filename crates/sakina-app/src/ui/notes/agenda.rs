@@ -142,8 +142,8 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
         return col();
     }
     let open = items.partition_point(|a| !a.done);
-    let mut list = col()
-        .w_full()
+    let mut list = t
+        .card()
         .gap(3.)
         .child(t.heading(format!("From notes   ·   {open} open")));
     let limit = s.notebook.limit.max(40);
@@ -193,7 +193,7 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> El {
                         .gap(3.)
                         .py(8.)
                         .radius(6.)
-                        .hover(t.card)
+                        .hover(t.tint)
                         .key(format!("note-origin-{i}")),
                     format!("Open {target}"),
                 )

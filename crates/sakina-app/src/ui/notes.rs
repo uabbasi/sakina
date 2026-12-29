@@ -749,10 +749,10 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         .child(t.primary("today-note", label, daily))
         .child(
             t.action("today-blank", "+  New note", new_note)
-                .fill(t.bg)
+                .fill(t.card)
                 .px(8.),
         )
-        .child(moment::today(s, t));
+        .child(moment::inline(s, t));
     if let Some(note) = index.and_then(|i| s.notes.get(i)) {
         line = col()
             .w_full()

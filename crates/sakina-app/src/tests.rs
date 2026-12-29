@@ -646,7 +646,16 @@ fn task_capture_survives_navigation_and_today_completion_can_be_undone() {
         let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
         rt.frame(0.);
         assert!(rt.find("review-calendar").is_none());
+        let (tasks_x, tasks_y) = rt.find("today-tasks").unwrap();
+        let (calendar_x, calendar_y) = rt.find("today-calendar").unwrap();
+        if size.0 < 760. {
+            assert!(tasks_y < calendar_y);
+            assert!(rt.find("plan-add-task").unwrap().1 < size.1 - 50.);
+        } else {
+            assert!(tasks_x < calendar_x);
+        }
         tap(&mut rt, "plan-add-task");
+        assert_eq!(rt.state.page, Page::Tasks);
         rt.key(Key::Text("Buy stamps".into()).into());
         rt.frame(0.1);
         tap(&mut rt, "page-back");
