@@ -1068,7 +1068,61 @@ fn task_copy(s: &State) -> Option<&str> {
         .map(|n| n.path.as_str())
 }
 fn tasks(s: &State, t: Theme) -> El {
-    let tasks = TaskList::new(s, true);
+    let mut tasks = TaskList::new(s, true);
+    if let Some(key) = &s.navigation.record {
+        let mut detail = t
+            .card()
+            .max_w(620.)
+            .key("task-detail")
+            .child(
+                row().child(t.action("back-to-graph", "‹ Back to graph", |s, tx| {
+                    nav::revisit(s, tx, false);
+                    Ok(())
+                })),
+            )
+            .child(t.heading("Task"));
+        let mut found = s
+            .tasks
+            .iter()
+            .position(|v| key.strip_prefix("task:") == Some(&v.id));
+        if found.is_none()
+            && let Some(task) =
+                sources::deadlines(s).find(|v| format!("feed:{}:{}", v.source, v.id) == *key)
+        {
+            found = Some(tasks.items.len());
+            tasks.items.push(task);
+        }
+        if let Some(i) = found {
+            let task = &tasks.items[i];
+            detail = detail.child(task_row(t, &tasks, i));
+            if i < s.tasks.len() {
+                detail = detail.child(t.small(if task.done { "Completed" } else { "To do" }));
+            } else if task.source == "Canvas"
+                && let Some(a) = s
+                    .data
+                    .sources
+                    .assignments
+                    .iter()
+                    .find(|a| format!("{}/{}", a.course_id, a.id) == task.id)
+            {
+                detail = detail.child(sources::link(
+                    t,
+                    "task-assignment".into(),
+                    "Open in Canvas",
+                    &a.url,
+                ));
+            }
+        } else {
+            detail = detail.child(t.small("This task is no longer available."));
+        }
+        return detail.child(
+            t.card_footer()
+                .child(t.button("task-list", "View all tasks", |s| {
+                    s.navigation.record = None;
+                    Ok(())
+                })),
+        );
+    }
     let mut page = col()
         .w_full()
         .max_w(860.)

@@ -185,11 +185,13 @@ pub(crate) struct Navigation {
     task_input: String,
     pub completed: Option<String>,
     pub task_limit: usize,
+    pub record: Option<String>,
 }
 
 pub(crate) struct Visit {
     pub page: Page,
     note: Option<String>,
+    record: Option<String>,
     query: String,
 }
 
@@ -197,6 +199,7 @@ impl Visit {
     fn current(s: &State) -> Self {
         Self {
             page: s.page,
+            record: s.navigation.record.clone(),
             note: if s.page == Page::Notes {
                 s.selected
                     .and_then(|i| s.visible_notes().nth(i))
@@ -250,6 +253,7 @@ pub struct State {
     pub chatgpt: crate::ui::chatgpt::Session,
     pub assistant: crate::ui::assistant::Session,
     pub source_draft: Option<crate::ui::sources::Draft>,
+    pub news: crate::ui::sources::news::Session,
     pub(crate) saved_quotes_limit: usize,
     pub now: i64,
     pub zone: Tz,
@@ -384,6 +388,7 @@ impl State {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             vault_scope: None,
             source_draft: None,
+            news: Default::default(),
             saved_quotes_limit: 0,
             raw: None,
             task_bytes: None,
@@ -951,6 +956,7 @@ impl State {
                 self.google = Default::default();
             }
             self.source_draft = None;
+            self.news = Default::default();
         }
         if self.page == Page::Welcome && !self.enabled(Page::Notes) {
             self.onboarding.leave();
@@ -1245,14 +1251,18 @@ impl State {
     pub fn navigate(&mut self, page: Page) {
         let main = |page| !matches!(page, Page::Settings | Page::Sources | Page::Welcome);
         if !self.demo && self.page != page && main(self.page) && main(page) && self.enabled(page) {
-            let here = Visit::current(self);
-            if self.navigation.back.len() == 32 {
-                self.navigation.back.remove(0);
-            }
-            self.navigation.back.push(here);
-            self.navigation.forward.clear();
+            self.remember();
         }
         self.enter(page);
+    }
+
+    pub(crate) fn remember(&mut self) {
+        let here = Visit::current(self);
+        if self.navigation.back.len() == 32 {
+            self.navigation.back.remove(0);
+        }
+        self.navigation.back.push(here);
+        self.navigation.forward.clear();
     }
 
     pub(crate) fn revisit(&mut self, forward: bool) {
@@ -1274,6 +1284,7 @@ impl State {
             self.navigation.forward.push(here);
         }
         self.enter(target.page);
+        self.navigation.record = target.record;
         if self.page == Page::Search {
             self.input = TextEdit::new(target.query);
         }
@@ -1288,6 +1299,7 @@ impl State {
 
     pub(crate) fn enter(&mut self, page: Page) {
         self.navigation.completed = None;
+        self.navigation.record = None;
         if self.page == Page::Tasks {
             self.navigation.task_input = std::mem::take(&mut self.input.text);
         }
@@ -1314,6 +1326,7 @@ impl State {
         self.upgrade_draft = None;
         self.module_draft = None;
         self.source_draft = None;
+        self.news = Default::default();
         self.confirm_fast = None;
         self.opened_prep = None;
         self.notice.clear();

@@ -498,7 +498,7 @@ pub(super) fn draw(
         .child(t.small(if s.knowledge.attached() {
             "Select a dot or name to see its connections. Select it again to open the note."
         } else {
-            "Select a name to see why it’s connected. Search includes items outside this view."
+            "Select a name to explore its connections. Use Open or the arrow beside a result to go straight to the item."
         }))
         .child(legend)
         .child(body)

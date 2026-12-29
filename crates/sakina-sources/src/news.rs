@@ -79,7 +79,111 @@ pub const PUBLISHERS: &[Publisher] = &[
         topic: "Technology",
         url: "https://www.techmeme.com/feed.xml",
     },
+    Publisher {
+        id: "brutalist",
+        name: "Brutalist Report",
+        topic: "News & Technology",
+        url: "https://brutalist.report/?limit=5",
+    },
+    Publisher {
+        id: "lobsters",
+        name: "Lobsters",
+        topic: "Computing",
+        url: "https://lobste.rs/rss",
+    },
+    Publisher {
+        id: "ai-news",
+        name: "Latent Space · AI News",
+        topic: "AI",
+        url: "https://latent.space/feeds/news.xml",
+    },
+    Publisher {
+        id: "mediagazer",
+        name: "Mediagazer",
+        topic: "Media",
+        url: "https://mediagazer.com/feed.xml",
+    },
+    Publisher {
+        id: "longreads",
+        name: "Longreads",
+        topic: "Culture",
+        url: "https://longreads.com/feed/",
+    },
 ];
+
+/// The public report is a list of sections, not RSS. Take one link per outlet
+/// and skip the two aggregators that already have their own feeds.
+pub(crate) fn brutalist(bytes: &[u8]) -> Result<Vec<Headline>, String> {
+    let page = text(bytes, 2_000_000)?;
+    let mut entries = Vec::new();
+    for section in page.split("<h3><a href=\"/source/").skip(1) {
+        let Some((key, body)) = section.split_once("\"") else {
+            continue;
+        };
+        if matches!(key, "hn" | "techmeme") {
+            continue;
+        }
+        for item in body.split("<li><a href=\"").skip(1) {
+            let Some((href, contents)) = item.split_once("\">") else {
+                continue;
+            };
+            let url = html_escape::decode_html_entities(href).into_owned();
+            if url.len() > 2000 || https(&url).is_none() {
+                continue;
+            }
+            let Some((raw, tail)) = contents.split_once("</a>") else {
+                continue;
+            };
+            let title = plain(raw, 240);
+            if title.is_empty() {
+                continue;
+            }
+            let age = tail
+                .trim()
+                .strip_prefix('[')
+                .and_then(|v| v.split_once(']'))
+                .and_then(|(v, _)| {
+                    let factor = if v.ends_with('h') { 60 } else { 1 };
+                    v.trim_end_matches(['h', 'm'])
+                        .parse::<u32>()
+                        .ok()?
+                        .checked_mul(factor)
+                })
+                .unwrap_or(u32::MAX);
+            entries.push((
+                age,
+                Headline {
+                    title,
+                    url,
+                    description: String::new(),
+                },
+            ));
+            break;
+        }
+    }
+    entries.sort_by_key(|(age, _)| *age);
+    if entries.is_empty() {
+        return Err("Brutalist Report has no readable headlines.".into());
+    }
+    Ok(entries.into_iter().take(8).map(|(_, h)| h).collect())
+}
+
+#[test]
+fn report_uses_safe_distinct_sections_and_prefers_recent_items() {
+    let page = br#"<h3><a href="/source/hn">Hacker News</a></h3>
+    <li><a href="https://example.com/hn">Duplicate</a> [1m]
+    <h3><a href="/source/tech">Tech</a></h3>
+    <li><a href="https://example.com/t">A &amp; B</a> [1h]
+    <li><a href="https://example.com/t2">Older</a> [2h]
+    <h3><a href="/source/world">World</a></h3>
+    <li><a href="javascript:bad">Bad</a>
+    <li><a href="https://example.com/w">World</a> [30m]"#;
+    let rows = brutalist(page).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].title, "World");
+    assert_eq!(rows[1].title, "A & B");
+    assert!(brutalist(b"offline").is_err());
+}
 
 pub fn brief(feeds: &HashMap<String, Vec<Headline>>) -> Vec<(&'static str, Headline)> {
     let mut titles = HashSet::new();
@@ -101,7 +205,7 @@ pub fn brief(feeds: &HashMap<String, Vec<Headline>>) -> Vec<(&'static str, Headl
                 copy.description.clear();
             }
             out.push((publisher.id, copy));
-            if out.len() == 8 {
+            if out.len() == feeds.len().clamp(8, PUBLISHERS.len()) {
                 return out;
             }
         }

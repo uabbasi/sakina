@@ -12,6 +12,10 @@ pub(crate) struct Store {
     cards: Vec<Card>,
     pub(super) news: Vec<Headline>,
     pub(super) published: std::collections::HashMap<String, Vec<Headline>>,
+    news_custom: bool,
+    default_cache: bool,
+    manual_news: bool,
+    news_updated: Option<i64>,
     quotes: Vec<Quote>,
     saved_quotes: Vec<Quote>,
     quote_offset: i64,
@@ -49,7 +53,10 @@ fn publisher(name: &str) -> Outcome<&'static str> {
 }
 impl Store {
     pub(super) fn check_android(&self, extras: &sakina_android_transfer::Extras) -> Outcome {
-        if !self.quotes.is_empty() || self.module.is_some() || !self.published.is_empty() {
+        if !self.quotes.is_empty()
+            || self.module.is_some()
+            || (!self.published.is_empty() && !self.default_cache)
+        {
             return Err("This workspace already has personal quotes or news subscriptions. Choose an empty destination.".into());
         }
         for name in &extras.news_sources {
@@ -81,8 +88,7 @@ impl Store {
         }
         Ok(())
     }
-    // Transfer only the data that Android exported. A subscription selects a
-    // known publication. Reading it still requires an explicit network action.
+    // Transfer only known publications. Do not fetch during import.
     pub(super) fn restore_android(
         &mut self,
         extras: &mut sakina_android_transfer::Extras,
@@ -95,6 +101,11 @@ impl Store {
             source: None,
             work: None,
         };
+        if !extras.news_sources.is_empty() {
+            self.published.clear();
+            self.default_cache = false;
+            self.news_updated = None;
+        }
         for name in extras.news_sources.drain(..) {
             self.published
                 .entry(publisher(&name)?.to_string())
@@ -275,15 +286,26 @@ fn commit(s: &mut State) -> Outcome {
                 d.sources.mix_quotes = false;
             }
             Draft::Unsubscribe(id) => {
-                d.sources.published.remove(id);
+                if d.sources.selected(id) {
+                    d.sources.toggle(id);
+                }
             }
             Draft::ClearBoard => {
                 d.sources.cards.clear();
                 d.sources.board_link = None;
             }
-            Draft::News(rows) => d.sources.news = rows,
+            Draft::News(rows) => {
+                if d.sources.default_cache {
+                    d.sources.published.clear();
+                    d.sources.default_cache = false;
+                    d.sources.news_updated = None;
+                }
+                d.sources.news = rows;
+            }
             Draft::Publisher(id, rows) => {
+                d.sources.default_cache = false;
                 d.sources.published.insert(id.into(), rows);
+                d.sources.news_updated = None;
             }
             Draft::Pending(_) | Draft::Picker(_) => return Err("Wait for the preview.".into()),
             Draft::Quotes(rows) => {
@@ -390,7 +412,7 @@ fn when(s: &State, ms: i64, all_day: bool) -> String {
     )
 }
 
-fn link(t: Theme, key: String, label: &str, url: &str) -> El {
+pub(super) fn link(t: Theme, key: String, label: &str, url: &str) -> El {
     let url = url.to_owned();
     t.action(key, label, move |_, tx| open_link(tx, &url))
 }
@@ -753,6 +775,7 @@ fn trello(s: &State, t: Theme) -> El {
     c
 }
 
+pub(crate) mod news;
 mod quotes;
 
 static BUILTIN: LazyLock<Vec<Quote>> = LazyLock::new(|| {
@@ -851,57 +874,48 @@ fn reading(s: &State, t: Theme, controls: bool) -> El {
     c
 }
 
-fn news(s: &State, t: Theme, controls: bool) -> El {
+fn news(s: &State, t: Theme) -> El {
     let mut c = t
         .day_card()
         .pb(18.)
-        .child(t.card_header(&nav::DAYBOOK, "Headlines"));
-    if controls {
-        c = c.child(pick(
-            t,
-            Source::News,
-            "news-import",
-            "Choose RSS or Atom file",
-        ));
-    }
+        .child(t.card_header(&news::PAPER, "News"));
+    c = c.child(pick(
+        t,
+        Source::News,
+        "news-import",
+        "Choose RSS or Atom file",
+    ));
     let headlines = inputs::brief(&s.data.sources.published);
-    if headlines.is_empty() && !s.data.sources.published.is_empty() {
-        c = c.child(
-            t.small("Refresh your selected publishers in Sources to read the latest headlines."),
-        );
-    }
-    if controls {
-        c=c.child(t.small("Choose a publisher to request its latest headlines. Save the preview to include them in Today."));
-        for p in inputs::PUBLISHERS {
-            let selected = s.data.sources.published.contains_key(p.id);
-            let label = if selected {
-                format!("✓ Refresh {}", p.name)
-            } else {
-                p.name.to_owned()
-            };
-            let id = p.id;
-            c = c.child(t.action(format!("fetch-{id}"), label, move |s, tx| {
-                fetch(s, tx, move || {
-                    inputs::fetch_news(id).map(|rows| Draft::Publisher(id, rows))
-                })
-            }));
-            if selected {
-                c = c.child(t.button(
-                    format!("remove-{id}"),
-                    format!("Unsubscribe from {}…", p.name),
-                    move |s| {
-                        s.source_draft = Some(Draft::Unsubscribe(id));
-                        Ok(())
-                    },
-                ));
-            }
+    c=c.child(t.small("Use News on Today to choose or refresh several publishers. Here you can preview one feed before saving it."));
+    for p in inputs::PUBLISHERS {
+        let selected = s.data.sources.selected(p.id);
+        let label = if selected {
+            format!("✓ Refresh {}", p.name)
+        } else {
+            p.name.to_owned()
+        };
+        let id = p.id;
+        c = c.child(t.action(format!("fetch-{id}"), label, move |s, tx| {
+            fetch(s, tx, move || {
+                inputs::fetch_news(id).map(|rows| Draft::Publisher(id, rows))
+            })
+        }));
+        if selected {
+            c = c.child(t.button(
+                format!("remove-{id}"),
+                format!("Unsubscribe from {}…", p.name),
+                move |s| {
+                    s.source_draft = Some(Draft::Unsubscribe(id));
+                    Ok(())
+                },
+            ));
         }
     }
     for (i, h) in headlines
         .iter()
         .map(|(_, h)| h)
         .chain(&s.data.sources.news)
-        .take(if controls { 16 } else { 3 })
+        .take(16)
         .enumerate()
     {
         c = c.child(t.body(&h.title));
@@ -992,7 +1006,7 @@ pub(super) fn sources(s: &State, t: Theme) -> El {
         .child(canvas(s, t))
         .child(trello(s, t))
         .child(reading(s, t, true))
-        .child(news(s, t, true))
+        .child(news(s, t))
 }
 
 pub(super) fn open_settings(s: &mut State, tx: &mut Tx) -> Outcome {
@@ -1021,8 +1035,8 @@ pub(super) fn today(s: &State, t: Theme) -> El {
         );
     }
     c = c.child(reading(s, t, false));
-    if !s.data.sources.news.is_empty() || !s.data.sources.published.is_empty() {
-        c = c.child(news(s, t, false));
+    if !s.demo && s.enabled(Page::Sources) {
+        c = c.child(news::card(s, t));
     }
     c
 }
@@ -1086,6 +1100,12 @@ fn fetch(
 // Navigating away drops the receiver. A late response cannot replace an
 // unrelated draft, a new request, or a different workspace.
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if s.page == Page::Today {
+        return news::poll(s, tx);
+    }
+    if s.news.pending.is_some() {
+        s.news = Default::default();
+    }
     let Some(Draft::Pending(recv)) = &s.source_draft else {
         return false;
     };

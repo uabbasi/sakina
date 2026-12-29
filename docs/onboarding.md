@@ -72,6 +72,14 @@ On iPhone, Mac and Linux, choose **Review my day and people** after saving a tho
 
 The optional [first-week study](first-week.md) starts only if you join under **Setup options** on your first visit. You can review or stop it there or in Settings. You can use every feature without joining.
 
+## Open an item from the graph
+
+In **Knowledge graph**, select a name to see its connections. Choose **Open note**, **Open contact**, **Open reminder**, **Open event** or **Open task**. The arrow beside a result opens it directly. Back returns to the graph. For a topic or a group of recurring events, choose a linked item or a dated entry first.
+
+## Choose news on Today
+
+The **News** card starts with Hacker News, Techmeme, Brutalist Report and Lobsters unless you already have feeds. Headlines refresh hourly while Today is open and stay available locally. Choose **Sources** on the card to change the list or pause automatic refresh. Choose **Refresh news** to check now. Select a headline to open the article in your browser.
+
 ## Connect ChatGPT
 
 1. In a regular Rune workspace on Mac, Linux or Windows, choose **Continue with ChatGPT** under **Where should answers come from?** You can also start in **Settings → ChatGPT plan**. The example day stays offline.

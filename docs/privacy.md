@@ -42,6 +42,8 @@ You start each check. The native preview compares addresses and dates on this de
 
 ## Native Rune preview
 
+**News on Today.** When Today is open, Sakina checks selected public feeds over HTTPS if its local headlines are at least an hour old. The initial selection is Hacker News, Techmeme, Brutalist Report and Lobsters unless you already have news sources. Publishers receive ordinary web requests including your IP address. The requests contain no personal workspace data or sign-in credentials. Use **Today → News → Sources → Pause automatic refresh** to switch to manual requests. Opening an article launches your browser.
+
 [Choose where your assistant answers](model-routing.md) describes the controls in the Rune preview. Device processing is the default. Older cloud settings require a fresh review for each request. Only an explicit Smart routing choice can authorize a general question without another preview. Personal source material always requires review or stays local. The app blocks recognized credentials from model requests.
 
 **ChatGPT on desktop.** OpenAI handles sign-in in the browser. Sakina receives account information for the picker and checks for separate permission to use your plan. This connection gives Sakina no access to your ChatGPT conversations. Signing in sends no notes. Choosing a model fetches your account’s model list. Sending a question includes the message and any approved excerpt. Sakina requests `store: false` and OpenAI’s [data controls](https://openai.com/consumer-privacy/) apply. **AI activity** keeps a local copy of requests and answers until you clear it.

@@ -49,6 +49,9 @@ pub fn fetch_news(id: &str) -> Result<Vec<Headline>, String> {
         .iter()
         .find(|s| s.id == id)
         .ok_or("Choose a listed news provider.")?;
+    if source.id == "brutalist" {
+        return crate::news::brutalist(&get(source.url, "text/html", 2_000_000)?);
+    }
     let bytes = get(
         source.url,
         "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",

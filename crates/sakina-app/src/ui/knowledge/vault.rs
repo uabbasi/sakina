@@ -474,16 +474,60 @@ fn focus(s: &State, map: &Map) -> usize {
         })
         .unwrap_or_else(|| map.ranked[0])
 }
+impl Map {
+    fn action(&self, i: usize) -> Option<&'static str> {
+        let key = &self.keys[i];
+        if key.starts_with("Contacts:") {
+            Some("Open contact")
+        } else if key.starts_with("Calendar:") || key.starts_with("event:") {
+            Some("Open event")
+        } else if key.starts_with("Reminders:") {
+            Some("Open reminder")
+        } else if self.entities[i].source.is_some() {
+            Some("Open note")
+        } else if key.starts_with("task:") || self.imports.contains_key(&i) {
+            Some(if self.entities[i].kind == "Event" {
+                "Open event"
+            } else {
+                "Open task"
+            })
+        } else {
+            None
+        }
+    }
+}
+
+fn open_record(s: &mut State, id: &str) -> Outcome {
+    let map = current(s);
+    let &i = map.ids.get(id).ok_or("This item is no longer available.")?;
+    if let Some(target) = map.entities[i].source
+        && !id.starts_with("event:")
+    {
+        notes::open(s, target)?;
+    } else if map.action(i).is_some() {
+        if map.entities[i].kind == "Task" {
+            s.navigate(Page::Tasks);
+        } else {
+            s.remember();
+        }
+        s.navigation.record = Some(id.into());
+    }
+    Ok(())
+}
+
+fn open(s: &mut State, tx: &mut Tx, id: &str) {
+    s.notice = open_record(s, id).err().unwrap_or_default();
+    tx.blur();
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+}
+
 pub(super) fn pick(s: &mut State, tx: &mut Tx, id: &str) {
     let map = current(s);
     let Some(&i) = map.ids.get(id) else { return };
     let selected = focus(s, &map);
     if i == selected {
-        if let Some(target) = map.entities[i].source {
-            s.notice = notes::jump(s, target).err().unwrap_or_default();
-            tx.scroll_to_instant(scroll_key(s), 0., 0.);
-        } else if id.starts_with("task:") {
-            nav::select(s, tx, Page::Tasks);
+        if map.action(i).is_some() {
+            open(s, tx, id);
         }
         return;
     }
@@ -512,6 +556,68 @@ fn context(_s: &State, _target: usize) -> Option<String> {
     None
 }
 pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
+    if let Some(id) = &s.navigation.record {
+        let mut card = t
+            .card()
+            .max_w(620.)
+            .key("event-detail")
+            .child(
+                row().child(t.action("back-to-graph", "‹ Back to graph", |s, tx| {
+                    nav::revisit(s, tx, false);
+                    Ok(())
+                })),
+            );
+        let local = id.strip_prefix("event:").and_then(|key| {
+            calendar::local(&s.notes)
+                .ok()?
+                .into_iter()
+                .find(|(_, e)| e.id == key)
+        });
+        let event = local.as_ref().map(|(_, e)| e).or_else(|| {
+            s.data.events.iter().find(|e| {
+                s.enabled(Page::Sources) && format!("feed:{}:{}:{}", e.source, e.id, e.start) == *id
+            })
+        });
+        if let Some(e) = event {
+            let mut time = s.display(
+                e.start,
+                if e.all_day {
+                    "%A, %B %-d, %Y · All day"
+                } else {
+                    "%A, %B %-d, %Y · %H:%M"
+                },
+            );
+            if !e.all_day
+                && let Some(end) = e.end
+            {
+                time.push_str(&s.display(
+                    end,
+                    if s.display(e.start, "%F") == s.display(end, "%F") {
+                        " – %H:%M"
+                    } else {
+                        " – %b %-d, %Y · %H:%M"
+                    },
+                ));
+            }
+            card = card
+                .child(t.small(&e.source))
+                .child(t.heading(&e.title).wrap_anywhere())
+                .child(t.body(time))
+                .child(t.small(if e.busy { "Busy" } else { "Free" }));
+            if let Some((_, event)) = local {
+                card = card.child(t.button("event-note", "Open calendar note", move |s| {
+                    let (source, _) = calendar::local(&s.notes)?
+                        .into_iter()
+                        .find(|(_, v)| v.id == event.id)
+                        .ok_or("Event unavailable.")?;
+                    notes::open(s, source)
+                }));
+            }
+        } else {
+            card = card.child(t.small("This event is no longer available."));
+        }
+        return card;
+    }
     let map = current(s);
     if map.ranked.is_empty() {
         return t.card().child(t.heading("Your graph"))
@@ -590,6 +696,13 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         .key(format!("vault-details-{i}"))
         .child(t.small(e.kind))
         .child(t.heading(&e.name).wrap_anywhere());
+    if let Some(label) = map.action(i) {
+        let id = map.keys[i].clone();
+        details = details.child(row().child(t.primary("vault-open", label, move |s, tx| {
+            open(s, tx, &id);
+            Ok(())
+        })));
+    }
     if map.keys[i].starts_with("Contacts:")
         && let Some(days) = map.mail.get(&infer::normalize(&e.name))
     {
@@ -618,16 +731,6 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 }
             }
         }
-        let id = map.keys[i].clone();
-        let label = if e.kind == "Note" {
-            "Open note  ›"
-        } else {
-            "Open original  ›"
-        };
-        details = details.child(row().child(t.action("vault-open", label, move |s, tx| {
-            pick(s, tx, &id);
-            Ok(())
-        })));
     } else if let Some((source, time, all_day)) = map.imports.get(&i) {
         let when = s.display(
             *time,
@@ -637,9 +740,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 "%b %-d, %Y · %H:%M"
             },
         );
-        details = details
-            .child(t.small(format!("{source} · {when}")))
-            .child(t.action("vault-open", "Manage sources  ›", sources::open_settings));
+        details = details.child(t.small(format!("{source} · {when}")));
     } else if let Some(id) = map.keys[i].strip_prefix("task:") {
         if let Some(task) = s.tasks.iter().find(|t| t.id == id) {
             details = details.child(t.small(if task.done {
@@ -648,10 +749,6 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 "Sakina · To do"
             }));
         }
-        details = details.child(t.action("vault-open", "Open Tasks  ›", |s, tx| {
-            nav::select(s, tx, Page::Tasks);
-            Ok(())
-        }));
     } else if matches!(e.kind, "Task" | "Event") {
         let count = e
             .links
@@ -780,6 +877,11 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         let key = map.keys[j].clone();
         let name = &map.entities[j].name;
         let subtitle = map.entities[j].source.and_then(|source| context(s, source));
+        let label = if label == "On" {
+            map.entities[j].kind
+        } else {
+            label
+        };
         let (label, title) = if label == "Original" {
             (label.to_owned(), subtitle.unwrap_or_else(|| name.clone()))
         } else {
@@ -788,10 +890,12 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 name.clone(),
             )
         };
-        details = details.child(
+        let mut entry = row().w_full().center_y().child(
             controls::pressable(
                 col()
-                    .w_full()
+                    .w(0.)
+                    .min_w(0.)
+                    .grow(1.)
                     .gap(3.)
                     .padding(7.)
                     .radius(7.)
@@ -813,6 +917,19 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 }
             }),
         );
+        if let Some(action) = map.action(j) {
+            let id = map.keys[j].clone();
+            entry = entry.child(
+                t.icon_button(
+                    format!("open-link-{pos}"),
+                    &format!("{action} · {title}"),
+                    &nav::NEXT,
+                    t.accent,
+                )
+                .on_press(move |s: &mut State, tx: &mut Tx| open(s, tx, &id)),
+            );
+        }
+        details = details.child(entry);
     }
     if rows.len() > limit {
         details = details.child(t.button("more-vault-links", "Show more", |s| {
@@ -890,6 +1007,41 @@ mod tests {
         );
     }
     #[test]
+    fn graph_opens_the_exact_task_and_restores_the_search() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.tasks = vec![
+            sakina_planner::Task::new("a", "Same"),
+            sakina_planner::Task::new("b", "Same"),
+        ];
+        s.navigate(Page::Knowledge);
+        s.knowledge.search = TextEdit::new("Same");
+        let mut rt = rune::Runtime::new(s, view, (1120., 780.), rune::Env::new(true, 1.));
+        rt.frame(0.1);
+        let map = current(&rt.state);
+        let pos = map
+            .ranked
+            .iter()
+            .filter(|&&i| map.entities[i].name.to_lowercase().contains("same"))
+            .position(|&i| map.keys[i] == "task:b")
+            .unwrap();
+        let (x, y) = rt.find(&format!("open-link-{pos}")).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        assert_eq!(rt.state.page, Page::Tasks);
+        assert_eq!(rt.state.navigation.record.as_deref(), Some("task:b"));
+        assert!(rt.find("toggle-1").is_some());
+        assert!(rt.find("toggle-0").is_none());
+        assert!(!rt.state.tasks[1].done);
+        rt.state.revisit(false);
+        assert_eq!(rt.state.page, Page::Knowledge);
+        assert_eq!(rt.state.knowledge.search.text, "Same");
+        rt.state.revisit(true);
+        assert_eq!(rt.state.navigation.record.as_deref(), Some("task:b"));
+    }
+
+    #[test]
     fn imported_items_leave_the_graph_when_sources_are_disabled() {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
@@ -913,6 +1065,14 @@ mod tests {
         });
         let keys = ["feed:Canvas:5/1", "feed:Calendar:1:123"];
         assert!(keys.iter().all(|k| current(&s).ids.contains_key(*k)));
+        s.navigate(Page::Knowledge);
+        for (key, page) in keys.into_iter().zip([Page::Tasks, Page::Knowledge]) {
+            open_record(&mut s, key).unwrap();
+            assert_eq!(s.page, page);
+            assert_eq!(s.navigation.record.as_deref(), Some(key));
+            s.revisit(false);
+            assert!(s.navigation.record.is_none());
+        }
         s.set_plugin("sources", false).unwrap();
         assert!(keys.iter().all(|k| !current(&s).ids.contains_key(*k)));
     }
@@ -1083,6 +1243,21 @@ mod tests {
         let mut state = s;
         state.navigate(Page::Knowledge);
         state.knowledge.selected = Some(group.clone());
+        for (i, label) in [
+            (0, "Open note"),
+            (2, "Open contact"),
+            (4, "Open note"),
+            (6, "Open reminder"),
+            (8, "Open event"),
+        ] {
+            assert_eq!(map.action(i), Some(label));
+            open_record(&mut state, &map.keys[i]).unwrap();
+            assert_eq!(state.page, Page::Notes);
+            assert_eq!(state.selected, Some(i));
+            state.revisit(false);
+            assert_eq!(state.knowledge.selected.as_ref(), Some(&group));
+        }
+        assert_eq!(map.action(collection), None);
         let mut rt = rune::Runtime::new(state, view, (1120., 780.), rune::Env::new(true, 1.));
         rt.frame(0.1);
         let mut tap = |key: &str| {
