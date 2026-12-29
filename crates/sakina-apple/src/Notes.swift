@@ -20,7 +20,7 @@ public func sakinaOpenNotes() -> Bool {
 }
 
 // Notes exposes the containing folder's localized name, but no deletion flag.
-// Check before reading content, including when a previously opened note moves to Trash.
+// Resolve the container first. Notes rejects a nested name-of-container specifier (-1728).
 private let deletedFolders = """
 {missing value, "", "Recently Deleted", "Trash", "Deleted", "Deleted Notes", "Deleted Items", \
 "Apagadas", "Baru Dihapus", "Eliminadas", "Eliminades fa poc", "Eliminate", "Nedavno izbrisano", \
@@ -38,7 +38,7 @@ private func notesScript(_ library: Bool) -> String {
         set picked to selection
         if (count of picked) > 50 then error number -90002
         """
-    let eligible = "(password protected of itemRef) is false and (name of container of itemRef) is not in \(deletedFolders)"
+    let eligible = "(password protected of itemRef) is false and (name of (get container of itemRef)) is not in \(deletedFolders)"
     let extract = library ? """
         try
             if \(eligible) then
@@ -210,7 +210,7 @@ func noteAction(_ id: String, original: String = "", replacement: String = "", f
               set dest to item 5 of argv
               tell application id "com.apple.Notes"
                   set picked to note id noteID
-                  if (password protected of picked) or (name of container of picked) is in \(deletedFolders) then error number -90003
+                  if (password protected of picked) or (name of (get container of picked)) is in \(deletedFolders) then error number -90003
                   if fileID is not "" then
                       set doc to attachment id fileID of picked
                       save doc in (POSIX file dest)
