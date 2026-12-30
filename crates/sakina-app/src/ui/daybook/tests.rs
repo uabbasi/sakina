@@ -186,10 +186,12 @@ fn a_finished_fast_can_be_logged_edited_and_deleted_without_affecting_another() 
     let edited = s.data.journal.sessions[0].clone();
     assert_eq!(edited.plan_name, "Updated");
     assert_eq!(edited.start_epoch_millis, first.start_epoch_millis);
+    let stale = s.data.journal.clone();
     records::fast(&mut s, Some(&edited)).unwrap();
     s.daybook.form.confirm = true;
     remove(&mut s).unwrap();
     assert!(s.data.journal.sessions.is_empty());
+    assert!(s.data.journal.merged(&stale, s.now).sessions.is_empty());
 }
 
 #[test]
@@ -240,11 +242,36 @@ fn today_quick_check_in_stays_compatible_with_the_activity_goal_shortcut() {
     save_goal(&mut s).unwrap();
     s.activities = vec![s.data.journal.mood.activities[0].uid.clone()];
     s.mood = "mood-4".into();
-    s.body = TextEdit::new("Quick note");
+    s.daybook.reflection = TextEdit::new("Quick note");
     save_entry(&mut s).unwrap();
     let h = &s.data.journal.mood;
     assert_eq!(h.entries[0].note_title, "Quick note");
     assert_eq!(h.entries[0].activity_uids[0], h.goals[0].activity_uid);
     assert_eq!(h.goals[0].weekdays, weekdays());
-    assert!(s.body.text.is_empty() && s.mood.is_empty() && s.activities.is_empty());
+    assert!(s.daybook.reflection.text.is_empty() && s.mood.is_empty() && s.activities.is_empty());
+}
+
+#[test]
+fn today_only_offers_visible_goals_and_preserves_them_in_daybook() {
+    let (_dir, mut s) = setup();
+    let theme = Theme::new(false);
+    assert!(today_goals(&s, theme).is_none());
+    enable(&mut s).unwrap();
+    let id = s.data.journal.mood.activities[0].uid.clone();
+    s.activities = vec![id.clone()];
+    save_goal(&mut s).unwrap();
+    assert!(today_goals(&s, theme).is_some());
+    s.navigate(Page::Today);
+    s.activities.push(id.clone());
+    s.mood = "mood-4".into();
+    save_entry(&mut s).unwrap();
+    let e = s.data.journal.mood.entries.last().unwrap();
+    assert_eq!(e.date, s.day());
+    assert!(e.activity_uids.contains(&id));
+    s.data
+        .journal
+        .settings
+        .goals_hidden_from_today
+        .push(s.data.journal.mood.goals[0].uid.clone());
+    assert!(today_goals(&s, theme).is_none());
 }

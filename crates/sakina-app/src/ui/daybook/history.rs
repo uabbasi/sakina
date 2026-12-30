@@ -50,6 +50,104 @@ fn matches(s: &State, e: &Entry) -> bool {
             .any(|a| e.activity_uids.contains(&a.uid) && has(&a.name))
 }
 
+fn entry_row(s: &State, t: Theme, e: &Entry, i: usize) -> El {
+    let h = &s.data.journal.mood;
+    let mood = h.moods.iter().find(|m| m.uid == e.mood_uid);
+    let mut details = h
+        .activities
+        .iter()
+        .filter(|a| e.activity_uids.contains(&a.uid))
+        .map(|a| a.name.clone())
+        .collect::<Vec<_>>();
+    for scale in &h.scales {
+        if let Some(value) = e.scale_values.get(&scale.uid) {
+            details.push(format!("{} {}", scale.name, scale.label(*value)));
+        }
+    }
+    let date = e
+        .date
+        .parse::<chrono::NaiveDate>()
+        .map(|d| d.format("%b %-d, %Y").to_string())
+        .unwrap_or_else(|_| e.date.clone());
+    let name = mood.map_or("Mood", |m| m.name.as_str());
+    let mut copy = col()
+        .w(0.)
+        .grow(1.)
+        .gap(4.)
+        .child(
+            labelled(
+                format!(
+                    "{date}   ·   {:02}:{:02}",
+                    e.minute_of_day / 60,
+                    e.minute_of_day % 60
+                ),
+                12.,
+                550.,
+                t.quiet,
+            )
+            .wrap(),
+        )
+        .child(
+            labelled(
+                format!("{}{}", name, if e.favorite { "  ★" } else { "" }),
+                17.,
+                600.,
+                t.ink,
+            )
+            .wrap(),
+        );
+    if !details.is_empty() {
+        copy = copy.child(t.small(details.join("   ·   ")));
+    }
+    if !e.note_title.is_empty() {
+        copy = copy.child(t.body(&e.note_title));
+    }
+    if !e.note_html.is_empty() {
+        copy = copy.child(t.body(note::plain(&e.note_html)));
+    }
+    let mut line = t
+        .button_row(
+            format!("check-in-{i}"),
+            &format!("Edit check-in · {date} · {name}"),
+        )
+        .w_full()
+        .gap(12.)
+        .py(12.)
+        .items_start()
+        .hover(t.tint);
+    if let Some(m) = mood {
+        line = line.child(still::face(t, m.level, 32.));
+    }
+    let entry = e.clone();
+    line.child(copy)
+        .child(labelled("›", 22., 450., t.quiet))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            if let Err(e) = entry::open(s, Some(&entry)) {
+                s.notice = e;
+            }
+        })
+}
+
+pub(super) fn recent(s: &State, t: Theme) -> El {
+    let mut c = t
+        .card()
+        .gap(3.)
+        .child(t.button("recent-mood", "Mood log  ›", |s| switch(s, Tab::Entries)));
+    let mut recent = s.data.journal.mood.entries.iter().collect::<Vec<_>>();
+    if recent.len() > 3 {
+        recent.select_nth_unstable_by_key(3, |e| {
+            std::cmp::Reverse((&e.date, e.minute_of_day, e.created_epoch_millis))
+        });
+        recent.truncate(3);
+    }
+    recent.sort_by_key(|e| std::cmp::Reverse((&e.date, e.minute_of_day, e.created_epoch_millis)));
+    for (i, e) in recent.into_iter().enumerate() {
+        c = c.child(entry_row(s, t, e, i));
+    }
+    c
+}
+
 pub(super) fn entries(s: &State, t: Theme) -> El {
     let h = &s.data.journal.mood;
     let mut all = h
@@ -70,46 +168,7 @@ pub(super) fn entries(s: &State, t: Theme) -> El {
         .skip(page * PAGE)
         .take(PAGE)
         .enumerate()
-        .map(|(i, &e)| {
-            let mood = h
-                .moods
-                .iter()
-                .find(|m| m.uid == e.mood_uid)
-                .map_or("", |m| &m.name);
-            let mut card = t.card().child(t.small(format!(
-                "{}   {:02}:{:02}   ·   {mood}{}",
-                e.date,
-                e.minute_of_day / 60,
-                e.minute_of_day % 60,
-                if e.favorite { "   ★" } else { "" }
-            )));
-            if !e.note_title.is_empty() {
-                card = card.child(t.heading(&e.note_title));
-            }
-            if !e.note_html.is_empty() {
-                card = card.child(t.body(note::plain(&e.note_html)));
-            }
-            let mut details = h
-                .activities
-                .iter()
-                .filter(|a| e.activity_uids.contains(&a.uid))
-                .map(|a| a.name.clone())
-                .collect::<Vec<_>>();
-            for scale in &h.scales {
-                if let Some(value) = e.scale_values.get(&scale.uid) {
-                    details.push(format!("{}  {}", scale.name, scale.label(*value)));
-                }
-            }
-            if !details.is_empty() {
-                card = card.child(t.small(details.join("   ·   ")));
-            }
-            let e = e.clone();
-            card.child(
-                t.button(format!("check-in-{i}"), "Edit check-in", move |s| {
-                    entry::open(s, Some(&e))
-                }),
-            )
-        })
+        .map(|(i, &e)| entry_row(s, t, e, i))
         .collect();
     col()
         .w_full()
@@ -154,23 +213,44 @@ pub(super) fn fasts(s: &State, t: Theme) -> El {
         .take(PAGE)
         .enumerate()
         .map(|(i, &f)| {
-            let start = s.display(f.start_epoch_millis, STAMP);
+            let date = s.display(f.start_epoch_millis, "%b %-d, %Y");
+            let start = s.time(f.start_epoch_millis);
             let end = f
                 .end_epoch_millis
-                .map(|end| s.display(end, STAMP))
+                .map(|end| s.time(end))
                 .unwrap_or_else(|| "In progress".into());
+            let duration = hours(f.elapsed_seconds(s.now));
             let f = f.clone();
-            t.card()
-                .child(t.heading(&f.plan_name))
-                .child(t.small(format!("{start}  –  {end}")))
-                .child(t.body(format!(
-                    "{}   ·   Target {}",
-                    hours(f.elapsed_seconds(s.now)),
-                    hours(f.target_seconds)
-                )))
-                .child(t.button(format!("edit-fast-{i}"), "Edit fast", move |s| {
-                    records::fast(s, Some(&f))
-                }))
+            t.button_row(
+                format!("edit-fast-{i}"),
+                &format!("Edit fast · {date} · {duration}"),
+            )
+            .w_full()
+            .py(10.)
+            .center_y()
+            .gap(10.)
+            .hover(t.tint)
+            .child(
+                col()
+                    .w(0.)
+                    .grow(1.)
+                    .gap(4.)
+                    .child(labelled(date, 15., 550., t.ink))
+                    .child(t.small(format!("{start} – {end}")))
+                    .child(t.small(format!(
+                        "{}  ·  Target {}",
+                        f.plan_name,
+                        hours(f.target_seconds)
+                    ))),
+            )
+            .child(labelled(duration, 19., 500., t.ink))
+            .child(labelled("›", 22., 450., t.quiet))
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                tx.blur();
+                if let Err(e) = records::fast(s, Some(&f)) {
+                    s.notice = e;
+                }
+            })
         })
         .collect();
     col()
@@ -240,11 +320,60 @@ pub(super) fn weights(s: &State, t: Theme) -> El {
         .child(pages(t, rows, all.len(), page))
 }
 
+// Use local start dates just like the totals. Use equal time intervals for the annual view.
+fn bars(s: &State, t: Theme, range: u32) -> El {
+    let Ok(today) = s.day().parse::<chrono::NaiveDate>() else {
+        return el();
+    };
+    let first = today - chrono::Days::new(u64::from(range - 1));
+    let mut buckets = vec![(0_i64, 0_i64); range.min(30) as usize];
+    for f in &s.data.journal.sessions {
+        let Some(end) = f.end_epoch_millis else {
+            continue;
+        };
+        let Some(start) = chrono::DateTime::from_timestamp_millis(f.start_epoch_millis) else {
+            continue;
+        };
+        let d = start.with_timezone(&s.zone).date_naive();
+        if !(first..=today).contains(&d) {
+            continue;
+        }
+        let i = (d - first).num_days() as usize * buckets.len() / range as usize;
+        buckets[i].0 += (end - f.start_epoch_millis) / 1000;
+        buckets[i].1 += 1;
+    }
+    let averages: Vec<_> = buckets.iter().map(|(sum, n)| sum / (*n).max(1)).collect();
+    let peak = averages.iter().copied().max().unwrap_or(1).max(1);
+    let mut chart = row().w_full().gap(3.);
+    for avg in averages {
+        chart = chart.child(
+            col()
+                .grow(1.)
+                .w(0.)
+                .h(84.)
+                .help(hours(avg))
+                .child(el().grow(1.))
+                .child(
+                    el().w_full()
+                        .radius(2.)
+                        .h((avg as f32 / peak as f32 * 82.).max(3.))
+                        .fill(if avg == 0 { t.line } else { t.accent }),
+                ),
+        );
+    }
+    col().w_full().gap(6.).child(chart).child(
+        row()
+            .w_full()
+            .child(labelled(first.format("%b %-d").to_string(), 12., 500., t.quiet).grow(1.))
+            .child(labelled("Today", 12., 500., t.quiet)),
+    )
+}
+
 pub(super) fn trends(s: &State, t: Theme) -> El {
     let j = &s.data.journal;
     let range = s.daybook.days.unwrap_or(30);
     let mut period = row().gap(6.).w_full().scroll_x();
-    for (days, name) in [(7, "Week"), (30, "Month"), (365, "Year")] {
+    for (days, name) in [(7, "7 days"), (30, "30 days"), (365, "365 days")] {
         period = period.child(t.button(
             format!("days-{days}"),
             checked(name, days == range),
@@ -254,21 +383,26 @@ pub(super) fn trends(s: &State, t: Theme) -> El {
             },
         ));
     }
-    let mut c = t.card().child(period);
+    let mut c = col().w_full().gap(12.).child(period);
     let Ok(r) = j.trends(&s.day(), range, |ms| s.offset(ms)) else {
         return c.child(t.small("Unable to calculate trends for this period."));
     };
     c = c.child(t.heading("Fasting")).child(t.body(format!(
-        "{} completed   ·   {} targets reached   ·   {} day streak",
+        "{} completed   ·   {} targets reached   ·   Current streak {} days",
         r.completed, r.reached_target, r.streak
     )));
     if r.completed > 0 {
-        c = c.child(t.small(format!(
-            "Total {}   ·   Average {}   ·   Longest {}",
-            hours(r.total_seconds),
-            hours(r.total_seconds / r.completed as i64),
-            hours(r.longest_seconds)
-        )));
+        c = c
+            .child(t.heading(format!(
+                "{} average",
+                hours(r.total_seconds / r.completed as i64)
+            )))
+            .child(bars(s, t, range))
+            .child(t.small(format!(
+                "Total {}   ·   Longest {}",
+                hours(r.total_seconds),
+                hours(r.longest_seconds)
+            )));
     }
     let weight = |kg| {
         format!(
@@ -297,10 +431,21 @@ pub(super) fn trends(s: &State, t: Theme) -> El {
     if j.settings.mood_enabled {
         c = c
             .child(t.heading("Mood"))
-            .child(t.body(format!("{} days logged", r.logged_days)));
+            .child(t.body(format!("{} of {range} days logged", r.logged_days)));
+        if r.logged_days < 2 {
+            c = c.child(t.small("Not enough information to compare days yet."));
+        }
         for m in &j.mood.moods {
             if let Some(count) = r.mood_counts.get(&m.uid) {
-                c = c.child(t.body(format!("{}   ·   {count}", m.name)));
+                c = c.child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .gap(10.)
+                        .child(still::face(t, m.level, 26.))
+                        .child(labelled(&m.name, 15., 500., t.ink).grow(1.))
+                        .child(labelled(count.to_string(), 17., 550., t.ink)),
+                );
             }
         }
         for scale in &j.mood.scales {

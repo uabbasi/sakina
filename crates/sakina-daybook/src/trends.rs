@@ -120,6 +120,7 @@ impl Journal {
                 range.checked_sub(1).ok_or("Invalid range.")?.into(),
             ))
             .ok_or("Invalid range.")?;
+        let window = start..=today;
         let mut out = Trends::default();
         let mut dates = HashSet::new();
         for f in self
@@ -130,7 +131,7 @@ impl Journal {
             let ms = f.start_epoch_millis;
             let date = local(ms, offset_at(ms))?.date();
             dates.insert(date);
-            if date >= start {
+            if window.contains(&date) {
                 let seconds = f.elapsed_seconds(ms);
                 out.completed += 1;
                 out.total_seconds = out.total_seconds.saturating_add(seconds);
@@ -150,7 +151,7 @@ impl Journal {
         let mut weights = Vec::new();
         for w in &self.weights {
             let ms = w.recorded_epoch_millis;
-            if local(ms, offset_at(ms))?.date() >= start {
+            if window.contains(&local(ms, offset_at(ms))?.date()) {
                 weights.push(w)
             }
         }
@@ -168,7 +169,7 @@ impl Journal {
         dates.clear();
         let mut totals = BTreeMap::<&str, (i64, i64)>::new();
         for e in &self.mood.entries {
-            if let Some(d) = day(&e.date).filter(|&d| d >= start) {
+            if let Some(d) = day(&e.date).filter(|d| window.contains(d)) {
                 dates.insert(d);
                 *out.mood_counts.entry(e.mood_uid.clone()).or_default() += 1;
                 for (id, v) in &e.scale_values {

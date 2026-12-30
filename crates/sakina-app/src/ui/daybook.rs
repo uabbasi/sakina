@@ -5,9 +5,46 @@ mod editor;
 mod entry;
 mod goals;
 mod history;
+mod still;
+pub(super) use still::MIST;
+
+pub(super) fn mood_choices(s: &State, t: Theme) -> Option<El> {
+    if s.enabled(Page::Daybook)
+        && s.data.journal.settings.mood_enabled
+        && (1..=5).contains(
+            &s.data
+                .journal
+                .mood
+                .moods
+                .iter()
+                .filter(|m| !m.archived)
+                .count(),
+        )
+    {
+        Some(still::faces(s, t))
+    } else {
+        None
+    }
+}
 use sakina_daybook::note;
 mod records;
 pub(crate) use editor::Session;
+pub(super) use editor::Tab;
+pub(super) fn open_tab(s: &mut State, tx: &mut Tx, tab: Tab) -> Outcome {
+    if !s.enabled(Page::Daybook) {
+        return Err("Daybook is off in Settings → Pages.".into());
+    }
+    nav::select(s, tx, Page::Daybook);
+    if s.page == Page::Daybook {
+        let tab = if tab == Tab::Goals && !s.data.journal.settings.mood_enabled {
+            Tab::Entries
+        } else {
+            tab
+        };
+        switch(s, tab)?;
+    }
+    Ok(())
+}
 use editor::*;
 
 fn hours(seconds: i64) -> String {
@@ -40,6 +77,7 @@ fn choose_custom(s: &mut State) -> Outcome {
     let mins = minutes(&s.daybook.custom.text)?;
     s.update(|d, now| d.journal.choose_plan("custom", mins, now))?;
     s.daybook.custom = TextEdit::default();
+    s.daybook.plan_open = false;
     Ok(())
 }
 
@@ -52,11 +90,19 @@ fn enable(s: &mut State) -> Outcome {
 
 fn save_entry(s: &mut State) -> Outcome {
     let offset = s.offset(s.now);
+    let from_today = s.page == Page::Today;
     let activities = s.activities.clone();
     let mood = s.mood.clone();
-    let note = s.body.text.trim().to_owned();
+    let note = s.daybook.reflection.text.trim().to_owned();
     s.update(|d, now| {
         let mut e = d.journal.new_entry(now, offset)?;
+        if from_today {
+            use chrono::Timelike;
+            let local = chrono::DateTime::from_timestamp_millis(now).ok_or("Check the date.")?
+                + chrono::Duration::minutes(i64::from(offset));
+            e.date = local.date_naive().to_string();
+            e.minute_of_day = (local.num_seconds_from_midnight() / 60) as i32;
+        }
         e.mood_uid = mood;
         e.activity_uids = activities;
         e.note_title = note;
@@ -64,7 +110,7 @@ fn save_entry(s: &mut State) -> Outcome {
     })?;
     s.activities.clear();
     s.mood.clear();
-    s.body = TextEdit::default();
+    s.daybook.reflection = TextEdit::default();
     s.measure(crate::study::Event::FirstUse);
     s.notice = "Check-in saved.".into();
     Ok(())
@@ -86,21 +132,16 @@ fn save_goal(s: &mut State) -> Outcome {
 }
 fn check_in(s: &State, t: Theme) -> El {
     let j = &s.data.journal;
-    let mut moods = row().gap(6.).scroll_x().w_full();
-    for (i, m) in j.mood.moods.iter().filter(|m| !m.archived).enumerate() {
-        let id = m.uid.clone();
-        let label = if m.uid == s.mood {
-            format!("✓ {}", m.name)
-        } else {
-            m.name.clone()
-        };
-        moods = moods.child(t.button(format!("mood-{i}"), label, move |s| {
-            s.mood = id.clone();
-            Ok(())
-        }));
-    }
-    let mut activity = row().gap(6.).scroll_x().w_full();
-    for (i, a) in j.mood.activities.iter().filter(|a| !a.archived).enumerate() {
+    let moods = still::faces(s, t);
+    let mut activity = row().gap(6.).flex_wrap().w_full();
+    for (i, a) in j
+        .mood
+        .activities
+        .iter()
+        .filter(|a| !a.archived)
+        .take(4)
+        .enumerate()
+    {
         let id = a.uid.clone();
         let label = if s.activities.contains(&id) {
             format!("✓ {}", a.name)
@@ -118,25 +159,35 @@ fn check_in(s: &State, t: Theme) -> El {
     }
     let mut card = t
         .card()
-        .child(t.heading("Check in"))
-        .child(moods)
+        .child(t.heading("How are you feeling?"))
+        .child(moods);
+    if s.mood.is_empty() {
+        return card;
+    }
+    card = card
         .child(t.small("Activities"))
         .child(activity)
         .child(
-            t.field(&s.body, "reflection", "Reflection")
+            t.field(&s.daybook.reflection, "reflection", "Reflection")
                 .placeholder("Add a reflection", t.quiet)
-                .on_edit(|s: &mut State| &mut s.body),
+                .on_edit(|s: &mut State| &mut s.daybook.reflection),
         )
-        .child(t.button("save-entry", "Save check-in", save_entry))
         .child(
-            t.button("entry-details", "Add a note, scales or time", |s| {
-                entry::open(s, None)
-            }),
-        )
-        .child(t.button("entry-history", "All check-ins", |s| {
-            switch(s, Tab::Entries)
-        }))
-        .child(t.button("new-goal", "Set daily activity goal", save_goal));
+            row()
+                .w_full()
+                .flex_wrap()
+                .gap(8.)
+                .child(t.primary("save-entry", "Save check-in", |s, _| save_entry(s)))
+                .child(
+                    t.button("entry-details", "All activities & details", |s| {
+                        entry::open(s, None)
+                    })
+                    .fill(t.card),
+                ),
+        );
+    if s.activities.len() == 1 {
+        card = card.child(t.button("new-goal", "Make this activity a daily goal", save_goal));
+    }
     let today = s.day();
     for g in j.mood.goals.iter().filter(|g| {
         !g.archived
@@ -155,58 +206,86 @@ fn check_in(s: &State, t: Theme) -> El {
             )));
         }
     }
-    card = card.child(t.button("manage-goals", "Manage goals", |s| switch(s, Tab::Goals)));
-    let mut recent = j.mood.entries.iter().collect::<Vec<_>>();
-    recent.sort_by(|a, b| {
-        (&b.date, b.minute_of_day, b.created_epoch_millis).cmp(&(
-            &a.date,
-            a.minute_of_day,
-            a.created_epoch_millis,
-        ))
-    });
-    for e in recent.into_iter().take(3) {
-        let mood = j
-            .mood
-            .moods
-            .iter()
-            .find(|m| m.uid == e.mood_uid)
-            .map_or("", |m| &m.name);
-        card = card.child(t.small(format!("{}   ·   {}   {}", e.date, mood, e.note_title)));
-    }
+
     card
 }
-pub(super) fn journal(s: &State, t: Theme) -> El {
-    let j = &s.data.journal;
-    let mut c = col().gap(14.).w_full().child(t.heading("Daybook"));
-    if let Some(editor) = editor::render(s, t) {
-        return c.key("daybook-editor").child(editor);
-    }
-    let mut tabs = row().gap(6.).scroll_x().w_full();
+
+pub(super) fn scroll(s: &State) -> String {
+    format!(
+        "scroll-daybook-{:?}-{}-{}",
+        s.daybook.tab,
+        s.daybook.page,
+        !matches!(s.daybook.form.original, Record::None)
+    )
+}
+
+pub(super) fn navigation(s: &State, t: Theme) -> Option<El> {
+    matches!(s.daybook.form.original, Record::None).then(|| still::tabs(s, t))
+}
+
+fn log_tabs(s: &State, t: Theme) -> El {
+    let mut choices = row().gap(6.).w_full();
     for (key, label, tab) in [
-        ("today", "Today", Tab::Today),
-        ("entries", "Check-ins", Tab::Entries),
-        ("fasts", "Fasts", Tab::Fasts),
-        ("weights", "Weight", Tab::Weights),
-        ("goals", "Goals", Tab::Goals),
-        ("trends", "Trends", Tab::Trends),
+        ("log-fasts", "Fasts", Tab::Fasts),
+        ("journal-weights", "Weight", Tab::Weights),
     ] {
-        if !j.settings.mood_enabled && tab == Tab::Goals {
-            continue;
-        }
-        tabs = tabs.child(t.button(
-            format!("journal-{key}"),
-            checked(label, s.daybook.tab == tab),
-            move |s| switch(s, tab),
-        ));
+        choices = choices.child(
+            t.button(key, label, move |s| switch(s, tab))
+                .grow(1.)
+                .fill(if s.daybook.tab == tab { t.tint } else { t.bg }),
+        );
     }
-    c = c
-        .key(format!(
-            "daybook-{:?}-{}",
-            s.daybook.tab, j.settings.mood_enabled
-        ))
-        .child(tabs);
+    choices
+}
+
+pub(super) fn journal(s: &State, t: Theme, compact: bool) -> El {
+    let j = &s.data.journal;
+    let mut c = col()
+        .w_full()
+        .max_w(if compact { 580. } else { 990. })
+        .gap(14.)
+        .px(if compact { 14. } else { 26. })
+        .pb(18.);
+    if let Some(editor) = editor::render(s, t) {
+        return c.key("daybook-editor").pt(14.).child(editor);
+    }
+    let page = col().w_full().items_center().instant_changes();
+    if s.daybook.tab == Tab::Today {
+        c = c.pt(14.).child(still::masthead(s, t));
+    } else {
+        let (title, summary) = match s.daybook.tab {
+            Tab::Entries => ("Mood", format!("{} entries", j.mood.entries.len())),
+            Tab::Fasts | Tab::Weights => (
+                "Log",
+                format!("{} fasts  ·  {} weights", j.sessions.len(), j.weights.len()),
+            ),
+            Tab::Trends => ("Trends", String::new()),
+            Tab::Goals => ("Goals", String::new()),
+            _ => ("Daybook settings", String::new()),
+        };
+        let mut head = row()
+            .w_full()
+            .center_y()
+            .flex_wrap()
+            .gap(6.)
+            .pt(10.)
+            .child(t.look.display(title, 26., t.ink).w(0.).grow(1.));
+        if !summary.is_empty() {
+            head = head.child(labelled(summary, 13., 500., t.quiet));
+        }
+        if !s.demo && s.daybook.tab != Tab::Transfer {
+            head = head.child(still::settings(t));
+        }
+        c = c.child(head);
+    }
+    page.child(body(s, t, c, compact))
+}
+
+fn body(s: &State, t: Theme, c: El, compact: bool) -> El {
+    let j = &s.data.journal;
     match s.daybook.tab {
-        Tab::Entries if j.settings.mood_enabled => return c.child(history::entries(s, t)),
+        Tab::Entries if j.settings.mood_enabled => return c.child(check_in(s,t))
+            .child(t.button("journal-goals","Goals",|s|switch(s,Tab::Goals))).child(history::entries(s, t)),
         Tab::Entries => {
             return c.child(
                 t.card()
@@ -216,48 +295,35 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
                     .child(t.button("enable-mood", "Enable mood and goals", enable)),
             );
         }
-        Tab::Fasts => return c.child(history::fasts(s, t)),
-        Tab::Weights => return c.child(history::weights(s, t)),
+        Tab::Fasts => return c.child(log_tabs(s,t)).child(history::fasts(s, t)),
+        Tab::Weights => return c.child(log_tabs(s,t)).child(weight(s,t)).child(history::weights(s, t)),
         Tab::Goals if j.settings.mood_enabled => return c.child(goals::list(s, t)),
         Tab::Trends => return c.child(history::trends(s, t)),
+        Tab::Transfer if !s.demo => return c.child(t.button("daybook-back","Back to timer",|s|switch(s,Tab::Today)))
+            .child(t.card().child(t.heading("Daybook backup"))
+                .child(t.small("Import a Daybook JSON file or export your fasts, weight, check-ins and goals. Review changes before saving."))
+                .child(t.files(FileKind::Journal, "journal")))
+            .child(t.card().child(t.heading("Daylio"))
+                .child(t.small("Choose the CSV export with your moods and activities. You can select the matching ZIP backup alongside it."))
+                .child(t.action("daylio", "Choose Daylio export", |s, tx| {
+                    s.pick(tx, FileKind::Daylio);
+                    Ok(())
+                })))
+            .child(t.card().child(t.heading("Zero"))
+                .child(t.small(format!("Choose a fasting CSV with Date, Start, End and Hours. Times use {}. Overlapping fasts are skipped. Zero omits goals, so trends compare each fast with your current {} plan.", s.zone, j.settings.plan().1)))
+                .child(t.action("zero", "Choose Zero CSV", |s, tx| {
+                    s.pick(tx, FileKind::Zero);
+                    Ok(())
+                }))),
         _ => {}
     }
-    let mut timer = t
-        .card()
-        .key(format!(
-            "journal-fast-{}-{}",
-            j.active_fast().is_some(),
-            s.confirm_fast.is_some()
-        ))
-        .child(t.heading("Fasting"));
+    let mut timer = t.card();
+    if s.daybook.plan_open {
+        return c.child(plans(s, t));
+    }
+    timer = timer.child(still::tracker(s, t, compact));
     if let Some(f) = j.active_fast() {
         let elapsed = f.elapsed_seconds(s.now);
-        timer = timer
-            .child(labelled(
-                format!("{}h {:02}m", elapsed / 3600, (elapsed / 60) % 60),
-                32.,
-                600.,
-                t.accent,
-            ))
-            .child(t.small(format!(
-                "{}  ·  {}  ·  Started {}",
-                f.plan_name,
-                f.phase(s.now),
-                s.display(f.start_epoch_millis, "%b %-d, %-I:%M %p")
-            )));
-        let current = f.clone();
-        timer = timer
-            .child(t.small(format!(
-                "Target   ·   {}   ·   {}",
-                hours(f.target_seconds),
-                s.display(
-                    f.start_epoch_millis.saturating_add(f.target_seconds * 1000),
-                    "%b %-d, %-I:%M %p"
-                )
-            )))
-            .child(t.button("edit-current-fast", "Edit fast", move |s| {
-                records::fast(s, Some(&current))
-            }));
         let start = f.start_epoch_millis;
         if s.confirm_fast == Some(start) {
             timer = timer
@@ -281,16 +347,53 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
         if s.undo_fast.is_some() {
             timer = timer.child(t.button("undo-fast", "Undo end fast", undo));
         }
-        timer = timer.child(t.button("start-fast", "Start fast", |s| {
+        timer = timer.child(t.primary("start-fast", "Start fast", |s, _| {
             s.update(|d, now| d.journal.start_fast(now))
         }));
     }
-    let mut plans = row().gap(6.).w_full().scroll_x();
+    let mood = if j.settings.mood_enabled {
+        check_in(s, t)
+    } else {
+        t.button("enable-mood", "Enable mood and goals", enable)
+    };
+    if compact {
+        c.child(timer)
+    } else {
+        let mut side = col().gap(14.).w(0.).grow(1.).child(mood);
+        if j.settings.mood_enabled && !j.mood.entries.is_empty() {
+            side = side.child(history::recent(s, t));
+        }
+        c.child(
+            row()
+                .w_full()
+                .gap(16.)
+                .items_start()
+                .child(timer.w(0.).grow(1.25))
+                .child(side),
+        )
+    }
+}
+
+fn plans(s: &State, t: Theme) -> El {
+    let j = &s.data.journal;
+    let mut timer = col()
+        .w_full()
+        .gap(14.)
+        .child(t.heading("Your plan"))
+        .child(t.button("change-plan", "Back to timer", |s| {
+            s.daybook.plan_open = false;
+            Ok(())
+        }));
+    let mut plans = row().gap(6.).w_full().flex_wrap();
     for (id, name, minutes) in PLANS {
         plans = plans.child(t.button(
             format!("plan-{id}"),
             checked(name, j.settings.default_plan_id == id),
-            move |s| s.update(|d, now| d.journal.choose_plan(id, minutes, now)),
+            move |s| {
+                s.update(|d, now| d.journal.choose_plan(id, minutes, now))?;
+                s.daybook.plan_open = false;
+                Ok(())
+            },
         ));
     }
     let (_, name, mins) = j.settings.plan();
@@ -308,12 +411,14 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
             false,
             |s| &mut s.daybook.custom,
         ))
-        .child(t.button("plan-custom", "Use custom target", choose_custom))
-        .child(t.button("fast-history", "Fast history", |s| switch(s, Tab::Fasts)));
-    c = c.child(timer);
+        .child(t.button("plan-custom", "Use custom target", choose_custom));
+    timer
+}
+
+fn weight(s: &State, t: Theme) -> El {
+    let j = &s.data.journal;
     let unit = &j.settings.weight_unit;
-    let mut weights = t
-        .card()
+    t.card()
         .child(t.heading("Weight"))
         .child(t.input(s, &format!("Today's weight in {unit}")))
         .child(
@@ -346,49 +451,7 @@ pub(super) fn journal(s: &State, t: Theme) -> El {
                         })
                     },
                 )),
-        );
-    weights = weights.child(
-        t.button("weight-history", "History and weight target", |s| {
-            switch(s, Tab::Weights)
-        }),
-    );
-    let mut recent = j.weights.iter().collect::<Vec<_>>();
-    recent.sort_by_key(|w| std::cmp::Reverse(w.recorded_epoch_millis));
-    for w in recent.into_iter().take(5) {
-        weights = weights.child(t.small(format!(
-            "{}   ·   {:.1} {unit}",
-            s.display(w.recorded_epoch_millis, "%b %-d"),
-            j.settings.display_weight(w.weight_kg)
-        )));
-    }
-    c = c.child(weights);
-    if j.settings.mood_enabled {
-        c = c.child(check_in(s, t));
-    } else {
-        c = c.child(t.button("enable-mood", "Enable mood and goals", enable));
-    }
-    if let Ok(trends) = j.trends(&s.day(), 30, |ms| s.offset(ms)) {
-        c = c.child(
-            t.card()
-                .child(t.heading("Last 30 days"))
-                .child(t.body(format!(
-                    "{} fasts   ·   {} targets reached   ·   {} days logged",
-                    trends.completed, trends.reached_target, trends.logged_days
-                ))),
-        );
-    }
-    if !s.demo {
-        c = c.child(
-            t.card()
-                .child(t.heading("Journal backup"))
-                .child(t.files(FileKind::Journal, "journal"))
-                .child(t.action("daylio", "Daylio CSV + optional ZIP", |s, tx| {
-                    s.pick(tx, FileKind::Daylio);
-                    Ok(())
-                })),
-        );
-    }
-    c
+        )
 }
 
 fn end(s: &mut State, start: i64) -> Outcome {
@@ -432,6 +495,75 @@ fn ending_requires_confirmation_and_undo_is_bound_to_unchanged_sessions() {
     end(&mut s, start).unwrap();
     s.update(|d, now| d.journal.start_fast(now)).unwrap();
     assert!(undo(&mut s).is_err());
+}
+
+pub(super) fn today_goals(s: &State, t: Theme) -> Option<El> {
+    let j = &s.data.journal;
+    if !j.settings.mood_enabled {
+        return None;
+    }
+    let day = s.day();
+    let weekday = s.display(s.now, "%A").to_uppercase();
+    let mut card = t
+        .day_card()
+        .child(t.card_header(&nav::DAYBOOK, "Daybook goals"));
+    let mut any = false;
+    let mut picked = false;
+    for (i, g) in j.mood.goals.iter().enumerate().filter(|(_, g)| {
+        !g.archived
+            && g.start_date <= day
+            && g.end_date.as_ref().is_none_or(|end| end >= &day)
+            && !j.settings.goals_hidden_from_today.contains(&g.uid)
+            && (g.repeat != "daily" || g.weekdays.contains(&weekday))
+            && j.mood
+                .activities
+                .iter()
+                .any(|a| a.uid == g.activity_uid && !a.archived)
+    }) {
+        any = true;
+        let id = g.activity_uid.clone();
+        if j.mood
+            .entries
+            .iter()
+            .any(|e| e.date == day && e.activity_uids.contains(&id))
+        {
+            card = card.child(t.body(format!("✓ {} · Logged today", j.goal_name(g))));
+        } else {
+            let on = s.activities.contains(&id);
+            picked |= on;
+            card = card.child(
+                row().child(
+                    t.button(
+                        format!("today-goal-{i}"),
+                        checked(j.goal_name(g), on),
+                        move |s| {
+                            toggle(&mut s.activities, &id);
+                            Ok(())
+                        },
+                    )
+                    .fill(if on { t.tint } else { t.bg }),
+                ),
+            );
+        }
+    }
+    if !any {
+        return None;
+    }
+    if picked {
+        card = card
+            .child(t.small("Choose your mood to log the selected activities."))
+            .child(still::faces(s, t));
+        if !s.mood.is_empty() {
+            card = card
+                .child(t.small(format!("{} activities selected", s.activities.len())))
+                .child(
+                    t.field(&s.daybook.reflection, "reflection", "Optional reflection")
+                        .on_edit(|s: &mut State| &mut s.daybook.reflection),
+                )
+                .child(row().child(t.primary("today-log", "Save check-in", |s, _| save_entry(s))));
+        }
+    }
+    Some(card)
 }
 
 #[cfg(test)]

@@ -1,11 +1,12 @@
 import { el, box, title, heading, small, p, card, actions, button, submit, form, input,
   field, select, tabs, item, when, day, time, dateTime, listing } from "./ui.js";
 import { knowledge } from "./knowledge.js";
+import { guide } from "./guide.js";
 import { daybook } from "./daybook.js";
 
 const pages = new Map([
-  ["today", ["Today", today]], ["tasks", ["Tasks", tasks]], ["notes", ["Notes", notes]],
-  ["ask", ["Ask Sakina", ask, "Ask"]], ["daybook", ["Daybook", daybook]],
+  ["notes", ["Notes", notes]], ["today", ["Today", today]], ["tasks", ["Tasks", tasks]],
+  ["ask", ["Chat", ask]], ["daybook", ["Daybook", daybook]],
   ["finance", ["Finance", finance]], ["sources", ["Sources", sources]],
   ["knowledge", ["Knowledge graph", knowledge, "Graph"]], ["settings", ["Settings", settings]],
 ]);
@@ -14,13 +15,17 @@ const main = document.querySelector("main");
 const nav = document.querySelector("nav");
 const scope = document.querySelector("#scope");
 const connection = document.querySelector("#connection");
+const quickNote = document.querySelector("#quick-note");
+// Keep a capture across in-app navigation only, never in disk-backed browser storage.
+let noteDraft;
 const alert = document.querySelector("#alert");
 const notice = document.querySelector("#notice");
 const tokenKey = "sakina.session";
 let token = "";
 if (location.hash.startsWith("#token=")) {
-  token = new URLSearchParams(location.hash.slice(1)).get("token");
-  history.replaceState(null, "", location.pathname);
+  const launch = new URLSearchParams(location.hash.slice(1));
+  token = launch.get("token");
+  history.replaceState(null, "", launch.get("view") === "guide" ? "#guide" : location.pathname);
   try { sessionStorage.setItem(tokenKey, token); } catch { /* A private tab can use memory. */ }
 } else {
   try { token = sessionStorage.getItem(tokenKey); } catch { /* No stored session. */ }
@@ -44,7 +49,10 @@ function fail(error) {
   alert.scrollIntoView({ block: "nearest" });
 }
 function invalidate() {
+  noteDraft = null;
+  quickNote.hidden = true;
   noteVisits.clear();
+  askVisits.clear();
   clearTimeout(todayTimer);
   stream?.abort();
   token = "";
@@ -84,6 +92,10 @@ function enabled(config, id) {
   return id === "settings" || config.plugins.some(plugin => plugin.id === id && plugin.enabled);
 }
 function navigation(config, route) {
+  const canWriteNotes = !config.read_only && enabled(config, "notes");
+  quickNote.hidden = !canWriteNotes;
+  if (!canWriteNotes) noteDraft = null;
+  quickNote.textContent = noteDraft ? "Resume note" : "New note";
   const links = [];
   for (const [id, [label, , short]] of pages) {
     if (!enabled(config, id)) continue;
@@ -98,12 +110,13 @@ function navigation(config, route) {
 function changed(ctx) {
   if (current !== ctx || ctx.stale) return;
   ctx.stale = true;
-  status(alert, box("bar", p("This workspace changed. Refresh to review it before saving. Refreshing clears this draft."),
-    button("Refresh now", () => load(ctx.route))));
+  status(alert, box("bar", p(ctx.route === "notes" && noteDraft ? "The workspace changed. Refresh to review it. Your note stays in this tab." : "This workspace changed. Refresh to review it before saving. Refreshing clears this draft."),
+    button("Refresh now", ctx.refresh)));
 }
 function render(ctx) {
   if (ctx !== current) return;
   status(notice);
+  quickNote.hidden = !ctx.editable || !enabled(ctx.config, "notes") || Boolean(ctx.state.composing);
   main.replaceChildren(pages.get(ctx.route)[1](ctx));
   scheduleToday(ctx);
 }
@@ -155,7 +168,7 @@ function context(route, config, snapshot) {
     get editable() { return !config.read_only; },
     get active() { return ctx === current; },
     redraw() { render(ctx); },
-    refresh() { return load(route); },
+    refresh() { return load(ctx.guide ? "guide" : route); },
     error(error) { if (ctx.active) fail(error); },
     async read(method, params) {
       const result = await api(method, params);
@@ -201,7 +214,7 @@ function context(route, config, snapshot) {
           else {
             ctx.stale = true;
             status(alert, box("bar", p("Couldn’t verify the save. Refresh to check the result before trying again."),
-              button("Refresh now", () => load(route))));
+              button("Refresh now", ctx.refresh)));
           }
         }
       } finally {
@@ -229,19 +242,23 @@ async function load(requested) {
     let response = await api("settings");
     if (id !== generation) return;
     const config = response.data;
+    const inGuide = requested === "guide" && enabled(config, "today");
+    if (inGuide) requested = "today";
     const route = pages.has(requested) && enabled(config, requested)
       ? requested : [...pages.keys()].find(key => enabled(config, key));
-    if (location.hash !== "#" + route) history.replaceState(null, "", "#" + route);
+    const hash = inGuide ? "#guide" : "#" + route;
+    if (location.hash !== hash) history.replaceState(null, "", hash);
     navigation(config, route);
     if (!["settings", "ask"].includes(route) && !(route === "knowledge" && !config.graph)) {
       response = await api(route);
     }
     if (id !== generation) return;
     current = context(route, config, response);
-    document.title = pages.get(route)[0] + " · Sakina";
+    current.guide = inGuide;
+    document.title = (inGuide ? "Guide" : pages.get(route)[0]) + " · Sakina";
     render(current);
     window.scrollTo(0, 0);
-    main.focus({preventScroll: true});
+    (main.querySelector(".guide") || main).focus({preventScroll: true});
   } catch (error) {
     if (id !== generation) return;
     current = null;
@@ -268,7 +285,7 @@ function checkRevision() {
     // A revoked page must close even with unsaved input.
     if (!enabled(data, ctx.route) || (ctx.route === "knowledge" && !data.graph) ||
         data.read_only !== ctx.config.read_only ||
-        (!ctx.dirty && !ctx.stale && !ctx.state.closed)) return load(ctx.route);
+        (!ctx.dirty && !ctx.stale && !ctx.state.closed)) return ctx.refresh();
     navigation(data, ctx.route);
     if (!ctx.state.closed) changed(ctx);
   }).catch(error => ctx.error(error));
@@ -315,10 +332,27 @@ document.querySelector(".skip").addEventListener("click", event => {
 main.addEventListener("input", event => {
   if (current && event.target.type !== "search") current.dirty = true;
 });
+quickNote.addEventListener("click", async () => {
+  if (!current || loading || writing || quickNote.hidden) return;
+  if (current.route !== "notes" && current.dirty) {
+    fail(new Error("Finish your changes on this page before opening Notes."));
+    return;
+  }
+  if (current.route !== "notes") {
+    history.pushState(null, "", "#notes");
+    await load("notes");
+  }
+  if (current?.route === "notes" && !quickNote.hidden) startNote(current);
+});
+window.addEventListener("beforeunload", event => {
+  if (noteDraft) event.preventDefault();
+});
 // Keep private filenames out of URLs and persisted browser history.
 const noteVisits = new Map();
+const askVisits = new Map();
 window.addEventListener("popstate", () => {
   if (current?.route === "notes" && location.hash === "#notes") {
+    current.state.composing = false;
     current.redraw();
     main.focus();
   }
@@ -361,7 +395,7 @@ function settings(ctx) {
 }
 
 function passage(hit) {
-  return box("compact", small(hit.path + (hit.line ? "  ·  Line " + hit.line : "")), p(hit.text, "prose"));
+  return box("compact", small(hit.label || hit.path + (hit.line ? "  ·  Line " + hit.line : "")), p(hit.text, "prose"));
 }
 function headline(story) {
   return box("compact", story.publisher && small(story.publisher),
@@ -377,10 +411,16 @@ function today(ctx) {
   const range = step => time(step.start, zone) + " – " + time(step.end, zone);
   function choose(choice, step) {
     const params = {choice};
-    if (step) params.id = step.task.id;
-    if (choice === "accept" || choice === "dismiss") params.start = step.start;
-    return ctx.write("today.plan", params, choice === "prepare" ? "Brief ready." : "Day plan updated.");
+    if (step) Object.assign(params, {id: step.task.id, start: step.start});
+    const message = choice === "prepare" ? "Brief ready." : "Day plan updated.";
+    return ctx.write("today.plan", params, ctx.guide ? null : message);
   }
+  if (ctx.guide) return guide(ctx, open, choose, path => {
+    const visit = crypto.randomUUID();
+    noteVisits.set(visit, path);
+    history.pushState({visit, fromGuide:true}, "", "#notes");
+    load("notes");
+  });
   const step = plan.step;
   const next = plan.next;
   const date = new Intl.DateTimeFormat("en-US", { timeZone: zone });
@@ -434,7 +474,7 @@ function today(ctx) {
   return box("stack",
     ctx.config.example && p("EXAMPLE DAY   /   Changes stay in this example", "example"),
     box("intro", small(when(now, zone, { weekday: "long", month: "long", day: "numeric" })),
-      title("Your day"), small((brief_ready ? "Morning brief" : "Today") + "   ·   " + open.length +
+      box("bar", title("Your day"), el("a", {class:"button", href:"#guide"}, "Open guide")), small((brief_ready ? "Morning brief" : "Today") + "   ·   " + open.length +
         (open.length === 1 ? " open task" : " open tasks") + "   /   " + plan.due.length + " due today"),
       box("landscape")),
     box("split", agenda, box("stack", planCard, openCard)),
@@ -450,7 +490,8 @@ function tasks(ctx) {
   }, input("title", "Task title or add “due YYYY-MM-DD”", { required: true, maxlength: 300,
     value: ctx.state.task, input: e => { ctx.state.task = e.target.value; } }), submit("Add task")));
   if (ctx.state.task) ctx.dirty = true;
-  return box("stack", title("Tasks"), capture,
+  return box("stack", history.state?.fromGuide && actions(button("Back to guide", () => history.back())),
+    title("Tasks"), capture,
     card(heading("Tasks  ·  " + rows.length), listing(rows, task => box("line",
       ctx.editable && button(task.done ? "Reopen" : "Done", () =>
         ctx.write("tasks.set", {id: task.id, done: !task.done}, task.done ? "Task reopened." : "Task completed.")),
@@ -459,30 +500,128 @@ function tasks(ctx) {
     "No tasks in this workspace.")));
 }
 
+function startNote(ctx, note, daily = false) {
+  if (!ctx.active || !ctx.editable || writing) return;
+  if (!noteDraft) {
+    const body = note?.body || "";
+    noteDraft = {
+      path: note?.path, original: body, title: daily ? "Day " + ctx.config.day : "",
+      body: daily && body && !body.endsWith("\n") ? body + "\n" : body,
+    };
+  }
+  ctx.state.composing = true;
+  quickNote.textContent = "Resume note";
+  ctx.redraw();
+  const field = main.querySelector("textarea[name=body]");
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+}
+
+function capture(ctx) {
+  const draft = noteDraft;
+  const conflict = draft.path && ctx.data.find(n => n.path === draft.path)?.body !== draft.original;
+  const body = el("textarea", {
+    "aria-label": "Note body", name: "body", placeholder: "Write a note…", rows: 12,
+    input: e => { draft.body = e.target.value; },
+    keydown(event) {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+        event.preventDefault();
+        event.target.form.requestSubmit();
+      }
+    },
+  }, draft.body);
+  const name = !draft.path && input("title", "Note title", {
+    placeholder: "Title (optional)", value: draft.title, input: e => { draft.title = e.target.value; },
+  });
+  function finish() {
+    noteDraft = null;
+    quickNote.textContent = "New note";
+    ctx.state.composing = false;
+    ctx.dirty = false;
+  }
+  const save = () => {
+    if (conflict || body.value.trim() === "" && !draft.title.trim()) {
+      body.focus();
+      return fail(new Error("Write something before saving."));
+    }
+    let text = body.value;
+    if (draft.original.includes("\r\n") && !draft.original.replaceAll("\r\n", "").includes("\n")) {
+      text = text.replaceAll("\n", "\r\n");
+    }
+    const params = draft.path ? { path: draft.path, body: text } : { title: draft.title.trim(), body: text };
+    ctx.write(draft.path ? "notes.edit" : "notes.create", params, "Note saved.", () => {
+      finish();
+      if (!draft.path) {
+        ctx.state.query = "";
+        ctx.state.rediscover = false;
+        if (history.state?.visit) history.pushState(null, "", "#notes");
+      }
+    });
+  };
+  const close = button("Cancel", () => {
+    if ((draft.body !== draft.original || draft.title) && !confirm("Discard your unsaved changes?")) return;
+    finish();
+    ctx.redraw();
+  });
+  return box("stack", title(draft.path?.replace(/\.md$/i, "") || "New note"),
+    form(save, name, !draft.path && small("Without a title, the first line names the file."),
+      conflict && p("The original changed. Your draft is still here. Save it as a separate note to keep both.", "warning"),
+      body, actions(conflict ? button("Keep as new note", () => {
+        draft.path = null;
+        draft.title = "";
+        ctx.redraw();
+      }) : submit("Save note"), close)));
+}
+
 function notes(ctx) {
+  if (noteDraft) ctx.dirty = true;
+  if (ctx.state.composing && noteDraft) return capture(ctx);
   const path = noteVisits.get(history.state?.visit);
   const note = ctx.data.find(row => row.path === path);
   if (note) {
-    return box("stack", title("Notes"), actions(button("Back to notes", () => history.back())), card(small(note.path), p(note.body, "prose")));
+    const back = history.state?.fromGuide ? "Back to guide" : history.state?.fromAsk ? "Back to answer" : "Back to notes";
+    const name = note.path.replace(/\.md$/i, "");
+    const lines = note.body.split(/\r?\n/);
+    if (lines[0] === "# " + name || lines[0] === name) lines.shift();
+    return box("stack", box("bar", button(back, () => history.back()),
+      ctx.editable && !noteDraft && button("Edit note", () => startNote(ctx, note))),
+      title(name), p(lines.join("\n").trimStart(), "prose"));
+
   }
+  const today = ctx.data.find(n => n.path === "Day " + ctx.config.day + ".md");
   const list = box("compact");
   const paths = ctx.data.map(n => n.path.toLowerCase());
   let timer, seq = 0;
   function show(matching, query) {
-    list.replaceChildren(listing(matching, n => button(n.path, () => {
+    list.replaceChildren(listing(matching, n => button([
+      n.path.replace(/\.md$/i, ""),
+      small([n.modified > 0 && day(n.modified, ctx.config.zone),
+        n.body.slice(0, 480).replace(/^---\r?\n[\s\S]*?\n---\r?\n/, "")
+          .replace(/^# .+\r?\n/, "").trim().split("\n")[0].slice(0, 100)].filter(Boolean).join(" · ")),
+    ], () => {
       const visit = crypto.randomUUID();
       noteVisits.set(visit, n.path);
       history.pushState({ visit }, "");
       ctx.redraw();
       main.focus();
-    }), query ? "No matching notes." : "No notes in this workspace.", "compact"));
+    }, { class: "item", "aria-label": n.path }), query ? "No matching notes." : ctx.state.rediscover ? "Notes appear here after six months without edits." : "No notes in this workspace.", "compact"));
   }
   function filter(query) {
     ctx.state.query = query;
     clearTimeout(timer);
     const request = ++seq;
     const term = query.trim().toLowerCase();
-    if (!term) return show(ctx.data, "");
+    if (!term && ctx.state.rediscover) {
+      const cutoff = new Date();
+      const today = cutoff.getDate();
+      cutoff.setDate(1);
+      cutoff.setMonth(cutoff.getMonth() - 6);
+      cutoff.setDate(Math.min(today, new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate()));
+      const older = ctx.data.filter(n => n.modified > 0 && n.modified <= cutoff && n.body.trim());
+      const offset = older.length ? Math.floor(Date.now() / 86_400_000) % older.length : 0;
+      return show(older.slice(offset).concat(older.slice(0, offset)).slice(0, 5), "");
+    }
+    if (!term) return show(today ? [today, ...ctx.data.filter(n => n !== today)] : ctx.data, "");
     const matching = ctx.data.filter((_, i) => paths[i].includes(term));
     for (const [i, note] of ctx.data.entries()) {
       if (!paths[i].includes(term) && note.body.toLowerCase().includes(term)) matching.push(note);
@@ -506,12 +645,15 @@ function notes(ctx) {
   }
   filter(ctx.state.query || "");
   return box("stack", title("Notes"),
-    ctx.editable && (ctx.state.capture ??= card(form(data => ctx.write("notes.create", {
-      title: data.get("title").trim(), body: data.get("body"),
-    }, "Note saved.", () => { delete ctx.state.capture; }), input("title", "Note title", { required: true }),
-    el("textarea", { "aria-label": "Note body", name: "body", placeholder: "Write a note", rows: 4 }),
-    submit("Save note")))),
+    ctx.editable && !noteDraft && box("bar", heading("Today’s note"),
+      button(today ? "Add a line" : "Start writing", () => startNote(ctx, today, true))),
     ctx.data.length > 0 && input("query", "Find a note", { type: "search", value: ctx.state.query, input: e => filter(e.target.value) }),
+    ctx.data.length > 0 && box("bar", small(ctx.state.rediscover ? "Six months or older" : "Recent notes"),
+      button(ctx.state.rediscover ? "Back to recent" : "Rediscover", () => {
+        ctx.state.query = "";
+        ctx.state.rediscover = !ctx.state.rediscover;
+        ctx.redraw();
+      })),
     list);
 }
 
@@ -519,30 +661,45 @@ function ask(ctx) {
   let seq = 0, timer;
   const results = box("stack");
   results.setAttribute("aria-live", "polite");
-  async function search(query, request) {
-    if (!query || !ctx.active) return;
-    try {
-      const rows = await ctx.read("ask", { query, meaning: true });
-      if (!rows || request !== seq) return;
-      results.replaceChildren(card(heading("Matching notes  ·  " + rows.length),
-        listing(rows, passage, "No matching passages.")));
-    } catch (error) {
-      if (request === seq) ctx.error(error);
-    }
+  const field = input("query", "Ask about notes or your day", { type:"search", required:true,
+    input() { schedule(field.value.trim(), 300); } });
+  function open(path) {
+    const visit = crypto.randomUUID();
+    askVisits.set(visit, field.value);
+    noteVisits.set(visit, path);
+    history.replaceState({ question:visit }, "");
+    history.pushState({ visit, fromAsk:true }, "", "#notes");
+    load("notes");
   }
-  const query = input("query", "What do you want to find?", { type: "search", required: true, input() {
+  function schedule(query, delay) {
     clearTimeout(timer);
     results.replaceChildren();
-    const text = query.value.trim();
-    ctx.dirty = Boolean(text);
+    ctx.dirty = Boolean(query);
     const request = ++seq;
-    timer = setTimeout(() => search(text, request), 300);
-  }});
-  return box("stack", title("Ask Sakina"), small("Search passages in your local notes. This search uses no external model."),
-    card(form(() => {
-      clearTimeout(timer);
-      search(query.value.trim(), ++seq);
-    }, query, submit("Search"))), results);
+    if (query) timer = setTimeout(async () => {
+      if (!ctx.active) return;
+      try {
+        const answer = await ctx.read("ask", { query, grounded:true });
+        if (!answer || request !== seq) return;
+        const kinds = new Set(answer.sources.map(s => s.kind));
+        results.replaceChildren(card(heading(answer.summary), small(answer.scope),
+          answer.sources.map((source, i) => box("compact",
+            small("[" + (i + 1) + "] " + source.label), p(source.text, "prose"),
+            source.path && actions(button("Open note", () => open(source.path),
+              {"aria-label":"Open " + source.path})))),
+          actions(kinds.has("calendar") && el("a", {href:"#today"}, "Open Today"),
+            kinds.has("task") && el("a", {href:"#tasks"}, "Open tasks"))));
+      } catch (error) {
+        if (request === seq) ctx.error(error);
+      }
+    }, delay);
+  }
+  field.value = askVisits.get(history.state?.question) || "";
+  if (field.value) schedule(field.value, 0);
+  return box("stack", title("Chat"), small("Answers use this workspace. Nothing is sent to a model."),
+    card(form(() => schedule(field.value.trim(), 0), field, submit("Ask")),
+      enabled(ctx.config, "today") && actions(...["What’s next today?", "What should I prepare for tomorrow?"]
+        .map(q => button(q, () => { field.value = q; schedule(q, 0); })))), results);
 }
 
 // Exact decimal USD values from Rust. Never round or total through binary floats.

@@ -6,6 +6,7 @@ use ai::desktop::{Format, Job};
 #[derive(Default)]
 pub(super) struct Controls {
     pub(super) open: bool,
+    pub(super) hardware: Option<models::Hardware>,
     pub(super) splash: Option<String>,
     pub(super) selected: Option<String>,
     probe: Option<mpsc::Receiver<Option<String>>>,
@@ -314,6 +315,9 @@ pub(super) fn tools(s: &State, t: Theme, mut controls: El, can_ask: bool) -> El 
         },
         |s| {
             s.assistant.providers.open = !s.assistant.providers.open;
+            if s.assistant.providers.open {
+                s.assistant.providers.hardware = Some(models::Hardware::read(&s.root));
+            }
             Ok(())
         },
     ));

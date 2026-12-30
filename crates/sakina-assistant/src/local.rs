@@ -25,6 +25,9 @@ impl Engine {
             Self::Gemma => Some("gemma-3-1b-it-Q4_K_M.gguf"),
         }
     }
+    pub fn download_bytes(self) -> Option<u64> {
+        self.weights().ok().map(|(bytes, _)| bytes)
+    }
     fn weights(self) -> Result<(u64, &'static str)> {
         Ok(match self {
             Self::Apple | Self::Nano => return Err(Error::Unavailable),
@@ -372,6 +375,15 @@ impl Engine {
     /// Publish only complete, verified weights. A simultaneous install or an
     /// existing, unexpected file must never be overwritten.
     pub fn download(self, models: &Path, active: impl Fn() -> bool) -> Result<()> {
+        self.download_with_progress(models, active, |_| {})
+    }
+
+    pub fn download_with_progress(
+        self,
+        models: &Path,
+        active: impl Fn() -> bool,
+        progress: impl Fn(u64),
+    ) -> Result<()> {
         let (url, size) = self.artifact()?;
         if !active() {
             return Err(Error::Interrupted);
@@ -398,10 +410,17 @@ impl Engine {
             models,
             response.body_mut().with_config().limit(size + 1).reader(),
             active,
+            progress,
         )
     }
 
-    fn install(self, models: &Path, mut data: impl Read, active: impl Fn() -> bool) -> Result<()> {
+    fn install(
+        self,
+        models: &Path,
+        mut data: impl Read,
+        active: impl Fn() -> bool,
+        progress: impl Fn(u64),
+    ) -> Result<()> {
         use std::io::Write;
         let (_, size) = self.artifact()?;
         let path = models.join(self.filename().ok_or(Error::Unavailable)?);
@@ -421,6 +440,7 @@ impl Engine {
                 return Err(Error::TooLarge);
             }
             temp.write_all(&buf[..n]).map_err(|_| Error::Unavailable)?;
+            progress(total);
         }
         temp.as_file().sync_all().map_err(|_| Error::Unavailable)?;
         self.verify(temp.path(), &active)?;
@@ -438,7 +458,12 @@ fn incomplete_or_canceled_model_installs_leave_no_usable_weights() {
     for engine in [Engine::Qwen, Engine::Gemma] {
         let dir = tempfile::tempdir().unwrap();
         assert!(matches!(
-            engine.install(dir.path(), &b"bad"[..], || true),
+            engine.install(
+                dir.path(),
+                &b"bad"[..],
+                || true,
+                |bytes| assert_eq!(bytes, 3)
+            ),
             Err(Error::Integrity)
         ));
         assert!(matches!(

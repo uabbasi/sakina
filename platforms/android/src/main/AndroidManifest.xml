@@ -52,6 +52,16 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <activity android:name=".QuickNoteActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="${applicationId}.quicknote"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <receiver android:name=".QuickNoteWidget" android:label="@string/quick_note" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_note" />
+        </receiver>
         <receiver android:name=".DaybookWidget" android:label="@string/daybook_widget" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

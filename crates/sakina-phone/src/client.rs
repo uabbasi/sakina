@@ -25,7 +25,9 @@ pub enum Failure {
     Denied,
     #[error("The request could not be completed. Refresh your computer’s data and review again.")]
     Conflict,
-    #[error("Check the private link and Tailscale connection, then refresh.")]
+    #[error(
+        "Can’t reach the computer. Wake it, open Sakina and check Tailscale on both devices. Refresh before resending a task."
+    )]
     Connection,
     #[error("The response was incomplete or incompatible with this version of Sakina.")]
     Protocol,
@@ -135,6 +137,10 @@ pub struct Snapshot {
     pub sections: Vec<Section>,
 }
 impl Snapshot {
+    pub fn has_task(&self, id: Uuid, title: &str) -> bool {
+        self.vault_ready && self.tasks.iter().any(|t| t.id == id && t.title == title)
+    }
+
     fn decode(bytes: &[u8]) -> Result<Self> {
         let result: Self = serde_json::from_slice(bytes).map_err(|_| Failure::Protocol)?;
         if result.version != 1 || result.sections.len() > 256 || result.tasks.len() > 65_536 {

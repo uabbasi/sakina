@@ -60,7 +60,7 @@ pub fn start() {
             let changed = changed | ui::paired::poll(s, tx);
             #[cfg(target_os = "android")]
             let changed = changed | ui::android::poll(s, tx) | ui::android::poll_folder(s, tx);
-            if current / 60000 != s.now / 60000 {
+            if ui::notes::focus_due(s, current, tx) || current / 60000 != s.now / 60000 {
                 s.tick();
                 return true;
             }
@@ -69,6 +69,24 @@ pub fn start() {
         on_key: Some(ui::notes::shortcut),
         scenes: &[
             ("example", State::example),
+            ("notes", |s| {
+                s.example();
+                s.navigate(Page::Notes);
+            }),
+            ("daybook", |s| {
+                s.example();
+                s.data.journal.settings.mood_enabled = true;
+                s.navigate(Page::Daybook);
+            }),
+            ("chat", |s| {
+                s.example();
+                s.data.ai.route = sakina_assistant::Route::Paused;
+                s.navigate(Page::Ask);
+            }),
+            ("guide", |s| {
+                s.example();
+                ui::guide::open(s);
+            }),
             ("writing", ui::notes::scene),
             ("library", ui::notes::reader::scene),
             ("welcome", ui::onboarding::scene),
@@ -121,6 +139,8 @@ pub fn start() {
         }
         if focused {
             s.tick();
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            ui::notes::inbox::refresh(s);
             ui::moment::refocus(s);
             ui::notes::watch::refocus(s);
             #[cfg(target_os = "macos")]
@@ -133,7 +153,20 @@ pub fn start() {
             }
         }
     })
-    .on_open_url(|s, url, _| {
+    .on_open_url(|s, url, tx| {
+        // External shortcuts can only open a blank editor, never write supplied text.
+        if matches!(url, "sakina-rune://new-note" | "sakina-rune://today-note") && !s.demo {
+            if s.page == Page::Welcome {
+                s.notice = "Choose Write a note to get started.".into();
+            } else if !ui::notes::can_capture(s) {
+                s.notice = "Finish your current edit or return to Notes first.".into();
+            } else if url == "sakina-rune://today-note" {
+                s.notice = ui::notes::jot(s, tx).err().unwrap_or_default();
+            } else {
+                ui::notes::capture(s, tx);
+            }
+            return;
+        }
         #[cfg(target_os = "android")]
         ui::android::open(s, url);
         #[cfg(any(target_os = "ios", target_os = "macos"))]

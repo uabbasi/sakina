@@ -58,6 +58,18 @@ struct TimerProjection: Decodable {
 }
 #endif
 
+#if os(iOS)
+@_cdecl("sakina_quick_notes_path")
+public func quickNotesPath(_ buffer: UnsafeMutablePointer<CChar>, _ capacity: Int) -> Bool {
+    guard timerWidgetAvailable(), let group = DaybookTimerState.file?.deletingLastPathComponent()
+        else { return false }
+    let bytes = group.appendingPathComponent("QuickNotes", isDirectory: true).path.utf8CString
+    guard bytes.count <= capacity else { return false }
+    bytes.withUnsafeBufferPointer { buffer.initialize(from: $0.baseAddress!, count: bytes.count) }
+    return true
+}
+#endif
+
 @_cdecl("sakina_timer_widget_available")
 public func timerWidgetAvailable() -> Bool {
     #if os(iOS)

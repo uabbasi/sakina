@@ -18,7 +18,7 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 ## Try the new setup on Mac
 
-Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try Still, Pace or Folio](docs/looks.md). Shop for dinner, plan a launch or get ready for biology lab. Check off an item, edit the list and tap Jamie’s name to read a tip. The sample disappears when you exit.
+Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try the five Notes experiences](docs/looks.md). Shop for dinner, plan a launch or get ready for biology lab. Check off an item, edit the list and tap Jamie’s name to read a tip. The sample disappears when you exit.
 
 Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. [Start a daily note](docs/notes.md), check off priorities from Today and search your Markdown files. No account or language model is required.
 

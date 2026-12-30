@@ -12,6 +12,7 @@ use std::{
 };
 use uuid::Uuid;
 
+pub mod encrypted;
 mod schedule;
 pub use schedule::Schedule;
 

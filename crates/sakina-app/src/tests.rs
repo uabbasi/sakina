@@ -119,6 +119,64 @@ fn phone_timer_can_start_and_restore_from_disk() {
     );
 }
 #[test]
+fn daybook_imports_are_visible_and_keep_check_in_drafts_on_navigation() {
+    for width in [320., 1120.] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Daybook);
+        s.data.light = width < 400.;
+        let mut rt = Runtime::new(s, view, (width, 844.), Env::new(false, 1.));
+        rt.frame(0.);
+        for key in [
+            "journal-fasts",
+            "journal-weights",
+            "journal-trends",
+            "days-7",
+            "journal-today",
+            "change-plan",
+            "plan-16_8",
+        ] {
+            tap(&mut rt, key);
+            rt.frame(0.1);
+        }
+        assert!(rt.find("start-fast").is_some());
+        tap(&mut rt, "journal-entries");
+        tap(&mut rt, "enable-mood");
+        rt.frame(0.4);
+        tap(&mut rt, "mood-0");
+        assert!(!rt.state.mood.is_empty());
+        tap(&mut rt, "reflection");
+        rt.key(Key::Text("Walk".into()).into());
+        rt.frame(0.1);
+        tap(&mut rt, "nav-ask");
+        assert!(rt.state.input.text.is_empty() && rt.state.body.text.is_empty());
+        if rt.find("nav-daybook").is_none() {
+            tap(&mut rt, "nav-more");
+        }
+        tap(&mut rt, "nav-daybook");
+        rt.frame(0.4);
+        let (_, y) = rt.find("save-entry").unwrap();
+        assert!(y < 785., "save at {y}");
+        tap(&mut rt, "save-entry");
+        assert_eq!(
+            rt.state.data.journal.mood.entries.len(),
+            1,
+            "{}",
+            rt.state.notice
+        );
+        assert_eq!(rt.state.data.journal.mood.entries[0].note_title, "Walk");
+        rt.frame(0.4);
+        tap(&mut rt, "journal-transfer");
+        for key in ["import-journal", "daylio", "zero"] {
+            let (x, y) = rt
+                .find(key)
+                .unwrap_or_else(|| panic!("missing {key} on {width}"));
+            assert!(x > 0. && x < width && y > 0., "{key} {x} {y}");
+        }
+    }
+}
+
+#[test]
 fn portfolio_import_requires_confirmation_and_a_date() {
     use sakina_finance::Kind;
     let root = tempdir().unwrap();
@@ -146,6 +204,7 @@ fn all_phone_sections_are_reachable_without_gestures() {
         ("nav-notes", Page::Notes),
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         ("nav-knowledge", Page::Knowledge),
+        ("nav-daybook", Page::Daybook),
         ("nav-ask", Page::Ask),
         ("nav-search", Page::Search),
         ("nav-settings", Page::Settings),
@@ -213,6 +272,9 @@ fn sources_is_a_settings_tab_and_the_tour_only_shows_sample_records() {
         let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
         rt.frame(0.);
         assert!(rt.find("nav-sources").is_none() && rt.find("settings-Sources").is_none());
+        if rt.find("nav-settings").is_none() {
+            tap(&mut rt, "nav-more");
+        }
         tap(&mut rt, "nav-settings");
         tap(&mut rt, "settings-Sources");
         assert_eq!(rt.state.page, Page::Sources);
@@ -395,7 +457,7 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         rt.frame(0.);
         tap(&mut rt, "settings-Pages");
         rt.frame(0.3);
-        assert!(rt.find("plugin-finance").is_none() && rt.find("plugin-daybook").is_none());
+        assert!(rt.find("plugin-finance").is_none() && rt.find("plugin-daybook").is_some());
         tap(&mut rt, "plugin-notes");
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());
@@ -437,12 +499,6 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         if !graph {
             s.set_plugin("knowledge", false).unwrap();
         }
-        let graph = graph
-            && cfg!(any(
-                target_os = "macos",
-                target_os = "ios",
-                target_os = "linux"
-            ));
         s.navigate(Page::Notes);
         s.input = rune::TextEdit::new("Trip");
         s.body = rune::TextEdit::new("Bring extra maps");
@@ -454,13 +510,7 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             rt.frame(0.4);
             let bottom = height - inset.max(34.);
             let mut previous = -40.;
-            for key in [
-                "nav-today",
-                "nav-notes",
-                "nav-tasks",
-                if graph { "nav-knowledge" } else { "nav-ask" },
-                if graph { "nav-more" } else { "nav-settings" },
-            ] {
+            for key in ["nav-notes", "nav-today", "nav-tasks", "nav-ask", "nav-more"] {
                 let (x, y) = rt.find(key).unwrap();
                 assert!(x - previous >= 44. && x <= width - 22., "{key} x={x}");
                 assert!(
@@ -474,7 +524,7 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         rt.frame(0.4);
         assert!(rt.find("toggle-sidebar").is_none());
         if !graph {
-            assert!(rt.find("nav-more").is_none());
+            tap(&mut rt, "nav-more");
             tap(&mut rt, "nav-settings");
             tap(&mut rt, "settings-General");
             assert!(rt.find("appearance").is_some());
@@ -499,7 +549,7 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             assert_eq!(rt.state.body.text, "Bring extra maps");
         }
         tap(&mut rt, "nav-more");
-        assert!(rt.find("nav-daybook").is_none());
+        assert!(rt.find("nav-daybook").is_some());
         assert!(rt.find("nav-finance").is_none());
         tap(&mut rt, "nav-settings");
         assert_eq!(rt.state.page, Page::Settings);
@@ -758,6 +808,102 @@ fn today_picture_stays_visible_when_background_notices_change() {
             assert!(
                 images.next().is_none(),
                 "previous landscape is still fading out"
+            );
+        }
+    }
+}
+
+#[test]
+fn guide_reserves_and_removes_only_on_explicit_action() {
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.example();
+    ui::guide::open(&mut s);
+    let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 2.));
+    rt.frame(0.);
+    tap(&mut rt, "guide-next");
+    for _ in 0..35 {
+        rt.frame(0.02);
+    }
+    assert!(rt.scroll_offset_f64("guide-cards").unwrap().1 > 600.);
+    tap(&mut rt, "guide-prev");
+    for _ in 0..35 {
+        rt.frame(0.02);
+    }
+    assert!(rt.scroll_offset_f64("guide-cards").unwrap().1 < 1.);
+    tap(&mut rt, "guide-small");
+    assert!(rt.state.plan.accepted.is_empty());
+    assert!(rt.find("guide-next").is_none());
+    tap(&mut rt, "guide-reset");
+    tap(&mut rt, "guide-reserve");
+    assert_eq!(rt.state.plan.accepted.len(), 1);
+    tap(&mut rt, "guide-remove");
+    assert!(rt.state.plan.accepted.is_empty());
+    tap(&mut rt, "guide-end");
+    assert!(rt.state.navigation.guide.is_none());
+}
+
+#[test]
+fn guide_returns_from_tasks_without_a_calendar() {
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.navigate(Page::Today);
+    s.tasks = vec![sakina_planner::Task::new("a", "Open the workbook")];
+    s.refresh().unwrap();
+    let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(false, 1.));
+    rt.frame(0.);
+    tap(&mut rt, "open-guide");
+    assert!(rt.find("guide-reserve").is_none());
+    tap(&mut rt, "guide-task-0");
+    tap(&mut rt, "guide-reset");
+    tap(&mut rt, "guide-tasks");
+    assert!(rt.state.page == Page::Tasks);
+    tap(&mut rt, "page-back");
+    assert!(rt.find("guide-task-0").is_some());
+    assert!(!rt.state.tasks[0].done);
+    tap(&mut rt, "guide-end");
+    assert!(rt.find("open-guide").is_some());
+}
+
+#[test]
+fn returning_to_today_shows_changes_once() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = State::open(d.path()).unwrap();
+    s.navigate(Page::Today);
+    assert!(s.last_today.changes.is_empty());
+    s.navigate(Page::Notes);
+    s.write_markdown("Changes", "new").unwrap();
+    s.navigate(Page::Today);
+    assert_eq!(s.last_today.changes, ["Notes · 1 new"]);
+    s.navigate(Page::Notes);
+    s.navigate(Page::Today);
+    assert!(s.last_today.changes.is_empty());
+}
+
+#[test]
+fn privacy_links_to_protected_files_on_phone_and_desktop() {
+    for size in [(390., 844.), (1120., 780.)] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Notes);
+        let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+        rt.frame(0.);
+        if rt.find("nav-settings").is_none() {
+            tap(&mut rt, "nav-more");
+        }
+        tap(&mut rt, "nav-settings");
+        tap(&mut rt, "settings-Privacy");
+        tap(&mut rt, "privacy-Backups");
+        for key in [
+            "backup-password",
+            "backup-confirm",
+            "encrypt-notes",
+            "unlock-backup",
+        ] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            assert!(
+                x > 0. && x < size.0 && y > 0. && y < size.1,
+                "{key}: {x} {y}"
             );
         }
     }

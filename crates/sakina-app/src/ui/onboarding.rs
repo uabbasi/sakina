@@ -1,5 +1,5 @@
 //! First run and Settings use the same provider sessions and import review.
-//! Only the user's display name for the assistant and progress go in this file.
+//! Local setup, experience and shortcuts. No plugin permissions are stored here.
 use super::*;
 use crate::study::Event as Milestone;
 use sakina_assistant::Route;
@@ -33,6 +33,8 @@ enum Step {
 struct Profile {
     #[serde(default)]
     look: Look,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extensions: Vec<(Look, notes::Extension)>,
     name: String,
     step: Step,
     complete: bool,
@@ -91,6 +93,10 @@ impl Session {
     pub(crate) fn look(&self) -> Look {
         self.profile.look
     }
+    pub(super) fn flipped(&self, extension: notes::Extension) -> bool {
+        self.profile.extensions.contains(&(self.look(), extension))
+    }
+
     pub(crate) fn show_look(&mut self, look: Look) {
         self.profile.look = look;
         self.week_day = 0;
@@ -129,6 +135,13 @@ pub(crate) fn first_run(s: &mut State) {
             s.onboarding.naming = !s.onboarding.profile.name.is_empty();
         }
         s.input = TextEdit::new(s.onboarding.profile.name.clone());
+    } else if s.onboarding.profile.complete
+        && !s.demo
+        && !s.blocked
+        && s.enabled(Page::Notes)
+        && s.vault_ready()
+    {
+        s.page = Page::Notes;
     }
 }
 
@@ -164,19 +177,35 @@ pub(super) fn choose(s: &mut State, look: Look) -> Outcome {
             // Just preview. No setup file until the user continues.
             s.measure(Milestone::LookPreview);
         }
-        Page::Settings => {
+        Page::Settings | Page::Notes => {
             let mut profile = s.onboarding.profile.clone();
             profile.look = look;
-            let raw = serde_json::to_vec(&profile).map_err(message)?;
-            s.storage
-                .replace(KEY, s.onboarding.original.as_deref(), &raw)
-                .map_err(|_| "Setup changed. Reload before choosing a look.")?;
-            s.onboarding.original = Some(raw);
+            persist(s, profile)?;
         }
         _ => return Err("Choose a look in Settings.".into()),
     }
     s.onboarding.show_look(look);
     Ok(())
+}
+
+pub(super) fn toggle_extension(s: &mut State, extension: notes::Extension) -> Outcome {
+    if s.demo
+        || s.scripted
+        || s.blocked
+        || s.onboarding.damaged
+        || !matches!(s.page, Page::Notes | Page::Settings)
+        || !extension.available(s)
+    {
+        return Err("This tool is unavailable in this experience.".into());
+    }
+    let mut next = s.onboarding.profile.clone();
+    let key = (next.look, extension);
+    if s.onboarding.flipped(extension) {
+        next.extensions.retain(|v| *v != key);
+    } else {
+        next.extensions.push(key);
+    }
+    persist(s, next)
 }
 
 fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
@@ -285,7 +314,7 @@ pub(super) fn revisit(s: &State, t: Theme) -> El {
     if s.enabled(Page::Ask) {
         card = if paused {
             card.child(t.small(
-                "Search matches words and related ideas on this device. No language model runs.",
+                "Chat answers questions about your day and notes on this device. No language model runs.",
             ))
             .child(t.button("resume-ai", "Turn on device AI", |s| {
                 assistant::route(s, Route::Local)
@@ -444,7 +473,7 @@ fn options(s: &State, t: Theme) -> El {
         .child(
             t.button(
                 "welcome-look",
-                format!("Appearance   ·   {}", t.look.label()),
+                format!("Experience   ·   {}", t.look.label()),
                 |s| {
                     s.onboarding.choosing = !s.onboarding.choosing;
                     Ok(())
@@ -455,14 +484,15 @@ fn options(s: &State, t: Theme) -> El {
         );
     if s.onboarding.choosing {
         let description = match t.look {
+            Look::Rhythm | Look::Compass => t.look.purpose(),
             Look::Still => {
-                "Still uses soft colors and open space. The sample follows a neighborhood dinner."
+                "Calm makes room for reflection in today’s note. The sample follows a neighborhood dinner."
             }
             Look::Pace => {
-                "Pace uses bold headings and compact lists. The sample follows a product launch."
+                "Pace pairs tasks with timed focus sessions. The sample follows a product launch."
             }
             Look::Folio => {
-                "Folio uses book-style type and a weekly view. The sample follows a biology student."
+                "Folio pairs class notes with upcoming assignments. The sample follows a biology student."
             }
         };
         panel = panel
@@ -765,7 +795,7 @@ fn tasks(s: &State, t: Theme) -> El {
     body
 }
 
-fn model_choice(s: &State, t: Theme) -> El {
+pub(super) fn model_choice(s: &State, t: Theme) -> El {
     let mut card = t
         .card()
         .child(t.heading("Where should answers come from?"))
@@ -845,15 +875,7 @@ fn ready(s: &State, t: Theme) -> El {
         if !paused {
             card = card.child(model_choice(s, t));
         }
-        card = card.child(t.button(
-            "welcome-chat",
-            if paused {
-                "Search my notes"
-            } else {
-                "Open Chat"
-            },
-            |s| finish(s, Page::Ask),
-        ));
+        card = card.child(t.button("welcome-chat", "Open Chat", |s| finish(s, Page::Ask)));
     }
     if s.enabled(Page::Today) && t.look == Look::Still {
         card = card.child(t.button("welcome-today", "Open Today", |s| finish(s, Page::Today)));

@@ -142,12 +142,23 @@ impl Candidate {
     }
 }
 
-fn ordered(events: &mut [Event], policy: Policy) {
+pub(super) fn event_order(a: &Event, b: &Event, policy: Policy) -> std::cmp::Ordering {
     if policy == Policy::Android {
-        events.sort_by_key(|e| e.start);
+        a.start.cmp(&b.start)
     } else {
-        events.sort_by(|a, b| (a.start, &a.source, &a.id).cmp(&(b.start, &b.source, &b.id)));
+        (a.start, &a.source, &a.id).cmp(&(b.start, &b.source, &b.id))
     }
+}
+
+// Callers bound the end of the requested calendar window.
+pub(super) fn upcoming(e: &Event, now: i64, policy: Policy) -> bool {
+    e.busy
+        && !e.all_day
+        && if policy == Policy::Android {
+            e.end.is_none_or(|end| end > now)
+        } else {
+            e.start >= now
+        }
 }
 
 struct Window {
@@ -288,10 +299,10 @@ pub fn plan(
         .filter(|e| e.busy && (!android || e.end.is_none_or(|t| t > now)))
         .cloned()
         .collect();
-    ordered(&mut busy, policy);
+    busy.sort_by(|a, b| event_order(a, b, policy));
     let next = busy
         .iter()
-        .find(|e| !e.all_day && (android || e.start >= now && e.start < day_end))
+        .find(|e| upcoming(e, now, policy) && (android || e.start < day_end))
         .cloned();
     let due = open
         .iter()
@@ -342,7 +353,7 @@ pub fn plan(
     }
     .map(|c| c.task.clone());
     let step = if covered && !candidates.is_empty() {
-        ordered(&mut busy, policy);
+        busy.sort_by(|a, b| event_order(a, b, policy));
         let window = Window {
             day,
             day_end,

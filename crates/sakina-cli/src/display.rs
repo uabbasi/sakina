@@ -205,15 +205,22 @@ pub fn render(method: &str, data: &Value) -> String {
         "settings" | "plugin.set" => plugins(&mut lines, data),
         "today" | "today.plan" => today(&mut lines, data, zone),
         "tasks" | "tasks.add" | "tasks.set" => tasks(&mut lines, data),
-        "notes" | "notes.create" | "ask" => {
-            let (heading, key) = if method == "ask" {
-                ("Passages", "text")
-            } else {
-                ("Notes", "body")
-            };
-            lines.push(format!("{heading} · {}", rows(data).len()));
+        "ask" => {
+            lines.push(text(&data["summary"]).to_owned());
+            lines.push(text(&data["scope"]).to_owned());
+            for (i, source) in rows(&data["sources"]).iter().enumerate() {
+                lines.push(format!(
+                    "[{}] {}\n{}",
+                    i + 1,
+                    text(&source["label"]),
+                    text(&source["text"])
+                ));
+            }
+        }
+        "notes" | "notes.create" => {
+            lines.push(format!("Notes · {}", rows(data).len()));
             for note in rows(data) {
-                lines.push(format!("{}\n{}", text(&note["path"]), text(&note[key])));
+                lines.push(format!("{}\n{}", text(&note["path"]), text(&note["body"])));
             }
         }
         "knowledge" | "knowledge.apply" => knowledge(&mut lines, data),

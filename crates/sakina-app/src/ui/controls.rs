@@ -35,8 +35,14 @@ pub(super) fn pressable(content: El, label: impl Into<String>) -> El {
 }
 
 impl Theme {
-    fn control_radius(self) -> f32 {
-        self.look.rounding() * 0.7
+    pub(super) fn control_radius(self) -> f32 {
+        match self.look {
+            Look::Still => 11.,
+            Look::Pace => 7.,
+            Look::Folio => 8.,
+            Look::Rhythm => 20.,
+            Look::Compass => 9.,
+        }
     }
 
     // Center the whole line, including its placeholder, caret and IME hit area.
@@ -119,7 +125,7 @@ impl Theme {
         name: &str,
         f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
     ) -> El {
-        self.control(key.into(), name.into(), self.accent, self.bg, f)
+        self.control(key.into(), name.into(), self.accent, self.bg, None, f)
             .hover(self.accent.alpha(0.9))
             .press(self.accent.alpha(0.8))
     }
@@ -137,18 +143,33 @@ impl Theme {
         name: impl Into<String>,
         f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
     ) -> El {
-        self.control(key.into(), name.into(), self.tint, self.accent, f)
+        self.control(key.into(), name.into(), self.tint, self.accent, None, f)
     }
-    fn control(
+    pub(super) fn tool(
+        self,
+        key: impl Into<String>,
+        name: &str,
+        glyph: &'static Icon,
+        f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
+    ) -> El {
+        self.control(key.into(), name.into(), self.bg, self.quiet, Some(glyph), f)
+            .px(5.)
+    }
+
+    pub(super) fn control(
         self,
         key: String,
         name: String,
         fill: Color,
         ink: Color,
+        glyph: Option<&'static Icon>,
         f: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
     ) -> El {
-        self.button_row(key, &name)
-            .center()
+        let mut button = self.button_row(key, &name).center();
+        if let Some(icon_data) = glyph {
+            button = button.gap(5.).child(icon(icon_data, 16.).color(ink));
+        }
+        button
             .px(13.)
             .min_h(HEIGHT)
             .radius(self.control_radius())
@@ -320,7 +341,13 @@ mod tests {
 
     #[test]
     fn long_fields_stay_on_one_line_and_editors_keep_line_breaks() {
-        for look in [Look::Still, Look::Pace, Look::Folio] {
+        for look in [
+            Look::Still,
+            Look::Pace,
+            Look::Folio,
+            Look::Rhythm,
+            Look::Compass,
+        ] {
             let mut rt = Runtime::new(
                 (
                     look,

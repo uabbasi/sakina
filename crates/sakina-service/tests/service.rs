@@ -12,6 +12,30 @@ fn change(s: &Service, method: &str, p: Value) -> Value {
 }
 
 #[test]
+fn edit_requires_the_visible_note_and_unchanged_revision() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let created = change(&s, "notes.create", json!({"body":"Camp #spring"}));
+    let rev = created["revision"].as_str();
+    for path in ["../workspace.json", "Missing.md", "Sakina Tasks.md"] {
+        assert!(
+            s.call("notes.edit", json!({"path":path,"body":"new"}), rev)
+                .is_err()
+        );
+    }
+    let edit = json!({"path":"Camp.md","body":"Camp #spring\n- [ ] Pack"});
+    s.call("notes.edit", edit.clone(), rev).unwrap();
+    let path = root.path().join("Notes/Camp.md");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "Camp #spring\n- [ ] Pack"
+    );
+    fs::write(&path, "Another device").unwrap();
+    assert!(s.call("notes.edit", edit, rev).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Another device");
+}
+
+#[test]
 fn read_only_and_scope_are_enforced_before_dispatch() {
     let root = tempdir().unwrap();
     let service = Service::open(root.path(), None, true).unwrap();
@@ -22,6 +46,7 @@ fn read_only_and_scope_are_enforced_before_dispatch() {
             .is_empty()
     );
     for method in [
+        "notes.edit",
         "tasks.add",
         "plugin.set",
         "daybook.start",

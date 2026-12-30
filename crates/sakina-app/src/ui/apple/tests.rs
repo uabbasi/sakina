@@ -358,3 +358,72 @@ fn phone_matching_never_replaces_a_different_selection_or_persists() {
     s.apple.clear(Service::Contacts);
     assert!(s.apple.contact.is_none());
 }
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn guide_opens_a_matching_note_for_an_apple_event_and_honors_hide() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.navigate(Page::Today);
+    s.data.apple_calendar = true;
+    s.now = chrono::DateTime::parse_from_rfc3339("2026-11-24T09:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    s.zone = chrono_tz::UTC;
+    s.apple.apply(Records::Calendar(Day {
+        day: s.day(),
+        scope: None,
+        events: vec![sakina_apple::Event {
+            id: "e".into(),
+            title: "Harbor workshop".into(),
+            start: s.now + 15 * 60000,
+            end: s.now + 3600000,
+            busy: true,
+            all_day: false,
+        }],
+    }));
+    s.set_notes(vec![sakina_planner::Note {
+        path: "Harbor workshop.md".into(),
+        body: "Open question: Who will bring the printed handouts?".into(),
+        modified: 1,
+    }]);
+    s.refresh().unwrap();
+    let event = s.plan.next.as_ref().unwrap().id.clone();
+    guide::open(&mut s);
+    let mut rt = rune::Runtime::new(s, view, (1120., 780.), rune::Env::new(false, 1.));
+    rt.frame(0.);
+    let (x, y) = rt.find("guide-note").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.02);
+    assert_eq!(rt.state.selected, Some(0));
+    assert!(rt.state.page == Page::Notes);
+    rt.state.revisit(false);
+    assert!(rt.state.navigation.guide.is_some());
+    rt.state.notes[0].body.clear();
+    rt.invalidate();
+    rt.frame(0.05);
+    assert!(rt.find("guide-note").is_none() && rt.find("guide-prep").is_some());
+    rt.state.data.hidden_prep.insert(event);
+    rt.invalidate();
+    rt.frame(0.05);
+    assert!(rt.find("guide-note").is_none() && rt.find("guide-prep").is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn window_events_do_not_repeat_or_postpone_permission_checks() {
+    let mut session = Session::default();
+    let start = std::time::Instant::now();
+    assert_eq!(session.permission_delay(start), None);
+    for ms in 1..1000 {
+        assert_eq!(
+            session.permission_delay(start + Duration::from_millis(ms)),
+            Some(Duration::from_millis(1000 - ms))
+        );
+    }
+    assert_eq!(
+        session.permission_delay(start + Duration::from_secs(1)),
+        None
+    );
+}

@@ -1,20 +1,36 @@
-# Three ways to open Sakina
+# Five ways to start in Notes
 
-In the [native preview](onboarding.md), choose **Get started → Setup options → Appearance**, select a look and choose [Explore a sample notebook](walkthrough.md). Each one changes how your day is laid out. You can keep your assistant, connections and notes when you switch in **Settings → General → Change look**. The screenshots show earlier versions of the examples.
+Select the experience name beside **Notes** or open **Settings → General → Change experience**. Choose a starting point, then **Done**. Notes, search, tasks, connections and the graph stay in the same workspace. This device remembers the tools you select for each experience.
+
+| Experience | First action | Optional tools |
+| --- | --- | --- |
+| Calm | Write in today’s note | Gratitude, Check in, Focus timer |
+| Pace | Focus for 25 minutes | Next task, Day plan, Top three |
+| Folio | Start a study note | Next assignment, Focus timer, Self-test |
+| Rhythm | Check in with Daybook | Goals, Trends, Fasting log |
+| Compass | Start a monthly spending review in a note | Finances, Savings goal, Wish list |
+
+Select **+** beside a tool to show it. Select a checked tool to hide it. Pace starts with Next task and Folio starts with Next assignment. Changing experiences leaves plugin permissions alone. If a page is off, its tools stay unavailable until you enable it in **Settings → Pages**. With Daybook off, Rhythm offers a reflection note. Compass works without connecting a financial account.
+
+Try adding **Focus timer** in Folio. Start it and switch to Pace. The same timer continues until you end it or close the app. When the session ends, you can take a five-minute break. When a course is selected in **Settings → Sources → Courses**, Next assignment can add its title and due date to your study draft. Saving the note never submits coursework.
+
+## Sample notebooks
+
+In the [native preview](onboarding.md), choose **Get started → Setup options → Experience** and [Explore a sample notebook](walkthrough.md). Rhythm and Compass share Calm’s sample. The screenshots below show earlier versions.
 
 | Look | Whose day you try | Reading style |
 | --- | --- | --- |
-| Still | Mina Shah is organizing a neighborhood supper. Follow the shopping list into the kitchen timeline. | Relaxed spacing and soft contrast |
+| Calm | Mina Shah is organizing a neighborhood supper. Follow the shopping list into the kitchen timeline. | Relaxed spacing and soft contrast |
 | Pace | Rafi Costa leads a product team at Relay. Compare an invitation experiment with the signup results. | Compact lines and bold headings |
 | Folio | Iris Bell studies field biology. Follow observations about ants and aphids into a greenhouse survey. | Serif text on paper tones |
 
 The reader takes cues from [Bear’s editor](https://bear.app/faq/how-to-use-bears-editor/) and [Obsidian callouts](https://obsidian.md/help/callouts). Try a quote starting with `> [!TIP]`. The map borrows the focused neighborhood from [Obsidian’s local graph](https://obsidian.md/help/plugins/graph) and the habit of navigating around one active idea from [TheBrain](https://help.thebrain.com/iphone/). Each connection names its relationship. Following a link puts that item in the center.
 
-## Still
+## Calm
 
 Choose **Explore a sample notebook**. Friends are coming for dinner at six. Fit a grocery run into the 25 minutes before the market closes, then look up Nadia’s tip for the soup.
 
-![Still opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
+![Calm opens on a moonlit lake with a choice to connect or try a sample](looks/welcome.jpg)
 
 ## Pace
 

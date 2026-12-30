@@ -125,6 +125,28 @@ fn trend_projection_and_streak_respect_distinct_timestamps() {
 }
 
 #[test]
+fn trends_include_both_local_boundaries_and_exclude_other_days() {
+    let mut j = Journal::fresh();
+    // 01:00 UTC on March 4 falls on March 3 at UTC−8.
+    let first = 1_741_050_000_000;
+    for i in [-1, 0, 6, 7] {
+        let ms = first + i * 24 * HR;
+        j.start_fast(ms).unwrap();
+        j.end_fast(ms + 16 * HR).unwrap();
+        j.save_weight(80. + i as f64, ms, ms).unwrap();
+        let mut entry = j.new_entry(ms, -480).unwrap();
+        entry.mood_uid = "mood-4".into();
+        j.save_entry(entry, ms, -480).unwrap();
+    }
+    let r = j.trends("2025-03-09", 7, |_| -480).unwrap();
+    assert_eq!(
+        (r.completed, r.logged_days, r.mood_counts["mood-4"]),
+        (2, 2, 2)
+    );
+    assert_eq!((r.latest_kg, r.weight_change_kg), (Some(86.), Some(6.)));
+}
+
+#[test]
 fn preserves_legacy_short_fasts_and_prefers_shortest_on_overlap() {
     let mut journal = Journal::fresh();
     journal.start_fast(NOW).unwrap();

@@ -576,7 +576,7 @@ pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
         return t.look.display_style(size).lh(size * 1.24);
     }
     match t.look {
-        Look::Still => TextStyle::new(16., 400.).lh(25.),
+        Look::Still | Look::Rhythm | Look::Compass => TextStyle::new(16., 400.).lh(25.),
         Look::Pace => TextStyle::new(15.5, 465.).lh(22.),
         Look::Folio => TextStyle::new(18., 430.)
             .family(rune::Family::Named(

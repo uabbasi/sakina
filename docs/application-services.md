@@ -4,6 +4,24 @@ Sakina runs on your computer. The web app and CLI use the same workspace, permis
 
 For the proposed invite-only hosted version, see the [GCP launch plan](gcp-launch.md).
 
+## Daybook
+
+Open **Daybook** in the sidebar or **More → Daybook** on a phone. **Timer** shows your fasting plan and week. Use **Mood** for check-ins and goals, **Log** for fasts and weight, and **Trends** for summaries.
+
+In the native app, open the sliders at the top right of Daybook. **Daybook settings** previews Daylio CSV, Zero CSV or a Daybook JSON backup before saving on this device. Select a matching Daylio ZIP alongside the CSV to include supported backup metadata.
+
+The legacy Zero importer uses the device time zone. It reads the start date as month/day/year, uses the exact start and end clocks, and uses whole hours to resolve overnight fasts. It skips overlapping, future, ambiguous or inconsistent intervals. Zero omits goals, so these fasts use the Daybook target selected at import for comparison. Your source files stay unchanged.
+
+## Ask about your day
+
+In Rune on Mac, iPhone and Android, type a question in Chat or Search and choose **Answer on this device**. In the browser open **Chat**. In the CLI try `sakina --example ask "What should I prepare for today?"`. These lookups use the same rules and run locally. They do not call a model or add to AI activity. Model conversations still use the explicitly reviewed source.
+
+Day questions show up to five events starting on that local date, five open tasks due that day and relevant passages for the first event when prep is enabled. Live provider data is only available to connected native apps. The separate paired browser can read a single shared note excerpt with permission. Its note grant does not include the calendar.
+
+Note answers quote the matching text and show its line and file edit date when available. Different explicit values for fields such as deadline, time or room prompt you to compare the entries. An edit date cannot establish which entry is correct. Unstructured disagreements may go undetected.
+
+The `ask` service returns the original passage array unless the caller requests `"grounded": true`. CLI `ask` requests the structured answer with `summary`, `scope` and `sources`.
+
 ## Try the web app
 
 From the Sakina repository, run
@@ -12,7 +30,7 @@ From the Sakina repository, run
 cargo run --locked -p sakina-cli -- --example serve
 ```
 
-Open the private link in your browser on the same computer. Try **Today → Add to plan**, create a note, find a passage in **Ask Sakina**, or open **Knowledge graph → Review**. The fictional day uses a fixed time. The example writes to a temporary directory and removes it on normal shutdown. Use fictional data only. A crash or forced exit can leave temporary files behind. Press Ctrl+C to stop.
+Open the private link in your browser on the same computer. Try **Today → Add to plan**, create a note, find a passage in **Chat**, or open **Knowledge graph → Review**. The fictional day uses a fixed time. The example writes to a temporary directory and removes it on normal shutdown. Use fictional data only. A crash or forced exit can leave temporary files behind. Press Ctrl+C to stop.
 
 To keep changes, start with two new private directories. A workspace holds your app data. The optional second directory holds your Personal Knowledge Graph.
 
@@ -38,10 +56,10 @@ Today puts current and upcoming events in local time before the task list on a p
 
 | Page | Available in the browser and CLI | Needs |
 | --- | --- | --- |
-| Today | See the day plan, remaining schedule, due tasks, meeting passages and up to three saved headlines. Accept, remove, dismiss and restore proposed blocks. | Tasks and Sources. Meeting passages also require Notes. |
+| Today | Choose **Open guide** for a single planning decision and an optional prep note. **Reserve 15 min** saves a block to the Sakina plan. **Only 5 min** can find a matching unchecked item in the prep note using local search when Chat is enabled. It leaves the plan unchanged. With no planned block or upcoming event, choose a five-minute start from up to three open tasks. **End guide** returns to Today. See the day plan, remaining schedule, due tasks, meeting passages and up to three saved headlines. Accept, remove, dismiss and restore proposed blocks. | Tasks and Sources. Meeting passages also require Notes. |
 | Tasks | Add tasks, include due dates, complete or reopen them. | Local task file |
 | Notes | Browse and create Markdown notes. Edit existing files in your preferred editor. | Local Notes folder |
-| Ask Sakina | Search passages and see where each came from. | Notes |
+| Chat | Read answers with file and line references. Ask what to prepare today or tomorrow. | Notes, plus Today when enabled |
 | Daybook | Record mood, activities, goals, weight and fasts. Review entries and history. | Local journal |
 | Finance | Inspect spending, transactions, balances, holdings and lots. | Saved financial records |
 | Sources | View saved calendar, assignments, cards, news and reading. | Saved source records |
@@ -50,7 +68,7 @@ Today puts current and upcoming events in local time before the task list on a p
 
 **Settings → Plugins** controls the pages available in the workspace. Turning off a plugin leaves its records intact. Dependent plugins pause and resume when their requirements return. The native apps show controls for pages they support. The native graph editor is on macOS and Linux. The preview keeps existing native device permissions, backup jobs, phone grants and integrations separate from these choices.
 
-The browser reads saved information. Use the native app for provider sign-in and refresh, imports, backup, paired phones, AI model settings, richer journal editing and device features. Ask Sakina on the web searches local passages. It sends no prompts to a model. This release adds no device sync or background assistant.
+The browser reads saved information. Use the native app for provider sign-in and refresh, imports, backup, paired phones, AI model settings, richer journal editing and device features. Chat on the web searches local passages. It sends no prompts to a model. This release adds no device sync or background assistant.
 
 ## Choose what a tab can do
 
@@ -61,7 +79,7 @@ The browser reads saved information. Use the native app for provider sign-in and
 
 ## Files and edits
 
-Use a copy of a Rune file workspace for evaluation. The service reads `workspace.json`, `features.json`, `Notes/Sakina Tasks.md` and ordinary notes under `Notes/`. Empty directories work. Use the native app for SQLite or a separately configured notes location. A path or bookmark stored in a workspace cannot grant the browser access to an external folder. The graph lives in a separate Markdown tree selected with `--vault`. Graph content stays out of ordinary Notes and Ask Sakina. See the [graph guide](personal-knowledge-graph/README.md).
+Use a copy of a Rune file workspace for evaluation. The service reads `workspace.json`, `features.json`, `Notes/Sakina Tasks.md` and ordinary notes under `Notes/`. Empty directories work. Use the native app for SQLite or a separately configured notes location. A path or bookmark stored in a workspace cannot grant the browser access to an external folder. The graph lives in a separate Markdown tree selected with `--vault`. Graph content stays out of ordinary Notes and Chat. See the [graph guide](personal-knowledge-graph/README.md).
 
 Reads return a revision. Edits require the revision the client saw. If a file changes first, reload and check the latest data. A graph edit also requires the digest from its preview. These checks help clients take turns. They cannot merge simultaneous edits by independent filesystem tools. In the native app use **Reload local data** after another client changes your workspace.
 

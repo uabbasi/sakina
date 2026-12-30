@@ -123,5 +123,7 @@ pub struct Passage {
     pub line: usize,
 }
 
+pub mod calendar;
+pub mod grounded;
 mod search;
 pub use search::{meeting_passages, search};

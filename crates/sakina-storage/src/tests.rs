@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn capture_preserves_markdown_and_avoids_collisions() {
+    let name = |body| capture_title(body, ["garden.md", "Garden (2).md"].into_iter(), "Note");
+    assert_eq!(name("## Garden\n\nWater the basil"), "Garden (3)");
+    assert_eq!(
+        name("- [ ] Take the train / Sunday?"),
+        "Take the train Sunday"
+    );
+    assert_eq!(name("https://example.test/?secret"), "Note");
+    assert_eq!(name("Day trip"), "Day trip");
+    assert_eq!(name("Day 2026-04-26"), "Note");
+    assert_eq!(name("Sakina Tasks"), "Note");
+    assert_eq!(name("Sakina Coach - notes"), "Note");
+    assert_eq!(name("![[scan.png]]"), "Note");
+    assert_eq!(name("栗🌳 café"), "栗 café");
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    let source = "---\ntags: [garden]\n---\n# Plants\r\n- [ ] Water";
+    dir.create_markdown("Plants", source).unwrap();
+    assert!(dir.create_markdown("Plants", "lost").is_err());
+    assert_eq!(dir.notes().unwrap()[0].body, source);
+}
+
+#[test]
 fn independent_edits_cannot_overwrite_newer_tasks() {
     let root = tempfile::tempdir().unwrap();
     let dir = Folder::open(root.path()).unwrap();

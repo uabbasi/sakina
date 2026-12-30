@@ -3092,6 +3092,7 @@ dependencies = [
 name = "sakina-backup"
 version = "0.1.0"
 dependencies = [
+ "ring",
  "sakina-daybook",
  "sakina-phone",
  "serde",
@@ -3262,6 +3263,7 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-normalization",
  "unicode-segmentation",
+ "uuid",
 ]
 
 [[package]]

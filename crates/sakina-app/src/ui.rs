@@ -30,6 +30,7 @@ pub(crate) mod familiar;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
+pub(crate) mod guide;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 pub(crate) mod knowledge;
 pub(crate) mod look;
@@ -39,6 +40,7 @@ pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;
 pub(crate) mod notes;
+mod privacy;
 pub(crate) mod sample;
 use look::Look;
 pub(crate) mod network;
@@ -73,6 +75,7 @@ static LIGHT: LazyLock<Pixels> = LazyLock::new(|| {
 
 #[derive(Clone, Copy)]
 struct Theme {
+    light: bool,
     look: Look,
     bg: Color,
     card: Color,
@@ -90,28 +93,9 @@ impl Theme {
             .always_visible()
     }
 
+    #[cfg(test)]
     fn new(light: bool) -> Self {
-        let [bg, card, ink, quiet, accent, tint, line] = if light {
-            [
-                0xf6f5ef, 0xffffff, 0x172e2e, 0x566866, 0x146351, 0xd9efe5, 0xdce3dc,
-            ]
-        } else {
-            [
-                0x10191f, 0x18262e, 0xf5f5ed, 0xacc0c3, 0x98e4c8, 0x20443f, 0x2c3c45,
-            ]
-        }
-        .map(Color::srgb);
-        Self {
-            look: Look::Still,
-            error: Color::srgb(if light { 0xb12632 } else { 0xff9595 }),
-            bg,
-            card,
-            ink,
-            quiet,
-            accent,
-            tint,
-            line,
-        }
+        Look::Still.theme(light)
     }
     fn card(self) -> El {
         col()
@@ -181,10 +165,11 @@ fn reload(s: &mut State) -> Outcome {
     s.reload()
 }
 const PAGES: &[(Page, &str)] = &[
+    (Page::Notes, "Notes"),
     (Page::Today, "Today"),
     (Page::Tasks, "Tasks"),
-    (Page::Notes, "Notes"),
     (Page::Ask, "Chat"),
+    (Page::Daybook, "Daybook"),
     (Page::Sources, "Sources"),
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     (Page::Knowledge, "Knowledge graph"),
@@ -214,6 +199,8 @@ fn scroll_key(s: &State) -> String {
 fn page_scroll(s: &State, page: Page) -> String {
     if page == Page::Settings && s.upgrade_draft.is_some() {
         "scroll-upgrade-review".to_owned()
+    } else if page == Page::Daybook && s.preview.is_none() {
+        daybook::scroll(s)
     } else if page == Page::Notes {
         format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
     } else if page == Page::Today && s.onboarding.tour_step == 2 && s.panel.from.is_none() {
@@ -285,6 +272,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 })
             .child(reader.view(s, t, width - left - right, height - top - bottom));
     }
+    if s.page == Page::Today
+        && let Some(g) = &s.navigation.guide
+    {
+        let inset = top + if cfg!(target_os = "macos") { 30. } else { 6. };
+        return root
+            .pt(inset)
+            .pb(bottom + 8.)
+            .items_center()
+            .child(guide::view(
+                s,
+                g,
+                t,
+                width - left - right,
+                height - inset - bottom - 8.,
+            ));
+    }
     let pages = plugins::pages(s);
     let focused = s.page == Page::Notes && s.notebook.editing() && s.markdown_editor.focus;
     let tabs = (compact && !focused).then(|| nav::Tabs::new(&pages));
@@ -328,6 +331,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else {
             42.
         });
+    let daybook_open = behind == Page::Daybook && s.preview.is_none();
+    if daybook_open {
+        content = content.px(0.).pt(0.).pb(4.).gap(0.);
+    }
     let notice = if s.panel.from.is_some() {
         &s.panel.notice
     } else {
@@ -338,7 +345,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         content = content.child(receipt);
     }
     if !notice.is_empty() {
-        content = content.child(t.body(notice));
+        content = content.child(if daybook_open {
+            t.body(notice).px(16.).py(6.)
+        } else {
+            t.body(notice)
+        });
     }
     if s.preview.is_some() && s.panel.from.is_none() {
         content = content.child(import_review(s, t));
@@ -372,7 +383,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 };
                 page
             }
-            Page::Daybook => daybook::journal(s, t),
+            Page::Daybook => daybook::journal(s, t, compact || nav::content_width(s, width) < 780.),
             Page::Finance => finance::overview(s, t),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
@@ -383,6 +394,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         content = content.child(page);
     }
     let content = content.scroll_bar_styled(t.scrollbar());
+    let content = if daybook_open {
+        let mut area = col().grow(1.).min_w(0.).min_h(0.).child(content);
+        if let Some(bar) = daybook::navigation(s, t) {
+            area = area.child(bar);
+        }
+        area
+    } else {
+        content
+    };
     let content = if let Some(bar) = sample::navigation(s, t, compact) {
         col().min_h(0.).min_w(0.).grow(1.).child(bar).child(content)
     } else {
@@ -449,6 +469,113 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root
 }
+fn reserve(s: &mut State, step: &sakina_planner::Step) -> Outcome {
+    s.tick();
+    if s.plan.step.as_ref() != Some(step) {
+        return Err("Your schedule changed. Check the latest suggestion.".into());
+    }
+    s.update(|d, now| {
+        if step.start >= now && d.choices.add(step) {
+            Ok(())
+        } else {
+            Err("Refresh to check availability.".into())
+        }
+    })?;
+    s.measure(crate::study::Event::FirstUse);
+    Ok(())
+}
+
+// Only compare visits within this session. Do not persist note titles or appointments.
+#[derive(Default)]
+pub(crate) struct VisitSummary {
+    pub(crate) day: String,
+    events: std::collections::HashMap<u64, u64>,
+    tasks: std::collections::HashMap<u64, u64>,
+    notes: std::collections::HashMap<u64, u64>,
+    pub(crate) changes: Vec<String>,
+}
+impl VisitSummary {
+    pub(crate) fn capture(s: &State) -> Self {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        fn fingerprint(v: impl Hash) -> u64 {
+            let mut h = DefaultHasher::new();
+            v.hash(&mut h);
+            h.finish()
+        }
+        let mut visit = Self {
+            day: s.day(),
+            ..Self::default()
+        };
+        let (events, tasks, _) = s.planning_inputs();
+        if s.data.rhythm.calendar {
+            visit.events = events
+                .iter()
+                .filter(|e| s.display(e.start, "%F") == visit.day)
+                .map(|e| {
+                    (
+                        fingerprint((&e.source, &e.id)),
+                        fingerprint((&e.title, e.start, e.end)),
+                    )
+                })
+                .collect();
+        }
+        if s.data.rhythm.tasks && s.enabled(Page::Tasks) {
+            visit.tasks = tasks
+                .iter()
+                .filter(|t| !t.done)
+                .map(|t| {
+                    (
+                        fingerprint((&t.source, &t.id)),
+                        fingerprint((&t.title, t.due)),
+                    )
+                })
+                .collect();
+        }
+        if s.enabled(Page::Notes) {
+            visit.notes = s
+                .visible_notes()
+                .map(|n| {
+                    (
+                        fingerprint(&n.path),
+                        fingerprint((n.modified, n.body.len())),
+                    )
+                })
+                .collect();
+        }
+        visit
+    }
+    pub(crate) fn compare(&mut self, previous: &Self) {
+        if self.day != previous.day {
+            return;
+        }
+        for (name, after, before) in [
+            ("Notes", &self.notes, &previous.notes),
+            ("Open tasks", &self.tasks, &previous.tasks),
+            ("Today’s events", &self.events, &previous.events),
+        ] {
+            let added = after.keys().filter(|id| !before.contains_key(*id)).count();
+            let removed = before.keys().filter(|id| !after.contains_key(*id)).count();
+            let changed = after
+                .iter()
+                .filter(|(id, rev)| before.get(*id).is_some_and(|old| old != *rev))
+                .count();
+            let mut terms = Vec::new();
+            for (n, label) in [
+                (added, "new"),
+                (changed, "updated"),
+                (removed, "no longer listed"),
+            ] {
+                if n > 0 {
+                    terms.push(format!("{n} {label}"));
+                }
+            }
+            if !terms.is_empty() {
+                self.changes.push(format!("{name} · {}", terms.join(", ")))
+            }
+        }
+    }
+}
+
 fn today(s: &State, t: Theme, compact: bool) -> El {
     if s.event_draft.is_some() {
         return t.card().max_w(520.).child(calendar::view(s, t));
@@ -511,21 +638,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             row()
                 .gap(8.)
                 .flex_wrap()
-                .child(t.button("accept", "Reserve 15 min", move |s| {
-                    s.tick();
-                    if s.plan.step.as_ref() != Some(&step) {
-                        return Err("Your schedule changed. Check the latest suggestion.".into());
-                    }
-                    s.update(|d, now| {
-                        if step.start >= now && d.choices.add(&step) {
-                            Ok(())
-                        } else {
-                            Err("Refresh to check availability.".into())
-                        }
-                    })?;
-                    s.measure(crate::study::Event::FirstUse);
-                    Ok(())
-                }))
+                .child(t.button("accept", "Reserve 15 min", move |s| reserve(s, &step)))
                 .child(
                     t.button("dismiss", "Skip today", |s| {
                         let task = s.plan.step.clone().ok_or("Suggestion expired")?.task;
@@ -728,6 +841,13 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         .gap(16.)
         .child(hero);
     if !s.demo {
+        if s.last_today.day == s.day() && !s.last_today.changes.is_empty() {
+            day = day.child(
+                t.day_card()
+                    .child(t.card_header(&nav::TODAY, "Since your last visit"))
+                    .child(t.body(s.last_today.changes.join("\n"))),
+            );
+        }
         let can_write = !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready();
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         let export =
@@ -798,6 +918,22 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 .px(0.),
             ),
         );
+    }
+    if !s.demo
+        && s.enabled(Page::Daybook)
+        && let Some(goals) = daybook::today_goals(s, t)
+    {
+        body = body.child(goals);
+    }
+    if !s.demo && s.enabled(Page::Notes) && !s.moment.has_draft() {
+        body = body.child(row().child(t.action(
+            "today-done",
+            "Enough for now · Back to Notes",
+            |s, tx| {
+                nav::select(s, tx, Page::Notes);
+                Ok(())
+            },
+        )));
     }
     modules::today(s, t, day.child(body)).child(sources::today(s, t))
 }
@@ -1311,6 +1447,7 @@ pub(crate) enum Settings {
     Sources,
     Connections,
     Pages,
+    Privacy,
     Data,
 }
 
@@ -1345,6 +1482,7 @@ fn settings(s: &State, t: Theme) -> El {
                     if s.page == Page::Sources {
                         nav::select(s, tx, Page::Settings);
                     }
+                    s.backup.clear_file();
                     s.settings = section;
                 }
                 tx.scroll_to_instant(scroll_key(s), 0., 0.);
@@ -1375,6 +1513,7 @@ fn sections(s: &State) -> impl Iterator<Item = (Settings, &'static str)> + '_ {
         (Sources, "Sources"),
         (Connections, "Connections"),
         (Pages, "Pages"),
+        (Privacy, "Privacy"),
         (Data, "Data"),
     ]
     .into_iter()
@@ -1479,6 +1618,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
                 s.module_draft = None;
                 s.panel.feed = TextEdit::default();
                 s.panel.school = TextEdit::default();
+                s.backup.clear_file();
                 s.settings = section;
                 s.panel.detail = true;
                 s.page = if section == Sources {
@@ -1512,6 +1652,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     tx.blur();
                     tx.instant();
+                    s.backup.clear_file();
                     s.panel.detail = false;
                 }),
         );
@@ -1625,7 +1766,7 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                     if s.onboarding.choosing {
                         "Done"
                     } else {
-                        "Change look"
+                        "Change experience"
                     },
                     |s| {
                         s.onboarding.choosing = !s.onboarding.choosing;
@@ -1634,7 +1775,7 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                 ));
             }
 
-            let mut look = t.card().child(t.heading("Appearance")).child(
+            let mut look = t.card().child(t.heading("Experience")).child(
                 row()
                     .w_full()
                     .center_y()
@@ -1647,16 +1788,14 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                             .grow(1.)
                             .gap(4.)
                             .child(t.look.display(t.look.label(), 27., t.ink))
-                            .child(t.small(match t.look {
-                                Look::Still => "Open spacing and soft contrast",
-                                Look::Pace => "Compact type and bold headings",
-                                Look::Folio => "Serif text and paper tones",
-                            })),
+                            .child(t.small(t.look.purpose())),
                     )
                     .child(actions),
             );
             if s.onboarding.choosing {
-                look = look.child(look::switcher(t));
+                look = look
+                    .child(look::switcher(t))
+                    .child(notes::experience::tools(s, t));
             }
             c = c.child(look);
             if s.demo {
@@ -1717,6 +1856,7 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                 c = c.child(chatgpt::settings(s, t));
             }
         }
+        Privacy => c = c.child(privacy::view(s, t)),
         Data => {
             c = c
                 .child(backup::settings(s, t))

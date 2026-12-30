@@ -420,7 +420,7 @@ fn stop(s: &mut State) -> Outcome {
     saved
 }
 
-pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
+pub(super) fn poll(s: &mut State, tx: &mut Tx, check_calendar: bool) -> bool {
     if !s.apple.link.started {
         let link = &mut s.apple.link;
         link.started = true;
@@ -696,8 +696,10 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         if std::mem::take(&mut s.apple.link.prompt) {
             return complete(s, tx);
         }
-        // Refresh only already authorized full collections, never expand a scoped read.
-        if !editing(s)
+        // The revision bridge also queries EventKit authorization. Share the
+        // revocation check cadence, while still polling pending jobs above.
+        if check_calendar
+            && !editing(s)
             && !s.notebook.editing()
             && (s.apple.all_reminders
                 || s.apple.day.as_ref().is_some_and(|day| day.scope.is_none()))
@@ -1709,7 +1711,7 @@ mod tests {
         send.send(Ok((vec![], None))).unwrap();
         s.apple.link.worker = Some(recv);
         rt.update(|s, tx| {
-            poll(s, tx);
+            poll(s, tx, false);
         });
         let s = &mut rt.state;
         assert_eq!(s.apple.link.note_count, Some(0));
@@ -1825,7 +1827,7 @@ mod tests {
         let (send, recv) = mpsc::channel();
         send.send(Err("Notes unavailable".into())).unwrap();
         s.apple.link.worker = Some(recv);
-        assert!(poll(&mut s, &mut tx));
+        assert!(poll(&mut s, &mut tx, true));
         assert!(s.apple.link.note_count.is_none());
         assert!(s.storage.read(KEY).unwrap().is_none());
         let rows = ["home", "work"].map(|list| Reminder {
@@ -1860,7 +1862,7 @@ mod tests {
         )))
         .unwrap();
         s.apple.link.worker = Some(recv);
-        assert!(poll(&mut s, &mut tx));
+        assert!(poll(&mut s, &mut tx, true));
         notes::reader::apple_library(&mut s, &mut tx).unwrap();
         assert!(s.library.reader.is_some());
         notes::reader::close(&mut s, &mut tx);
@@ -1874,7 +1876,7 @@ mod tests {
         // A waiting worker holds the queue before any real system request.
         let (_send, recv) = mpsc::channel();
         reopened.apple.link.worker = Some(recv);
-        assert!(!poll(&mut reopened, &mut tx));
+        assert!(!poll(&mut reopened, &mut tx, true));
         assert!(!reopened.apple.link.prompt);
         assert!(reopened.apple.link.pending.reminders && reopened.apple.link.pending.notes);
         stop(&mut s).unwrap();

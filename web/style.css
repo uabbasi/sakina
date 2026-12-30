@@ -8,6 +8,7 @@
   --tint: #20443f;
   --line: #2c3c45;
   --warn: #ffc994;
+  --error: #ff9595;
   --image: url("/moonlake.jpg");
   font: 450 15px/1.32 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
@@ -24,6 +25,7 @@
   --tint: #d9efe5;
   --line: #dce3dc;
   --warn: #91390f;
+  --error: #b12632;
   --image: url("/dawn.jpg");
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -65,6 +67,9 @@ header {
 }
 header strong { font-size: 25px; font-weight: 650; letter-spacing: -.5px; }
 header small { font-size: 14px; }
+#quick-note, main form:has(textarea[name="body"]) button[type="submit"] { background: var(--accent); color: var(--bg); }
+#quick-note { flex: none; }
+main textarea[name="body"] { line-height: 1.55; font-size: 17px; padding: 16px; min-height: 38vh; }
 #connection { color: var(--warn); font-size: 13px; margin-left: auto; }
 nav {
   display: flex;
@@ -243,7 +248,7 @@ td.money, th.money, .date { white-space: nowrap; }
   .card { padding: 15px; }
   .tabs { gap: 6px; }
   .tabs button { flex: 1 1 auto; }
-  .tabs:has(button:nth-child(4):last-child), .graph-nav, .presets, .tabs:has(button:nth-child(6):last-child) {
+  .tabs:not(.daybook > .tabs):has(button:nth-child(4):last-child), .graph-nav, .presets, .tabs:has(button:nth-child(6):last-child) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0,1fr));
     gap: 6px;
@@ -262,4 +267,120 @@ td.money, th.money, .date { white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+}
+
+/* Guide replaces the dashboard until the user leaves. Keep error/status
+   banners in the document flow so a failed write can always be recovered. */
+.shell:has(.guide) { display:block; max-width:none; }
+.shell:has(.guide) > :is(header, nav) { display:none; }
+.workspace:has(.guide) { padding:0; }
+.guide {
+  --accent:#acf5d5; --ink:#fffaf6; --quiet:#dcebe8;
+  color:var(--ink); color-scheme:dark;
+  position:relative; overflow-x:hidden; overflow-y:auto; scrollbar-width:none;
+  width:min(100%, 480px); margin:auto;
+  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  scroll-snap-type:y mandatory; overscroll-behavior-y:contain;
+}
+.guide-card {
+  --scene:url("/guide.jpg"); --ground:#20102b;
+  min-height:100%; display:flex; flex-direction:column; padding:0 clamp(18px,6vw,30px);
+  isolation:isolate; position:relative;
+  background:var(--ground); scroll-snap-align:start; scroll-snap-stop:always;
+}
+.guide-card:focus { outline:none }
+.guide-card::before {
+  content:""; position:absolute; inset:0 0 24%; z-index:-2;
+  background:linear-gradient(#090d1ac7, transparent 33%, transparent 56%, var(--ground)), var(--scene) 72% center/cover;
+}
+.guide-card.preparing { --scene:url("/dawn.jpg"); --ground:#0b302a; }
+.guide-card.quiet-sky { --scene:url("/moonlake.jpg"); --ground:#101c30; }
+.guide-bar { padding:14px 0; margin-bottom:auto; }
+.guide-bar strong { font-size:22px; letter-spacing:-.03em; }
+.guide-bar small { margin-left:10px; font-weight:500; letter-spacing:0; }
+.guide-copy { position:relative; padding-top:64px; display:grid; gap:16px; }
+.guide-copy::before {
+  content:""; position:absolute; inset:-45px -32px 0; z-index:-1;
+  background:linear-gradient(transparent, var(--ground) 124px);
+}
+.guide h1 { text-wrap:balance; font-size:clamp(31px,min(10vw,5.6dvh),46px); line-height:1.04; font-weight:780; letter-spacing:-.036em; }
+.guide p { font-size:17px; line-height:1.4; white-space:pre-line; }
+.guide button, .guide a, .guide summary {
+  font:650 15px/1.25 system-ui,sans-serif; color:var(--accent);
+  background:none; padding:0; min-height:44px; text-decoration:none; cursor:pointer;
+}
+.guide button, .guide a { display:inline-flex; align-items:center; }
+.guide summary { padding:12px 0; }
+.guide details p { color:var(--quiet); font-size:15px; }
+.guide .actions { gap:16px; }
+.guide .guide-primary { background:var(--accent); color:#10221e; border-radius:15px; min-height:50px; padding:0 18px; }
+.guide .guide-task {
+  width:100%; justify-content:space-between; gap:12px; text-align:left;
+  padding:12px 16px; background:#ffffff14; border-radius:14px; color:var(--ink);
+}
+.guide-task span { color:var(--accent); }
+.guide-bar a { color:white; }
+.guide-foot { border-top:1px solid #ffffff40; min-height:62px; margin-top:14px; }
+.guide :is(button,a):hover { text-decoration:underline; }
+@media (min-width:560px) {
+  .workspace:has(.guide) { padding-block:3dvh; }
+  .guide { height:min(94dvh, 880px); border-radius:30px; box-shadow:0 12px 60px #06061140; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .guide { scroll-behavior:smooth; }
+}
+
+/* Keep the tracker and its tabs in the workspace theme. */
+.daybook {
+  display:flex; flex-direction:column; height:clamp(500px, 100dvh - 110px, 960px);
+}
+.db-scroll { flex:1; overflow:auto; }
+.db-banner {
+  --veil:color-mix(in srgb, var(--bg) 70%, transparent);
+  background:linear-gradient(var(--veil),var(--veil)),url("/daybook.webp") center/cover;
+  display:flex; align-items:center; min-height:86px; padding:0 18px; border-radius:16px;
+}
+.daybook summary,.db-calendar small,.db-times small { color:var(--quiet); font-size:11px; font-weight:650; letter-spacing:1px; text-transform:uppercase; }
+.daybook summary { cursor:pointer; padding:10px 0; }
+.db-clock { font-size:clamp(36px,5vw,60px); font-weight:350; font-variant-numeric:tabular-nums; line-height:1.15; }
+.db-clock small { font-size:14px; margin-left:12px; }
+.db-phases,.db-week,.db-times,.db-faces,.daybook > .tabs { display:flex; gap:4px; text-align:center; }
+.db-phases > *, .db-week > *, .db-times > *, .db-faces label,.daybook > .tabs button { flex:1 1 0; min-width:0; }
+.db-phases { font-size:12px; }
+.db-phases strong { display:block; padding:8px 0; background:var(--bg); border-radius:3px; margin-bottom:5px; }
+.db-phases .current strong { background:var(--accent); color:var(--bg); }
+.db-phases .done strong { background:var(--tint); }
+.db-calendar { border-block:1px solid var(--line); padding:12px 0; }
+.db-week { font-size:12px; margin-top:10px; color:var(--quiet); }
+.db-week .current { color:var(--accent); font-weight:700; }
+.db-week span { display:block; width:16px; height:16px; margin:4px auto; border-radius:3px; background:var(--mood,var(--tint)); }
+.db-week .done span,.db-week .active span { border-bottom:4px solid var(--quiet); }
+.db-week .active span { border-color:var(--accent); }
+.db-times { text-align:left; font-size:16px; }
+.db-times button { background:none; flex-direction:column; align-items:flex-start; padding:0; font-size:16px; }
+.db-controls > button { width:100%; }
+.db-controls > button[type=submit] { background:var(--accent); color:var(--bg); }
+.daybook .level-5 { --mood:var(--accent); }
+.daybook .level-4 { --mood:color-mix(in srgb-linear,var(--accent),var(--quiet)); }
+.daybook .level-3 { --mood:var(--quiet); }
+.daybook .level-2 { --mood:color-mix(in srgb-linear,var(--error),var(--quiet)); }
+.daybook .level-1 { --mood:var(--error); }
+.db-faces { flex-wrap:wrap; }
+.db-faces label { cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:5px; font-size:12px; min-width:40px; }
+.db-faces input[type=radio] {
+  appearance:none; width:36px; height:36px; min-height:0; padding:0; margin:5px 0; border:0; border-radius:50%;
+  background:radial-gradient(circle at 36% 39%,var(--bg) 1.5px,transparent 2px),
+             radial-gradient(circle at 64% 39%,var(--bg) 1.5px,transparent 2px),var(--mood);
+  display:grid; place-items:center;
+}
+.db-faces input::after { content:""; width:14px; height:6px; border:2px solid var(--bg); border-top:0; border-radius:0 0 12px 12px; margin-top:12px; }
+.db-faces :is(.level-1,.level-2) input::after { transform:rotate(180deg); }
+.db-faces :is(.level-2,.level-4) input::after { height:3px; }
+.db-faces .level-3 input::after { height:0; }
+.db-faces input:checked,.db-faces input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.daybook > .tabs { border-top:1px solid var(--line); padding:5px; }
+.daybook > .tabs button { padding:4px 2px; }
+@media (max-width:760px) {
+  .daybook { height: max(460px, 100dvh - 195px); }
+  .daybook .split { grid-template-columns:minmax(0,1fr); }
 }

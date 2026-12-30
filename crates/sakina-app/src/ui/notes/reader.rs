@@ -180,6 +180,15 @@ pub(crate) fn scene(s: &mut State) {
     show(s, &mut Tx::default());
 }
 
+pub(super) fn show_tags(s: &mut State, tx: &mut Tx) -> Outcome {
+    show(s, tx);
+    if let Some(reader) = s.library.reader.as_mut() {
+        reader.folders = true;
+        reader.tags_open = true;
+    }
+    Ok(())
+}
+
 pub(in crate::ui) fn show(s: &mut State, tx: &mut Tx) {
     if s.library.reader.is_some() {
         close(s, tx);

@@ -1,6 +1,7 @@
 //! A reviewed Apple folder may survive the session. Each automatic
 //! destination requires review. Transfer handles the separate merge review.
 mod automatic;
+mod file;
 use super::*;
 use sakina_backup::{Listing, Receiver};
 use std::{
@@ -20,6 +21,7 @@ const POLL: Duration = Duration::from_millis(150);
 pub(crate) struct Session {
     #[cfg(any(target_os = "android", test))]
     pub(super) drive: drive::Session,
+    file: file::Panel,
     address: TextEdit,
     listing: Option<Arc<Listing>>,
     review: Option<Snapshot>,
@@ -34,6 +36,12 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(super) fn automatic_active(&self) -> bool {
+        self.remote.is_some() || self.folder.is_some()
+    }
+    pub(super) fn clear_file(&mut self) {
+        self.file = Default::default();
+    }
     pub(crate) fn leave_settings(&mut self) {
         *self = Self {
             remote: self.remote.take(),
@@ -57,6 +65,8 @@ impl Drop for Pending {
 }
 
 enum Reply {
+    SaveFile(Vec<u8>),
+    Notes(Vec<sakina_planner::Note>),
     Checked(Listing),
     Sent(Option<Listing>),
     Download(Vec<u8>),
@@ -146,6 +156,13 @@ fn accept(s: &mut State, reply: Reply) -> Outcome {
     s.backup.status.clear();
     s.backup.additional_copies = 0;
     match reply {
+        Reply::Notes(notes) => {
+            if !s.enabled(Page::Notes) {
+                return Err("Enable Notes before opening this backup.".into());
+            }
+            s.backup.file.notes = notes;
+        }
+        Reply::SaveFile(_) => return Err("Choose a destination for the backup.".into()),
         Reply::Checked(listing) => {
             s.backup.listing = Some(Arc::new(listing));
             s.backup.address = TextEdit::default();
@@ -161,7 +178,7 @@ fn accept(s: &mut State, reply: Reply) -> Outcome {
         }
         Reply::Download(bytes) => {
             s.preview(FileKind::Journal, &bytes)?;
-            s.notice = "Private backup downloaded. Review changes before saving.".into();
+            s.notice = "Review the Daybook changes before saving.".into();
         }
     }
     Ok(())
@@ -187,7 +204,24 @@ fn manual_poll(s: &mut State, tx: &mut Tx) -> bool {
         Err(mpsc::TryRecvError::Disconnected) => Err("The backup request stopped.".into()),
     };
     s.backup.pending = None;
-    if let Err(error) = result.and_then(|r| accept(s, r)) {
+    if let Err(error) = result.and_then(|r| {
+        if matches!(r, Reply::SaveFile(_) | Reply::Notes(_)) && s.settings != Settings::Data {
+            return Err("Return to Data to reopen your backup.".into());
+        }
+        if let Reply::SaveFile(bytes) = r {
+            available(s)?;
+            s.backup.status.clear();
+            save_export(
+                tx,
+                format!("Sakina-{}.sakina", s.display(s.now, "%F-%H%M%S")),
+                bytes,
+            );
+            Ok(())
+        } else {
+            accept(s, r)
+        }
+    }) {
+        s.notice = error.clone();
         s.backup.status = error;
     }
     true
@@ -237,7 +271,11 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     } else {
         server(s, t)
     };
-    let panel = col().w_full().gap(12.).child(remote);
+    let panel = col()
+        .w_full()
+        .gap(12.)
+        .child(file::card(s, t))
+        .child(remote);
     #[cfg(target_os = "android")]
     let panel = panel.child(drive::settings(s, t));
     if cfg!(target_os = "android") {

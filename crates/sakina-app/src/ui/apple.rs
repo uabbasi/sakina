@@ -31,6 +31,8 @@ pub(super) use views::settings;
 
 #[derive(Default)]
 pub(crate) struct Session {
+    #[cfg(target_os = "macos")]
+    last_permission_check: Option<std::time::Instant>,
     calendars: Option<Vec<ReminderList>>,
     day: Option<Day>,
     people: Option<people::Search>,
@@ -49,6 +51,20 @@ pub(crate) struct Session {
     job: Option<Job>,
 }
 impl Session {
+    // macOS window events can poll many times per second. Only coalesce
+    // background revocation checks, never authorization for a data request.
+    #[cfg(target_os = "macos")]
+    fn permission_delay(&mut self, now: std::time::Instant) -> Option<Duration> {
+        if let Some(last) = self.last_permission_check {
+            let wait = Duration::from_secs(1).saturating_sub(now.duration_since(last));
+            if !wait.is_zero() {
+                return Some(wait);
+            }
+        }
+        self.last_permission_check = Some(now);
+        None
+    }
+
     #[cfg(target_os = "macos")]
     pub(super) fn permitted(&self) -> bool {
         (self.day.is_none() || Read::Calendar.permitted())
@@ -482,13 +498,27 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
             tx.wake_after(Duration::from_millis(100));
         }
     }
-    if (s.apple.connected() || s.apple.calendars.is_some()) && !Read::Calendar.permitted() {
-        invalidate(s, Service::Calendar, None);
-        changed = true;
-    }
-    if (s.apple.all_reminders || s.apple.lists.is_some()) && !Read::Lists.permitted() {
-        invalidate(s, Service::Reminders, None);
-        changed = true;
+    let calendar = s.apple.connected() || s.apple.calendars.is_some();
+    let reminders = s.apple.all_reminders || s.apple.lists.is_some();
+    #[cfg(target_os = "macos")]
+    let delay = if calendar || reminders {
+        s.apple.permission_delay(std::time::Instant::now())
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "macos"))]
+    let delay = None;
+    if let Some(wait) = delay {
+        tx.wake_after(wait);
+    } else {
+        if calendar && !Read::Calendar.permitted() {
+            invalidate(s, Service::Calendar, None);
+            changed = true;
+        }
+        if reminders && !Read::Lists.permitted() {
+            invalidate(s, Service::Reminders, None);
+            changed = true;
+        }
     }
     let revision = s
         .apple
@@ -524,7 +554,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        changed |= mac::poll(s, tx);
+        changed |= mac::poll(s, tx, delay.is_none());
     }
     if changed {
         s.tick()

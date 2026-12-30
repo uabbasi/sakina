@@ -205,6 +205,8 @@ fn commands(s: &State) -> Vec<&'static str> {
         "New checklist",
         "Browse files",
         "Show bookmarks",
+        "Browse tags",
+        "Refresh notes",
     ];
     if let Some(path) = current(s) {
         items.push(if s.library.saved.marks.iter().any(|p| p == path) {
@@ -236,6 +238,14 @@ fn run(s: &mut State, tx: &mut Tx, name: &str) -> Outcome {
         "Daily note" => daily(s, tx)?,
         "Browse files" => reader::show(s, tx),
         "Show bookmarks" => show(s, tx, Panel::Bookmarks),
+        "Browse tags" => reader::show_tags(s, tx)?,
+        "Refresh notes" => {
+            if !s.demo {
+                let path = current(s).map(str::to_owned);
+                s.set_notes(s.fresh_notes()?);
+                s.selected = path.and_then(|path| s.visible_notes().position(|n| n.path == path));
+            }
+        }
         "Bookmark note" | "Remove bookmark" => recovery::bookmark(s)?,
         "Edit note" => {
             edit(s)?;

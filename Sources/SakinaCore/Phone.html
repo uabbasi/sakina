@@ -694,6 +694,18 @@
           if (visit !== pageVisit) return;
           busy = false;
           render(s);
+          // A refresh may be the first acknowledgement after a lost reply.
+          const confirmed = (pending) => pending && s.vaultReady &&
+            s.tasks.some((task) => task.id.toLowerCase() === pending.id && task.title === pending.title);
+          if (confirmed(draft)) {
+            if (el('title').value.trim() === draft.title) el('title').value = '';
+            draft = undefined;
+          }
+          if (confirmed(suggestedDraft)) suggestedDraft = undefined;
+          if (path === '/api/v1/tasks' && !confirmed(payload)) {
+            report('Task save unconfirmed. Refresh to check before resending.', true);
+            return;
+          }
           success?.();
           lastUpdate = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
           report(
@@ -730,18 +742,12 @@
           return;
         }
         if (draft?.title !== title) draft = { id: crypto.randomUUID(), title };
-        act('/api/v1/tasks', draft, () => {
-          el('title').value = '';
-          draft = undefined;
-          el('title').focus();
-        });
+        act('/api/v1/tasks', draft, () => el('title').focus());
       };
       el('save').onclick = () => {
         const title = snapshot.sample.suggestion;
         if (suggestedDraft?.title !== title) suggestedDraft = { id: crypto.randomUUID(), title };
-        act('/api/v1/tasks', suggestedDraft, () => {
-          suggestedDraft = undefined;
-        });
+        act('/api/v1/tasks', suggestedDraft);
       };
       window.addEventListener('pagehide', () => {
         pageVisit++;

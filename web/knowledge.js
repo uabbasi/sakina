@@ -203,7 +203,7 @@ export function knowledge(ctx) {
     p("Start the Sakina server with a separate graph folder using --vault, or try --example for a fictional family."),
     small("Your Notes folder stays separate. Anyone with access to a synced folder may see its notes and decisions.")));
   const header = box("bar", box("grow compact graph-title", name,
-    small(config.example ? "Fictional example  ·  Changes stay in this example" : "Markdown notes  ·  Separate from Notes and Ask Sakina")),
+    small(config.example ? "Fictional example  ·  Changes stay in this example" : "Markdown notes  ·  Separate from Notes and Chat")),
     actions(!state.draft && !state.edit && button("Refresh", ctx.refresh),
       button("Close", () => { ctx.state = {closed:true}; ctx.dirty = false; ctx.redraw(); })));
   if (state.closed) return box("stack", name, card(heading("Graph closed"), button("Open graph", ctx.refresh)));

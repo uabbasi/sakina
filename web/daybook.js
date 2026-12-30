@@ -1,5 +1,5 @@
 import { el, box, title, heading, small, p, card, actions, button, submit, form, input,
-  field, select, tabs, dateTime, listing } from "./ui.js";
+  field, select, tabs, time, dateTime, listing } from "./ui.js";
 
 const hour = 3_600_000;
 const poundsPerKg = 2.2046226218487757;
@@ -21,47 +21,86 @@ function draft(ctx, method, factory) {
   return node;
 }
 
-function fasting(ctx) {
-  const { fasts, now, zone } = ctx.data;
-  const active = fasts.find(fast => fast.end == null);
-  if (!active) {
-    if (!ctx.editable) return card(heading("Fasting"), small("No fast in progress."));
-    const create = draft(ctx, "daybook.start", save => {
-      const hours = input("hours", "Target hours", {type: "number", min: 0.5, max: 168,
-        step: "any", required: true, value: 16});
-      const plans = [[13, "13:11"], [16, "16:8"], [18, "18:6"], [20, "20:4"], [23, "OMAD"], [24, "24h"]];
-      return form(data => save({hours: Number(data.get("hours"))}, "Fast started."),
-        box("actions presets", plans.map(([value, label]) => button(label, () => {
-          hours.value = value;
-          hours.dispatchEvent(new Event("input", {bubbles: true}));
-        }))), field("Target hours", hours), submit("Start fast"));
-    });
-    return card(heading("Fasting"), create);
-  }
-  const clock = p("", "clock");
-  const controls = box("compact");
-  const elapsed = () => now - active.start + (ctx.config.example ? 0 : performance.now() - ctx.state.at);
-  function tick() { clock.textContent = duration(elapsed()); }
-  tick();
-  if (!ctx.config.example) {
-    const timer = setInterval(() => {
-      if (!clock.isConnected) return clearInterval(timer);
-      tick();
-    }, 15_000);
-  }
-  function stop() {
-    controls.replaceChildren(p(elapsed() < 10 * hour ? "Fasts under 10 hours are discarded. End this fast?"
-      : "End this fast and save it to history?"),
-    actions(button("End now", () => ctx.write("daybook.stop", {}, "Fast ended.")), button("Keep fasting", initial)));
-  }
-  function initial() { controls.replaceChildren(button("End fast", stop)); }
-  if (ctx.editable) initial();
-  return card(heading("Fasting"), clock, small("Started " + dateTime(active.start, zone)),
-    small("Target  ·  " + active.target_hours + " hours  ·  " + dateTime(active.start + active.target_hours * hour, zone)),
-    ctx.editable && controls);
+function week(data) {
+  const local = new Intl.DateTimeFormat("sv-SE", {timeZone:data.zone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const monday = new Date(data.day);
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
+  const marks = new Map(data.fasts.map(f => [local.format(f.start), f.end == null ? "active" : "done"]));
+  return box("db-week", ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((label, i) => {
+    const date = new Date(+monday + i*24*hour).toISOString().slice(0,10);
+    const mood = data.entries.find(e => e.date === date)?.mood;
+    const level = data.levels[data.moods.indexOf(mood)];
+    return el("div", {class: (date === data.day ? "current " : "") + (marks.get(date) || ""),
+      title:[date, mood, marks.get(date)].filter(Boolean).join(" · ")}, label,
+      el("span", {class:"level-"+(level || 0)}));
+  }));
 }
 
-function weight(ctx, recent) {
+function fasting(ctx) {
+  const { fasts, now, zone, plan_minutes } = ctx.data;
+  const active = fasts.find(fast => fast.end == null);
+  const plans = [[13, "13:11"], [16, "16:8"], [18, "18:6"], [20, "20:4"], [23, "OMAD"], [24, "24h"]];
+  const hours = input("hours", "Target hours", {type:"number", min:0.5, max:168, step:"any", required:true,
+    value:active?.target_hours ?? ctx.state.hours ?? plan_minutes/60});
+  const plan = el("summary");
+  const timer = box("stack");
+  function update() {
+    const target = Number(hours.value);
+    if (!hours.validity.valid || !target) return;
+    const elapsed = active ? now - active.start + (ctx.config.example ? 0 : performance.now()-ctx.state.at) : 0;
+    const remaining = target*hour - elapsed;
+    const phases = [[0,"Food energy"],[4,"Stored glucose"],[12,"Fat switch"],[18,"Fat burning"],[24,"Extended"]];
+    const phase = phases.filter(([at]) => elapsed >= at*hour).at(-1) ?? phases[0];
+    const name = plans.find(([v]) => v === target)?.[1] || duration(target*hour);
+    plan.textContent = "Your plan · " + name;
+    timer.replaceChildren(box("db-clock", duration(active ? elapsed : target*hour),
+      small(!active ? "planned" : duration(Math.abs(remaining)) + (remaining > 0 ? " to go" : " past goal"))),
+      box("db-phases", phases.map(([at,label],i) => {
+        if (at >= target && at*hour > elapsed) return null;
+        const end = Math.min(phases[i+1]?.[0] ?? 168, target);
+        const current = active && at === phase[0];
+        return box(current ? "current" : at < phase[0] ? "done" : "",
+          el("strong", {}, at + (at >= end ? "h+" : "–" + Number(end.toFixed(2)) + "h")), label);
+      })), heading(!active ? "Not fasting" : remaining <= 0 ? "Goal reached" : phase[1]),
+      small(active ? "Fasting times are estimates." : "Start when your last meal is done."));
+  }
+  update();
+  if (active && !ctx.config.example) {
+    const id = setInterval(() => {
+      if (!timer.isConnected) return clearInterval(id);
+      update();
+    }, 60_000);
+  }
+  const controls = box("db-controls");
+  function stop() {
+    controls.replaceChildren(p(now-active.start+ (ctx.config.example ? 0 : performance.now()-ctx.state.at) < 10*hour
+      ? "Fasts under 10 hours are discarded. End this fast?" : "End this fast and save it to history?"),
+      actions(button("End now", () => ctx.write("daybook.stop", {}, "Fast ended.")), button("Keep fasting", initial)));
+  }
+  function initial() { controls.replaceChildren(active ? button("End fast",stop) : submit("Start fast")); }
+  if (ctx.editable) initial();
+  hours.addEventListener("input", () => {
+    if (hours.validity.valid) ctx.state.hours = Number(hours.value);
+    update();
+  });
+  const planBox = el("details", {}, plan, box("actions presets", plans.map(([value,label]) => button(label, () => {
+    hours.value = value;
+    hours.dispatchEvent(new Event("input",{bubbles:true}));
+    planBox.open = false;
+  }))), field("Target hours",hours));
+  const weight = ctx.data.weights[0];
+  const unit = ctx.state.unit || "kg";
+  return form(() => {
+    if (!active && ctx.editable) ctx.write("daybook.start", {hours:Number(hours.value)}, "Fast started.");
+  }, active || !ctx.editable ? small(plan.textContent) : planBox, timer,
+  box("db-calendar", small("THIS WEEK"), week(ctx.data)),
+  box("db-times", box("compact",small("STARTED"),active ? time(active.start,zone) : "—"),
+    box("compact",small("GOAL"),active ? time(active.start+active.target_hours*hour,zone) : "—"),
+    button([small("WEIGHT"), weight ? (weight.kg * (unit === "kg" ? 1 : poundsPerKg)).toFixed(1)+" "+unit : "Log"],
+      () => {ctx.state.tab="weight"; ctx.redraw();})),controls);
+}
+
+function weight(ctx) {
   const { weights, zone } = ctx.data;
   const unit = ctx.state.unit || "kg";
   const edit = ctx.editable && draft(ctx, "daybook.weight", save => {
@@ -79,20 +118,25 @@ function weight(ctx, recent) {
     ctx.redraw();
   });
   return card(box("bar", heading("Weight"), setUnit), edit,
-    listing(recent ? weights.slice(0,5) : weights, w => box("bar", small(dateTime(w.at, zone)),
+    listing(weights, w => box("bar", small(dateTime(w.at, zone)),
       el("strong", {}, (w.kg * (unit === "kg" ? 1 : poundsPerKg)).toFixed(1) + " " + unit)), "No weights recorded yet."));
 }
 
 function checkIn(ctx) {
   const { moods, activities } = ctx.data;
   if (!ctx.editable || !moods.length) return null;
-  return card(heading("Check-in"), draft(ctx, "daybook.entry", save => {
+  return card(heading("How are you feeling?"), draft(ctx, "daybook.entry", save => {
     const choice = (label, name, value) => el("label", {class: "choice"},
       el("input", { name, value, type: name === "mood" ? "radio" : "checkbox", required: name === "mood" }), label);
     return form(data => save({
       mood: data.get("mood"), activities: data.getAll("activity"), note: data.get("note"),
     }, "Check-in saved."),
-    el("fieldset", {}, el("legend", {}, "Mood"), actions(moods.map(mood => choice(mood, "mood", mood)))),
+    el("fieldset", {}, el("legend", {}, "Mood"), box("db-faces",moods.map((name,i) => ({name,level:ctx.data.levels[i]}))
+      .sort((a,b)=>b.level-a.level).map(({name,level}) => {
+        const label = choice(name,"mood",name);
+        label.className = "level-"+level;
+        return label;
+      }))),
     activities.length > 0 && el("fieldset", {}, el("legend", {}, "Activities"),
       actions(activities.map(label => choice(label, "activity", label)))),
     el("textarea", {name: "note", "aria-label":"Check-in note", placeholder:"Add a note (optional)", rows: 3}),
@@ -153,20 +197,19 @@ export function daybook(ctx) {
     state.at = performance.now();
   }
   const tab = state.tab || "today";
-  const nav = tabs("Daybook views", [["today","Today"],["entries","Check-ins"],["fasts","Fasts"],
-    ["weight","Weight"],["goals","Goals"],["trends","Trends"]], tab, tab => {
-    state.tab = tab;
-    ctx.redraw();
-  });
+  const pick = id => {state.tab = id; ctx.redraw();};
+  const nav = tabs("Daybook views", [["today","Timer"],["entries","Mood"],["fasts","Log"],["trends","Trends"]],
+    tab === "weight" ? "fasts" : tab === "goals" ? "entries" : tab, pick);
+  const log = tabs("Log", [["fasts","Fasts"],["weight","Weight"]],tab,pick);
   let view;
-  if (tab === "entries") view = [checkIn(ctx), entries(data)];
-  else if (tab === "fasts") view = [fasting(ctx), card(heading("Fast history"),
-    listing(data.fasts.filter(f => f.end != null), f => box("compact",
-      p(duration(f.end - f.start) + "  ·  Target " + f.target_hours + "h"),
-      small(dateTime(f.start, data.zone) + " – " + dateTime(f.end, data.zone))), "No completed fasts."))];
-  else if (tab === "weight") view = weight(ctx, false);
-  else if (tab === "goals") view = goals(ctx);
+  if (tab === "entries") view = [checkIn(ctx),button("Goals",()=>pick("goals")),entries(data)];
+  else if (tab === "fasts") view = [log, card(heading("Fast history"),
+    listing(data.fasts, f => box("compact",
+      p((f.end == null ? "In progress" : duration(f.end - f.start)) + "  ·  Target " + f.target_hours + "h"),
+      small(dateTime(f.start, data.zone) + (f.end == null ? "" : " – " + dateTime(f.end, data.zone)))), "No fasts yet."))];
+  else if (tab === "weight") view = [log,weight(ctx)];
+  else if (tab === "goals") view = [button("Back to Mood",()=>pick("entries")),goals(ctx)];
   else if (tab === "trends") view = trends(data);
-  else view = [fasting(ctx), weight(ctx, true), checkIn(ctx), entries(data,true), trends(data)];
-  return box("stack", title("Daybook"), nav, view);
+  else view = box("split", card(fasting(ctx)),box("stack",checkIn(ctx),entries(data,true)));
+  return box("daybook",box("db-scroll stack",box("db-banner", title("Daybook")),view),nav);
 }

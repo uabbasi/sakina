@@ -63,10 +63,15 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
                 query: String,
                 #[serde(default)]
                 meaning: bool,
+                #[serde(default)]
+                grounded: bool,
             }
             let ask: Ask = params(p)?;
-            if !w.can_prep && ask.meaning {
+            if !w.can_prep && (ask.meaning || ask.grounded) {
                 return Err("Enable Notes to search.".into());
+            }
+            if ask.grounded {
+                return today::answer(w, &ask.query);
             }
             let mut matches = planner::search(&ask.query, &w.notes);
             if ask.meaning
@@ -162,11 +167,28 @@ fn create_note(w: &mut Workspace, p: &Value) -> Result<Value> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Create {
+        #[serde(default)]
         title: String,
         body: String,
     }
     let create: Create = params(p)?;
-    let title = create.title.trim();
+    let (title, source) = if create.title.trim().is_empty() {
+        if create.body.trim().is_empty() {
+            return Err("Write something before saving.".into());
+        }
+        let fallback = local_time(w)?.format("Note %Y-%m-%d %H%M").to_string();
+        (
+            sakina_storage::capture_title(
+                &create.body,
+                w.notes.iter().map(|n| n.path.as_str()),
+                &fallback,
+            ),
+            create.body,
+        )
+    } else {
+        let title = create.title.trim();
+        (title.to_owned(), format!("# {title}\n\n{}\n", create.body))
+    };
     let path = format!("{title}.md");
     if title.is_empty()
         || title.starts_with('.')
@@ -184,10 +206,10 @@ fn create_note(w: &mut Workspace, p: &Value) -> Result<Value> {
     {
         return Err("A note already has this name.".into());
     }
-    if create.body.contains('\0') || title.len() + create.body.len() + 5 > 4 * 1024 * 1024 {
+    if source.contains('\0') || source.len() > 4 * 1024 * 1024 {
         return Err("Check the note body and size.".into());
     }
-    w.new_note = Some((title.to_owned(), create.body));
+    w.new_note = Some((title, source));
     // The service refreshes the notes list after a successful exclusive create.
     Ok(json!([]))
 }

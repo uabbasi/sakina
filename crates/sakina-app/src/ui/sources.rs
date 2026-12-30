@@ -811,7 +811,7 @@ fn selection(s: &State) -> Option<&Quote> {
     }
 }
 
-static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
+pub(super) static TIDELAND: LazyLock<Pixels> = LazyLock::new(|| {
     landscape(include_bytes!(
         "../../../../Native/Assets.xcassets/Tideland.imageset/landscape.jpg"
     ))
@@ -1018,13 +1018,17 @@ pub(super) fn open_settings(s: &mut State, tx: &mut Tx) -> Outcome {
     }
     Ok(())
 }
+pub(super) fn next_assignment(s: &State) -> Option<&Assignment> {
+    let store = &s.data.sources;
+    inputs::upcoming(&store.assignments, store.course?, s.now, s.zone.name())
+        .ok()?
+        .into_iter()
+        .next()
+}
+
 pub(super) fn today(s: &State, t: Theme) -> El {
     let mut c = col().w_full().gap(14.);
-    if let Some(course) = s.data.sources.course
-        && let Ok(rows) =
-            inputs::upcoming(&s.data.sources.assignments, course, s.now, s.zone.name())
-        && let Some(a) = rows.first()
-    {
+    if let Some(a) = next_assignment(s) {
         c = c.child(
             t.day_card()
                 .pb(18.)
@@ -1362,6 +1366,10 @@ mod tests {
             all_day: false,
             url: "https://school.example/courses/7/assignments/1".into(),
         };
+        s.data.sources.assignments.push(a.clone());
+        assert!(next_assignment(&s).is_none());
+        s.data.sources.course = Some(7);
+        assert_eq!(next_assignment(&s).unwrap().id, a.id);
         s.data.events.push(sakina_planner::Event {
             id: "lab".into(),
             title: "BIO 101 seminar".into(),

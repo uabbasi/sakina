@@ -723,6 +723,7 @@ fn scripted_nadia_note_returns_to_the_correct_day_then_back_to_the_tour() {
     assert_eq!(rt.state.page, Page::Today);
     assert!(rt.state.demo && rt.state.onboarding.tour_step == 2);
     assert!(rt.find("sample-look").is_some());
+    tap(&mut rt, "nav-more");
     tap(&mut rt, "nav-knowledge");
     assert_eq!(rt.state.knowledge.current().unwrap().name, "Nadia Rahman");
     tap(&mut rt, "tour-checklist");

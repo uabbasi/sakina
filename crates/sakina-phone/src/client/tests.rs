@@ -58,6 +58,24 @@ impl Transport for Fixture {
 }
 
 #[test]
+fn refresh_confirms_a_lost_task_reply_only_for_the_same_id_and_text() {
+    let id = Uuid::new_v4();
+    let mut snapshot = Snapshot::decode(
+        &serde_json::to_vec(&json!({
+            "version":1, "vaultReady":true,
+            "tasks":[{"id":id, "title":"Bring handouts", "completed":true}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(snapshot.has_task(id, "Bring handouts"));
+    assert!(!snapshot.has_task(Uuid::new_v4(), "Bring handouts"));
+    assert!(!snapshot.has_task(id, "New task"));
+    snapshot.vault_ready = false;
+    assert!(!snapshot.has_task(id, "Bring handouts"));
+}
+
+#[test]
 fn protocol_round_trip_with_real_server_gate_and_revocation() {
     let mut fixture = Fixture::new();
     let code = fixture.gate.code().unwrap().to_owned();

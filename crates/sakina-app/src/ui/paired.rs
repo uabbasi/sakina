@@ -19,7 +19,7 @@ enum Update {
     #[cfg(target_os = "ios")]
     Forgotten,
     Paired(Arc<Connection>),
-    Snapshot(Snapshot, bool),
+    Snapshot(Snapshot),
     Answer(String, String, Answer),
     Review(Box<CloudReview>),
 }
@@ -123,12 +123,16 @@ impl Session {
                     ..Default::default()
                 }
             }
-            Ok(Update::Snapshot(data, captured)) => {
-                self.snapshot = Some(data);
-                if captured {
+            Ok(Update::Snapshot(data)) => {
+                // Refresh can confirm a save even if the original reply was lost.
+                if let Some((title, id)) = &self.draft
+                    && self.title.text.trim() == title
+                    && data.has_task(*id, title)
+                {
                     self.title = TextEdit::default();
                     self.draft = None;
                 }
+                self.snapshot = Some(data);
             }
             Ok(Update::Review(review)) => {
                 if reviewing {
@@ -223,11 +227,7 @@ fn forget(s: &mut State, _: &mut Tx) -> Outcome {
 
 fn update(s: &mut State, tx: &mut Tx, change: Change) -> Outcome {
     let pair = s.paired.pair.clone().ok_or("Pair your computer again.")?;
-    let captured = matches!(change, Change::Capture { .. });
-    begin(s, tx, move || {
-        pair.update(change)
-            .map(|data| Update::Snapshot(data, captured))
-    })
+    begin(s, tx, move || pair.update(change).map(Update::Snapshot))
 }
 
 fn can_ask(s: &State) -> bool {
@@ -484,6 +484,9 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
             }))
             .child(t.action("paired-forget", "Forget", forget)),
     );
+    if p.draft.is_some() && p.snapshot.is_none() {
+        c = c.child(t.small("Task save unconfirmed. Refresh to check before trying again."));
+    }
     let Some(data) = &p.snapshot else { return c };
     if s.enabled(Page::Ask)
         && data

@@ -66,6 +66,75 @@ fn invalid() -> Error {
 fn conflict() -> Error {
     Error::other("This file has changed. Refresh before saving.")
 }
+/// An optional title is a filename only. Never rewrite pasted Markdown or
+/// copy a URL's private query string into the filename.
+pub fn capture_title<'a>(
+    body: &str,
+    paths: impl Iterator<Item = &'a str>,
+    fallback: &str,
+) -> String {
+    let line = body.trim_start().lines().next().unwrap_or_default();
+    let line = line.trim_start_matches(['#', '-', '*', '>', ' ']);
+    let line = ["[ ] ", "[x] ", "[X] "]
+        .iter()
+        .find_map(|p| line.strip_prefix(p))
+        .unwrap_or(line);
+    let mut words = String::new();
+    for word in line.split_whitespace() {
+        if word.starts_with('#')
+            || word.contains("://")
+            || word.starts_with("![")
+            || word.starts_with("<!--")
+        {
+            break;
+        }
+        if !words.is_empty() {
+            words.push(' ');
+        }
+        words.extend(word.chars().take(60).map(|c| {
+            if c.is_alphanumeric() || " -_’'".contains(c) {
+                c
+            } else {
+                ' '
+            }
+        }));
+        if words.len() >= 60 {
+            break;
+        }
+    }
+    let name = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = name.chars().take(60).collect::<String>();
+    let base = name.trim();
+    let lower = base.to_lowercase();
+    let base = if !base.chars().any(char::is_alphanumeric)
+        || matches!(
+            lower.as_str(),
+            "sakina tasks" | "sakina calendar" | "con" | "prn" | "aux" | "nul"
+        )
+        || lower.starts_with("sakina coach -")
+        || lower
+            .strip_prefix("day ")
+            .is_some_and(|d| d.len() == 10 && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-')
+        || lower.starts_with("com") && lower[3..].parse::<u8>().is_ok()
+        || lower.starts_with("lpt") && lower[3..].parse::<u8>().is_ok()
+    {
+        fallback
+    } else {
+        base
+    };
+    let taken: std::collections::HashSet<_> = paths
+        .filter(|path| !path.contains('/'))
+        .map(str::to_lowercase)
+        .collect();
+    let mut title = base.to_owned();
+    let mut i = 1;
+    while taken.contains(&format!("{title}.md").to_lowercase()) {
+        i += 1;
+        title = format!("{base} ({i})");
+    }
+    title
+}
+
 fn check(name: &str) -> io::Result<()> {
     if name.is_empty()
         || name.starts_with('.')
@@ -378,13 +447,15 @@ impl Folder {
         self.0.remove_file(temp)
     }
     pub fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
+        self.create_markdown(title, &format!("# {}\n\n{body}\n", title.trim()))
+    }
+    pub fn create_markdown(&self, title: &str, text: &str) -> io::Result<()> {
         let title = title.trim();
         check(title)?;
         let name = format!("{title}.md");
         if name.eq_ignore_ascii_case(TASKS) || name.to_lowercase().starts_with("sakina coach - ") {
             return Err(invalid());
         }
-        let text = format!("# {title}\n\n{body}\n");
         self.replace_checked(&name, None, text.as_bytes(), protect_new_file, || {
             // The write lock is already present and counts as an entry.
             // Measure the current view, including subfolders. Reserving bytes
@@ -666,6 +737,7 @@ pub trait Vault: Send + Sync {
     fn save_tasks(&self, old: Option<&[u8]>, new: &[u8]) -> io::Result<()>;
     fn notes(&self) -> io::Result<Vec<Document>>;
     fn create_note(&self, title: &str, body: &str) -> io::Result<()>;
+    fn create_markdown(&self, title: &str, text: &str) -> io::Result<()>;
     /// Replace the exact UTF-8 source returned by notes(), including line endings.
     fn edit_note(&self, _path: &str, _expected: &str, _new: &str) -> io::Result<()> {
         Err(Error::new(
@@ -814,6 +886,9 @@ impl Vault for Folder {
     }
     fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
         Folder::create_note(self, title, body)
+    }
+    fn create_markdown(&self, title: &str, text: &str) -> io::Result<()> {
+        Folder::create_markdown(self, title, text)
     }
     fn edit_note(&self, path: &str, expected: &str, new: &str) -> io::Result<()> {
         // All growth competes for one vault-wide limit. For a nested edit

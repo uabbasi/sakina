@@ -2,11 +2,21 @@
 
 Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start with familiar people on iPhone](apple-activity.md). From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
-Choose **Get started** and write a few lines. Select **Untitled** to add a title or leave it blank to use the date when you save. The checkbox button turns a line into a task. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
+Choose **Write a note** and write a few lines. A title is optional. For an untitled Markdown note, Sakina uses the first line for the filename and keeps the text exactly as you typed it. Choose a title yourself if that line is sensitive. The checkbox button turns a line into a task. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
 
-To try Sakina without saving a note, choose **Get started → Setup options → Explore a sample notebook** before you start writing. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
+To try Sakina without saving a note, choose **Write a note → Setup options → Explore a sample notebook** before you start writing. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
 
-The tour opens a fictional notebook. Use **Next** and **Back** above the page to move through five steps. Open a note or PDF to explore, then use **Return to tour** or close the PDF. **Finish tour** returns you to your workspace or setup. Try **Settings → Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Still, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
+The tour opens a fictional notebook. Use **Next** and **Back** above the page to move through five steps. Open a note or PDF to explore, then use **Return to tour** or close the PDF. **Finish tour** returns you to your workspace or setup. Try **Settings → Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Calm, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
+
+## Keep a notebook
+
+After setup, Sakina opens on **Notes**. Choose **New note** for a standalone file, or use **Today’s note** to collect several thoughts in one place. In the desktop app, press **⌘N** on Mac or **Ctrl+N** on other platforms. In the browser, save with **⌘Enter** or **Ctrl+Enter** before closing the tab. Browser drafts only last for that tab session.
+
+Use **Rediscover** to revisit up to five notes last changed at least six months ago. The selection rotates daily. Use **Back to recent** to return to the newest notes.
+
+The **New note** widget on Apple devices opens the editor. On iPhone, combine **Dictate Text** with **Save quick note** in Shortcuts to capture without opening the editor. On Android, use the quick note widget to type or dictate. Your device handles speech recognition and may use an online service. These quick captures wait on the device until you add them to the note for the day you captured them. File them before removing the app.
+
+A successful local save does not confirm sync to another device. Use your shared Markdown folder or original Apple account for sync. To keep a note out of Sakina’s assistant context, add `#noai` in its text. Other apps with access to the folder can still read the file.
 
 ## Preview your notes
 
@@ -55,7 +65,7 @@ Sakina checks connected sources when you return to the app. Use **Refresh Apple*
 
 After **Get started**, open **Setup options** while the editor is empty. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and browse files without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
 
-1. Open **Appearance** to [pick a look](looks.md). Try a fictional day in Still, a launch in Pace or a campus week in Folio. You can choose **Personal assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Set up connections** or **Skip setup**. Sakina saves the look, assistant name and progress locally in `welcome.json`. To switch later use **Settings → Change look**.
+1. Open **Experience** to [choose a starting point](looks.md). Try a fictional day in Calm, a launch in Pace or a campus week in Folio. You can choose **Personal assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Set up connections** or **Skip setup**. Sakina saves the experience, tool choices, assistant name and progress locally in `welcome.json`. To switch later use **Settings → General → Change experience**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
 3. Choose whether to include tasks in Today. Use local Markdown tasks, select an Apple Reminders list, review dated cards from a Trello calendar export, or turn tasks off. Copying a card creates a local task. Changes stay local.
 4. Choose on-device answers, review each cloud request, enable [Smart routing](model-routing.md) or use search without AI. Open **Chat** to ask about your day, or open **Today** to check it yourself. [Chat and model choices](conversation.md) explains what goes to a model and what stays in activity history.
@@ -71,6 +81,10 @@ From Welcome, choose **Get started → Setup options → Set up connections**. Y
 On iPhone, Mac and Linux, choose **Review my day and people** after saving a thought or previewing a supported calendar, contact or group of people. Include a suggested group or pick individual items. Choose a name for an address if needed. To export copies, choose a separate local folder, then **Preview my notes → Save Markdown files → Explore my day**. You can come back through **Today → Export today to Markdown** when you have something to add. [How your graph works](personal-knowledge-graph/README.md)
 
 The optional [first-week study](first-week.md) starts only if you join under **Setup options** on your first visit. You can review or stop it there or in Settings. You can use every feature without joining.
+
+## Choose one thing to do
+
+Choose **Today → Open Guide**. Reserve a suggested 15-minute block in Sakina, or spend five minutes on one task. The short option leaves your task and calendar unchanged. If you have an upcoming event, scroll down or select **Next event** to review it. You can open a matching note or start an editable prep draft. Use **Back** to return from a note or task. **End guide** or Escape takes you back to Today.
 
 ## Open an item from the graph
 

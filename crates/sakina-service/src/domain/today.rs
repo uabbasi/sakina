@@ -59,6 +59,52 @@ fn step_view(step: &planner::Step) -> Value {
     })
 }
 
+fn saved_events(w: &Workspace, rhythm: &RhythmSettings) -> Result<Vec<Event>> {
+    if !rhythm.calendar {
+        return Ok(vec![]);
+    }
+    let mut events: Vec<Event> = field(w, "events")?;
+    if w.can_prep {
+        events.extend(
+            planner::calendar::local(&w.notes)?
+                .into_iter()
+                .map(|(_, e)| e),
+        );
+    }
+    Ok(events)
+}
+
+pub(super) fn answer(w: &Workspace, query: &str) -> Result<Value> {
+    use planner::grounded::{self, Schedule};
+    if query.trim().is_empty() || query.len() > 1024 {
+        return Err("Ask a shorter, nonempty question.".into());
+    }
+    let (events, items, hidden);
+    let schedule = if w.can_today && grounded::asks_day(query) {
+        let rhythm: RhythmSettings = field(w, "rhythm")?;
+        events = saved_events(w, &rhythm)?;
+        items = if rhythm.tasks { tasks(w)? } else { vec![] };
+        hidden = field(w, "hidden_prep")?;
+        Some(Schedule {
+            policy: Policy::Mac,
+            events: rhythm.calendar.then_some(events.as_slice()),
+            tasks: rhythm.tasks.then_some(items.as_slice()),
+            hidden_prep: &hidden,
+            prep: rhythm.prep,
+            covered: false,
+        })
+    } else {
+        None
+    };
+    let mut answer = grounded::answer(query, &w.notes, w.now, w.zone, schedule);
+    if grounded::asks_day(query) && w.can_today {
+        answer.scope.push_str(
+            " · Saved workspace only. Live device calendars and reminders aren’t included.",
+        );
+    }
+    Ok(json!(answer))
+}
+
 pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
     let local = local_time(w)?;
     let day = local.date_naive().to_string();
@@ -77,11 +123,7 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
         && w.data["apple_calendar"] != true
         && w.data["android_calendar_required"] != true
         && w.data["covered_day"].as_str() == Some(day.as_str());
-    let events: Vec<Event> = if rhythm.calendar {
-        field(w, "events")?
-    } else {
-        vec![]
-    };
+    let events = saved_events(w, &rhythm)?;
     let tasks = if rhythm.tasks { tasks(w)? } else { vec![] };
     let build = |choices: &Choices| -> Result<Plan> {
         let mut plan = planner::plan(
@@ -147,6 +189,22 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    let warning = planner::grounded::disagreement(&prep);
+    let prep: Vec<_> = prep
+        .iter()
+        .filter_map(|p| {
+            let note = w.notes.iter().find(|n| n.path == p.path)?;
+            let mut item = json!(p);
+            item["label"] = json!(planner::grounded::note_label(
+                &p.path,
+                p.line,
+                note.modified,
+                w.now,
+                w.zone
+            ));
+            Some(item)
+        })
+        .collect();
     let ready = prepared
         .and_then(DateTime::from_timestamp_millis)
         .is_some_and(|dt| dt.with_timezone(&w.zone).date_naive() == local.date_naive())
@@ -160,6 +218,6 @@ pub(super) fn show(w: &mut Workspace, edit: Option<&Value>) -> Result<Value> {
     });
     Ok(
         json!({"now":w.now,"zone":w.zone.name(),"day":day,"plan":plan,"events":events,"tasks":tasks,"covered":covered,
-        "news":reports::today_news(w),"brief_ready":ready,"prepared_at":prepared,"prep":prep,"prep_hidden":prep_hidden,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
+        "news":reports::today_news(w),"brief_ready":ready,"prepared_at":prepared,"prep":prep,"prep_warning":warning,"prep_hidden":prep_hidden,"has_dismissed":rhythm.tasks&&!choices.dismissed.is_empty()}),
     )
 }

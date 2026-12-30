@@ -23,6 +23,10 @@ pub(crate) struct Session {
     setup: Option<String>,
 }
 impl Session {
+    pub(super) fn sharing(&self) -> bool {
+        self.server.is_some()
+    }
+
     pub(crate) fn disable_cloud(&mut self) {
         for (id, grant) in &mut self.grants {
             if grant.cloud.take().is_some()
@@ -192,16 +196,19 @@ fn dispatch(s: &mut State, device: Uuid, command: Command) -> Reply {
         let Ok(notes) = s.fresh_notes() else {
             return Reply::unavailable();
         };
-        let found = planner::search(&question, &notes);
-        return if let Some(p) = found.first() {
-            Reply::json(
-                &json!({"version":1,"text":p.text,"credit":"Matching passage","sources":[p.title]}),
-            )
-        } else {
-            Reply::json(
-                &json!({"version":1,"text":"No matching passages.","credit":"Local search","sources":[]}),
-            )
-        };
+        let answer = planner::grounded::answer(&question, &notes, s.now, s.zone, None);
+        // Keep the existing single-passage grant. A conflict needs review on the host.
+        let mut text = answer.summary;
+        let mut sources = vec![];
+        if let Some(hit) = answer.sources.first() {
+            text.push('\n');
+            text.push_str(&hit.text);
+            let label = hit.label.rsplit('/').next().unwrap_or_default();
+            sources.push(label);
+        }
+        return Reply::json(
+            &json!({"version":1,"text":text,"credit":"Shared Mac notes only","sources":sources}),
+        );
     }
     if s.fresh_tasks().is_err() {
         return Reply::unavailable();
@@ -487,7 +494,7 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                     },
                     move |s| {
                         if !allowed && !ask_enabled(s) {
-                            return Err("Enable Ask Sakina to share notes.".into());
+                            return Err("Enable Chat to share notes.".into());
                         }
                         let grant = Grant::new(s);
                         if let Some(server) = &mut s.phone.server

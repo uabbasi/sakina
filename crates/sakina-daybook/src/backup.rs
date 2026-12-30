@@ -26,6 +26,13 @@ impl Import {
         if replace_local_days {
             old.extend(self.overlapping_local_entries.iter().map(|e| (&e.uid, e)))
         }
+        // A revised Daylio export can remove rows. Keep matching replacements.
+        let replacements: HashSet<_> = incoming.mood.entries.iter().map(|e| &e.uid).collect();
+        for e in &base.mood.entries {
+            if old.get(&e.uid) == Some(&e) && !replacements.contains(&e.uid) {
+                base.deleted.insert(format!("entry/{}", e.uid));
+            }
+        }
         base.mood.entries.retain(|e| old.get(&e.uid) != Some(&e));
         let protected: HashSet<_> = base
             .mood
@@ -226,8 +233,21 @@ impl Journal {
 
     pub fn merged(&self, incoming: &Journal, now: i64) -> Self {
         let mut output = self.clone();
+        output.deleted.extend(incoming.deleted.iter().cloned());
+        // Reject deleted identities before comparing overlapping intervals. A
+        // deletion from a different device must not erase a live local edit.
+        let deleted = &output.deleted;
         // Shortest interval wins. Equal durations prefer the local record.
-        let mut candidates: Vec<_> = self.sessions.iter().chain(&incoming.sessions).collect();
+        let mut candidates: Vec<_> = self
+            .sessions
+            .iter()
+            .chain(
+                incoming
+                    .sessions
+                    .iter()
+                    .filter(|f| !deleted.contains(&format!("fast/{}", f.start_epoch_millis))),
+            )
+            .collect();
         candidates.sort_by_key(|f| {
             f.end_epoch_millis
                 .unwrap_or(now)
@@ -251,7 +271,12 @@ impl Journal {
         output.weights = self
             .weights
             .iter()
-            .chain(&incoming.weights)
+            .chain(incoming.weights.iter().filter(|w| {
+                !deleted.contains(&format!(
+                    "weight/{}/{}",
+                    w.recorded_epoch_millis, w.created_epoch_millis
+                ))
+            }))
             .filter(|w| seen.insert((w.recorded_epoch_millis, w.weight_kg.to_bits())))
             .cloned()
             .collect();
@@ -279,7 +304,13 @@ impl Journal {
         merge!(groups, &other.groups);
         merge!(activities, &other.activities);
         merge!(scales, &other.scales);
-        merge!(entries, &other.entries);
+        merge!(
+            entries,
+            other
+                .entries
+                .iter()
+                .filter(|e| !deleted.contains(&format!("entry/{}", e.uid)))
+        );
         merge!(goals, &other.goals);
         let starter = Journal::fresh().mood;
         if other
@@ -346,4 +377,16 @@ impl Journal {
         }
         output
     }
+}
+
+#[test]
+fn deletion_survives_export_then_older_restore() {
+    let mut old = Journal::fresh();
+    old.save_weight(75., 100, 200).unwrap();
+    let mut now = Journal::fresh();
+    now.deleted.insert("weight/100/200".into());
+    let copy = Journal::read_backup(&now.backup(300, "test").unwrap()).unwrap();
+    let restored = copy.apply(&Journal::fresh(), 400, false);
+    assert!(restored.merged(&old, 500).weights.is_empty());
+    assert_eq!(old.merged(&restored, 500).weights, old.weights);
 }

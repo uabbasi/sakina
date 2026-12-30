@@ -233,9 +233,20 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             include_bytes!("../../../web/style.css"),
         )),
         "/app.js" => Some((JS, include_bytes!("../../../web/app.js"))),
+        "/guide.js" => Some((JS, include_bytes!("../../../web/guide.js"))),
+        "/guide.jpg" => Some((
+            "image/jpeg",
+            include_bytes!("../../sakina-app/art/pace.jpg"),
+        )),
         "/ui.js" => Some((JS, include_bytes!("../../../web/ui.js"))),
         "/daybook.js" => Some((JS, include_bytes!("../../../web/daybook.js"))),
         "/knowledge.js" => Some((JS, include_bytes!("../../../web/knowledge.js"))),
+        "/daybook.webp" => Some((
+            "image/webp",
+            include_bytes!(
+                "../../../Daybook/androidApp/src/main/res/drawable-nodpi/mist_mountains.webp"
+            ),
+        )),
         "/moonlake.jpg" => Some((
             "image/jpeg",
             include_bytes!("../../../Native/Assets.xcassets/Moonlake.imageset/landscape.jpg"),

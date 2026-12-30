@@ -47,7 +47,7 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
             "welcome-without-ai",
             "welcome-next",
             "pilot-about",
-            "look-Still",
+            "look-Calm",
             "input",
         ] {
             assert!(rt.find(key).is_none(), "unexpected {key}");
@@ -63,7 +63,7 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
         assert!(element("welcome-title").rect[0] >= MAC_TITLE_INSET);
         assert!(element("welcome-art").rect[3] >= height * 0.35);
         let control = element("welcome-start");
-        assert_eq!(control.label.as_deref(), Some("Get started"));
+        assert_eq!(control.label.as_deref(), Some("Write a note"));
         assert_eq!(
             elements
                 .iter()
@@ -83,7 +83,7 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
         assert!(rt.find("welcome-example").is_none());
         tap(&mut rt, "welcome-options");
         assert!(rt.find("pilot-about").is_some());
-        assert!(rt.find("look-Still").is_none());
+        assert!(rt.find("look-Calm").is_none());
         assert!(rt.find("welcome-without-ai").is_none());
         tap(&mut rt, "welcome-look");
         for look in [Look::Pace, Look::Folio, Look::Still] {
@@ -105,7 +105,7 @@ fn sidebar_preserves_typing_and_pins_appearance_and_settings_below_navigation() 
     tap(&mut rt, "welcome-start");
     let (toggle, _) = rt.find("toggle-sidebar").unwrap();
     assert!(toggle < rt.find("files").unwrap().0);
-    assert!(rt.find("nav-finance").is_none() && rt.find("nav-daybook").is_none());
+    assert!(rt.find("nav-finance").is_none() && rt.find("nav-daybook").is_some());
     let footer = rt.find("nav-settings").unwrap().1;
     assert!(footer > rt.find("nav-tasks").unwrap().1 + 200.);
     assert_eq!(footer, rt.find("nav-theme").unwrap().1);
@@ -149,7 +149,7 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         assert!(rt.find("welcome-options").is_none());
         assert!(take_tour(&mut rt.state).is_err());
         assert!(!dir.path().join(KEY).exists());
-        let path = rt.state.display(rt.state.now, "%B %-d, %Y.md");
+        let path = "Return the library books.md";
         tap(&mut rt, "create");
         assert_eq!(rt.state.notes.len(), 1, "{}", rt.state.notice);
         assert_eq!(rt.state.notes[0].path, path);
@@ -162,7 +162,7 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         assert!(rt.take_url_requests().is_empty());
         assert!(!dir.path().join("study.json").exists());
         let next = start(dir.path(), width);
-        assert_eq!(next.state.page, Page::Today);
+        assert_eq!(next.state.page, Page::Notes);
         assert_eq!(next.state.data.ai.route, Route::Paused);
     }
 }
@@ -211,7 +211,7 @@ fn empty_canvas_is_optional_and_leaving_text_requires_a_choice() {
     rt.frame(0.05);
     tap(&mut rt, "create");
     assert_eq!(rt.state.notes.len(), 2);
-    assert!(rt.state.notes.iter().any(|n| n.path.ends_with(" (2).md")));
+    assert!(rt.state.notes.iter().any(|n| n.path == "Another idea.md"));
     assert!(rt.state.notes.iter().any(|n| n.body.contains("Keep this")));
 }
 
@@ -280,7 +280,7 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         tap(&mut rt, "welcome-skip");
         assert_eq!(rt.state.page, Page::Ask);
         let mut rt = start(dir.path(), width);
-        assert_eq!(rt.state.page, Page::Today);
+        assert_eq!(rt.state.page, Page::Notes);
         if rt.find("nav-more").is_some() {
             tap(&mut rt, "nav-more");
         }
@@ -556,7 +556,7 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
         let stats = report();
         assert_eq!(stats["steps"]["skip"].is_object(), skip);
         assert_eq!(stats["steps"]["setup_complete"].is_object(), !skip);
-        assert_eq!(start(app.path(), 1120.).state.page, Page::Today);
+        assert_eq!(start(app.path(), 1120.).state.page, Page::Notes);
     }
 }
 
@@ -623,7 +623,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
             tap(&mut rt, "settings-General");
         }
         tap(&mut rt, "looks");
-        tap(&mut rt, "look-Still");
+        tap(&mut rt, "look-Calm");
         assert_eq!(
             State::open(dir.path()).unwrap().onboarding.look(),
             Look::Still
@@ -715,11 +715,35 @@ fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
             .write_note("Orchard", "Bring the orchard keys")
             .unwrap();
         let mut rt = start(dir.path(), width);
-        assert_eq!(rt.state.page, Page::Today);
+        assert_eq!(rt.state.page, Page::Notes);
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
         assert!(rt.state.onboarding.profile.name.is_empty());
         assert_eq!(rt.state.data.ai.route, Route::Paused);
-        assert!(rt.find("nav-ask").is_none());
+        tap(&mut rt, "nav-ask");
+        assert_eq!(rt.state.page, Page::Ask);
+        tap(&mut rt, "chat-ai-settings");
+        assert!(rt.find("welcome-ai-device").is_some());
+        tap(&mut rt, "chat-ai-settings");
+        tap(&mut rt, "input");
+        rt.key(Key::Text("How are you?".into()).into());
+        rt.frame(0.02);
+        rt.key(Key::Enter.into());
+        rt.frame(0.02);
+        assert!(rt.find("local-lookup").is_some());
+        assert!(rt.find("refresh-answer").is_none());
+        tap(&mut rt, "chat-today");
+        assert!(rt.find("local-lookup").is_some());
+        tap(&mut rt, "close-answer");
+        assert!(rt.state.input.text.is_empty());
+        tap(&mut rt, "input");
+        rt.key(Key::Text("orchard".into()).into());
+        rt.frame(0.02);
+        assert!(rt.find("ask-local").is_some());
+        rt.key(Key::Enter.into());
+        rt.frame(0.02);
+        assert!(rt.find("local-lookup").is_some());
+        assert!(rt.take_url_requests().is_empty());
+        assert_eq!(rt.state.data.ai.route, Route::Paused);
         tap(&mut rt, "nav-search");
         tap(&mut rt, "chat-today");
         assert!(rt.find("local-lookup").is_some(), "{}", rt.state.notice);

@@ -9,7 +9,7 @@ pub(super) fn open(s: &mut State, old: Option<&Entry>) -> Outcome {
             let mut e = s.data.journal.new_entry(s.now, s.offset(s.now))?;
             e.mood_uid = s.mood.clone();
             e.activity_uids = s.activities.clone();
-            e.note_title = s.body.text.clone();
+            e.note_title = s.daybook.reflection.text.clone();
             e
         }
     };
@@ -146,7 +146,7 @@ pub(super) fn save(s: &mut State, old: Option<&Entry>) -> Outcome {
     if old.is_none() {
         s.activities.clear();
         s.mood.clear();
-        s.body = TextEdit::default();
+        s.daybook.reflection = TextEdit::default();
     }
     Ok(())
 }

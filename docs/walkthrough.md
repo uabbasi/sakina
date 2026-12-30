@@ -4,7 +4,7 @@ Choose **Get started → Setup options → Explore a sample notebook** or **Take
 
 ## Choose a look
 
-**Still** helps you shop for dinner, **Pace** gets you ready for your first customer and **Folio** starts on campus. For this walkthrough, choose **Appearance → Folio** in Setup options, then **Explore a sample notebook**.
+**Calm** helps you shop for dinner, **Pace** gets you ready for your first customer and **Folio** starts on campus. For this walkthrough, choose **Appearance → Folio** in Setup options, then **Explore a sample notebook**.
 
 <a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and Get started."></a>
 

@@ -314,12 +314,17 @@ fn passage(note: &Note, query: &str, terms: &Words, prep: bool) -> Option<(Score
     ))
 }
 
-fn ranked(query: &str, notes: &[Note], terms: &Words, prep: bool) -> Vec<Passage> {
+fn ranked<'a>(
+    query: &str,
+    notes: impl IntoIterator<Item = &'a Note>,
+    terms: &Words,
+    prep: bool,
+) -> Vec<Passage> {
     if terms.is_empty() {
         return vec![];
     }
     let mut remaining = 16 * 1024 * 1024;
-    let mut priority: Vec<_> = notes.iter().filter(|n| eligible(n, prep)).collect();
+    let mut priority: Vec<_> = notes.into_iter().filter(|n| eligible(n, prep)).collect();
     priority.sort_by_cached_key(|n| matches(terms, title(n)).len() < (2 * terms.len()).div_ceil(3));
     let mut hits = vec![];
     for note in priority {
@@ -342,7 +347,7 @@ fn ranked(query: &str, notes: &[Note], terms: &Words, prep: bool) -> Vec<Passage
 }
 
 /// Return up to ten sourced excerpts, ranked by query coverage.
-pub fn search(query: &str, notes: &[Note]) -> Vec<Passage> {
+pub fn search<'a>(query: &str, notes: impl IntoIterator<Item = &'a Note>) -> Vec<Passage> {
     let query = query.trim();
     if query.is_empty() || query.len() > 1024 {
         return vec![];
@@ -350,7 +355,7 @@ pub fn search(query: &str, notes: &[Note]) -> Vec<Passage> {
     ranked(query, notes, &subjects(query), false)
 }
 
-fn android_meeting(event: &str, notes: &[Note]) -> Vec<Passage> {
+fn android_meeting<'a>(event: &str, notes: impl IntoIterator<Item = &'a Note>) -> Vec<Passage> {
     let keywords = |s: &str| {
         words(&s.to_lowercase())
             .filter(|w| w.chars().count() > 2 && !contains(COMMON, w))
@@ -363,7 +368,7 @@ fn android_meeting(event: &str, notes: &[Note]) -> Vec<Passage> {
     }
     let score = |s: &str| terms.intersection(&keywords(s)).count();
     let mut matches = vec![];
-    for note in notes.iter().filter(|n| eligible(n, false)) {
+    for note in notes.into_iter().filter(|n| eligible(n, false)) {
         let mut best = None;
         for (i, line) in note.body.lines().enumerate() {
             let line = line.trim();
@@ -397,7 +402,11 @@ fn android_meeting(event: &str, notes: &[Note]) -> Vec<Passage> {
 
 /// Apple requires exact event evidence. Android ranks selected phone notes
 /// by distinct title and line keywords, returning the best three excerpts.
-pub fn meeting_passages(policy: Policy, event_title: &str, notes: &[Note]) -> Vec<Passage> {
+pub fn meeting_passages<'a>(
+    policy: Policy,
+    event_title: &str,
+    notes: impl IntoIterator<Item = &'a Note>,
+) -> Vec<Passage> {
     if event_title.len() > 1024 {
         return vec![];
     }

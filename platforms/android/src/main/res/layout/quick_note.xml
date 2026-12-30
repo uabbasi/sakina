@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#18272F" android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:id="@+id/quick_write" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:textColor="#F6F5EE"
+        android:textStyle="bold" android:text="@string/quick_note" />
+    <TextView android:id="@+id/quick_dictate" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center" android:textColor="#99E2C8"
+        android:textStyle="bold" android:text="@string/quick_dictate" />
+</LinearLayout>

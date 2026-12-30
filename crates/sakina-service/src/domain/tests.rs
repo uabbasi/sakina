@@ -12,6 +12,7 @@ fn workspace() -> Workspace {
         tasks: None,
         notes: vec![],
         can_prep: true,
+        can_today: true,
         new_note: None,
         now: time("2026-10-15T16:00:00Z"),
         zone: chrono_tz::America::Los_Angeles,
@@ -136,7 +137,10 @@ fn local_ask_returns_passages_only_and_note_creation_is_staged() {
         &json!({"title":"New","body":"first\nsecond"}),
     )
     .unwrap();
-    assert_eq!(w.new_note, Some(("New".into(), "first\nsecond".into())));
+    assert_eq!(
+        w.new_note,
+        Some(("New".into(), "# New\n\nfirst\nsecond\n".into()))
+    );
     assert!(run(&mut w, "ask", &json!({"query":"jasmine","send":true})).is_err());
     assert!(run(&mut w, "sources.import", &json!({})).is_err());
 }
@@ -309,6 +313,18 @@ fn service_example_round_trip_and_prep_use_only_permitted_notes() {
         json!({"title":"Checklist","body":"Check the telescope."}),
     );
     assert_eq!(notes, read("notes"));
+    for path in ["Field notes.md", "Field notes (2).md"] {
+        let source = "Field notes\n- [ ] [[Checklist]] #garden";
+        let notes = write("notes.create", json!({"body":source}));
+        assert!(
+            notes
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["path"] == path && n["body"] == source)
+        );
+        assert_eq!(notes, read("notes"));
+    }
     let limited = service.restrict(&["today", "sources", "tasks"]).unwrap();
     let result = limited.call("today", json!({}), None).unwrap();
     assert_eq!(result["data"]["prep"], json!([]));
@@ -388,4 +404,59 @@ fn local_ranking_requires_notes_and_works_without_llms() {
         1
     );
     assert!(run(&mut w, "ask", &json!({"query":"repair"})).is_ok());
+}
+
+#[test]
+fn grounded_schedule_obeys_plugin_permissions_and_hides_internal_ids() {
+    let q = json!({"query":"What should I prepare for today?", "grounded":true});
+    let s = crate::Service::example(true).unwrap();
+    let full = s.call("ask", q.clone(), None).unwrap()["data"].clone();
+    assert!(
+        full["scope"]
+            .as_str()
+            .unwrap()
+            .contains("Saved workspace only")
+    );
+    assert!(
+        full["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["kind"] == "calendar")
+    );
+    assert!(
+        full["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["kind"] == "note" && v["line"].is_number())
+    );
+    let restricted = s.restrict(&["ask", "notes"]).unwrap();
+    let limited = restricted.call("ask", q, None).unwrap();
+    assert_eq!(limited["data"]["sources"], json!([]));
+    let limited = restricted.restrict(&["ask"]).unwrap();
+    assert!(
+        limited
+            .call("ask", json!({"query":"school","grounded":true}), None)
+            .is_err()
+    );
+}
+
+#[test]
+fn notebook_event_matches_today_and_cannot_expose_machine_identifiers() {
+    let mut w = workspace();
+    let id = "12345678-1234-1234-1234-123456789abc";
+    w.notes.push(sakina_planner::Note{path:"Sakina Calendar.md".into(),body:format!("<!-- sakina-calendar:v1 -->\n- 2026-10-15T16:30:00Z / 2026-10-15T17:30:00Z · Logistics review <!-- sakina-event:{id} -->"),modified:w.now});
+    // An earlier optional event belongs on the calendar, but is not the next commitment.
+    w.data["events"] = json!([{"id":"optional","title":"Drop in","source":"Calendar","start":w.now+60_000,"end":w.now+120_000,"busy":false,"all_day":false}]);
+    let view = run(&mut w, "today", &json!({})).unwrap();
+    let a = run(
+        &mut w,
+        "ask",
+        &json!({"query":"What's next today?","grounded":true}),
+    )
+    .unwrap();
+    assert_eq!(view["plan"]["next"]["title"], "Logistics review");
+    assert_eq!(a["sources"][0]["text"], view["plan"]["next"]["title"]);
+    assert!(!a.to_string().contains(id));
 }

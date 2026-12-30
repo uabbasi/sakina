@@ -106,7 +106,7 @@ pub fn classify(text: &str) -> Privacy {
             .flat_map(char::to_lowercase)
             .collect()
     };
-    if CREDENTIAL.is_match(&normalized) {
+    if normalized.contains("#noai") || CREDENTIAL.is_match(&normalized) {
         Privacy::Restricted
     } else if SENSITIVE.is_match(&normalized) {
         Privacy::Sensitive

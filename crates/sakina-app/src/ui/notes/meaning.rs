@@ -49,6 +49,7 @@ pub(super) fn available(s: &State) -> bool {
 
 pub(super) fn pending(s: &State) -> bool {
     available(s)
+        && !s.notebook.query(s).starts_with('#')
         && (3..=1024).contains(&s.notebook.query(s).len())
         && s.notebook.related.as_ref().is_none_or(|r| {
             r.query != s.notebook.query(s) || r.due.is_some() || r.updates.is_some()

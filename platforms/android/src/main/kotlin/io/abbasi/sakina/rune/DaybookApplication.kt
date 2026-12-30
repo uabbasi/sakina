@@ -6,6 +6,10 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Bundle
 import android.os.FileObserver
 import android.provider.Settings
@@ -102,6 +106,21 @@ class DaybookApplication : Application(), Application.ActivityLifecycleCallbacks
         }
         watcher.startWatching()
         registerActivityLifecycleCallbacks(this)
+        // Reuse the current activity so an open draft stays on screen.
+        runCatching {
+            val shortcuts = getSystemService(ShortcutManager::class.java) ?: return
+            if (shortcuts.dynamicShortcuts.none { it.id == "new-note" }) {
+                val intent = Intent(this, RuneActivity::class.java)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("sakina-rune://new-note"))
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                val shortcut = ShortcutInfo.Builder(this, "new-note")
+                    .setShortLabel("New note")
+                    .setIcon(Icon.createWithResource(this, R.mipmap.sakina))
+                    .setIntent(intent).build()
+                shortcuts.addDynamicShortcuts(listOf(shortcut))
+            }
+        }
     }
 
     override fun onActivityResumed(activity: Activity) {

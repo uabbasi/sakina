@@ -288,6 +288,8 @@ pub struct Journal {
     pub weights: Vec<Weight>,
     pub settings: Settings,
     pub mood: History,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub deleted: std::collections::BTreeSet<String>,
 }
 impl Default for Journal {
     fn default() -> Self {
@@ -301,6 +303,7 @@ impl Default for Journal {
             weights: Default::default(),
             settings: Default::default(),
             mood: Default::default(),
+            deleted: Default::default(),
         }
     }
 }

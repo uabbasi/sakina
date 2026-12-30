@@ -56,7 +56,81 @@ private struct TimerFace: View {
     }
 }
 
+#if SAKINA_RUNE
+private struct QuickEntry: TimelineEntry {
+    let date = Date()
+}
+private struct QuickProvider: TimelineProvider {
+    func placeholder(in context: Context) -> QuickEntry { QuickEntry() }
+    func getSnapshot(in context: Context, completion: @escaping (QuickEntry) -> Void) { completion(QuickEntry()) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
+        completion(Timeline(entries: [QuickEntry()], policy: .never))
+    }
+}
+
+private struct QuickNoteWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "SakinaNewNote", provider: QuickProvider()) { _ in
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: "square.and.pencil").font(.title)
+                Text("New note").font(.headline)
+            }
+            .foregroundStyle(Color(red: 0.6, green: 0.89, blue: 0.79))
+            .containerBackground(for: .widget) { Color(red: 0.09, green: 0.15, blue: 0.18) }
+            .widgetURL(URL(string: "sakina-rune://new-note"))
+        }
+        .configurationDisplayName("New note")
+        .description("Start writing in Sakina.")
+        #if os(iOS)
+        .supportedFamilies([.systemSmall, .accessoryRectangular])
+        #else
+        .supportedFamilies([.systemSmall])
+        #endif
+    }
+}
+
 @main
+struct SakinaWidgets: WidgetBundle {
+    var body: some Widget {
+        DaybookWidget()
+        QuickNoteWidget()
+    }
+}
+
+#if os(iOS)
+import AppIntents
+
+struct SaveQuickNote: AppIntent {
+    static var title: LocalizedStringResource = "Save quick note"
+    static var description = IntentDescription("Save text in Sakina’s local inbox without opening the notebook.")
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    @Parameter(title: "Text") var text: String
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count <= 65536, !text.utf8.contains(0) else {
+            throw $text.needsValueError("Enter a short plain text note.")
+        }
+        guard let group = DaybookTimerState.file?.deletingLastPathComponent() else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        var inbox = group.appendingPathComponent("QuickNotes", isDirectory: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try inbox.setResourceValues(values)
+        let file = inbox.appendingPathComponent(UUID().uuidString + ".md")
+        try Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+        return .result(dialog: "Saved in Sakina’s inbox on this iPhone.")
+    }
+}
+#endif
+#else
+@main
+struct TimerWidgets: WidgetBundle {
+    var body: some Widget { DaybookWidget() }
+}
+#endif
 struct DaybookWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: DaybookTimerState.kind, provider: TimerProvider()) { TimerFace(entry: $0) }

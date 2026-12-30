@@ -99,10 +99,11 @@ impl Options {
                 Write("tasks.set", json!({"id":id,"done":*op=="done"}))
             }
             ["notes" | "app-notes"] => Read("notes", json!({})),
+            ["notes" | "app-notes", "create", body] => Write("notes.create", json!({"body":body})),
             ["notes" | "app-notes", "create", title, body] => {
                 Write("notes.create", json!({"title":title,"body":body}))
             }
-            ["ask", query] => Read("ask", json!({"query":query})),
+            ["ask", query] => Read("ask", json!({"query":query,"grounded":true})),
             ["daybook"] => Read("daybook", json!({})),
             ["daybook", "entry", mood] => Write("daybook.entry", json!({"mood":mood})),
             ["daybook", "entry", mood, note, activities @ ..] => Write(

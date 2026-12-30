@@ -236,6 +236,13 @@ fn timestamp(entry: &Entry, zone: Tz) -> Option<i64> {
 }
 
 fn view(j: &Journal, w: &Workspace, day: &str) -> Value {
+    let levels: Vec<_> = j
+        .mood
+        .moods
+        .iter()
+        .filter(|m| !m.archived)
+        .map(|m| m.level)
+        .collect();
     let moods: Vec<_> = j
         .mood
         .moods
@@ -277,6 +284,6 @@ fn view(j: &Journal, w: &Workspace, day: &str) -> Value {
     let mut fasts: Vec<_> = j.sessions.iter().collect();
     fasts.sort_by_key(|f| Reverse(f.start_epoch_millis));
     let fasts:Vec<_>=fasts.into_iter().map(|f|json!({"start":f.start_epoch_millis,"end":f.end_epoch_millis,"target_hours":f.target_seconds as f64/3600.})).collect();
-    json!({"now":w.now,"zone":w.zone.name(),"day":day,"moods":moods,"activities":activities,"entries":entries,
+    json!({"now":w.now,"zone":w.zone.name(),"day":day,"moods":moods,"levels":levels,"plan_minutes":j.settings.plan().2,"activities":activities,"entries":entries,
         "goals":goals,"weights":weights,"fasts":fasts})
 }

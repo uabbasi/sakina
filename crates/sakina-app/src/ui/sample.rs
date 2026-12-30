@@ -24,7 +24,7 @@ pub(super) struct Story {
 
 pub(super) fn story(look: Look) -> Story {
     match look {
-        Look::Still => Story {
+        Look::Still | Look::Rhythm | Look::Compass => Story {
             owner: "Mina Shah",
             role: "Neighborhood supper host",
             places: [
@@ -543,7 +543,7 @@ pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
 
 pub(super) fn checklist(s: &State, t: Theme) -> El {
     let (hint, ready) = match t.look {
-        Look::Still => (
+        Look::Still | Look::Rhythm | Look::Compass => (
             "Check what’s in the pantry. Nadia’s note explains when to add the lemon.",
             "Groceries sorted. Time to cook.",
         ),

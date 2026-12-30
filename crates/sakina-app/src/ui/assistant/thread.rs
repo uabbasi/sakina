@@ -24,6 +24,22 @@ pub(super) struct Evidence {
     pub(super) privacy: Privacy,
 }
 
+impl Evidence {
+    // Registry::notes keys include the root, revision, line and relative path.
+    fn citation(&self) -> Option<(&str, i64, usize, &str)> {
+        if !matches!(self.origin, Origin::Notes(_)) {
+            return None;
+        }
+        let mut key = self.note_key.as_deref()?.splitn(4, ':');
+        Some((
+            key.next()?,
+            key.next()?.parse().ok()?,
+            key.next()?.parse().ok()?,
+            key.next()?,
+        ))
+    }
+}
+
 impl Origin {
     fn step(&self) -> ToolRead<'_> {
         match self {
@@ -325,11 +341,11 @@ fn unpin(s: &mut State) -> Outcome {
 // a conversation, record AI activity or consult a model.
 pub(super) fn local_tools(s: &State, t: Theme, mut page: El) -> El {
     let query = s.input.text.trim();
-    if query.is_empty() && s.enabled(Page::Today) {
-        page = page.child(t.button("chat-today", "What’s next today?", |s| {
-            s.assistant.lookup = Some(Origin::Today.read(s).ok_or("Today is unavailable.")?);
-            Ok(())
-        }));
+    if query.is_empty() && s.enabled(Page::Today) && s.enabled(Page::Ask) && !answers::active(s) {
+        page = page.child(t.button("chat-today", "What’s next today?", answers::today));
+    }
+    if answers::active(s) {
+        return page;
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if !query.is_empty() && s.enabled(Page::Knowledge) && s.knowledge.attached() {
@@ -495,6 +511,38 @@ pub(super) fn transcript(s: &State, t: Theme, name: &str, mut page: El) -> El {
             }
         }
         if let Some(evidence) = &turn.evidence {
+            // The citation stays in the UI. Model requests keep the approved excerpt only.
+            if let Some((root, modified, line, path)) = evidence.citation() {
+                card = card.child(
+                    t.small(sakina_planner::grounded::note_label(
+                        path, line, modified, s.now, s.zone,
+                    ))
+                    .wrap_anywhere(),
+                );
+                let saved = evidence.clone();
+                let (path, root) = (path.to_owned(), root.to_owned());
+                card = card.child(t.button(
+                    format!("chat-source-{index}"),
+                    "Open cited note",
+                    move |s| {
+                        if saved.origin.clone().read(s).as_ref() != Some(&saved) {
+                            return Err(
+                                "This source changed. Ask again to see the latest version.".into(),
+                            );
+                        }
+                        let index = s
+                            .visible_notes()
+                            .enumerate()
+                            .position(|(i, n)| {
+                                n.path == path
+                                    && (root == "vault") == (i < s.notes.len())
+                                    && n.modified == modified
+                            })
+                            .ok_or("This source changed. Ask again.")?;
+                        notes::open(s, index)
+                    },
+                ));
+            }
             if reply.first.model != "Local lookup" {
                 card = card.child(t.small(&evidence.text));
             }
@@ -547,6 +595,13 @@ mod tests {
         std::fs::write(&file, "Harbor needs twelve maps.").unwrap();
         read(&mut s, Origin::Notes("Harbor".into()), "Harbor").unwrap();
         assert!(s.assistant.turns[0].answers.first.text.contains("twelve"));
+        let (root_name, _, line, path) = s.assistant.turns[0]
+            .evidence
+            .as_ref()
+            .unwrap()
+            .citation()
+            .unwrap();
+        assert_eq!((root_name, line, path), ("vault", 1, "Harbor.md"));
         assert!(s.history.read(HISTORY).unwrap().is_none());
         s.navigate(Page::Today);
         s.navigate(Page::Ask);
@@ -629,6 +684,8 @@ mod tests {
         let path = s.vault().join("Harbor.md");
         std::fs::write(&path, "Harbor needs maps.").unwrap();
         assert!(read(&mut s, Origin::Notes("Harbor".into()), "Password: example").is_err());
+        std::fs::write(&path, "Harbor needs maps.\n#NoAI").unwrap();
+        assert!(read(&mut s, Origin::Notes("Harbor".into()), "Harbor").is_err());
         std::fs::write(&path, "Harbor needs maps.\nPassword: example").unwrap();
         assert!(read(&mut s, Origin::Notes("Harbor".into()), "Harbor").is_err());
         assert!(s.assistant.turns.is_empty());

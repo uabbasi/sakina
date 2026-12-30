@@ -1,80 +1,18 @@
 //! Calendar rows travel with the notebook. Provider items are never written here.
 use super::*;
 use chrono::{DateTime, NaiveDateTime, TimeZone};
-use sakina_planner::{Event, Note};
+#[cfg(test)]
+use sakina_planner::Note;
 use uuid::Uuid;
 
-const FILE: &str = "Sakina Calendar.md";
-const MARKER: &str = "<!-- sakina-calendar:v1 -->";
-const CONFLICT: &str =
-    "Check Sakina Calendar.md for changed or conflicting events. Time suggestions are paused.";
+pub(crate) use sakina_planner::calendar::local;
+use sakina_planner::calendar::{FILE, MARKER};
 
 pub(crate) struct Draft {
     title: TextEdit,
     date: TextEdit,
     start: TextEdit,
     end: TextEdit,
-}
-
-pub(crate) fn local(notes: &[Note]) -> Outcome<Vec<(usize, Event)>> {
-    let mut rows = std::collections::BTreeMap::new();
-    for (index, n) in notes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.path.starts_with("Sakina Calendar") && !n.path.contains('/'))
-    {
-        if !n.body.lines().any(|line| line == MARKER) {
-            if n.path == FILE {
-                return Err(CONFLICT.into());
-            }
-            continue;
-        }
-        for line in n
-            .body
-            .lines()
-            .filter(|l| l.starts_with("- ") || l.contains("sakina-event:"))
-        {
-            let (text, id) = line
-                .strip_suffix(" -->")
-                .and_then(|l| l.rsplit_once(" <!-- sakina-event:"))
-                .ok_or(CONFLICT)?;
-            let id = Uuid::parse_str(id).map_err(|_| CONFLICT)?.to_string();
-            let (times, title) = text
-                .strip_prefix("- ")
-                .and_then(|l| l.split_once(" · "))
-                .ok_or(CONFLICT)?;
-            let (start, end) = times.split_once(" / ").ok_or(CONFLICT)?;
-            let parse = |v| {
-                DateTime::parse_from_rfc3339(v)
-                    .map(|t| t.timestamp_millis())
-                    .map_err(|_| CONFLICT)
-            };
-            let (start, end) = (parse(start)?, parse(end)?);
-            if title.trim().is_empty() || end <= start {
-                return Err(CONFLICT.into());
-            }
-            let event = Event {
-                id: id.clone(),
-                title: title.into(),
-                source: FILE.into(),
-                start,
-                end: Some(end),
-                busy: true,
-                all_day: false,
-            };
-            if let Some((_, old)) = rows.get(&id)
-                && old != &event
-            {
-                return Err(CONFLICT.into());
-            }
-            if n.path == FILE {
-                rows.insert(id, (index, event));
-            } else {
-                rows.entry(id).or_insert((index, event));
-            }
-        }
-    }
-    Ok(rows.into_values().collect())
 }
 
 fn save(s: &mut State) -> Outcome {

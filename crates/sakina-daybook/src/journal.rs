@@ -114,6 +114,8 @@ impl Journal {
             return Err("Check the start time.".into());
         }
         if now.saturating_sub(f.start_epoch_millis) < MIN_FAST_MS {
+            self.deleted
+                .insert(format!("fast/{}", f.start_epoch_millis));
             self.sessions
                 .retain(|s| s.start_epoch_millis != f.start_epoch_millis);
         } else {
@@ -153,6 +155,13 @@ impl Journal {
         f.updated_epoch_millis = now;
         self.sessions
             .retain(|s| Some(s.start_epoch_millis) != replacing);
+        if let Some(previous) = replacing
+            && previous != f.start_epoch_millis
+        {
+            self.deleted.insert(format!("fast/{previous}"));
+        }
+        self.deleted
+            .remove(&format!("fast/{}", f.start_epoch_millis));
         self.sessions.push(f);
         Ok(())
     }

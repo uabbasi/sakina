@@ -5,11 +5,7 @@ pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
     PAGES
         .iter()
         .copied()
-        .filter(|(page, _)| {
-            s.enabled(*page)
-                && *page != Page::Sources
-                && !(*page == Page::Ask && assistant::search_only(s))
-        })
+        .filter(|(page, _)| s.enabled(*page) && *page != Page::Sources)
         .collect()
 }
 
@@ -81,7 +77,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         for plugin in PLUGINS {
-            let deferred = matches!(plugin.id, "daybook" | "finance");
+            let deferred = plugin.id == "finance";
             let supported = !deferred
                 && (plugin.id != "knowledge"
                     || cfg!(any(

@@ -8,6 +8,7 @@ use std::io::Read;
 pub enum FileKind {
     Journal,
     Daylio,
+    Zero,
     Finance(Kind),
     Tasks,
 }
@@ -76,7 +77,7 @@ impl Preview {
         }
     }
 }
-fn read_import(file: &FileHandle) -> Outcome<Vec<u8>> {
+pub(crate) fn read_import(file: &FileHandle) -> Outcome<Vec<u8>> {
     let mut bytes = vec![];
     const MAX: u64 = 64 * 1024 * 1024;
     file.reader()
@@ -134,6 +135,12 @@ impl State {
         }
         self.preview = Some(match kind {
             FileKind::Daylio => return self.preview_daylio(&[bytes]),
+            FileKind::Zero => Preview::journal(
+                self,
+                self.data
+                    .journal
+                    .read_zero_csv(bytes, self.now, &self.zone)?,
+            ),
             FileKind::Journal => Preview::journal(self, Journal::read_backup(bytes)?),
             FileKind::Finance(k) => Preview::Finance(finance::Import::parse(
                 k,
@@ -233,7 +240,7 @@ impl State {
             self.fresh_tasks()?;
         }
         Ok(match kind {
-            FileKind::Daylio => return Err("Use Daybook JSON for export.".into()),
+            FileKind::Daylio | FileKind::Zero => return Err("Use Daybook JSON for export.".into()),
             FileKind::Journal => (
                 "Daybook.json".into(),
                 self.data.journal.backup(self.now, std::env::consts::OS)?,
@@ -259,6 +266,32 @@ impl State {
 /// folder's temporary security scope and publish only a finished copy.
 pub(crate) fn save_export(tx: &mut Tx, name: String, bytes: Vec<u8>) {
     #[cfg(target_os = "ios")]
+    save_in_folder(tx, name, bytes);
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if name.ends_with(".sakina") {
+        // A backup must never target a live document or replace an older copy.
+        return save_in_folder(tx, name, bytes);
+    }
+    #[cfg(not(target_os = "ios"))]
+    tx.pick_save_file(
+        FileDialogOptions {
+            file_name: Some(name),
+            ..Default::default()
+        },
+        move |s: &mut State, result, _| {
+            s.notice = match result {
+                Ok(Some(file)) => {
+                    write_export(&file, &bytes).map_or_else(|e| e, |_| "Export saved.".into())
+                }
+                Ok(None) => String::new(),
+                Err(e) => message(e),
+            }
+        },
+    );
+}
+
+#[cfg(not(target_os = "android"))]
+fn save_in_folder(tx: &mut Tx, name: String, bytes: Vec<u8>) {
     tx.open_folder(
         FileDialogOptions::default(),
         move |s: &mut State, result, _| {
@@ -278,24 +311,7 @@ pub(crate) fn save_export(tx: &mut Tx, name: String, bytes: Vec<u8>) {
             };
         },
     );
-    #[cfg(not(target_os = "ios"))]
-    tx.pick_save_file(
-        FileDialogOptions {
-            file_name: Some(name),
-            ..Default::default()
-        },
-        move |s: &mut State, result, _| {
-            s.notice = match result {
-                Ok(Some(file)) => {
-                    write_export(&file, &bytes).map_or_else(|e| e, |_| "Export saved.".into())
-                }
-                Ok(None) => String::new(),
-                Err(e) => message(e),
-            }
-        },
-    );
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

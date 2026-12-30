@@ -1,4 +1,7 @@
 <resources>
+    <string name="quick_note">Quick note</string>
+    <string name="quick_dictate">Dictate</string>
+    <string name="quick_description">Capture a thought without opening your notebook</string>
     <color name="still_background">#E8EEF1</color>
     <color name="still_ink">#1F2A33</color>
     <color name="still_rule">#C1CCD3</color>

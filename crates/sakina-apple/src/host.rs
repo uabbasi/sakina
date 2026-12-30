@@ -99,6 +99,21 @@ unsafe extern "C" {
     fn sakina_timer_menu() -> bool;
 }
 
+#[cfg(target_os = "ios")]
+pub fn quick_notes_path() -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    unsafe extern "C" {
+        fn sakina_quick_notes_path(buffer: *mut u8, capacity: usize) -> bool;
+    }
+    let mut bytes = [0; 4096];
+    // SAFETY: Swift writes at most capacity bytes synchronously and retains no pointer.
+    if !unsafe { sakina_quick_notes_path(bytes.as_mut_ptr(), bytes.len()) } {
+        return None;
+    }
+    let path = std::ffi::CStr::from_bytes_until_nul(&bytes).ok()?;
+    Some(std::ffi::OsStr::from_bytes(path.to_bytes()).into())
+}
+
 pub fn timer_widget_available() -> bool {
     // SAFETY: The synchronous Swift function takes no arguments and returns a bool.
     unsafe { sakina_timer_widget_available() }

@@ -5,6 +5,7 @@ version = "0.1.0"
 publish = false
 
 [dependencies]
+ring = "0.17"
 sakina-phone = { path = "../sakina-phone" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

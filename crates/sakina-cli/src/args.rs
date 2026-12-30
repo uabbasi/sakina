@@ -19,8 +19,8 @@ Workspace
   today restore|prepare
   today remove ID
   tasks [add TITLE | done ID | reopen ID]
-  notes [create TITLE BODY] Use app-notes for the example workspace
-  ask QUERY                 Search local notes
+  notes [create [TITLE] BODY] Use app-notes for the example workspace
+  ask QUERY                 Ask about notes, tasks or your schedule
   daybook                   Show entries and available moods and activities
   daybook entry MOOD [NOTE [ACTIVITY ...]]
   daybook goal ACTIVITY [daily|weekly|monthly TIMES [TITLE]]
@@ -105,10 +105,10 @@ fn text(v: OsString) -> Result<String, String> {
 }
 
 fn field(parts: &[String], value: OsString) -> Result<String, String> {
-    if let [command, action, _] = parts
+    if let [command, action, ..] = parts
         && matches!(
-            (command.as_str(), action.as_str()),
-            ("notes" | "app-notes", "create") | ("daybook", "entry")
+            (command.as_str(), action.as_str(), parts.len()),
+            ("notes" | "app-notes", "create", 2 | 3) | ("daybook", "entry", 3)
         )
     {
         return value

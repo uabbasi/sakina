@@ -6,7 +6,7 @@ use chrono::{TimeZone, Utc};
 use chrono_tz::Tz;
 use sakina_graph::Graph;
 use sakina_modules::features::{Features, PLUGINS, operation};
-use sakina_storage::{Folder, TASKS};
+use sakina_storage::{Folder, TASKS, Vault};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -34,6 +34,7 @@ pub(crate) struct Workspace {
     pub tasks: Option<Vec<u8>>,
     pub notes: Vec<sakina_planner::Note>,
     pub can_prep: bool,
+    pub can_today: bool,
     pub new_note: Option<(String, String)>,
     pub now: i64,
     pub zone: Tz,
@@ -299,6 +300,7 @@ impl Service {
             data,
             tasks,
             notes,
+            can_today: enabled("today") && tasks_error.is_none(),
             can_prep: enabled("notes") && notes_error.is_none(),
             new_note: None,
             now,
@@ -331,7 +333,7 @@ impl Service {
                 v
             })
             .collect();
-        json!({"version":1,"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
+        json!({"version":1,"day":s.work.zone.timestamp_millis_opt(s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
     }
 
     fn check_access(&self, s: &Snapshot, plugin: &str) -> Result<()> {
@@ -429,6 +431,34 @@ impl Service {
                 .map_err(|_| "Choose a plugin and whether to enable it.")?;
             s.features.set(&self.folder, &edit.id, edit.enabled)?;
             Value::Null
+        } else if method == "notes.edit" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Edit {
+                path: String,
+                body: String,
+            }
+            let edit: Edit =
+                serde_json::from_value(params).map_err(|_| "Choose a note to edit.")?;
+            let note = s
+                .work
+                .notes
+                .iter()
+                .find(|n| n.path == edit.path)
+                .ok_or("Note unavailable.")?;
+            if edit.body.contains('\0')
+                || edit.body.len() > 4 * 1024 * 1024
+                || edit.body.trim().is_empty()
+            {
+                return Err("Check the note body and size.".into());
+            }
+            self.check_before_write(&s)?;
+            self.folder
+                .child("Notes", false)
+                .map_err(io)?
+                .edit_note(&note.path, &note.body, &edit.body)
+                .map_err(io)?;
+            Value::Null
         } else if plugin == "knowledge" {
             let graph = s
                 .graph
@@ -458,11 +488,11 @@ impl Service {
                         )
                         .map_err(io)?,
                     "notes" => {
-                        let (title, body) = s.work.new_note.take().ok_or("Missing note.")?;
+                        let (title, source) = s.work.new_note.take().ok_or("Missing note.")?;
                         self.folder
                             .child("Notes", true)
                             .map_err(io)?
-                            .create_note(&title, &body)
+                            .create_markdown(&title, &source)
                             .map_err(io)?;
                         created = Some(format!("{title}.md"));
                     }

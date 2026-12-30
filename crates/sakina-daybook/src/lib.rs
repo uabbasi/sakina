@@ -35,3 +35,4 @@ pub mod apple;
 mod preview;
 pub use preview::{Changes, Summary};
 pub mod note;
+mod zero;

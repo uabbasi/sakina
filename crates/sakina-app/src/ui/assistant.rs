@@ -15,11 +15,15 @@ use std::{
     time::Duration,
 };
 
+mod answers;
+pub(crate) use answers::refresh_answer;
 mod gate;
 pub(super) mod routing;
 use ai::camel::{self, Privacy};
 mod thread;
 use thread::{Evidence, Focus, Replies, Turn};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod models;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod providers;
 
@@ -59,9 +63,12 @@ pub(crate) struct Session {
     providers: providers::Controls,
     history: Option<History>,
     lookup: Option<Evidence>,
+    local_answer: Option<(String, sakina_planner::grounded::Answer)>,
     menu: bool,
+    show_ai_settings: bool,
     confirm_clear: bool,
-    downloading: bool,
+    download: Option<(ai::Engine, Arc<std::sync::atomic::AtomicU64>)>,
+    last_mb: u64,
 }
 
 struct History {
@@ -206,6 +213,10 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         Err(mpsc::TryRecvError::Disconnected) => Err(Error::Interrupted),
         Err(mpsc::TryRecvError::Empty) => {
             tx.wake_after(POLL);
+            if let Some((_, bytes)) = &s.assistant.download {
+                let mb = bytes.load(Ordering::Relaxed) / 1_000_000;
+                return std::mem::replace(&mut s.assistant.last_mb, mb) != mb;
+            }
             return false;
         }
     };
@@ -220,7 +231,9 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let evidence = work.evidence.clone();
     s.assistant.work = None;
     match answer {
-        Ok(_) if s.assistant.downloading => s.notice = "Verified and installed locally.".into(),
+        Ok(_) if s.assistant.download.is_some() => {
+            s.notice = "Verified and installed locally.".into()
+        }
         Ok(answers) => {
             s.assistant.append(Turn {
                 privacy,
@@ -240,7 +253,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
             s.notice = message(e)
         }
     }
-    s.assistant.downloading = false;
+    s.assistant.download = None;
     true
 }
 
@@ -298,9 +311,14 @@ fn context(s: &State) -> Outcome<Option<Evidence>> {
     if !s.assistant.focus.use_passage() {
         return Ok(None);
     }
-    s.assistant
-        .focus
-        .resolve(s)
+    let evidence = s.assistant.focus.resolve(s);
+    if evidence
+        .as_ref()
+        .is_some_and(|e| e.privacy == ai::camel::Privacy::Restricted)
+    {
+        return Err("This note is excluded from AI. Use your message alone.".into());
+    }
+    evidence
         .map(Some)
         .ok_or_else(|| "No current match. Search again or use your message alone.".into())
 }
@@ -509,15 +527,7 @@ fn history(s: &State, t: Theme, history: &History) -> El {
         .w_full()
         .gap(12.)
         .child(t.heading("AI activity"))
-        .child(t.button(
-            "activity-back",
-            if search_only(s) {
-                "Back to search"
-            } else {
-                "Back to Chat"
-            },
-            cancel,
-        ));
+        .child(t.button("activity-back", "Back to Chat", cancel));
     if history.items.is_empty() {
         return c.child(t.small("No recorded activity."));
     }
@@ -603,6 +613,7 @@ pub(super) fn route(s: &mut State, route: Route) -> Outcome {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let splash = s.assistant.providers.selected.take();
     s.assistant.invalidate_approvals();
+    s.assistant.show_ai_settings = false;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if route.allows_cloud() {
         s.assistant.providers.selected = splash;
@@ -641,6 +652,12 @@ pub(super) fn local_search(s: &State, t: Theme) -> El {
         local = local.child(t.small("Look up a note on this device or check what’s next today."));
     }
     local = thread::local_tools(s, t, local);
+    if let Some(answer) = answers::view(s, t) {
+        local = local.child(answer);
+        if answers::active(s) {
+            return local;
+        }
+    }
     if typed && s.enabled(Page::Notes) {
         notes::results(s, t, local)
     } else {
@@ -665,13 +682,22 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
             return page;
         }
         if s.assistant.work.is_some() {
+            if let Some((engine, bytes)) = &s.assistant.download {
+                let total = engine.download_bytes().unwrap_or_default();
+                let done = bytes.load(Ordering::Relaxed);
+                return t
+                    .card()
+                    .child(t.heading(engine.label()))
+                    .child(t.body(if done >= total {
+                        "Checking the download…".into()
+                    } else {
+                        format!("{} of {} MB", done / 1_000_000, total.div_ceil(1_000_000))
+                    }))
+                    .child(t.button("stop-answer", "Cancel download", cancel));
+            }
             return t
                 .card()
-                .child(t.heading(if s.assistant.downloading {
-                    "Downloading and verifying model…"
-                } else {
-                    "Writing an answer…"
-                }))
+                .child(t.heading("Writing an answer…"))
                 .child(t.body(&s.input.text))
                 .child(t.small(
                     "You can stop waiting. A service that received a request may still finish it.",
@@ -681,10 +707,60 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     }
     let typed = !s.input.text.trim().is_empty();
     if search_only(s) {
-        return local_search(s, t);
+        let mut header = row()
+            .w_full()
+            .items_center()
+            .gap(8.)
+            .child(t.look.display("Chat", 30., t.ink).grow(1.));
+        if !s.demo && !s.blocked && s.data.ai.route == Route::Paused {
+            header = header.child(t.button(
+                "chat-ai-settings",
+                if s.assistant.show_ai_settings {
+                    "Back to chat"
+                } else {
+                    "AI settings"
+                },
+                |s| {
+                    s.assistant.show_ai_settings = !s.assistant.show_ai_settings;
+                    Ok(())
+                },
+            ));
+            if s.assistant.show_ai_settings {
+                return col()
+                    .w_full()
+                    .max_w(860.)
+                    .gap(14.)
+                    .child(header)
+                    .child(onboarding::model_choice(s, t));
+            }
+        }
+        let mut chat = col()
+            .w_full()
+            .max_w(860.)
+            .gap(14.)
+            .child(header)
+            .child(t.small(
+                "AI is paused. You can still check your schedule, see tasks or find a note here.",
+            ))
+            .child(
+                t.input(s, "Ask about your day or notes")
+                    .on_submit(|s: &mut State, tx| {
+                        tx.blur();
+                        if !s.blocked && !s.input.text.trim().is_empty() {
+                            s.notice = answers::run(s).err().unwrap_or_default();
+                        }
+                    }),
+            );
+        if !s.blocked {
+            chat = thread::local_tools(s, t, chat);
+            if let Some(answer) = answers::view(s, t) {
+                chat = chat.child(answer);
+            }
+        }
+        return chat;
     }
     let searching = matches!(s.assistant.focus, Focus::Search) && s.enabled(Page::Notes);
-    let results = if searching {
+    let results = if searching && !answers::active(s) {
         note_matches(s)
     } else {
         Vec::new()
@@ -704,8 +780,21 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
     if !s.demo && !s.blocked {
         c = chatgpt::composer(s, t, c);
     }
+    if searching && let Some(answer) = answers::view(s, t) {
+        c = c.child(answer);
+        if answers::active(s) {
+            return c;
+        }
+    }
     if searching && typed {
         if let Some((_, p)) = results.first() {
+            if let Some(reason) =
+                sakina_planner::grounded::disagreement(results.iter().map(|(_, p)| p))
+            {
+                c = c
+                    .child(t.body(reason))
+                    .child(t.small("A model request uses only the first match."));
+            }
             c = c.child(t.small(format!("First match · {} · Line {}", p.path, p.line)));
         } else {
             c = c.child(t.small("No matching note. Choose another source or ask without notes."));
@@ -767,32 +856,7 @@ pub(super) fn ask(s: &State, t: Theme, name: &str) -> El {
         {
             controls = providers::tools(s, t, controls, can_ask);
             if s.assistant.providers.open {
-                for (engine, size) in [(ai::Engine::Qwen, "1.12 GB"), (ai::Engine::Gemma, "806 MB")]
-                {
-                    let dir = s.root.join("Models");
-                    if engine
-                        .filename()
-                        .is_some_and(|name| dir.join(name).is_file())
-                    {
-                        continue;
-                    }
-                    controls = controls.child(t.action(
-                        format!("download-{}", engine.label()),
-                        format!("Download {} · {size}", engine.label()),
-                        move |s, tx| {
-                            let dir = dir.clone();
-                            begin(s, tx, None, move |active| {
-                                engine.download(&dir, || active.load(Ordering::Acquire))?;
-                                Ok(Answer {
-                                    text: "Verified and installed locally.".into(),
-                                    model: engine.label().into(),
-                                })
-                            })?;
-                            s.assistant.downloading = true;
-                            Ok(())
-                        },
-                    ));
-                }
+                controls = models::options(s, t, controls);
             }
         }
         if selected.allows_cloud() {

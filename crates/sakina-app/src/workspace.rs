@@ -180,6 +180,7 @@ impl Page {
 // Keep only destinations in memory. Resolve note paths again after a folder refresh.
 #[derive(Default)]
 pub(crate) struct Navigation {
+    pub guide: Option<crate::ui::guide::Guide>,
     pub back: Vec<Visit>,
     pub forward: Vec<Visit>,
     task_input: String,
@@ -189,6 +190,7 @@ pub(crate) struct Navigation {
 }
 
 pub(crate) struct Visit {
+    pub guide: bool,
     pub page: Page,
     note: Option<String>,
     record: Option<String>,
@@ -199,6 +201,7 @@ impl Visit {
     fn current(s: &State) -> Self {
         Self {
             page: s.page,
+            guide: s.navigation.guide.is_some(),
             record: s.navigation.record.clone(),
             note: if s.page == Page::Notes {
                 s.selected
@@ -264,6 +267,7 @@ pub struct State {
     pub plan: Plan,
     pub(crate) event_draft: Option<crate::ui::calendar::Draft>,
     pub(crate) agenda_open: bool,
+    pub(crate) last_today: crate::ui::VisitSummary,
     pub page: Page,
     pub more_open: bool,
     pub sidebar_hidden: bool,
@@ -402,6 +406,7 @@ impl State {
             plan: Plan::default(),
             event_draft: None,
             agenda_open: false,
+            last_today: Default::default(),
             navigation: Default::default(),
             page: Page::Today,
             more_open: false,
@@ -594,6 +599,8 @@ impl State {
         }
         s.refresh()?;
         crate::ui::notes::recovery::load(&mut s);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        crate::ui::notes::inbox::refresh(&mut s);
         #[cfg(any(target_os = "android", test))]
         if let Err(e) = crate::ui::upgrade::pending::load(&mut s) {
             s.notice = e;
@@ -1063,6 +1070,7 @@ impl State {
         if !rhythm.suggest {
             self.plan.step = None;
         }
+        crate::ui::assistant::refresh_answer(self);
         Ok(())
     }
     pub fn brief_ready(&self) -> bool {
@@ -1186,8 +1194,12 @@ impl State {
     }
 
     pub(crate) fn write_note(&mut self, title: &str, body: &str) -> Outcome {
+        self.write_markdown(title, &format!("# {title}\n\n{body}\n"))
+    }
+
+    pub(crate) fn write_markdown(&mut self, title: &str, source: &str) -> Outcome {
         self.current_notes_folder()?
-            .create_note(title, body)
+            .create_markdown(title, source)
             .map_err(message)?;
         let notes = self
             .fresh_notes()
@@ -1225,10 +1237,14 @@ impl State {
     }
 
     pub fn create_note(&mut self) -> Outcome {
-        let title = self.input.text.trim();
+        let title = self.input.text.trim().to_owned();
         if title.is_empty() {
             return Err("Name the note first.".into());
         }
+        self.create_document(&title, format!("# {title}\n\n{}\n", self.body.text))
+    }
+
+    pub(crate) fn create_document(&mut self, title: &str, source: String) -> Outcome {
         if self.demo {
             let path = format!("{title}.md");
             if self.notes.iter().any(|n| n.path == path) {
@@ -1237,12 +1253,11 @@ impl State {
             self.note_index.take();
             self.notes.push(Note {
                 path,
-                body: format!("# {title}\n\n{}\n", self.body.text),
+                body: source,
                 modified: self.now,
             });
         } else {
-            let title = title.to_owned();
-            self.write_note(&title, &self.body.text.clone())?;
+            self.write_markdown(title, &source)?;
             self.measure(crate::study::Event::FirstUse);
         }
         self.navigate(Page::Notes);
@@ -1284,6 +1299,9 @@ impl State {
             self.navigation.forward.push(here);
         }
         self.enter(target.page);
+        if target.guide {
+            crate::ui::guide::open(self);
+        }
         self.navigation.record = target.record;
         if self.page == Page::Search {
             self.input = TextEdit::new(target.query);
@@ -1298,6 +1316,7 @@ impl State {
     }
 
     pub(crate) fn enter(&mut self, page: Page) {
+        self.navigation.guide = None;
         self.navigation.completed = None;
         self.navigation.record = None;
         if self.page == Page::Tasks {
@@ -1336,6 +1355,15 @@ impl State {
             self.notice = "This page is unavailable. Check Plugins in Settings.".into();
             Page::Settings
         };
+        if self.page != page && !self.demo {
+            if self.page == Page::Today {
+                self.last_today = crate::ui::VisitSummary::capture(self);
+            } else if page == Page::Today && !self.last_today.day.is_empty() {
+                let mut current = crate::ui::VisitSummary::capture(self);
+                current.compare(&self.last_today);
+                self.last_today = current;
+            }
+        }
         self.page = page;
         self.input = if page == Page::Tasks {
             TextEdit::new(std::mem::take(&mut self.navigation.task_input))

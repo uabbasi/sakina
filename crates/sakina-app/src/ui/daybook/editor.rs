@@ -5,7 +5,7 @@ use chrono::{NaiveDateTime, TimeZone};
 use std::collections::BTreeMap;
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
-pub(super) enum Tab {
+pub(in crate::ui) enum Tab {
     #[default]
     Today,
     Entries,
@@ -13,11 +13,14 @@ pub(super) enum Tab {
     Weights,
     Goals,
     Trends,
+    Transfer,
 }
 
 #[derive(Default)]
 pub(crate) struct Session {
     pub(super) tab: Tab,
+    pub(super) reflection: TextEdit,
+    pub(super) plan_open: bool,
     pub(super) custom: TextEdit,
     pub(super) target: TextEdit,
     pub(super) filter: TextEdit,
@@ -79,6 +82,8 @@ pub(super) fn field(
 }
 
 pub(super) fn switch(s: &mut State, tab: Tab) -> Outcome {
+    s.daybook.plan_open = false;
+    s.confirm_fast = None;
     s.daybook.tab = tab;
     s.daybook.page = 0;
     Ok(())
@@ -192,19 +197,29 @@ pub(super) fn remove(s: &mut State) -> Outcome {
     s.update(|d, now| {
         let j = &mut d.journal;
         match record {
-            Record::Entry(Some(e)) => j.mood.entries.retain(|a| a.uid != e.uid),
+            Record::Entry(Some(e)) => {
+                j.deleted.insert(format!("entry/{}", e.uid));
+                j.mood.entries.retain(|a| a.uid != e.uid);
+            }
             Record::Goal(Some(mut g)) => {
                 g.archived = true;
                 g.end_date = Some(day.max(g.start_date.clone()));
                 j.save_goal(g, now)?;
             }
-            Record::Fast(Some(f)) => j.sessions.retain(|a| a != &f),
+            Record::Fast(Some(f)) => {
+                j.deleted.insert(format!("fast/{}", f.start_epoch_millis));
+                j.sessions.retain(|a| a != &f);
+            }
             Record::Weight(Some(w)) => {
                 let i = j
                     .weights
                     .iter()
                     .position(|a| a == &w)
                     .ok_or("This weight changed.")?;
+                j.deleted.insert(format!(
+                    "weight/{}/{}",
+                    w.recorded_epoch_millis, w.created_epoch_millis
+                ));
                 j.weights.remove(i);
             }
             _ => return Err("Choose an existing record.".into()),
