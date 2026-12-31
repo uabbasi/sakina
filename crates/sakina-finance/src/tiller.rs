@@ -275,6 +275,11 @@ impl Cell {
         if self.text.contains(['$', '(', ')']) {
             return None;
         }
+        // A formula that nets to zero can arrive as a residue such as 1.13E-13.
+        if self.number && self.text.contains(['e', 'E']) {
+            let residue = self.text.parse::<f64>().ok()?;
+            return (residue.abs() < 0.005).then_some(Money::ZERO);
+        }
         let amount = decimal(&self.text, 28)?;
         let Some((whole, part)) = amount.split_once('.') else {
             return Money::parse(&amount).ok();

@@ -58,8 +58,8 @@ impl Import {
             self.repaired_links
         )
     }
-    pub fn preview(&self, current: &Journal, now: i64, replace_local_days: bool) -> Summary {
-        let result = self.apply(current, now, replace_local_days);
+    pub fn preview(&self, current: &Journal, now: i64) -> Summary {
+        let result = self.apply(current, now);
         let a = &current.mood;
         let b = &result.mood;
         Summary {

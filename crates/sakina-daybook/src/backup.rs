@@ -11,28 +11,19 @@ pub struct Import {
     pub repaired_links: usize,
     pub is_daylio: bool,
     pub removed_entries: Vec<Entry>,
-    pub overlapping_local_entries: Vec<Entry>,
 }
 
 impl Import {
     /// Compare original rows again at confirmation. A concurrent edit always wins.
-    pub fn apply(&self, current: &Journal, now: i64, replace_local_days: bool) -> Journal {
+    pub fn apply(&self, current: &Journal, now: i64) -> Journal {
         if !self.is_daylio {
             return current.merged(&self.journal, now);
         }
         let mut base = current.clone();
         let mut incoming = self.journal.clone();
-        let mut old: HashMap<_, _> = self.removed_entries.iter().map(|e| (&e.uid, e)).collect();
-        if replace_local_days {
-            old.extend(self.overlapping_local_entries.iter().map(|e| (&e.uid, e)))
-        }
-        // A revised Daylio export can remove rows. Keep matching replacements.
-        let replacements: HashSet<_> = incoming.mood.entries.iter().map(|e| &e.uid).collect();
-        for e in &base.mood.entries {
-            if old.get(&e.uid) == Some(&e) && !replacements.contains(&e.uid) {
-                base.deleted.insert(format!("entry/{}", e.uid));
-            }
-        }
+        let old: HashMap<_, _> = self.removed_entries.iter().map(|e| (&e.uid, e)).collect();
+        // A revised Daylio export can remove rows. Daylio ids are positional,
+        // so leave no deletion marker: a later export may reuse the id.
         base.mood.entries.retain(|e| old.get(&e.uid) != Some(&e));
         let protected: HashSet<_> = base
             .mood
@@ -234,9 +225,10 @@ impl Journal {
     pub fn merged(&self, incoming: &Journal, now: i64) -> Self {
         let mut output = self.clone();
         output.deleted.extend(incoming.deleted.iter().cloned());
-        // Reject deleted identities before comparing overlapping intervals. A
-        // deletion from a different device must not erase a live local edit.
-        let deleted = &output.deleted;
+        // Reject locally deleted identities before comparing overlapping
+        // intervals. A deletion from a different device must not erase a live
+        // edit, here or in the incoming file.
+        let deleted = &self.deleted;
         // Shortest interval wins. Equal durations prefer the local record.
         let mut candidates: Vec<_> = self
             .sessions
@@ -386,7 +378,40 @@ fn deletion_survives_export_then_older_restore() {
     let mut now = Journal::fresh();
     now.deleted.insert("weight/100/200".into());
     let copy = Journal::read_backup(&now.backup(300, "test").unwrap()).unwrap();
-    let restored = copy.apply(&Journal::fresh(), 400, false);
+    let restored = copy.apply(&Journal::fresh(), 400);
     assert!(restored.merged(&old, 500).weights.is_empty());
     assert_eq!(old.merged(&restored, 500).weights, old.weights);
+}
+
+#[test]
+fn a_backup_restores_rows_it_kept_despite_a_foreign_deletion() {
+    let mut device = Journal::fresh();
+    let mut entry = device.new_entry(1_792_000_000_000, 0).unwrap();
+    entry.mood_uid = "mood-4".into();
+    device
+        .save_entry(entry.clone(), 1_792_000_000_000, 0)
+        .unwrap();
+    device.save_weight(75., 100, 200).unwrap();
+    // Another device deleted both. This one kept its live copies.
+    let mut other = Journal::fresh();
+    other.deleted.insert(format!("entry/{}", entry.uid));
+    other.deleted.insert("weight/100/200".into());
+    let device = device.merged(&other, 300);
+    assert_eq!(device.mood.entries.len(), 1);
+    let copy = Journal::read_backup(&device.backup(400, "test").unwrap()).unwrap();
+    let restored = copy.apply(&Journal::fresh(), 500);
+    assert_eq!(restored.mood.entries, device.mood.entries);
+    assert_eq!(restored.weights, device.weights);
+}
+
+#[test]
+fn a_moved_weigh_in_does_not_return_at_its_old_time() {
+    let mut journal = Journal::fresh();
+    journal.save_weight(75., 100, 200).unwrap();
+    let old = journal.clone();
+    let first = journal.weights[0].clone();
+    journal.edit_weight(75., 150, 300, Some(&first)).unwrap();
+    let merged = journal.merged(&old, 400);
+    assert_eq!(merged.weights, journal.weights);
+    assert_eq!(merged.weights[0].recorded_epoch_millis, 150);
 }

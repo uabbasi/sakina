@@ -32,7 +32,7 @@ pub enum Preview {
 impl Preview {
     fn journal(s: &State, import: daybook::Import) -> Self {
         Self::Journal(Box::new(JournalReview {
-            changes: import.preview(&s.data.journal, s.now, false),
+            changes: import.preview(&s.data.journal, s.now),
             original: s.data.journal.clone(),
             at: s.now,
             import,
@@ -181,7 +181,7 @@ impl State {
                 if d.journal != review.original {
                     return Err("Your journal changed. Review the import again.".into());
                 }
-                d.journal = review.import.apply(&d.journal, review.at, false);
+                d.journal = review.import.apply(&d.journal, review.at);
                 Ok(())
             })?,
             Preview::Finance(i) => self.update(|d, _| {

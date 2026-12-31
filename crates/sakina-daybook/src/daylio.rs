@@ -512,16 +512,6 @@ impl Journal {
             })
             .cloned()
             .collect();
-        let overlapping_local_entries = if previous.is_empty() {
-            self.mood
-                .entries
-                .iter()
-                .filter(|e| incoming_days.contains(&e.date))
-                .cloned()
-                .collect()
-        } else {
-            vec![]
-        };
         // Apply companion definitions before the CSV so group membership,
         // icons and scale labels supplied by Daylio win equal timestamps.
         let mut journal = Journal {
@@ -544,7 +534,6 @@ impl Journal {
             repaired_links: read.scale_parts_skipped,
             is_daylio: true,
             removed_entries,
-            overlapping_local_entries,
         })
     }
 }

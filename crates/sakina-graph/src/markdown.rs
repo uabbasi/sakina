@@ -41,14 +41,18 @@ fn inspect(raw: &str) -> Layout {
     let mut item = None;
     let lines: Vec<_> = raw.match_indices('\n').map(|(i, _)| i).collect();
     let options = Options::ENABLE_WIKILINKS | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
-    for (event, span) in Parser::new_ext(raw, options).into_offset_iter() {
+    // A byte order mark would hide leading properties and the title. Offsets
+    // still count from the start of the file, so edits keep the mark.
+    let bom = if raw.starts_with('\u{feff}') { 3 } else { 0 };
+    for (event, span) in Parser::new_ext(&raw[bom..], options).into_offset_iter() {
+        let span = span.start + bom..span.end + bom;
         if matches!(event, Event::End(_)) {
             levels.pop();
             continue;
         }
         let line = lines.partition_point(|&i| i < span.start) + 1;
         let text = &raw[span.clone()];
-        let start = if line == 1 { 0 } else { lines[line - 2] + 1 };
+        let start = if line == 1 { bom } else { lines[line - 2] + 1 };
         let rest = &raw[start..];
         let whole = raw[start..lines.get(line - 1).copied().unwrap_or(raw.len())].trim();
         let direct = matches!(
@@ -81,9 +85,11 @@ fn inspect(raw: &str) -> Layout {
             Event::Start(Tag::Item) if matches!(levels.as_slice(), [Tag::List(None)]) => {
                 item = Some(line);
                 if matches!(section.as_str(), "check-in" | "balances") {
-                    layout
-                        .readings
-                        .push((line, section.clone(), whole[1..].trim().to_owned()));
+                    layout.readings.push((
+                        line,
+                        section.clone(),
+                        whole.get(1..).unwrap_or_default().trim().to_owned(),
+                    ));
                 }
             }
             Event::Html(_) if matches!(levels.as_slice(), [Tag::HtmlBlock]) => {
@@ -218,6 +224,7 @@ fn properties(text: &str, note: &mut Note, issues: &mut Vec<(usize, String)>) {
         return;
     }
     // Parse only supported properties. Never serialize this back over the author's file.
+    let text = text.trim_start_matches('\u{feff}');
     let inner = text.trim_end().strip_suffix("---").unwrap_or(text);
     match serde_yaml_ng::from_str::<Option<Properties>>(inner) {
         Ok(Some(props)) => {

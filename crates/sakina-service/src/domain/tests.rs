@@ -209,11 +209,13 @@ fn validates_weight_and_fasting_intervals_and_keep_native_short_fast_rule() {
     let before = w.data.clone();
     assert!(run(&mut w, "daybook.start", &json!({"hours":16})).is_err());
     assert_eq!(before, w.data);
+    let discarded = format!("fast/{}", w.now);
     w.now += 60_000;
     assert_eq!(
         run(&mut w, "daybook.stop", &json!({})).unwrap()["fasts"],
         json!([])
     );
+    assert_eq!(w.data["journal"]["deleted"], json!([discarded]));
     run(&mut w, "daybook.start", &json!({"hours":16})).unwrap();
     w.data["journal"]["sessions"][0]["future"] = json!("keep");
     w.now += 36_000_000;

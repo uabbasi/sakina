@@ -310,3 +310,19 @@ fn review_context_keeps_reason_and_uncertainty_without_repeating_the_form() {
             .contains("**Possible connection**")
     );
 }
+#[test]
+fn byte_order_mark_and_old_mac_line_endings_are_read_safely() {
+    let graph = read(&[
+        (
+            "People/Sam.md",
+            "\u{feff}---\naliases: [Sammy]\n---\n# Sam Rivera\n",
+        ),
+        ("People/Robin.md", "\u{feff}# Robin Park\n"),
+        ("Days/2026-10-08.md", "Été\r\r## Check-in\r\r- Mood good"),
+    ]);
+    assert_eq!(graph.lookup("Sammy").unwrap().name, "Sam Rivera");
+    assert_eq!(graph.lookup("Robin").unwrap().name, "Robin Park");
+    // The mark stays in the file when the note is edited.
+    let (prefix, _, _) = markdown::parts("\u{feff}---\naliases: [Sammy]\n---\n# Sam Rivera\n");
+    assert_eq!(prefix, "\u{feff}---\naliases: [Sammy]\n---");
+}

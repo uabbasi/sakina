@@ -72,13 +72,13 @@ fn refresh_does_not_overwrite_a_local_edit_or_accept_incomplete_history() {
     let mut book = fresh
         .read_daylio(first, None, IMPORT_MS, 0)
         .unwrap()
-        .apply(&fresh, IMPORT_MS, false);
+        .apply(&fresh, IMPORT_MS);
     assert!(book.read_daylio(partial, None, IMPORT_MS, 0).is_err());
     let preview = book.read_daylio(changed, None, IMPORT_MS + 100, 0).unwrap();
     let mut e = book.mood.entries[0].clone();
     e.note_title = "Local edit".into();
     book.save_entry(e.clone(), IMPORT_MS + 10, 0).unwrap();
-    let updated = preview.apply(&book, IMPORT_MS + 200, false);
+    let updated = preview.apply(&book, IMPORT_MS + 200);
     assert!(
         updated
             .mood
@@ -103,7 +103,7 @@ fn compressed_companion_restores_custom_definitions_and_favorites() {
     let result = j
         .read_daylio(csv, Some(&data), IMPORT_MS, 0)
         .unwrap()
-        .apply(&j, IMPORT_MS, false);
+        .apply(&j, IMPORT_MS);
     let e = &result.mood.entries[0];
     assert!(e.favorite);
     assert_eq!(
@@ -134,4 +134,20 @@ fn compressed_companion_restores_custom_definitions_and_favorites() {
         "Leisure"
     );
     assert!(j.read_daylio(csv, Some(b"bad zip"), IMPORT_MS, 0).is_err());
+}
+#[test]
+fn an_entry_removed_by_one_export_can_return_in_a_later_one() {
+    let two = b"full_date,time,mood\n2025-03-01,09:00,good\n2025-03-01,20:00,rad";
+    let one = b"full_date,time,mood\n2025-03-01,09:00,good";
+    let fresh = Journal::fresh();
+    let mut book = fresh
+        .read_daylio(two, None, IMPORT_MS, 0)
+        .unwrap()
+        .apply(&fresh, IMPORT_MS);
+    assert_eq!(book.mood.entries.len(), 2);
+    for (csv, rows, at) in [(&one[..], 1, 100), (&two[..], 2, 200)] {
+        let refresh = book.read_daylio(csv, None, IMPORT_MS + at, 0).unwrap();
+        book = refresh.apply(&book, IMPORT_MS + at);
+        assert_eq!(book.mood.entries.len(), rows);
+    }
 }

@@ -75,7 +75,6 @@ fn timer_survives_restart_and_short_fast_undo() {
     j.end_fast(NOW + 10 * HR).unwrap();
     assert_eq!(j.sessions.len(), 1);
     assert!(j.active_fast().is_none());
-    assert!(j.fasts_csv().unwrap().ends_with(",36000\n"));
 }
 #[test]
 fn overnight_and_goal_count_distinct_days() {

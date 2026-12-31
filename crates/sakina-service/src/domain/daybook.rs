@@ -161,6 +161,10 @@ fn stop(j: &mut Journal, raw: &mut Value, p: &Value, now: i64) -> Result<()> {
         return Err("Check the overlapping saved fasts first.".into());
     }
     j.end_fast(now)?;
+    // Without its marker, an older backup would bring a discarded fast back.
+    if !j.deleted.is_empty() {
+        raw["deleted"] = json!(j.deleted);
+    }
     let rows = raw["sessions"]
         .as_array_mut()
         .ok_or("Check the saved fasts.")?;

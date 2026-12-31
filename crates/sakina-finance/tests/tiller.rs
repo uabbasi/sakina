@@ -93,6 +93,14 @@ fn read_only_selected_sheet_columns_and_preserve_transfer_semantics() {
 }
 
 #[test]
+fn a_float_residue_reads_as_zero_and_a_large_exponent_is_refused() {
+    let cols = |balance: f64| json!([[45658], ["Bank"], [balance], ["Asset"], ["b"], [0.4]]);
+    let book = workbook("en_US", cols(1.1368683772161603e-13), "USD", "-12.445").unwrap();
+    assert_eq!(book.balances[0].balance.cents(), 0);
+    assert!(workbook("en_US", cols(1.5e22), "USD", "-12.445").is_err());
+}
+
+#[test]
 fn reconcile_legacy_account_identity_and_use_fractional_dates_for_latest_observation() {
     let cols = json!([
         [45658.10001, 45658.10002, 45659],

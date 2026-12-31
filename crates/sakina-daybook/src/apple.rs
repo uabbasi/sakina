@@ -1,79 +1,9 @@
-//! Bridge to the existing Swift DaybookStore. The host supplies its application
-//! support directory and protected-data state, and performs coordinated atomic
-//! writes (with complete file protection on iOS). Never fall back to a new
-//! journal after the file has been seen, even after a failed read or relock.
+//! Strict reader for a journal.json saved by the Swift DaybookStore.
 use crate::*;
 use serde_json::Value;
 use std::collections::HashSet;
 
-pub const PATH: &str = "Sakina/Daybook/journal.json";
-pub const TEST_PATH: &str = "Sakina-Testing/Daybook/journal.json";
-const LOCKED: &str = "Unlock the device to open your Daybook journal.";
 const UNAVAILABLE: &str = "Journal unavailable. Retry after preserving the original journal.json.";
-
-#[derive(Default)]
-pub struct Store {
-    existing_required: bool,
-    current: Option<Journal>,
-    original: Option<Vec<u8>>,
-}
-
-impl Store {
-    pub fn journal(&self) -> Result<&Journal> {
-        self.current.as_ref().ok_or_else(|| UNAVAILABLE.to_string())
-    }
-    pub fn mark_locked(&mut self) {
-        self.current = None;
-        self.original = None;
-    }
-    /// Call on any file error other than a verified file-not-found.
-    pub fn read_failed(&mut self) {
-        self.existing_required = true;
-        self.mark_locked();
-    }
-    /// Pass None only for an actual missing file on an unlocked device.
-    pub fn load(&mut self, unlocked: bool, bytes: Option<&[u8]>) -> Result<()> {
-        self.mark_locked();
-        if !unlocked {
-            return Err(LOCKED.into());
-        }
-        if let Some(bytes) = bytes {
-            self.existing_required = true;
-            self.current = Some(decode(bytes)?);
-            self.original = Some(bytes.to_vec());
-        } else if self.existing_required {
-            return Err(UNAVAILABLE.into());
-        } else {
-            self.current = Some(Journal::fresh())
-        }
-        Ok(())
-    }
-    /// The writer must compare the first argument with the file under its
-    /// coordination lock, then atomically persist the second. Notify widgets,
-    /// schedule reminders and save folder backups only after this succeeds.
-    pub fn change(
-        &mut self,
-        unlocked: bool,
-        now: i64,
-        platform: &str,
-        update: impl FnOnce(&mut Journal) -> Result<()>,
-        persist: impl FnOnce(Option<&[u8]>, &[u8]) -> Result<()>,
-    ) -> Result<()> {
-        if !unlocked {
-            self.mark_locked();
-            return Err(LOCKED.into());
-        }
-        let mut journal = self.journal()?.clone();
-        update(&mut journal)?;
-        let bytes = journal.backup(now, platform)?;
-        let saved = decode(&bytes)?;
-        persist(self.original.as_deref(), &bytes)?;
-        self.current = Some(saved);
-        self.original = Some(bytes);
-        self.existing_required = true;
-        Ok(())
-    }
-}
 
 /// Unlike a backup import, loading the only saved journal cannot silently
 /// discard records, repair references or drop unknown data in a newer format.
@@ -88,14 +18,21 @@ pub fn decode(bytes: &[u8]) -> Result<Journal> {
         return Err(UNAVAILABLE.into());
     }
     let mut journal: Journal = serde_json::from_slice(bytes).map_err(|_| UNAVAILABLE)?;
+    let kept = preserved(
+        &input,
+        &serde_json::to_value(&journal).map_err(|_| UNAVAILABLE)?,
+    );
+    // The apps append a re-enabled fasting day, so only the set of days matters.
+    let week = weekdays();
+    journal
+        .settings
+        .fast_days
+        .sort_by_key(|d| week.iter().position(|w| w == d));
     let clean = Journal::read_backup(bytes)?;
     if clean.skipped > 0 || clean.repaired_links > 0 || clean.journal.settings != journal.settings {
         return Err("Saved journal requires an explicit backup review.".into());
     }
-    if !preserved(
-        &input,
-        &serde_json::to_value(&journal).map_err(|_| UNAVAILABLE)?,
-    ) {
+    if !kept {
         return Err("Journal contains unsupported fields. Preserve the original file.".into());
     }
     let mut starts = HashSet::new();

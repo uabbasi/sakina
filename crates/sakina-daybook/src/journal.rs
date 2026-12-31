@@ -1,5 +1,5 @@
 use crate::*;
-use chrono::{DateTime, SecondsFormat, Timelike};
+use chrono::Timelike;
 
 pub const PLANS: [(&str, &str, i32); 6] = [
     ("13_11", "13:11", 780),
@@ -190,6 +190,13 @@ impl Journal {
                 .position(|x| x == old)
                 .ok_or("This weight has changed.")?;
             w.created_epoch_millis = old.created_epoch_millis;
+            if old.recorded_epoch_millis != recorded {
+                // An older backup must not bring back the weigh-in at its old time.
+                self.deleted.insert(format!(
+                    "weight/{}/{}",
+                    old.recorded_epoch_millis, old.created_epoch_millis
+                ));
+            }
             self.weights[pos] = w;
         } else {
             self.weights.push(w)
@@ -294,38 +301,5 @@ impl Journal {
         self.mood.goals.retain(|o| o.uid != g.uid);
         self.mood.goals.push(g);
         Ok(())
-    }
-    pub fn fasts_csv(&self) -> Result<String> {
-        let mut w = csv::Writer::from_writer(vec![]);
-        let iso = |ms| {
-            DateTime::from_timestamp_millis(ms)
-                .map(|d| d.to_rfc3339_opts(SecondsFormat::Millis, true))
-                .ok_or("Invalid timestamp")
-        };
-        w.write_record([
-            "id",
-            "plan_id",
-            "plan_name",
-            "target_seconds",
-            "start_iso",
-            "end_iso",
-            "duration_seconds",
-        ])
-        .map_err(|e| e.to_string())?;
-        let mut rows: Vec<_> = self.sessions.iter().collect();
-        rows.sort_by_key(|f| f.start_epoch_millis);
-        for (idx, f) in rows.into_iter().enumerate() {
-            w.serialize((
-                idx + 1,
-                &f.plan_id,
-                &f.plan_name,
-                f.target_seconds,
-                iso(f.start_epoch_millis)?,
-                f.end_epoch_millis.map(iso).transpose()?,
-                f.end_epoch_millis.map(|ms| f.elapsed_seconds(ms)),
-            ))
-            .map_err(|e| e.to_string())?;
-        }
-        String::from_utf8(w.into_inner().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 }

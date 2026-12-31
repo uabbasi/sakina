@@ -300,6 +300,10 @@ impl Graph {
     }
     pub fn timeline(&self, id: &str) -> Vec<&Note> {
         let owner = self.notes.iter().any(|n| n.owner && n.id == id);
+        let pointing: BTreeSet<_> = (self.mentions.iter().filter(|m| m.to == id))
+            .map(|m| m.from.as_str())
+            .chain((self.connections.iter().filter(|c| c.to == id)).map(|c| c.from.as_str()))
+            .collect();
         let mut items: Vec<_> = self
             .notes
             .iter()
@@ -309,11 +313,7 @@ impl Graph {
                     && !matches!(area(&n.path).as_str(), "review" | "history" | "conflicts")
                     && (n.id == id
                         || (owner && area(&n.path) == "days" && !n.readings.is_empty())
-                        || self.mentions.iter().any(|m| m.from == n.id && m.to == id)
-                        || self
-                            .connections
-                            .iter()
-                            .any(|m| m.from == n.id && m.to == id))
+                        || pointing.contains(n.id.as_str()))
             })
             .collect();
         items.sort_by_key(|n| &n.date);

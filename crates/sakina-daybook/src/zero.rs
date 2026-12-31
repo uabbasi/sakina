@@ -109,7 +109,7 @@ fn zero_preserves_clocks_skips_overlap_and_keeps_existing_timers() {
 bad,12:00,14:00,2,0";
     let import = journal.read_zero_csv(csv, now, &Utc).unwrap();
     assert_eq!(import.skipped, 4);
-    let saved = import.apply(&journal, now, false);
+    let saved = import.apply(&journal, now);
     assert_eq!(saved.sessions.len(), 4);
     assert_eq!(saved.sessions[0].elapsed_seconds(now), (16 * 60 + 13) * 60);
     assert_eq!(saved.sessions[2].elapsed_seconds(now), 25 * 3600);

@@ -82,11 +82,12 @@ impl Graph {
     /// until those decisions can be checked.
     pub fn current_notes(&self) -> impl Iterator<Item = &Note> {
         let history_ok = !self.issues.iter().any(|i| area(&i.path) == "history");
+        let flagged: BTreeSet<_> = self.issues.iter().map(|i| i.path.as_str()).collect();
         self.notes.iter().filter(move |n| {
             history_ok
                 && !n.id.is_empty()
                 && !matches!(area(&n.path).as_str(), "review" | "history" | "conflicts")
-                && !self.issues.iter().any(|issue| issue.path == n.path)
+                && !flagged.contains(n.path.as_str())
         })
     }
 }
