@@ -43,7 +43,7 @@ Plugins provide the actual work. A calendar reader, Trello task provider, sleep 
 
 Weeklies already separates finding a passage from analyzing it, calculates reports outside the model, uses different engines for media, and compares answers using common evidence. Carry those behaviors into Sakina through its own services. The standalone product must work without a Weeklies installation, personal server, specific account or preset agent name.
 
-The current [native Ask view](../../crates/sakina-app/src/ui/assistant.rs), [coach memory](../../crates/sakina-coach/src/memory.rs) and [web and CLI search](../application-services.md) provide starting points. The [older conversation UI](../../Native/CoachRoom.swift) also shows turns and follow-up questions. A shared conversation over approved graph data, general model setup, live creative tools, blind comparisons and scheduled follow-through still need implementation and device tests.
+The current [native Ask view](../../crates/sakina-app/src/ui/assistant.rs), [coach memory](../../crates/sakina-coach/src/memory.rs) and [web and CLI search](../application-services.md) provide starting points. The [older conversation UI](https://github.com/uabbasi/sakina/blob/61008b3/Native/CoachRoom.swift) also shows turns and follow-up questions. A shared conversation over approved graph data, general model setup, live creative tools, blind comparisons and scheduled follow-through still need implementation and device tests.
 
 ## Test the design
 

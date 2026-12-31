@@ -1,0 +1,28 @@
+# The timer extensions in the Mac and iPhone apps. WidgetKit requires Swift.
+# Run `xcodegen generate --spec Widgets/project.yml` after a change.
+name: SakinaWidgets
+options:
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_FILE: Info.plist
+    SKIP_INSTALL: YES
+targets:
+  DaybookWidget-iPhone:
+    type: app-extension
+    platform: iOS
+    sources: [DaybookWidget.swift, TimerState.swift]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: 1
+  DaybookWidget-Mac:
+    type: app-extension
+    platform: macOS
+    sources: [DaybookWidget.swift, TimerState.swift]
+    settings:
+      base:
+        ENABLE_HARDENED_RUNTIME: YES

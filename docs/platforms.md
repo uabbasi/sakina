@@ -1,4 +1,6 @@
-# Sakina and Daybook
+# Sakina 0.65 and Daybook
+
+This describes the released 0.65 apps, the reference for the [Rune replacement](rune-migration.md). Android Daybook is still built from this repository. The source of the Mac and iPhone apps is at the [v0.65-preview tag](https://github.com/uabbasi/sakina/tree/v0.65-preview).
 
 The Mac app, iPhone app and Android app can each run with local storage. Android keeps Daybook’s original package and Room database. The two Apple apps use the same Swift journal. Choose a backup to transfer data between devices. Pairing a phone with a Mac gives access to a separate Mac workspace.
 
@@ -24,7 +26,5 @@ Pairing by itself exposes the existing Today task view. In Mac Settings → Phon
 
 ## Build and verification
 
-- Mac and iPhone project definitions are in `project.yml`. The generated Xcode project is included. Run the **Sakina** scheme for the Mac and **Sakina-iPhone** for the phone.
-- The Mac preview uses ad-hoc signing. Its menu-bar timer works in this build. To enable the Mac widget’s shared timer file, use an Apple team and provision the app and extension for `group.org.sakina.daybook`. Build with `SAKINA_APP_ENTITLEMENTS=Widgets/MacAppWithTimer.entitlements` and `SAKINA_WIDGET_ENTITLEMENTS=Widgets/MacWithTimer.entitlements`. This shares the timer after the user enables it in Daybook.
 - Android build, test commands and private deployment properties are in the [Android guide](../Daybook/README.md).
 - Apple and Android can be tested with the synthetic records in `Daybook/server/testdata`. External services additionally require accounts and authorization. A fixture exercises app behavior independently of those accounts.

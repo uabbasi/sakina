@@ -303,7 +303,7 @@ fn start(s: &mut State, tx: &mut Tx, gate: Gate) -> Outcome {
 #[cfg(target_os = "macos")]
 fn setup(s: &State, t: Theme, mut card: El) -> El {
     const CLIENT: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
-    const SCRIPT: &str = include_str!("../../../../Sources/SakinaCore/PhoneConnection.sh");
+    const SCRIPT: &str = include_str!("PhoneConnection.sh");
     if std::path::Path::new(CLIENT).is_file() {
         card=card.child(t.small("Run the setup command in Terminal and leave it open. When it says the details are ready, use them here within two minutes."))
             .child(t.action("phone-setup","Copy setup command",|s,tx|{

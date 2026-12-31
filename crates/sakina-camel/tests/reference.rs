@@ -50,27 +50,12 @@ fn compare_direct_reader_decisions_with_upstream_when_available() {
     let Some(root) = std::env::var_os("CAMEL_REFERENCE_ROOT") else {
         return;
     };
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // The repository's existing harness checks Swift's SQL before producing
-    // CaMeL decisions. Rust compares the results without embedding that SQL.
-    let swift =
-        std::fs::read_to_string(repo.join("Sources/SakinaCore/CamelCloudPermit.swift")).unwrap();
-    let (_, query) = swift
-        .split_once("static let directViewerQuery = \"\"\"")
-        .unwrap();
-    let query = query
-        .split_once("\"\"\"")
-        .unwrap()
-        .0
-        .trim_end()
-        .lines()
-        .skip(1)
-        .map(|line| line.strip_prefix("        ").unwrap())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // The same authorization query the 0.65 app sent to CaMeL.
+    let query = include_str!("direct-viewer.sql").trim_end();
     let output = Command::new("python3")
         .args(["-I", "-B"])
-        .arg(repo.join("Tests/camel-reference.py"))
+        .arg(repo.join("tests/camel-reference.py"))
         .arg(root)
         .arg(query)
         .output()

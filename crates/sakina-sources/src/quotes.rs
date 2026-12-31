@@ -79,9 +79,7 @@ impl QuoteModule {
 }
 
 pub fn built_in_quotes() -> Result<QuoteModule, String> {
-    QuoteModule::read(include_bytes!(
-        "../../../Sources/SakinaCore/Resources/Readings/preset-readings.json"
-    ))
+    QuoteModule::read(include_bytes!("../readings/preset-readings.json"))
 }
 
 pub fn parse_quotes(bytes: &[u8]) -> Result<Vec<Quote>, String> {

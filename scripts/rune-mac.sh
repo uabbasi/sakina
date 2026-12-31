@@ -19,7 +19,7 @@ for side in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=""
         if [ "$scale" = 2 ]; then suffix="@2x"; fi
-        cp "Native/Assets.xcassets/AppIcon.appiconset/icon-$side@${scale}x.png" "$stage/Sakina.iconset/icon_${side}x${side}${suffix}.png"
+        cp "platforms/mac/icon/icon-$side@${scale}x.png" "$stage/Sakina.iconset/icon_${side}x${side}${suffix}.png"
     done
 done
 iconutil -c icns "$stage/Sakina.iconset" -o "$app/Contents/Resources/Sakina.icns"
@@ -57,10 +57,10 @@ fi
 scripts/rune-widget.sh mac "$app"
 # Render before sandbox signing, since the build output is outside the app container.
 "${CARGO_TARGET_DIR:-target}/debug/sakina-app" --scene example --snap "$stage/Today.png"
-# Keep Mail automation out of the shared legacy and model-test entitlements.
+# Keep Mail automation out of the shared model-test entitlements.
 # Mail's compose access group does not cover reading the Sent mailbox.
 rights="$stage/Sakina.entitlements"
-cp Native/Sakina.entitlements "$rights"
+cp platforms/mac/Sakina.entitlements "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.automation.apple-events bool true' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events array' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.apple.mail' "$rights"

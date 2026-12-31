@@ -98,7 +98,7 @@ android {
     }
 
     // Room's MigrationTestHelper reads the exported schemas (3.json, 4.json) from the test APK's assets.
-    sourceSets.getByName("main").assets.directories.add(rootProject.file("../Sources/SakinaCore/Resources/Readings").path)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../crates/sakina-sources/readings").path)
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 
     if (rehearsal == "legacy") {
@@ -190,30 +190,4 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
-}
-
-// Android uses the same offline chart and the same fictional example as the Apple apps.
-abstract class BundlePortfolioAtlas : DefaultTask() {
-    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val atlasFiles: ConfigurableFileCollection
-    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction fun bundle() {
-        val atlas = outputDirectory.dir("atlas").get().asFile
-        atlas.mkdirs()
-        atlasFiles.files.forEach { it.copyTo(atlas.resolve(it.name), overwrite = true) }
-    }
-}
-
-val bundlePortfolioAtlas = tasks.register<BundlePortfolioAtlas>("bundlePortfolioAtlas") {
-    val source = rootProject.projectDir.parentFile
-    atlasFiles.from(listOf(
-        "Native/FinanceAtlas.html", "Native/FinanceAtlas.js", "prototype/workspace.js",
-        "prototype/atlas-view.js", "prototype/atlas.css", "prototype/vendor/echarts.min.js",
-        "prototype/vendor/echarts-LICENSE", "prototype/vendor/echarts-NOTICE",
-    ).map { source.resolve(it) })
-    outputDirectory.set(layout.buildDirectory.dir("generated/portfolioAssets"))
-}
-androidComponents.onVariants { variant ->
-    variant.sources.assets?.addGeneratedSourceDirectory(bundlePortfolioAtlas, BundlePortfolioAtlas::outputDirectory)
 }

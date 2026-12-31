@@ -50,17 +50,7 @@ On Mac and Linux, **Knowledge graph** opens your library directly. Use the tour 
 
 [Build and migration guide](docs/rune-migration.md) · [iPhone and iPad](platforms/ios/README.md) · [Android](platforms/android/README.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
 
-The 0.70 alpha uses separate app identities. Keep 0.65 installed and use copies of your files until the replacement passes the [release checks](docs/rune-migration.md#release-checks). The instructions below describe the 0.65 reference apps.
-
-## Run on a Mac
-
-Use Apple silicon, macOS 14 or later, a recent Xcode with the macOS 26 SDK or later, and CMake. Open `Sakina.xcodeproj`, select the **Sakina** scheme, and run. The initial build downloads pinned dependencies for optional local inference, Signal and Hermes. Their embedding scripts check the downloaded archives. A model download, a vault and provider accounts are optional.
-
-To build a preview disk image, run `scripts/build-preview-dmg.sh`. The default preview uses ad-hoc signing. For local development, the generated project is checked in. Regenerate it with `xcodegen generate` after changing `project.yml`.
-
-## Run on iPhone
-
-Open `Sakina.xcodeproj`, choose **Sakina-iPhone**, select an iOS 17 or later simulator, and run. For your own iPhone, select your development team for both the app and its widget and provision the Daybook app group. The simulator build runs without a provider account. Choose a folder in Files to use your own Markdown notes, or start with the app’s local folder.
+The 0.70 alpha uses separate app identities. Keep 0.65 installed and use copies of your files until the replacement passes the [release checks](docs/rune-migration.md#release-checks). The source of the 0.65 Mac and iPhone apps is at the [v0.65-preview tag](https://github.com/uabbasi/sakina/tree/v0.65-preview).
 
 ## Run on Android
 
@@ -78,24 +68,15 @@ Open Daybook, then choose **Sakina** for your assistant. Existing production ins
 
 In Daybook settings, export a JSON backup. On the other device, choose the backup, review what it contains, and confirm the import. Fasting, weights, mood definitions, entries and goals share a backup format across the three apps. Moving a backup is explicit. Your Android Room database and Apple journal stay separate. The optional [private backup receiver](Daybook/server/README.md) supports both families of apps.
 
-## Try it on the Mac
-
-- **Today** brings calendar events, unfinished tasks and selected notes into a short morning brief. Save or dismiss the suggested next step and open the source for meeting prep.
-- **Ask Sakina** answers from the notes folder you choose. Choose where answers are generated and inspect AI activity in Settings. Cloud questions show the outgoing text for review.
-- **Finance** includes spending, transactions, net worth, and Portfolio Atlas. Try the labeled example, preview a CSV import or connect a Tiller workbook.
-- **Connections** include Apple Calendar and Reminders, Google, Canvas, Trello, phone access through your own Tailscale connection, and optional messaging. Features that use an external account need the corresponding permissions.
-
 Read the [privacy notes](docs/privacy.md) and the [guide to quote files and modules](docs/quote-modules.md).
 
 ## Tests
 
 ```sh
-swift test
-xcodebuild -project Sakina.xcodeproj -scheme Sakina -destination 'platform=macOS' test
+scripts/rune-check.sh
 ```
 
-The default Xcode scheme runs app checks using fictional records. The separate **Sakina-System-UI** scheme exercises macOS dialogs. Optional upstream and model-dependent tests describe their prerequisites when skipped.
-
+The checks use fictional records. See the [Android guide](Daybook/README.md) for the Daybook tests and the [migration guide](docs/rune-migration.md#release-checks) for simulator tests.
 
 ## Source and platform differences
 

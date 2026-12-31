@@ -61,7 +61,7 @@ if [[ "$mode" == "--timer-tests" ]]; then
 fi
 mkdir -p "$stage/jni/$abi" "$stage/res/mipmap-xxxhdpi"
 cp "$lib" "$stage/jni/$abi/"
-cp Native/Assets.xcassets/AppIcon.appiconset/icon-256@1x.png "$stage/res/mipmap-xxxhdpi/sakina.png"
+cp platforms/mac/icon/icon-256@1x.png "$stage/res/mipmap-xxxhdpi/sakina.png"
 Daybook/gradlew --max-workers=2 -p platforms/android -PruneHost="$rune_host" -Pstaging="$stage" "${tasks[@]}"
 apk=platforms/android/build/outputs/apk/debug/sakina-rune-debug.apk
 python3 platforms/android/verify.py "$apk" "$tools" "$abi" "$mode"
