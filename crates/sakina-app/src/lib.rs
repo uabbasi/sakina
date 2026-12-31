@@ -10,7 +10,7 @@ use ui::view;
 use workspace::*;
 
 pub fn start() {
-    App::new(AppSpec {
+    let app = App::new(AppSpec {
         poll: Some(|s: &mut State, clock, tx| {
             #[cfg(target_os = "ios")]
             {
@@ -35,6 +35,8 @@ pub fn start() {
                 | ui::notes::meaning::poll(s, tx)
                 | ui::notes::attachment::poll(s, tx)
                 | ui::notes::media::poll(s, tx);
+            #[cfg(target_os = "macos")]
+            let atlas = atlas | ui::quick::sync(s);
             if s.demo || s.blocked {
                 return atlas;
             }
@@ -138,6 +140,11 @@ pub fn start() {
         }
     })
     .on_focus(|s, focused, _| {
+        #[cfg(target_os = "macos")]
+        if !focused {
+            s.quick_recording = false;
+            ui::quick::sync(s);
+        }
         if !focused && let Err(e) = ui::notes::recovery::flush(s) {
             s.notice = e;
         }
@@ -147,7 +154,7 @@ pub fn start() {
         }
         if focused {
             s.tick();
-            #[cfg(any(target_os = "ios", target_os = "android"))]
+            #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
             ui::notes::inbox::refresh(s);
             ui::notes::watch::refocus(s);
             #[cfg(target_os = "macos")]
@@ -186,8 +193,14 @@ pub fn start() {
         }
         #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
         let _ = (s, url);
-    })
-    .run();
+    });
+    #[cfg(target_os = "macos")]
+    let app = {
+        let mut app = app.keep_running();
+        ui::quick::attach(&mut app);
+        app
+    };
+    app.run();
 }
 
 #[cfg(target_os = "android")]

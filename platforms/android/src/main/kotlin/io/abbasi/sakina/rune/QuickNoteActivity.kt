@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RemoteViews
+import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.io.FileOutputStream
@@ -36,6 +37,7 @@ class QuickNoteWidget : AppWidgetProvider() {
 // A separate task keeps an unfinished Rune editor intact. No audio or note text in the widget.
 class QuickNoteActivity : Activity() {
     private lateinit var body: EditText
+    private var showHint = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,38 +52,61 @@ class QuickNoteActivity : Activity() {
             minWidth = (260 * resources.displayMetrics.density).toInt()
             isSaveEnabled = true
         }
+        val preferences = getPreferences(MODE_PRIVATE)
+        val hints = preferences.getInt("voice_hints", 0)
+        showHint = savedInstanceState?.getBoolean("showHint") ?: (hints < 3)
+        if (savedInstanceState == null && showHint) {
+            preferences.edit().putInt("voice_hints", hints + 1).apply()
+        }
         val controls = LinearLayout(this).apply {
+            addView(Button(context).apply {
+                text = "🎤 Speak"
+                setOnClickListener { dictate() }
+            })
             addView(Button(context).apply {
                 text = "Cancel"
                 setOnClickListener { finish() }
-            })
-            addView(Button(context).apply {
-                text = "Save to inbox"
-                setOnClickListener { save() }
             })
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
             addView(body)
+            if (showHint) addView(TextView(context).apply { text = "Press 🎤 to speak" })
             addView(controls)
+            addView(Button(context).apply {
+                text = "Save to inbox"
+                setOnClickListener { save() }
+            })
         })
         body.requestFocus()
         if (savedInstanceState == null && intent.getBooleanExtra("dictate", false)) {
-            try {
-                startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true), 1)
-            } catch (_: ActivityNotFoundException) {
-                body.error = "Dictation unavailable. Type here instead."
-            }
+            dictate()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("showHint", showHint)
+    }
+
+    private fun dictate() {
+        try {
+            startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true), 1)
+        } catch (_: ActivityNotFoundException) {
+            body.error = "Dictation unavailable. Type here instead."
         }
     }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
         if (request == 1 && result == RESULT_OK) {
-            data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { body.append(it) }
+            data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
+                if (body.text.lastOrNull()?.isWhitespace() == false) body.append(" ")
+                body.append(it)
+            }
         }
     }
 
