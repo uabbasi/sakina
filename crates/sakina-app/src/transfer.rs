@@ -39,7 +39,7 @@ impl Preview {
         }))
     }
 
-    pub fn summary(&self, _: &State) -> String {
+    pub fn summary(&self) -> String {
         match self {
             Self::Finance(i) => i.summary(),
             Self::Journal(i) => {
@@ -330,10 +330,10 @@ mod tests {
         // Our active fast was shorter during review. At confirmation it's longer.
         s.now = start + 11 * HOUR - 10_000;
         s.preview(FileKind::Journal, &backup).unwrap();
-        let reviewed = s.preview.as_ref().unwrap().summary(&s);
+        let reviewed = s.preview.as_ref().unwrap().summary();
         assert!(!reviewed.contains("Fasts"));
         s.now += 11_000;
-        assert_eq!(s.preview.as_ref().unwrap().summary(&s), reviewed);
+        assert_eq!(s.preview.as_ref().unwrap().summary(), reviewed);
         s.commit_import().unwrap();
         let saved = State::open(dir.path()).unwrap();
         assert_eq!(

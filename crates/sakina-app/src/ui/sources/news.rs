@@ -96,6 +96,7 @@ fn finish(s: &mut State, rows: Results) -> Outcome {
         return Ok(());
     }
     let mut missed = vec![];
+    let mut fresh = false;
     s.update(|data, now| {
         let store = &mut data.sources;
         store.materialize_defaults();
@@ -109,11 +110,15 @@ fn finish(s: &mut State, rows: Results) -> Outcome {
             match result {
                 Ok(v) if !v.is_empty() => {
                     *cached = v;
+                    fresh = true;
                 }
                 _ => missed.push(p.name),
             }
         }
-        store.news_updated = missed.is_empty().then_some(now);
+        // One feed that stays down must not make every visit fetch them all.
+        if fresh {
+            store.news_updated = Some(now);
+        }
         Ok(())
     })?;
     if !missed.is_empty() {
@@ -356,6 +361,13 @@ mod tests {
         s.news.attempted = Some(s.now);
         assert!(!due(&s));
         finish(&mut s, vec![("techmeme", story("space"))]).unwrap();
+        let rows = vec![("techmeme", story("space")), ("nasa", Err("down".into()))];
+        s.data.sources.news_updated = None;
+        finish(&mut s, rows).unwrap();
+        let partial = s.data.sources.news_updated;
+        assert!(partial.is_some());
+        finish(&mut s, vec![("techmeme", Err("down".into()))]).unwrap();
+        assert_eq!(s.data.sources.news_updated, partial);
         let mut s = State::open(dir.path()).unwrap();
         s.navigate(Page::Today);
         assert!(!due(&s));

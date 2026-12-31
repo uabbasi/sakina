@@ -1005,6 +1005,36 @@ mod tests {
     }
 
     #[test]
+    fn a_long_note_with_properties_has_one_set_of_section_offsets() {
+        // Three-byte characters put an offset from the wrong base inside one.
+        let text = "界界界界 界界界界\n\n".repeat(8000);
+        for page_first in [true, false] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.write_markdown("Long", &format!("---\ntags: [xy]\n---\n{text}"))
+                .unwrap();
+            s.navigate(Page::Notes);
+            let i = local(&s, "Long.md").unwrap();
+            open(&mut s, i).unwrap();
+            let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+            if page_first {
+                rt.frame(0.);
+            }
+            let reader = Reader {
+                local: true,
+                ..Default::default()
+            };
+            let (body, parts) = reader.contents(&rt.state, Some(i)).unwrap();
+            assert!(parts.len() > 1 && parts.last().unwrap().bytes.end == body.len());
+            assert!(parts.iter().all(|p| body.get(p.bytes.clone()).is_some()));
+            let second = "---\ntags: [xy]\n---\n".len() + parts[1].bytes.start;
+            tap(&mut rt, "section-top-Next");
+            edit(&mut rt.state).unwrap();
+            assert_eq!(rt.state.body.focus, second);
+        }
+    }
+
+    #[test]
     fn block_links_work_in_read_and_split_preview() {
         for split in [false, true] {
             let root = tempdir().unwrap();

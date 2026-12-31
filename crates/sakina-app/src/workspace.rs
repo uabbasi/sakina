@@ -640,7 +640,11 @@ impl State {
     }
     pub(crate) fn set_notes(&mut self, notes: Vec<Note>) {
         crate::ui::notes::watch::invalidate(self);
+        // A position names another note once the list changes. Follow the path.
+        let open = self.selected.and_then(|i| self.visible_notes().nth(i));
+        let open = open.map(|n| n.path.clone());
         self.notes = notes;
+        self.selected = open.and_then(|p| self.visible_notes().position(|n| n.path == p));
         self.notebook.clear_search();
         self.note_index.take();
     }
@@ -776,11 +780,6 @@ impl State {
         if let Some(path) = &next.data.vault {
             self.knowledge.check_notes(path)?;
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            self.phone = Default::default();
-            self.coach = Default::default();
-        }
         next.load_vault()?;
         self.update(|d, _| {
             d.vault = next.data.vault;
@@ -791,6 +790,12 @@ impl State {
             d.choices = Choices::default();
             Ok(())
         })?;
+        // Only now: a folder that fails to load leaves the old one shared.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            self.phone = Default::default();
+            self.coach = Default::default();
+        }
         self.tasks_unavailable = false;
         self.tasks = next.tasks;
         self.set_notes(next.notes);

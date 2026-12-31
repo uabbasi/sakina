@@ -394,7 +394,7 @@ fn review(s: &mut State) -> Outcome {
     });
     Ok(())
 }
-fn receipt(_s: &State, model: String, recipient: &str, text: String) -> ai::Activity {
+fn receipt(model: String, recipient: &str, text: String) -> ai::Activity {
     ai::Activity {
         id: Uuid::new_v4().to_string(),
         time: chrono::Utc::now().timestamp_millis(),
@@ -428,7 +428,6 @@ fn send(s: &mut State, tx: &mut Tx, displayed: &str) -> Outcome {
         .filter(|r| r.matches(&scope) && r.recipient() == review.recipient)
         .ok_or(CHANGED)?;
     let mut log = receipt(
-        s,
         format!("Messenger · {}", route.channel().label()),
         &review.recipient,
         review.text.clone(),
@@ -751,7 +750,6 @@ fn share(s: &mut State) -> Outcome {
     let checked = review.copy;
     review.inputs.verify(s, &checked, session_rows(s)?)?;
     let mut log = receipt(
-        s,
         "Hermes · Daily brief".into(),
         &path.display().to_string(),
         String::from_utf8(checked.encode()?).map_err(message)?,

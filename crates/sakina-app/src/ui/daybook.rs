@@ -126,8 +126,9 @@ fn save_goal(s: &mut State) -> Outcome {
         weekdays: weekdays(),
         ..Default::default()
     };
+    // The activity stays chosen. It belongs to the check-in still being written.
     s.update(|d, now| d.journal.save_goal(goal, now))?;
-    s.activities.clear();
+    s.notice = "Daily goal saved.".into();
     Ok(())
 }
 fn check_in(s: &State, t: Theme) -> El {
@@ -143,17 +144,9 @@ fn check_in(s: &State, t: Theme) -> El {
         .enumerate()
     {
         let id = a.uid.clone();
-        let label = if s.activities.contains(&id) {
-            format!("✓ {}", a.name)
-        } else {
-            a.name.clone()
-        };
+        let label = checked(&a.name, s.activities.contains(&id));
         activity = activity.child(t.button(format!("activity-{i}"), label, move |s| {
-            if s.activities.contains(&id) {
-                s.activities.retain(|u| u != &id)
-            } else {
-                s.activities.push(id.clone())
-            }
+            toggle(&mut s.activities, &id);
             Ok(())
         }));
     }
@@ -185,10 +178,16 @@ fn check_in(s: &State, t: Theme) -> El {
                     .fill(t.card),
                 ),
         );
-    if s.activities.len() == 1 {
+    let today = s.day();
+    if let [only] = s.activities.as_slice()
+        && !j.mood.goals.iter().any(|g| {
+            !g.archived
+                && &g.activity_uid == only
+                && g.end_date.as_ref().is_none_or(|d| d >= &today)
+        })
+    {
         card = card.child(t.button("new-goal", "Make this activity a daily goal", save_goal));
     }
-    let today = s.day();
     for g in j.mood.goals.iter().filter(|g| {
         !g.archived
             && g.start_date <= today

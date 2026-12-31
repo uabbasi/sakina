@@ -23,7 +23,10 @@ fn surround(edit: &mut TextEdit, token: &str) {
         "[" => ("[", "](https://)"),
         _ => (token, token),
     };
-    if edit.text[..a].ends_with(left) && edit.text[b..].starts_with(right) {
+    // Two stars are bold. Italic adds a third pair and leaves the bold alone.
+    let before = &edit.text[..a];
+    let bold = token == "*" && before.ends_with("**") && !before.ends_with("***");
+    if !bold && before.ends_with(left) && edit.text[b..].starts_with(right) {
         let start = a - left.len();
         let selected = edit.selected().to_owned();
         replace(edit, start..b + right.len(), &selected);
@@ -54,10 +57,16 @@ fn block(edit: &mut TextEdit, prefix: &str) {
         line(&edit.text, b).end
     };
     let source = &edit.text[start..end];
+    // A list button replaces the line's own marker. It never adds a second.
+    let marked = |text: &str| match marker(text) {
+        Some((m, _)) if matches!(prefix, "- " | "- [ ] " | "1. ") && !m.starts_with('>') => m.len(),
+        _ => 0,
+    };
     let remove = !matches!(prefix, "  " | "" | "1. ")
-        && source
-            .split('\n')
-            .all(|s| s[indent_len(s)..].starts_with(prefix));
+        && source.split('\n').all(|s| {
+            let text = &s[indent_len(s)..];
+            text.starts_with(prefix) && [0, prefix.len()].contains(&marked(text))
+        });
     let mut value = String::new();
     let mut cursor = a;
     for (i, row) in source.split('\n').enumerate() {
@@ -65,7 +74,7 @@ fn block(edit: &mut TextEdit, prefix: &str) {
             value.push('\n');
         }
         let (spaces, text) = row.split_at(indent_len(row));
-        let mut removed = 0;
+        let removed;
         let mut inserted = 0;
         if prefix.is_empty() {
             let trimmed = row
@@ -87,7 +96,8 @@ fn block(edit: &mut TextEdit, prefix: &str) {
                 value.push_str(prefix);
             }
             inserted = value.len() - before;
-            value.push_str(text);
+            removed = marked(text);
+            value.push_str(&text[removed..]);
         }
         if a == b {
             cursor = start + (a - start).saturating_sub(removed) + inserted;
@@ -490,6 +500,31 @@ mod tests {
         assert_eq!(e.text, "👋\n  café\ntail");
         e.undo();
         assert_eq!(e.text, "- [ ] 👋\n  - [ ] café\ntail");
+    }
+
+    #[test]
+    fn list_buttons_replace_a_marker_and_italic_keeps_bold() {
+        for (source, action, want) in [
+            ("1. tea", "- ", "- tea"),
+            ("- tea", "1. ", "1. tea"),
+            ("* tea\n- [x] cup", "1. ", "1. tea\n2. cup"),
+            ("- tea", "- [ ] ", "- [ ] tea"),
+            ("- [ ] tea", "- ", "- tea"),
+            ("- tea", "- ", "tea"),
+            ("> - tea", "- ", "- > - tea"),
+            ("tea", "> ", "> tea"),
+        ] {
+            let mut e = TextEdit::new(source);
+            e.set_selection(0, source.len());
+            apply(&mut e, action);
+            assert_eq!(e.text, want, "{source:?} {action:?}");
+        }
+        let mut e = TextEdit::new("**tea**");
+        e.set_selection(2, 5);
+        apply(&mut e, "*");
+        assert_eq!(e.text, "***tea***");
+        apply(&mut e, "*");
+        assert_eq!(e.text, "**tea**");
     }
 
     #[test]

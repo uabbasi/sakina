@@ -16,7 +16,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(super) fn has_draft(&self) -> bool {
+    pub(crate) fn has_draft(&self) -> bool {
         !self.draft.text.trim().is_empty()
     }
     pub(crate) fn leave(&mut self) {
@@ -28,21 +28,6 @@ const CHANGED: &str = "Your day or notes changed. Reload local data in Settings 
 
 fn available(s: &State) -> bool {
     !s.demo && !s.scripted && !s.blocked && s.enabled(Page::Notes) && s.vault_ready()
-}
-
-// An external editor may have changed the Markdown while Sakina was in
-// the background. Keep an in-progress draft intact and recheck it at save.
-pub(crate) fn refocus(s: &mut State) {
-    if !available(s) || !matches!(s.page, Page::Today | Page::Welcome) || s.moment.has_draft() {
-        return;
-    }
-    match s.fresh_notes() {
-        Ok(notes) => s.set_notes(notes),
-        Err(error) => {
-            s.set_notes(vec![]);
-            s.notice = error;
-        }
-    }
 }
 
 fn live(s: &State) -> bool {

@@ -175,6 +175,20 @@ impl Session {
             .ok_or_else(|| format!("Connect {} in Settings.", source.name()))
     }
 
+    /// Drop stale previews and stop using fields from old scopes before
+    /// refresh. The person's own client file and source choices stay.
+    fn expire(&mut self) {
+        let old = std::mem::take(self);
+        self.client = old.client;
+        self.requested = old.requested;
+        self.advanced = old.advanced;
+        #[cfg(target_os = "macos")]
+        if !old.keychain.saved() {
+            self.keychain.session_only();
+        }
+        self.status = "Google session expired. Connect again.".into();
+    }
+
     fn apply(&mut self, result: Outcome<Reply>) {
         if let Some(work) = self.pending.take() {
             if matches!(work.job, Job::People(_) | Job::Read(_))
@@ -304,15 +318,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         changed = true;
     }
     if s.google.grant.is_some() && !s.google.connected() {
-        // Drop stale previews and stop using fields from old scopes before refresh.
-        #[cfg(target_os = "macos")]
-        let saved = s.google.keychain.saved();
-        s.google = Session::default();
-        #[cfg(target_os = "macos")]
-        if !saved {
-            s.google.keychain.session_only();
-        }
-        s.google.status = "Google session expired. Connect again.".into();
+        s.google.expire();
         changed = true;
     }
     #[cfg(target_os = "macos")]
@@ -1045,6 +1051,22 @@ mod tests {
         );
         #[cfg(target_os = "macos")]
         assert!(!s.keychain.remember);
+    }
+
+    #[test]
+    fn an_expired_sign_in_keeps_the_custom_client_and_drops_previews() {
+        let mut s = Session {
+            client: Client::read(
+                br#"{"installed":{"client_id":"demo.apps.googleusercontent.com"}}"#,
+            )
+            .ok(),
+            advanced: true,
+            ..Default::default()
+        };
+        s.entries.insert(Source::Gmail, vec![]);
+        s.expire();
+        assert!(s.client.is_some() && s.advanced && s.entries.is_empty());
+        assert!(s.status.contains("expired"));
     }
 
     #[test]

@@ -293,6 +293,7 @@ fn relative_links_stay_in_the_visible_notebook() {
         "a%00.md",
         "a%23b.md",
         "a%5Cb.md",
+        "a.md?b=1",
         ".secret.md",
         "dir/.private/note.md",
     ] {
@@ -302,6 +303,14 @@ fn relative_links_stay_in_the_visible_notebook() {
             "{bad}"
         );
     }
+    let wiki = LinkType::WikiLink { has_pothole: false };
+    let named = Some("What next?".to_owned());
+    assert_eq!(destination("Index.md", wiki, "What next?"), named);
+    let named = Some("What next?.md".to_owned());
+    assert_eq!(
+        destination("Index.md", LinkType::Inline, "What%20next%3F.md"),
+        named
+    );
     let body = "[pond][p] [next](./Leaf.md) [[Garden|alias]] ![[Image.jpg]] [a](a.pdf) \x60[[code]]\x60\n\n[p]: ../Fields/Water%20Lily.md#in-bloom";
     assert_eq!(
         note_links(body, "Trips/Log.md").collect::<Vec<_>>(),

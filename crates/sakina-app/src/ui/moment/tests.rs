@@ -174,19 +174,6 @@ fn prompt_uses_local_time_and_never_copies_a_calendar_title_or_infers_availabili
 }
 
 #[test]
-fn returning_from_the_editor_refreshes_the_focus() {
-    let dir = tempdir().unwrap();
-    let mut s = State::open(dir.path()).unwrap();
-    s.navigate(Page::Today);
-    let name = title(&s.day(), false);
-    s.write_note(&name, "Walk").unwrap();
-    let file = s.vault().join(format!("{name}.md"));
-    std::fs::write(file, format!("# {name}\n\nCall a friend\n")).unwrap();
-    refocus(&mut s);
-    assert_eq!(focus(&s).as_deref(), Some("Call a friend"));
-}
-
-#[test]
 fn empty_plan_opens_task_capture_and_respects_a_focus_draft() {
     for width in [360., 1120.] {
         let root = tempdir().unwrap();

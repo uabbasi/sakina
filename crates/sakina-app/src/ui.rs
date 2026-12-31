@@ -1411,7 +1411,7 @@ fn import_review(s: &State, t: Theme) -> El {
     let p = s.preview.as_ref().unwrap();
     t.card()
         .child(t.heading("Review import"))
-        .child(t.body(p.summary(s)))
+        .child(t.body(p.summary()))
         .child(
             row()
                 .gap(8.)
@@ -1794,7 +1794,7 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
             );
             if s.onboarding.choosing {
                 look = look
-                    .child(look::switcher(t))
+                    .child(look::looks(t, false))
                     .child(notes::experience::tools(s, t));
             }
             c = c.child(look);

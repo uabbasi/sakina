@@ -117,10 +117,18 @@ fn confirm(s: &mut State) -> Outcome {
         return Err("Reopen Notes to review this import.".into());
     }
     let import = s.onboarding.import.as_ref().ok_or("Choose a file first.")?;
-    s.body = TextEdit::new(import.body.clone());
-    let result = s.create_note();
-    s.body = TextEdit::default();
-    result?;
+    let title = s.input.text.trim().to_owned();
+    if title.is_empty() {
+        return Err("Name the note first.".into());
+    }
+    // Properties work only at the top of a file, and a file that opens with
+    // its own heading needs no second one.
+    let source = if import.body.starts_with("---") || import.body.starts_with("# ") {
+        import.body.clone()
+    } else {
+        format!("# {title}\n\n{}\n", import.body)
+    };
+    s.create_document(&title, source)?;
     s.navigate(Page::Welcome);
     s.notice = "Copy saved in Notes.".into();
     Ok(())
@@ -174,6 +182,12 @@ mod tests {
         assert_eq!(s.notes.len(), 1);
         assert!(s.notes[0].body.contains("Maps"));
         assert!(s.onboarding.import.is_none());
+        let trip = &b"---\ntags: [travel]\n---\nPack"[..];
+        s.navigate(Page::Welcome);
+        s.onboarding.import = Some(read_note("Trip.md", trip).unwrap());
+        s.input = TextEdit::new("Trip");
+        confirm(&mut s).unwrap();
+        assert!(s.notes.iter().any(|n| n.body.as_bytes() == trip));
         assert!(read_note("School.md", &b"\0"[..]).is_err());
     }
 }

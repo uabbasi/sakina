@@ -22,6 +22,7 @@ pub(in crate::ui) struct Row {
     pub(super) start: usize,
     pub(super) byline: OnceLock<String>,
     pub(super) vector: OnceLock<Option<Box<sakina_search::Vector>>>,
+    /// Offsets count from `start`, after the properties, for every reader.
     pub(super) sections: OnceLock<Vec<markdown::Section>>,
 }
 

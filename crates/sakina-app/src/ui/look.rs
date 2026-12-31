@@ -163,10 +163,6 @@ impl Look {
     }
 }
 
-pub(super) fn switcher(t: Theme) -> El {
-    looks(t, false)
-}
-
 pub(super) fn looks(t: Theme, welcome: bool) -> El {
     let mut bar = if welcome {
         row().w_full().gap(4.)

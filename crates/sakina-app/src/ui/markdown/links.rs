@@ -6,7 +6,9 @@ pub(super) fn destination(origin: &str, kind: LinkType, raw: &str) -> Option<Str
     let wiki = matches!(kind, LinkType::WikiLink { .. });
     let raw = raw.trim();
     // A literal '#' in a filename would be misread as a heading by follow().
-    if !wiki && raw.split('#').next()?.contains("%23") {
+    // A bare '?' starts a query. Written as %3F or in a wiki link it is part of a name.
+    let file = raw.split('#').next()?;
+    if !wiki && (file.contains("%23") || file.contains('?')) {
         return None;
     }
     let decoded = if wiki {
@@ -17,9 +19,7 @@ pub(super) fn destination(origin: &str, kind: LinkType, raw: &str) -> Option<Str
             .ok()?
     };
     let (path, fragment) = decoded.split_once('#').unwrap_or((&decoded, ""));
-    if path.starts_with('/')
-        || path.contains([':', '\\', '?'])
-        || decoded.chars().any(char::is_control)
+    if path.starts_with('/') || path.contains([':', '\\']) || decoded.chars().any(char::is_control)
     {
         return None;
     }

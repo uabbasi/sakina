@@ -232,7 +232,7 @@ impl Monitor {
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let relevant = matches!(
         s.page,
-        Page::Notes | Page::Ask | Page::Search | Page::Today | Page::Tasks
+        Page::Notes | Page::Ask | Page::Search | Page::Today | Page::Welcome | Page::Tasks
     );
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     let relevant = relevant || s.page == Page::Knowledge;
@@ -394,6 +394,21 @@ mod tests {
         assert!(delta.media.is_empty());
         apply(&mut s, delta);
         assert_eq!(matches(&s, "test.pdf"), [("sub/test.pdf".to_string(), 0)]);
+    }
+
+    #[test]
+    fn an_outside_edit_to_the_daily_note_reaches_today() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Today);
+        let name = format!("Journal {} - Focus", s.day());
+        s.write_note(&name, "Walk").unwrap();
+        let file = s.vault().join(format!("{name}.md"));
+        std::fs::write(file, format!("# {name}\n\nCall a friend\n")).unwrap();
+        let folder = s.current_notes_folder().unwrap().clone();
+        let delta = folder.changes(&s.library.watch.files).unwrap();
+        apply(&mut s, delta);
+        assert_eq!(moment::focus(&s).as_deref(), Some("Call a friend"));
     }
 
     #[test]

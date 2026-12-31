@@ -103,6 +103,17 @@ pub(super) fn record(dir: &dyn Storage, item: &Activity) -> ai::Result<()> {
             .ok_or(Error::Activity)?;
         *row = item.clone();
     }
+    // The store refuses a file over 4 MiB, and without a saved record every
+    // later request is refused too. Keep the newest entries that fit.
+    let mut room = 3 * 1024 * 1024;
+    let fit = history.items.iter().take(200).take_while(|item| {
+        let size = serde_json::to_vec(item).map_or(usize::MAX, |b| b.len());
+        let fits = size <= room;
+        room = room.saturating_sub(size);
+        fits
+    });
+    let keep = fit.count().max(1);
+    history.items.truncate(keep);
     history.replace(dir, &history.items)
 }
 
@@ -993,6 +1004,41 @@ mod tests {
         let mut other = State::open(dir.path()).unwrap();
         route(&mut other, Route::Paused).unwrap();
         assert!(!models_enabled(&first));
+    }
+
+    #[test]
+    fn old_activity_gives_way_before_the_file_is_too_large_to_save() {
+        let temp = tempdir().unwrap();
+        let dir = Folder::open(temp.path()).unwrap();
+        let ask = |text: &str| {
+            ai::LocalInput::question(ai::Engine::Apple, text, "at noon.")
+                .unwrap()
+                .run(|row| record(&dir, row), |_| Ok("noon".into()))
+        };
+        ask("Old question?").unwrap();
+        let old = History::read(&dir).unwrap();
+        old.replace(&dir, &vec![old.items[0].clone(); 200]).unwrap();
+        ask("New question?").unwrap();
+        let saved = History::read(&dir).unwrap().items;
+        assert_eq!(saved.len(), 200);
+        assert!(saved[0].prompt.contains("New question?"));
+        // Entries that would pass 3 MiB together drop the oldest first.
+        let mut large = saved[0].clone();
+        large.outcome = ai::Outcome::Unconfirmed;
+        large.response = Some("x".repeat(1024 * 1024));
+        for id in ["a", "b", "c"] {
+            large.id = id.into();
+            record(&dir, &large).unwrap();
+        }
+        let saved = History::read(&dir).unwrap().items;
+        assert_eq!(
+            saved
+                .iter()
+                .filter(|i| i.response == large.response)
+                .count(),
+            2
+        );
+        assert_eq!((saved.len(), saved[0].id.as_str()), (2, "c"));
     }
 
     #[test]

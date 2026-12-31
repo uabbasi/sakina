@@ -164,7 +164,7 @@ impl Session {
     pub(super) fn attached(&self) -> bool {
         self.folder.is_some()
     }
-    pub(super) fn writing_note(&self) -> bool {
+    pub(crate) fn writing_note(&self) -> bool {
         self.pane == Pane::Write
     }
 

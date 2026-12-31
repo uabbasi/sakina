@@ -264,17 +264,7 @@ fn choose(s: &mut State, tx: &mut Tx, source: Source) -> Outcome {
                 let Some(file) = result.map_err(message)? else {
                     return Ok(());
                 };
-                const MAX: u64 = 64 * 1024 * 1024;
-                let mut bytes = vec![];
-                file.reader()
-                    .map_err(message)?
-                    .take(MAX + 1)
-                    .read_to_end(&mut bytes)
-                    .map_err(message)?;
-                if bytes.len() as u64 > MAX {
-                    return Err("Choose a file under 64 MiB.".into());
-                }
-                preview(s, source, &bytes)
+                preview(s, source, &crate::transfer::read_import(&file)?)
             })();
             if let Err(error) = result {
                 s.notice = error

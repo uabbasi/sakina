@@ -122,6 +122,14 @@ pub fn start() {
             s.notice = "Save or discard the Apple edit before quitting.".into();
             return rune::QuitResponse::Defer;
         }
+        // The recovery copy below keeps an open note. Nothing keeps these.
+        let unsaved = s.moment.has_draft();
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        let unsaved = unsaved || s.knowledge.writing_note();
+        if unsaved {
+            s.notice = "Save or discard your draft before quitting.".into();
+            return rune::QuitResponse::Defer;
+        }
         if let Err(e) = ui::notes::recovery::flush(s) {
             s.notice = e;
             rune::QuitResponse::Defer
@@ -141,7 +149,6 @@ pub fn start() {
             s.tick();
             #[cfg(any(target_os = "ios", target_os = "android"))]
             ui::notes::inbox::refresh(s);
-            ui::moment::refocus(s);
             ui::notes::watch::refocus(s);
             #[cfg(target_os = "macos")]
             ui::conversations::refocus(s);

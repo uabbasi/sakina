@@ -46,6 +46,15 @@ fn inline(node: Node<'_, '_>, safe: &mut bool, depth: usize) -> String {
     if node.has_tag_name("a") && node.attribute("href").is_some_and(|s| s.contains('|')) {
         *safe = false;
     }
+    // Notes writes an indented list as a list directly inside a list. Markdown
+    // from here would flatten it on the next save.
+    if matches!(tag, "ul" | "ol")
+        && node
+            .parent_element()
+            .is_some_and(|p| matches!(p.tag_name().name(), "ul" | "ol"))
+    {
+        *safe = false;
+    }
     let mut value = node
         .children()
         .map(|n| inline(n, safe, depth + 1))
@@ -269,6 +278,10 @@ Two"
             },
             NativeNote {
                 html: "<object/>".into(),
+                ..Default::default()
+            },
+            NativeNote {
+                html: "<ul><li>a</li><ul><li>b</li></ul></ul>".into(),
                 ..Default::default()
             },
             NativeNote {

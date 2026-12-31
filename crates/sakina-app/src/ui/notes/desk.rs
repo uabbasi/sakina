@@ -241,9 +241,7 @@ fn run(s: &mut State, tx: &mut Tx, name: &str) -> Outcome {
         "Browse tags" => reader::show_tags(s, tx)?,
         "Refresh notes" => {
             if !s.demo {
-                let path = current(s).map(str::to_owned);
                 s.set_notes(s.fresh_notes()?);
-                s.selected = path.and_then(|path| s.visible_notes().position(|n| n.path == path));
             }
         }
         "Bookmark note" | "Remove bookmark" => recovery::bookmark(s)?,

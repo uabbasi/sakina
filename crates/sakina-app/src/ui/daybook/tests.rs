@@ -240,7 +240,6 @@ fn today_quick_check_in_stays_compatible_with_the_activity_goal_shortcut() {
     let (_root, mut s) = setup();
     s.activities = vec![s.data.journal.mood.activities[0].uid.clone()];
     save_goal(&mut s).unwrap();
-    s.activities = vec![s.data.journal.mood.activities[0].uid.clone()];
     s.mood = "mood-4".into();
     s.daybook.reflection = TextEdit::new("Quick note");
     save_entry(&mut s).unwrap();
@@ -262,7 +261,7 @@ fn today_only_offers_visible_goals_and_preserves_them_in_daybook() {
     save_goal(&mut s).unwrap();
     assert!(today_goals(&s, theme).is_some());
     s.navigate(Page::Today);
-    s.activities.push(id.clone());
+    assert_eq!(s.activities, std::slice::from_ref(&id));
     s.mood = "mood-4".into();
     save_entry(&mut s).unwrap();
     let e = s.data.journal.mood.entries.last().unwrap();

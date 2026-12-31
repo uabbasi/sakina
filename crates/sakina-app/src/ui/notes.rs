@@ -503,13 +503,14 @@ fn edit(s: &mut State) -> Outcome {
         .ok_or("This note is read-only.")?;
     s.markdown_editor.reset();
     s.body = TextEdit::new(&note.body);
+    let row = &index(s).rows[s.selected.unwrap()];
     if s.notebook.section != 0
-        && let Some(range) = index(s).rows[s.selected.unwrap()]
+        && let Some(range) = row
             .sections
             .get()
             .and_then(|ranges| ranges.get(s.notebook.section))
     {
-        s.body.set_caret(range.bytes.start);
+        s.body.set_caret(row.start + range.bytes.start);
     }
     if let Some(offset) = s.notebook.anchor.take() {
         s.body.set_caret(offset);
@@ -594,7 +595,14 @@ fn save(s: &mut State) -> Outcome {
     }
     onboarding::accept_notebook(s)?;
     match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
-        Draft::New => return destinations::save(s, sakina_model::Kind::Note),
+        Draft::New => {
+            let result = destinations::save(s, sakina_model::Kind::Note);
+            // A daily draft hides its title. Show it so a taken name can be changed.
+            if result.is_err() {
+                s.notebook.daily = None;
+            }
+            return result;
+        }
         Draft::Edit(note) => {
             let original = note.clone();
             s.replace_note(&original, s.body.text.clone())?;
@@ -1267,7 +1275,7 @@ fn library(s: &State, t: Theme, width: f32) -> El {
     if !s.demo && s.library.choosing_experience {
         page = page.child(
             t.card()
-                .child(look::switcher(t))
+                .child(look::looks(t, false))
                 .child(t.body(t.look.purpose()))
                 .child(experience::tools(s, t)),
         );
@@ -2060,17 +2068,18 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
         );
     }
     if note.body.len() > 128 * 1024 {
-        let sections = index(s).rows[s.selected.unwrap()]
+        let base = row.start;
+        let sections = row
             .sections
-            .get_or_init(|| markdown::sections(&note.body));
+            .get_or_init(|| markdown::sections(&note.body[base..]));
         let pos = if s.notebook.anchor.is_some() {
             sections
-                .partition_point(|p| p.bytes.end <= start)
+                .partition_point(|p| base + p.bytes.end <= start)
                 .min(sections.len() - 1)
         } else {
             s.notebook.section.min(sections.len() - 1)
         };
-        let mut range = sections[pos].bytes.clone();
+        let mut range = base + sections[pos].bytes.start..base + sections[pos].bytes.end;
         if range.contains(&start) {
             range.start = start;
         }
@@ -2928,6 +2937,24 @@ mod tests {
             );
             assert_eq!(source, rt.state.body.text);
         }
+    }
+
+    #[test]
+    fn a_daily_draft_can_be_renamed_when_its_file_appears_elsewhere() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let name = daily_title(&s);
+        compose(&mut s, &name, "Mine").unwrap();
+        daily_editor(&mut s);
+        assert!(s.notebook.daily.is_some());
+        let theirs = s.vault().join(format!("{name}.md"));
+        std::fs::write(&theirs, "Theirs").unwrap();
+        assert!(save(&mut s).is_err());
+        assert!(s.notebook.daily.is_none() && s.body.text == "Mine");
+        s.input = TextEdit::new(format!("{name} evening"));
+        save(&mut s).unwrap();
+        assert_eq!(std::fs::read_to_string(theirs).unwrap(), "Theirs");
+        assert!(s.notes.iter().any(|n| n.body.contains("Mine")));
     }
 
     #[test]
