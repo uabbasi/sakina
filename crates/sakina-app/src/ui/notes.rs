@@ -40,6 +40,7 @@ enum Draft {
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub voice_hint: bool,
     pub(super) media: media::Cache,
     pub(super) formulas: markdown::math::Cache,
     grid: Option<grid::Grid>,
@@ -246,9 +247,18 @@ pub(crate) fn nudge(s: &mut State) -> bool {
         .is_ok()
 }
 
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn hint_voice(s: &mut State) {
+    s.notebook.voice_hint = nudge(s);
+}
+
 pub(crate) fn capture(s: &mut State, tx: &mut Tx) {
     if can_capture(s) {
         s.notice = new_note(s, tx).err().unwrap_or_default();
+        #[cfg(target_os = "ios")]
+        if s.notice.is_empty() {
+            hint_voice(s);
+        }
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
     }
 }
@@ -479,6 +489,7 @@ pub(super) fn open(s: &mut State, i: usize) -> Outcome {
 }
 
 pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
+    s.notebook.voice_hint = false;
     recovery::available(s)?;
     if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
         return Err("Choose a notes folder first.".into());
@@ -1881,6 +1892,12 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
                         .child(labelled("Daily note", 14., 600., t.accent))
                         .child(t.look.display(date, size, t.ink));
                 } else {
+                    if s.notebook.voice_hint {
+                        paper = paper.child(
+                            t.small("Tap 🎤 on the keyboard to speak.")
+                                .key("voice-hint"),
+                        );
+                    }
                     if s.notebook.new_target.is_none() {
                         paper =
                             paper.child(t.small("Without a title, the first line names the file."));

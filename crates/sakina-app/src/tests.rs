@@ -908,3 +908,27 @@ fn privacy_links_to_protected_files_on_phone_and_desktop() {
         }
     }
 }
+
+#[test]
+fn a_blank_note_points_to_the_keyboard_mic_three_times() {
+    let dir = tempdir().unwrap();
+    for (nudge, shown) in [
+        (true, true),
+        (false, false),
+        (true, true),
+        (true, true),
+        (true, false),
+    ] {
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Notes);
+        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 2.));
+        rt.frame(0.);
+        tap(&mut rt, "new-note");
+        if nudge {
+            ui::notes::hint_voice(&mut rt.state);
+            rt.invalidate();
+            rt.frame(0.1);
+        }
+        assert_eq!(rt.find("voice-hint").is_some(), shown);
+    }
+}
