@@ -32,6 +32,15 @@ pub(super) fn plate_colors() -> [Color; 2] {
 }
 
 impl Look {
+    pub(super) fn primary(self) -> Page {
+        match self {
+            Self::Still => Page::Notes,
+            Self::Pace | Self::Folio => Page::Tasks,
+            Self::Rhythm => Page::Daybook,
+            Self::Compass => Page::Finance,
+        }
+    }
+
     pub(super) fn light(self, switched: bool) -> bool {
         switched ^ (self == Self::Folio)
     }
@@ -433,6 +442,44 @@ pub(crate) fn sample(s: &mut State, look: Look) {
     s.notes[0].body = format!("# {meeting}\n\n{detail}\n");
 }
 
+pub(super) fn day_button(
+    t: Theme,
+    d: chrono::NaiveDate,
+    active: bool,
+    marked: bool,
+    key: String,
+    label: String,
+    press: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let ink = if active { t.bg } else { t.ink };
+
+    controls::pressable(col().key(key), label)
+        .w(0.)
+        .grow(1.)
+        .items_center()
+        .py(8.)
+        .gap(3.)
+        .radius(8.)
+        .fill(if active { t.ink } else { t.card })
+        .press(t.accent.alpha(0.3))
+        .child(capped(|| {
+            labelled(d.format("%a").to_string(), 12., 520., ink)
+        }))
+        .child(capped(|| {
+            t.look
+                .display(d.format("%-d").to_string(), 21., ink)
+                .w(grown(27.))
+                .center()
+        }))
+        .child(
+            el().h(5.)
+                .w(5.)
+                .radius(3.)
+                .fill(ink.alpha(if !marked { 0. } else { 1. })),
+        )
+        .on_press(press)
+}
+
 fn week(s: &State, t: Theme) -> El {
     let date = chrono::DateTime::from_timestamp_millis(s.now)
         .unwrap_or_default()
@@ -459,37 +506,15 @@ fn week(s: &State, t: Theme) -> El {
                 .map(|r| r.title.as_str()),
         );
         let active = selected == i;
-        let ink = if active { t.bg } else { t.ink };
-        strip = strip.child(
-            controls::pressable(
-                col().key(format!("week-{i}")),
-                format!("{}, {} tasks due", d.format("%A, %B %-d"), tasks.len()),
-            )
-            .w(0.)
-            .grow(1.)
-            .items_center()
-            .py(8.)
-            .gap(3.)
-            .radius(8.)
-            .fill(if active { t.ink } else { t.card })
-            .press(t.accent.alpha(0.3))
-            .child(capped(|| {
-                labelled(d.format("%a").to_string(), 12., 520., ink)
-            }))
-            .child(capped(|| {
-                t.look
-                    .display(d.format("%-d").to_string(), 21., ink)
-                    .w(grown(27.))
-                    .center()
-            }))
-            .child(
-                el().h(5.)
-                    .w(5.)
-                    .radius(3.)
-                    .fill(ink.alpha(if tasks.is_empty() { 0. } else { 1. })),
-            )
-            .on_press(move |s: &mut State, _: &mut Tx| s.onboarding.week_day = i),
-        );
+        strip = strip.child(day_button(
+            t,
+            d,
+            active,
+            !tasks.is_empty(),
+            format!("week-{i}"),
+            format!("{}, {} tasks due", d.format("%A, %B %-d"), tasks.len()),
+            move |s, _| s.onboarding.week_day = i,
+        ));
         if active {
             due.append(&mut tasks)
         }

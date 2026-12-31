@@ -210,24 +210,39 @@ pub fn render(method: &str, data: &Value) -> String {
             } else {
                 match mode {
                     "Pace" | "Folio" => {
+                        let active = rows(&data["tasks"]).iter().find(|t| {
+                            !data["focus"].is_null()
+                                && t["id"] == data["focus_task"]
+                                && t["done"] != true
+                        });
                         if mode == "Pace" {
                             let focus = &data["focus"];
                             if let Some(end) = focus.get("Work").or_else(|| focus.get("Break")) {
+                                let left = (end.as_i64().unwrap_or_default()
+                                    - data["now"].as_i64().unwrap_or_default()
+                                    + 59_999)
+                                    / 60_000;
+                                let status = if left > 0 {
+                                    format!("{left} min left · until {}", time(end, zone))
+                                } else if focus.get("Work").is_some() {
+                                    "Complete · focus break".into()
+                                } else {
+                                    "Complete".into()
+                                };
                                 lines.push(format!(
-                                    "{}{} · {} · focus stop",
+                                    "{}{} · {status} · focus stop",
                                     if focus.get("Work").is_some() {
                                         "Focus"
                                     } else {
                                         "Break"
                                     },
-                                    data["tasks"]
-                                        .as_array()
-                                        .and_then(|items| items
-                                            .iter()
-                                            .find(|t| t["id"] == data["focus_task"]))
-                                        .map(|t| format!(" · {}", text(&t["title"])))
-                                        .unwrap_or_default(),
-                                    time(end, zone)
+                                    active
+                                        .map(|t| format!(
+                                            " · {}  ·  {}",
+                                            text(&t["title"]),
+                                            text(&t["id"])
+                                        ))
+                                        .unwrap_or_default()
                                 ));
                             } else {
                                 lines.push("tasks add TITLE · focus start [TASK_ID]".into());
@@ -243,7 +258,18 @@ pub fn render(method: &str, data: &Value) -> String {
                                 ));
                             }
                         }
-                        tasks(&mut lines, &data["tasks"]);
+                        for task in rows(&data["tasks"])
+                            .iter()
+                            .filter(|t| t["done"] != true && Some(*t) != active)
+                        {
+                            let title = text(&task["title"]);
+                            let title = if mode == "Folio" {
+                                title.trim_start_matches("School · ")
+                            } else {
+                                title
+                            };
+                            lines.push(format!("[ ] {title}  ·  {}", text(&task["id"])));
+                        }
                     }
                     "Rhythm" => {
                         let journal = &data["daybook"];
@@ -251,6 +277,14 @@ pub fn render(method: &str, data: &Value) -> String {
                             "daybook entry MOOD [NOTE [ACTIVITY ...]] · {}",
                             names(&journal["moods"])
                         ));
+                        lines.push("daybook start HOURS · daybook stop".into());
+                        if let Some(week) = journal["week"].as_object().filter(|w| !w.is_empty()) {
+                            let days = week
+                                .iter()
+                                .map(|(date, mood)| format!("{date} {}", text(mood)))
+                                .collect::<Vec<_>>();
+                            lines.push(format!("This week · {}", days.join(" · ")));
+                        }
                         for e in rows(&journal["entries"]).iter().take(3) {
                             lines.push(format!(
                                 "{} · {} · {}",

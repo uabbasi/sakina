@@ -461,13 +461,6 @@ pub(super) struct Tabs {
 impl Tabs {
     pub(super) fn new(pages: &[Item]) -> Self {
         let mut primary = pages.to_vec();
-        primary.sort_by_key(|(page, _)| match page {
-            Page::Home => 0,
-            Page::Notes => 1,
-            Page::Today => 2,
-            Page::Tasks => 3,
-            _ => 4,
-        });
         let more = if primary.len() > 5 {
             primary.split_off(4)
         } else {

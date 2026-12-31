@@ -4,6 +4,24 @@
 //! Pair a field with its button using field_action. Use icon_button for tools
 //! and pressable for custom content such as result rows and graph nodes.
 use super::*;
+
+pub(super) fn meter(t: Theme, done: usize, total: usize) -> El {
+    let mut bar = row().w_full().h(5.).radius(2.5).fill(t.line);
+    if done > 0 {
+        bar = bar.child(
+            el().w(0.)
+                .grow(done as f32)
+                .h(5.)
+                .radius(2.5)
+                .fill(t.accent),
+        );
+    }
+    if done < total {
+        bar = bar.child(el().w(0.).grow((total - done) as f32));
+    }
+    bar
+}
+
 use rune::{Align, Icon, icon, text_input};
 
 macro_rules! symbol {

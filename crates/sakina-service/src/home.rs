@@ -41,13 +41,13 @@ impl Service {
 
     pub(super) fn home(&self, s: &mut Snapshot) -> Result<Value> {
         let mode = mode(s);
-        let day = s
+        let today = s
             .work
             .zone
             .timestamp_millis_opt(s.work.now)
             .unwrap()
-            .date_naive()
-            .to_string();
+            .date_naive();
+        let day = today.to_string();
         let plugin = match mode {
             "Pace" | "Folio" => "tasks",
             "Rhythm" => "daybook",
@@ -125,9 +125,30 @@ impl Service {
             "Rhythm" => {
                 let mut journal = domain::run(&mut s.work, "daybook", &json!({}))?;
                 if let Some(entries) = journal["entries"].as_array_mut() {
+                    // Home needs the latest mood per day, without the week's private reflections.
+                    let mut week = serde_json::Map::new();
+                    let earliest = (today
+                        - chrono::Days::new(
+                            chrono::Datelike::weekday(&today)
+                                .num_days_from_monday()
+                                .into(),
+                        ))
+                    .to_string();
+                    for entry in entries.iter() {
+                        let Some(key) = entry["date"].as_str() else {
+                            continue;
+                        };
+                        if key < earliest.as_str() {
+                            break;
+                        }
+                        if key <= day.as_str() {
+                            week.entry(key).or_insert_with(|| entry["mood"].clone());
+                        }
+                    }
+                    out["daybook"]["week"] = Value::Object(week);
                     entries.truncate(3);
                 }
-                for field in ["zone", "entries", "activities", "moods", "levels"] {
+                for field in ["day", "zone", "entries", "activities", "moods", "levels"] {
                     out["daybook"][field] = journal[field].take();
                 }
             }

@@ -6,7 +6,7 @@ mod entry;
 mod goals;
 mod history;
 mod still;
-pub(super) use still::MIST;
+pub(super) use still::{MIST, week};
 
 use sakina_daybook::note;
 mod records;

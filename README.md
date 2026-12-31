@@ -2,7 +2,7 @@
 
 Your life is personal. Keep your AI that way.
 
-Capture a thought without choosing a title or folder. Keep your notes as Markdown files, follow links between them and find them again later. [Calm, Pace, Folio, Rhythm and Compass](docs/looks.md) give you five ways to start in the same workspace. Writing and search work without an account or an AI model.
+Choose [a starting mode](docs/looks.md) for the same workspace. Write in Calm, focus on a task in Pace, plan coursework in Folio, check in with Rhythm or review spending in Compass. Each works without an account or an AI model.
 
 Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
 
@@ -10,7 +10,7 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 [![Plan the morning, pack a field kit and find a study tip in a linked note](docs/looks/tour.png)](docs/walkthrough.md)
 
-[Step through the phone screens here](docs/walkthrough.md), or choose **Get started → Setup options → Explore a sample notebook**. You can also choose **Take a tour** in Today or Settings on iPhone, Mac or Linux. The tour uses fictional data and requires no account. Earlier downloads don’t include it.
+[Step through the phone screens here](docs/walkthrough.md), or choose **Write a note → Setup options → Explore a sample notebook**. You can also choose **Take a tour** in Today or Settings on iPhone, Mac or Linux. The tour uses fictional data and requires no account. Earlier downloads don’t include it.
 
 ## Start on iPhone
 
@@ -18,9 +18,9 @@ Download the [Mac installer, Android APK or iPhone Simulator build](https://gith
 
 ## Try the new setup on Mac
 
-Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. [Try the five Notes experiences](docs/looks.md). Shop for dinner, plan a launch or get ready for biology lab. Check off an item, edit the list and tap Jamie’s name to read a tip. The sample disappears when you exit.
+Build the native Rune preview with `scripts/rune-mac.sh` and open the app it prints. Choose a mode on Welcome. To try another later, go to **Home → Change mode**. Your existing records and permissions stay in place.
 
-Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. [Start a daily note](docs/notes.md), check off priorities from Today and search your Markdown files. No account or language model is required.
+In Calm, choose **Write a note**. Skip the title and folder if you like. Your notes stay in local Markdown files. In an existing workspace, choose **Use without AI** in Settings. [Start a daily note](docs/notes.md), check off priorities from Today and search your Markdown files. No account or language model is required.
 
 For your own day, connect Apple Calendar or use your own Google Desktop client in Advanced. Check recent invitations or sent mail to see who keeps coming up. **Review my day and people** lets you export only what you choose as [linked Markdown files](docs/personal-knowledge-graph/README.md). You can also start with a local note. [Try the optional first-week study](docs/first-week.md).
 
@@ -31,11 +31,11 @@ Answers start on your device. To [use an eligible ChatGPT plan](docs/onboarding.
 With Rust installed, run these commands from the repository root.
 
 ```sh
-cargo run --locked -p sakina-cli -- --example today
+cargo run --locked -p sakina-cli -- --example home
 cargo run --locked -p sakina-cli -- --example serve
 ```
 
-Open the private link on this computer. Try the day plan, notes, journal and Personal Knowledge Graph with fictional records. Choose **Settings → Plugins** to change which features appear. Press Ctrl+C to stop the server. See [local workspaces and permissions](docs/application-services.md) and the [CLI reference](crates/sakina-cli/README.md).
+Open the private link on this computer. Use the menu on Home to try each mode with fictional records. Choose **Settings → Plugins** to change which features appear. Press Ctrl+C to stop the server. See [local workspaces and permissions](docs/application-services.md) and the [CLI reference](crates/sakina-cli/README.md).
 
 ## Build the Rust and Rune preview
 

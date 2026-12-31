@@ -1205,6 +1205,13 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
         }
         label
     });
+    let title = if s.page == Page::Home && t.look == look::Look::Folio {
+        title
+            .trim_start_matches(sakina_modules::experience::SCHOOL)
+            .to_owned()
+    } else {
+        title
+    };
     let mut name = text(title.clone())
         .font(font(16., 460.).lh(leading(16., 23.)))
         .wrap_anywhere()

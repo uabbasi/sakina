@@ -127,6 +127,10 @@ main, .stack { gap: 16px; }
 .accent { font-size: 16px; }
 .metric { font-size: 18px; }
 .clock { font-size: 32px; }
+button.category-row { flex-direction:column; align-items:stretch; background:transparent; padding:6px 0; }
+.due-strip { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; }
+.due-strip button { flex-direction:column; padding:5px 0; font-size:12px; gap:2px; }
+.due-strip button[aria-pressed=true] { background:var(--accent); color:var(--bg); }
 .metric, .clock, .money, time, td { font-variant-numeric: tabular-nums; }
 .warning { color: var(--warn); }
 button, .button {
@@ -360,11 +364,11 @@ td.money, th.money, .date { white-space: nowrap; }
 .db-times button { background:none; flex-direction:column; align-items:flex-start; padding:0; font-size:16px; }
 .db-controls > button { width:100%; }
 .db-controls > button[type=submit] { background:var(--accent); color:var(--bg); }
-:is(.daybook, .db-faces) .level-5 { --mood:var(--accent); }
-:is(.daybook, .db-faces) .level-4 { --mood:color-mix(in srgb-linear,var(--accent),var(--quiet)); }
-:is(.daybook, .db-faces) .level-3 { --mood:var(--quiet); }
-:is(.daybook, .db-faces) .level-2 { --mood:color-mix(in srgb-linear,var(--error),var(--quiet)); }
-:is(.daybook, .db-faces) .level-1 { --mood:var(--error); }
+:is(.daybook, .db-faces, .db-week) .level-5 { --mood:var(--accent); }
+:is(.daybook, .db-faces, .db-week) .level-4 { --mood:color-mix(in srgb-linear,var(--accent),var(--quiet)); }
+:is(.daybook, .db-faces, .db-week) .level-3 { --mood:var(--quiet); }
+:is(.daybook, .db-faces, .db-week) .level-2 { --mood:color-mix(in srgb-linear,var(--error),var(--quiet)); }
+:is(.daybook, .db-faces, .db-week) .level-1 { --mood:var(--error); }
 .db-faces { flex-wrap:wrap; }
 .db-faces label { cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:5px; font-size:12px; min-width:40px; }
 .db-faces input[type=radio] {

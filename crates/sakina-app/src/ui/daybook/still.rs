@@ -159,7 +159,7 @@ pub(super) fn faces(s: &State, t: Theme) -> El {
     choices
 }
 
-fn week(s: &State, t: Theme) -> El {
+pub(in crate::ui) fn week(s: &State, t: Theme) -> El {
     let j = &s.data.journal;
     let Ok(today) = s.day().parse::<NaiveDate>() else {
         return el();
@@ -220,6 +220,15 @@ fn week(s: &State, t: Theme) -> El {
             .hover(t.tint)
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.blur();
+                if s.page == Page::Home {
+                    if let Err(error) = open_tab(s, tx, Tab::Entries) {
+                        s.notice = error;
+                        return;
+                    }
+                    if s.page != Page::Daybook {
+                        return;
+                    }
+                }
                 if s.data.journal.mood.entries.iter().any(|e| e.date == key) {
                     s.daybook.filter = TextEdit::new(&key);
                     s.daybook.favorites = false;

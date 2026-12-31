@@ -2,11 +2,20 @@ use super::*;
 use sakina_modules::features::PLUGINS;
 
 pub(super) fn pages(s: &State) -> Vec<(Page, &'static str)> {
-    PAGES
+    let mut pages: Vec<_> = PAGES
         .iter()
         .copied()
         .filter(|(page, _)| s.enabled(*page) && *page != Page::Sources)
-        .collect()
+        .collect();
+    let primary = s.onboarding.look().primary();
+    pages.sort_by_key(|(page, _)| match *page {
+        Page::Home => 0,
+        p if p == primary => 1,
+        Page::Today => 2,
+        Page::Notes | Page::Tasks => 3,
+        _ => 4,
+    });
+    pages
 }
 
 pub(super) fn prep_enabled(s: &State) -> bool {

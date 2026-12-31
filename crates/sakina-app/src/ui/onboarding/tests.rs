@@ -32,6 +32,10 @@ fn web_cli_and_native_resume_the_same_work() {
     let mut rt = start(dir.path(), 375.);
     assert_eq!(rt.state.page, Page::Home);
     assert_eq!(rt.state.onboarding.look(), Look::Folio);
+    tap(&mut rt, "due-1");
+    assert!(rt.state.body.text.parse::<chrono::NaiveDate>().is_ok());
+    tap(&mut rt, "due-1");
+    assert!(rt.state.body.text.is_empty());
     rt.state.input = TextEdit::new("Chemistry lab");
     rt.state.body = TextEdit::new("2027-02-30");
     tap(&mut rt, "home-add");
@@ -79,6 +83,15 @@ fn each_other_mode_starts_on_its_own_work_and_reopens_there() {
         for view in [&rt, &start(dir.path(), 360.)] {
             assert_eq!(view.state.page, Page::Home);
             assert_eq!(view.state.onboarding.look(), mode);
+            assert_eq!(
+                plugins::pages(&view.state)[1].0,
+                match mode {
+                    Look::Pace | Look::Folio => Page::Tasks,
+                    Look::Rhythm => Page::Daybook,
+                    Look::Compass => Page::Finance,
+                    Look::Still => unreachable!(),
+                }
+            );
             assert!(view.find(control).is_some(), "{mode:?}");
             assert!(view.find("home-note").is_none());
         }

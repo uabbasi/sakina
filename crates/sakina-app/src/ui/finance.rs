@@ -679,17 +679,41 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
         .child(t.body(format!("Income {income} · Spending {spent}")))
         .child(t.heading(format!("Net cash flow  {}", income - spent)))
         .child(t.heading("Spending by category"));
-    for (i, b) in f.categories(month).into_iter().enumerate() {
+    let categories = f.categories(month);
+    let scale = categories
+        .iter()
+        .map(|v| v.value.cents().unsigned_abs())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    for (i, b) in categories.into_iter().enumerate() {
+        let fraction =
+            (b.value.cents().unsigned_abs() as f64 / scale as f64 * 1000.).round() as usize;
         let active = s.finance_view.category.as_ref() == Some(&b.name);
         c = c.child(t.button(
             format!("cat-{i}"),
-            mark(format!("{} · {}", b.name, b.value), active),
+            mark(
+                format!(
+                    "{} · {}",
+                    if b.name.is_empty() {
+                        "Uncategorized"
+                    } else {
+                        &b.name
+                    },
+                    b.value
+                ),
+                active,
+            ),
             move |s| {
                 s.finance_view.category = (!active).then(|| b.name.clone());
                 s.finance_view.extra = 0;
                 Ok(())
             },
         ));
+        c = c.child(controls::meter(t, fraction, 1000));
+    }
+    if s.page == Page::Home && s.finance_view.category.is_none() {
+        return c;
     }
     if s.finance_view.category.is_some() {
         c = c.child(t.button("all-categories", "All categories", |s| {
@@ -744,6 +768,9 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
 pub(super) fn home(s: &State, t: Theme, show_balances: bool, show_holdings: bool) -> El {
     let f = book(s);
     let mut c = col().w_full().gap(12.);
+    if !f.transactions.is_empty() {
+        c = c.child(spending(s, t, f));
+    }
     if std::ptr::eq(f, &s.data.finance) {
         c = c.child(
             t.card()
@@ -779,7 +806,6 @@ pub(super) fn home(s: &State, t: Theme, show_balances: bool, show_holdings: bool
                 )),
         );
     }
-    c = c.child(spending(s, t, f));
     if show_balances {
         c = c.child(balances(s, t, f));
     }

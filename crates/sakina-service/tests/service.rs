@@ -250,7 +250,12 @@ fn home_modes_write_real_records_and_keep_permissions_and_focus_on_reopen() {
         json!({"mood":"good","activities":["reading"],"note":"quiet"}),
     );
     assert_eq!(home(&s)["daybook"]["entries"][0]["mood"], "good");
-    assert!(home(&s)["daybook"].get("weights").is_none());
+    let rhythm = home(&s);
+    assert_eq!(
+        rhythm["daybook"]["week"],
+        json!({(rhythm["day"].as_str().unwrap()):"good"})
+    );
+    assert!(rhythm["daybook"].get("weights").is_none());
     change(&s, "mode.set", json!({"mode":"Compass"}));
     let before = read(&s, "home");
     assert!(

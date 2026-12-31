@@ -21,17 +21,18 @@ function draft(ctx, method, factory) {
   return node;
 }
 
-function week(data) {
+export function week(data) {
   const local = new Intl.DateTimeFormat("sv-SE", {timeZone:data.zone, year:"numeric", month:"2-digit", day:"2-digit"});
   const monday = new Date(data.day);
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
-  const marks = new Map(data.fasts.map(f => [local.format(f.start), f.end == null ? "active" : "done"]));
+  const marks = new Map((data.fasts || []).map(f => [local.format(f.start), f.end == null ? "active" : "done"]));
   return box("db-week", ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((label, i) => {
     const date = new Date(+monday + i*24*hour).toISOString().slice(0,10);
-    const mood = data.entries.find(e => e.date === date)?.mood;
+    const mood = data.week?.[date] ?? data.entries.find(e => e.date === date)?.mood;
     const level = data.levels[data.moods.indexOf(mood)];
+    const summary = [date, mood, marks.get(date)].filter(Boolean).join(" · ");
     return el("div", {class: (date === data.day ? "current " : "") + (marks.get(date) || ""),
-      title:[date, mood, marks.get(date)].filter(Boolean).join(" · ")}, label,
+      role:"img", "aria-label":summary, title:summary}, label,
       el("span", {class:"level-"+(level || 0)}));
   }));
 }

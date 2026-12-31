@@ -2,19 +2,19 @@
 
 In the app, choose a mode on Welcome or go to **Home → Change mode**. Select **Done** to close the chooser. In the browser, use the menu on Home. In the [CLI](application-services.md), run `sakina --workspace DIR mode pace`, then `sakina --workspace DIR home`.
 
-All five modes use the same workspace. A switch changes the starting screen. It keeps records and permissions intact. Notes, search and tasks have their own destinations.
+All five modes use the same workspace. A switch changes the starting screen and the shortcut beside Home. Calm puts Notes there, Pace and Folio put Tasks there, Rhythm puts Daybook there and Compass puts Finance there. It keeps records and permissions intact. Notes, search and tasks have their own destinations.
 
 | Mode | What you can do on Home | Optional native tools |
 | --- | --- | --- |
 | Calm | Start or continue today’s note and look back at an earlier day | Gratitude, Check in, Focus timer |
 | Pace | Add a task, pick one and focus for 25 minutes | Focus buttons, Day plan, Top three only |
-| Folio | Add coursework with an optional due date and see what’s due next | Next assignment, Focus timer, Schedule |
-| Rhythm | Record a mood with activities and revisit check-ins | Goals, Trends, Fasting log |
-| Compass | Record a USD expense and inspect spending by category | Finances, Balances, Holdings |
+| Folio | See upcoming deadlines and tap a day to set a due date | Next assignment, Focus timer, Schedule |
+| Rhythm | Check in and see the week’s moods | Goals, Trends, Fasting log |
+| Compass | Compare spending by category, inspect transactions and record an expense | Finances, Balances, Holdings |
 
 Choose **+** beside a tool to show it. Select a checked tool to hide it. Pace starts with Focus buttons and Folio starts with Next assignment. If a page is off, enable it in **Settings → Pages**. A mode will never re-enable a page for you.
 
-Pace keeps the timer end time and chosen task through a restart. Ending a session leaves the task open until you check it off. Folio saves manual assignments in Tasks with a **School ·** prefix. Keep that prefix when editing the task outside Sakina so it stays in Folio. Imported deadlines come from Sources. Checking off a task never submits coursework.
+Pace keeps the timer end time and chosen task through a restart. Ending a session leaves the task open until you check it off. Folio saves manual assignments in Tasks with a **School ·** prefix. Keep that prefix when editing the task outside Sakina so it stays in Folio. Dots mark days with assignments. Tap the selected date again to clear it. Imported deadlines come from Sources. Checking off a task never submits coursework.
 
 Rhythm saves to Daybook. Compass records manual spending in local Finance. Both work without connecting a service. If you’re viewing a connected spreadsheet, switch to local finances before adding an expense.
 

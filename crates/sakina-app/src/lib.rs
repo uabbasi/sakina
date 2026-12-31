@@ -98,16 +98,23 @@ pub fn start() {
             }),
             ("home-pace", |s| {
                 s.example();
+                s.data.focus = Some(sakina_modules::experience::Focus::start(s.now));
+                s.data.focus_task = s.tasks.first().map(|task| task.id.clone());
                 s.onboarding.show_look(ui::look::Look::Pace);
                 s.navigate(Page::Home);
             }),
             ("home-folio", |s| {
                 s.example();
+                s.tasks.push(sakina_planner::Task::new(
+                    "lab",
+                    "School · Biology lab due 2026-11-24",
+                ));
                 s.onboarding.show_look(ui::look::Look::Folio);
                 s.navigate(Page::Home);
             }),
             ("home-rhythm", |s| {
                 s.example();
+                s.data.journal.settings.mood_enabled = true;
                 s.onboarding.show_look(ui::look::Look::Rhythm);
                 s.navigate(Page::Home);
             }),

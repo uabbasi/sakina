@@ -794,19 +794,7 @@ fn meter(t: Theme, source: &str) -> El {
     if total == 0 {
         return col();
     }
-    let mut bar = row().w_full().h(5.).radius(2.5).fill(t.line);
-    if done > 0 {
-        bar = bar.child(
-            el().w(0.)
-                .grow(done as f32)
-                .h(5.)
-                .radius(2.5)
-                .fill(t.accent),
-        );
-    }
-    if done < total {
-        bar = bar.child(el().w(0.).grow((total - done) as f32));
-    }
+    let bar = controls::meter(t, done, total);
     let status = if done == total {
         "All done".into()
     } else {
@@ -1125,7 +1113,7 @@ fn pace(s: &State, t: Theme) -> El {
                     Ok(())
                 })
             }))
-            .child(stop("Done").px(6.).fill(t.card)),
+            .child(stop("End session").px(6.).fill(t.card)),
         Focus::Break(end) if s.now >= end => line
             .child(t.small("Break over").w(0.).grow(1.))
             .child(start())
@@ -2337,7 +2325,13 @@ mod tests {
         assert!(rt.find("focus-start").is_none());
         tap(&mut rt, "change-mode");
         tap(&mut rt, "tool-Gratitude");
-        assert!(rt.state.body.focused && rt.state.body.text.contains("grateful"));
+        assert!(
+            rt.state.body.text.contains("grateful"),
+            "page {:?}, {}",
+            rt.state.page,
+            rt.state.notice
+        );
+        assert!(rt.state.body.focused);
         let mut s = State::open(dir.path()).unwrap();
         assert!(Extension::Gratitude.shown(&s));
         assert!(s.visible_notes().any(|n| n.body.contains("Keep this")));
