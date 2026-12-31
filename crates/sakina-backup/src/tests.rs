@@ -37,47 +37,21 @@ fn production_only_accepts_private_serve_origins() {
 #[test]
 #[cfg(unix)]
 fn real_receiver_stores_exact_rust_export_and_restores_both_fixtures() {
-    use std::process::{Child, Command, Stdio};
-    struct Server(Child);
-    impl Drop for Server {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
-    std::fs::create_dir_all(data.join(LOGIN)).unwrap();
-    // Run the actual checked-in receiver on a kernel-assigned loopback port.
-    let mut server = Server(
-        Command::new("python3")
-            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Daybook/server"))
-            .env("DAYBOOK_DATA", &data)
-            .env("DAYBOOK_PORT", "0")
-            .args([
-                "-B",
-                "-u",
-                "-c",
-                r#"
-import daybook_backup as d
-d.DEV_LOGIN = "first@example.test"
-server = d.ThreadingHTTPServer(("127.0.0.1", 0), d.Handler)
-print(server.server_port)
-server.serve_forever()
-"#,
-            ])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let port = BufReader::new(server.0.stdout.take().unwrap())
-        .lines()
-        .next()
-        .unwrap()
-        .unwrap()
-        .parse::<u16>()
-        .unwrap();
-    let server = Receiver::local(port);
+    let store = sakina_receivers::backup::Store::new(data.clone(), Some(LOGIN.into())).unwrap();
+    let listener = sakina_receivers::listen(0).unwrap();
+    let server = Receiver::local(listener.local_addr().unwrap().port());
+    let address = listener.local_addr().unwrap();
+    let (stop, done) = std::sync::mpsc::channel();
+    let serving = thread::spawn(move || {
+        for stream in listener.incoming() {
+            if done.try_recv().is_ok() {
+                break;
+            }
+            store.serve(stream.unwrap()).unwrap();
+        }
+    });
     let listing = server.check().unwrap();
     assert_eq!(listing.login(), LOGIN);
     assert!(listing.can_upload());
@@ -115,6 +89,9 @@ server.serve_forever()
     )
     .unwrap();
     assert!(listing.download(ID, &copy.name).is_err());
+    stop.send(()).unwrap();
+    std::net::TcpStream::connect(address).unwrap();
+    serving.join().unwrap();
 }
 
 type RequestLog = thread::JoinHandle<Vec<(String, Vec<u8>)>>;

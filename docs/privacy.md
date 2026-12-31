@@ -52,9 +52,9 @@ You start each check. The native preview compares addresses and dates on this de
 
 ## Where answers happen in the original Mac app
 
-**Canvas** contacts the school only when you connect or refresh. The private calendar feed link is stored in this Mac’s Keychain. Activity shows the kind of request and its outcome. The feed link and course contents stay out of that entry. The optional bundled Hermes Canvas skill receives up to twenty assignments from your selected course on your Mac. It has no school credential or network transport. When you choose to run Hermes, Settings keeps the exact local tool request and response until you clear activity history.
+**Canvas** contacts the school only when you connect or refresh. The private calendar feed link is stored in this Mac’s Keychain. Activity shows the kind of request and its outcome. The feed link and course contents stay out of that entry.
 
-**A morning-brief skill in Sakina** runs only when you choose **Run on this Mac**. Sakina pairs the reviewed instructions with the current morning brief and records the local request and reply. **Share copy with Hermes** is a separate choice that writes the reviewed file into the selected Hermes profile. An export receipt in Settings includes the file contents. A person can remove the file in Finder. Hermes’ provider settings govern later uses and any copies in its own chat history.
+**A morning-brief skill in Sakina** runs only when you choose **Run on this Mac**. Sakina pairs the reviewed instructions with the current morning brief and records the local request and reply.
 
 **Only on this Mac** is the starting choice. Sakina searches the vault you selected and gives one matching note passage to Apple Intelligence, Qwen, or Gemma on your Mac. If the model is unavailable, you can read the passage.
 

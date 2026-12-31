@@ -19,7 +19,7 @@ xcodebuild -quiet -project Widgets/SakinaWidgets.xcodeproj -target "$target" -co
   MARKETING_VERSION=0.70 CURRENT_PROJECT_VERSION=1 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 ext="$dest/$target.appex"
 ditto "$out/$target.appex" "$ext"
-# On devices bundle.py validates both profiles and signs from the inside out.
+# For device builds the Rust iOS tool validates both profiles and signs from the inside out.
 if [[ $1 = device ]]; then exit 0; fi
 if [[ $1 = sim ]]; then
   codesign --force --sign - --entitlements platforms/ios/RuneTimer.entitlements "$ext"

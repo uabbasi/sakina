@@ -1,56 +1,17 @@
-use sakina_coach::{Channel, Route, hermes::*};
+use sakina_coach::{Channel, Route, skills::*};
 use serde_json::json;
-use std::{fs, os::unix::fs::symlink, time::Instant};
-use tempfile::tempdir;
-
+use std::time::Instant;
 #[test]
-fn connector_install_is_exclusive_and_does_not_replace_custom_files() {
-    let dir = tempdir().unwrap();
-    let profile = Profile::open(dir.path()).unwrap();
-    profile.install().unwrap();
-    profile.install().unwrap();
-    let file = dir.path().join("plugins/sakina/__init__.py");
-    assert!(
-        fs::read_to_string(&file)
-            .unwrap()
-            .contains("sakina_read_brief")
-    );
-    fs::write(&file, "custom").unwrap();
-    assert!(profile.install().is_err());
-    assert_eq!(fs::read_to_string(file).unwrap(), "custom");
-    let other = tempdir().unwrap();
-    symlink(dir.path(), other.path().join("plugins")).unwrap();
-    assert!(Profile::open(other.path()).unwrap().install().is_err());
-}
-#[test]
-fn sharing_requires_well_formed_brief_and_rejects_links_or_foreign_files() {
-    let root = tempdir().unwrap();
-    let profile = Profile::open(root.path()).unwrap();
-    let b = Brief::new(
-        1234567890000,
-        false,
-        vec![
-            "One task to start: Test".into(),
-            "Next up is design".into(),
-            "Due today: review".into(),
-        ],
-    )
+fn local_brief_validates_input() {
+    assert!(Brief::new(vec!["too many".into(); 9]).is_err());
+    assert!(Brief::new(vec!["é".repeat(501)]).is_err());
+    let local = Brief::new(vec![
+        "Later".into(),
+        "Due today: soup".into(),
+        "Next up is dinner".into(),
+    ])
     .unwrap();
-    assert_eq!(b.starter(), "Next up is design\nDue today: review");
-    profile.share(&b).unwrap();
-    profile.share(&b).unwrap();
-    let path = root.path().join("sakina-brief.json");
-    let data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(data["preparedAt"], "2009-02-13T23:31:30Z");
-    assert_eq!(data.as_object().unwrap().len(), 4);
-    fs::write(&path, b"{}").unwrap();
-    assert!(profile.share(&b).is_err());
-    assert_eq!(fs::read(&path).unwrap(), b"{}");
-    let other = tempdir().unwrap();
-    symlink(&path, other.path().join("sakina-brief.json")).unwrap();
-    assert!(Profile::open(other.path()).unwrap().share(&b).is_err());
-    assert!(Brief::new(0, true, vec!["too many".into(); 9]).is_err());
-    assert!(Brief::new(0, false, vec!["é".repeat(501)]).is_err());
+    assert_eq!(local.starter(), "Next up is dinner\nDue today: soup");
 }
 #[test]
 fn imported_skill_keeps_verbatim_instructions_and_rejects_malformed_metadata() {

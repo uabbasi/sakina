@@ -48,11 +48,7 @@ for symbol in JNI_OnLoad Java_io_abbasi_sakina_rune_DaybookBridge_bind Java_io_a
         exit 1
     }
 done
-rune_host=$(cargo metadata --format-version 1 --locked --filter-platform "$triple" | python3 -c '
-import json, pathlib, sys
-[rune] = [p for p in json.load(sys.stdin)["packages"] if p["name"] == "rune"]
-print(pathlib.Path(rune["manifest_path"]).parent / "android/src/main/java")
-')
+rune_host=$(cargo run --quiet --locked -p sakina-tools --bin android -- host "$triple")
 stage="$CARGO_TARGET_DIR/rune-android/$abi"
 tasks=(assembleDebug)
 if [[ "$mode" == "--timer-tests" ]]; then
@@ -64,7 +60,7 @@ cp "$lib" "$stage/jni/$abi/"
 cp platforms/mac/icon/icon-256@1x.png "$stage/res/mipmap-xxxhdpi/sakina.png"
 Daybook/gradlew --max-workers=2 -p platforms/android -PruneHost="$rune_host" -Pstaging="$stage" "${tasks[@]}"
 apk=platforms/android/build/outputs/apk/debug/sakina-rune-debug.apk
-python3 platforms/android/verify.py "$apk" "$tools" "$abi" "$mode"
+cargo run --quiet --locked -p sakina-tools --bin android -- verify "$apk" "$tools" "$abi" "$mode"
 if [[ "$mode" == "--timer-tests" ]]; then
     test_apk=platforms/android/build/outputs/apk/androidTest/debug/sakina-rune-debug-androidTest.apk
     "$tools/apksigner" verify "$test_apk"

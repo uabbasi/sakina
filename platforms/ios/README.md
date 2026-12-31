@@ -36,7 +36,7 @@ The test script requires XcodeGen. It runs navigation, rotation, task typing, ba
 
 On a device, try a **copy** of a notes folder, revoke access, and check the next launch. Test a manual export with Files. The app writes a new, uniquely named document to the selected folder. To test the daily journal backup, enable **Remember and back up on launch** and restart. Compare the exported journal, then choose **Stop and forget folder** and confirm that a relaunch leaves it unchanged.
 
-Run `python3 platforms/ios/test_bundle.py` to check the bundle verifier on any development host. These tests do not require Xcode.
+Run `cargo test --locked -p sakina-tools --bin ios` to check the bundle verifier on any development host. These tests do not require Xcode.
 
 ## iPhone timer widget
 
