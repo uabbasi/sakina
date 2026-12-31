@@ -79,10 +79,26 @@ fn json_server_announces_a_private_loopback_url_and_enforces_grants() {
         "2000",
     ] {
         let mut socket = TcpStream::connect_timeout(&addr, wait).unwrap();
-        write!(socket, "POST /api HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n").unwrap();
+        write!(socket, "POST /api HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n").unwrap();
         stalled.push(socket);
     }
-    thread::sleep(Duration::from_millis(300));
+    let mut refused = String::new();
+    stalled[0].set_read_timeout(Some(wait)).unwrap();
+    stalled[0].read_to_string(&mut refused).unwrap();
+    assert!(refused.starts_with("HTTP/1.1 413"));
+    // A browser opens spare connections and leaves them idle beside real ones.
+    for _ in 0..20 {
+        let burst: Vec<_> = (0..6)
+            .map(|_| TcpStream::connect_timeout(&addr, wait).unwrap())
+            .collect();
+        for mut socket in burst.iter().skip(1).step_by(2) {
+            socket.set_read_timeout(Some(wait)).unwrap();
+            write!(socket, "GET / HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+            let mut page = String::new();
+            socket.read_to_string(&mut page).unwrap();
+            assert!(page.starts_with("HTTP/1.1 200") && page.ends_with("</html>\n"));
+        }
+    }
     let settings = call(json!({"method":"settings"}));
     assert_eq!(settings["data"]["read_only"], true);
     assert_eq!(settings["data"]["manage_plugins"], false);
