@@ -524,7 +524,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
         }
         return reader::map(s, t, width, n);
     }
-    let compact = width < 760. || reader::on_tour(s);
+    let compact = nav::narrow(width) || reader::on_tour(s);
     let mut page = col().w_full().gap(15.);
     if compact {
         if session.draft.is_none()

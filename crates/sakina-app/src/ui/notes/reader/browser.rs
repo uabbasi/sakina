@@ -449,7 +449,7 @@ impl Reader {
                         },
                     )
                     .w_full()
-                    .min_h(44.),
+                    .min_h(controls::HEIGHT),
                 ),
             );
         }
@@ -839,11 +839,11 @@ impl Reader {
                                 let (path, page) = &files[j];
                                 let name = path.clone();
                                 let page = *page;
-                                desk::item(
+                                desk::link(
                                     t,
                                     format!("library-file-{j}"),
                                     path,
-                                    "›",
+                                    "",
                                     move |s, tx| {
                                         attachment::indexed(s, &name, page)?;
                                         tx.wake_after(Duration::from_millis(30));
@@ -890,10 +890,11 @@ impl Reader {
                             row()
                                 .key(format!("reader-item-{i}"))
                                 .help(note.path.clone()),
-                            note.path.clone(),
+                            name,
                         )
+                        .description(parent(&note.path))
                         .w_full()
-                        .min_h(44.)
+                        .min_h(controls::HEIGHT)
                         .px(10.)
                         .py(8.)
                         .gap(9.)
@@ -1418,7 +1419,7 @@ impl Reader {
             }
             if !small || searching {
                 let field = t
-                    .line_input(&self.query, TextStyle::new(15., 450.))
+                    .line_input(&self.query, font(15., 450.))
                     .key("reader-search")
                     .label("Search library")
                     .placeholder(
@@ -1431,7 +1432,7 @@ impl Reader {
                     )
                     .w(0.)
                     .grow(1.)
-                    .h(controls::TOOL_SIZE)
+                    .h(room(controls::TOOL_SIZE))
                     .on_edit(|s: &mut State| &mut current(s).query)
                     .on_key_preview(keys)
                     .on_submit(submit);

@@ -135,7 +135,7 @@ Older screens still carry values outside the lists below. When you change one, m
 
 ## Colors
 
-Use the local palette for all navigation, panels, fields and actions. Folio starts in light mode. Every experience also supports the opposite appearance.
+Use the local palette for all navigation, panels, fields and actions. A new workspace follows the device’s light or dark setting. Choosing a theme in Settings stops that, and Match device theme turns it back on. A workspace saved before this rule keeps its theme, where Folio starts light and the others start dark.
 
 Use background for the page, card for grouped actions, ink for content, quiet for supporting text, accent for action, tint for selection, line for dividers and error for failures.
 
@@ -160,7 +160,7 @@ Use background for the page, card for grouped actions, ink for content, quiet fo
 
 ## Typography
 
-Use the system font. Folio sets titles and headings in its serif. Pick a role from this list before choosing a size.
+Use the system font. Size text with `labelled`, `font` or `display_style`, which follow the system text size. Never call `TextStyle::new` for words people read. Use `capped` for labels in a fixed-width space, such as the tab bar. Folio sets titles and headings in its serif. Pick a role from this list before choosing a size.
 
 | Role | Size and weight | Use | Helper |
 | --- | --- | --- | --- |
@@ -179,14 +179,14 @@ Use the system font. Folio sets titles and headings in its serif. Pick a role fr
 ## Layout
 
 - Use 4, 6, 8, 12 and 16 for gaps and padding. Cards pad 18 and space their contents 12. Controls in a row sit 8 apart. A title and its supporting line sit 6 apart.
-- Keep short fields and actions 44 logical pixels high. Group each note’s title and preview within one hit target.
+- Keep short fields and actions at least `controls::HEIGHT` high: 44 logical pixels, 48 on Android. Give anything that holds text a minimum height, not a fixed one. Group each note’s title and preview within one hit target.
 - On phones place search below the heading. At narrow widths compact Bookmarks and More to labeled icons. Preserve room for the first result.
 - Below 760 wide, navigation is a tab bar 56 high with a label under each icon and extra pages under More. From 760, it is a sidebar 216 wide.
 - Cap the width of every page. A column of text stays at 860 or narrower.
 
 Each platform keeps its own habits. The screens share values and may differ in size and placement.
 
-- Phones: icon buttons are 44 square. Pressing a button dismisses the keyboard. Respect safe areas, the Android back gesture and the system text size.
+- Phones: icon buttons are 44 square, 48 on Android. Above an open note show Back, Edit and one menu. Back closes the innermost thing first and never discards a draft. Pressing a button dismisses the keyboard. Respect safe areas, the Android back gesture and the system text size.
 - Desktop: icon buttons are 36 square and sidebar rows on Mac are 36 high. Show hover states and keep every action reachable by keyboard.
 
 ## Elevation & Depth
@@ -219,6 +219,7 @@ Keep normal typing and reading free of recurring animation.
 - A button says what happens: Start writing, Check in, Start review.
 - An error says what to do next: “Choose a target between 30 and 10,080 minutes.”
 - Label sample content as a sample. Never invent testimonials, logos, user counts or stats. Show the user’s own numbers or none.
+- Label a note row with its title and put the folder and date in the description. Give page and section titles the heading role. Show messages above the scrolling page, where they are also announced.
 - Put state in the accessible label, as in “Notes, selected”. Draw arrows and check marks as icons and keep them out of label text.
 
 ## Components

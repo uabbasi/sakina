@@ -22,9 +22,14 @@ macro_rules! symbol {
 
 pub(super) use symbol;
 
-const HEIGHT: f32 = 44.;
-pub(super) const TOOL_SIZE: f32 = if cfg!(any(target_os = "ios", target_os = "android")) {
+// Android asks for 48 points, Apple for 44.
+pub(super) const HEIGHT: f32 = if cfg!(target_os = "android") {
+    48.
+} else {
     44.
+};
+pub(super) const TOOL_SIZE: f32 = if cfg!(any(target_os = "ios", target_os = "android")) {
+    HEIGHT
 } else {
     36.
 };
@@ -52,14 +57,14 @@ impl Theme {
             .single_line()
             .align_y(Align::Center)
             .color(self.ink)
-            .h(HEIGHT)
+            .h(room(HEIGHT))
     }
 
     fn framed(self, field: El) -> El {
         field
             .w_full()
             .px(12.)
-            .placeholder_font(TextStyle::new(15., 400.).lh(22.))
+            .placeholder_font(font(15., 400.).lh(leading(15., 22.)))
             .radius(self.control_radius())
             .fill(self.bg)
             .border(1., self.line)
@@ -67,7 +72,7 @@ impl Theme {
     }
 
     pub(super) fn field(self, edit: &TextEdit, key: impl Into<String>, label: &str) -> El {
-        self.framed(self.line_input(edit, TextStyle::new(16., 450.)))
+        self.framed(self.line_input(edit, font(16., 450.)))
             .key(key.into())
             .label(label)
             .placeholder(label, self.quiet)
@@ -87,7 +92,7 @@ impl Theme {
     }
 
     pub(super) fn text_area(self, edit: &TextEdit, key: impl Into<String>, label: &str) -> El {
-        self.framed(self.document(edit, TextStyle::new(16., 450.).lh(22.)))
+        self.framed(self.document(edit, font(16., 450.).lh(leading(16., 22.))))
             .key(key.into())
             .label(label)
             .min_h(HEIGHT)
@@ -171,6 +176,7 @@ impl Theme {
         }
         button
             .px(13.)
+            .max_w_full()
             .min_h(HEIGHT)
             .radius(self.control_radius())
             .fill(fill)

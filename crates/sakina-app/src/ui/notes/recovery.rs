@@ -279,7 +279,7 @@ pub(super) fn versions(s: &State, t: Theme) -> El {
         .child(t.heading("Previous versions"))
         .child(t.small("Open a copy to review it. Save the draft to restore it."))
         .children(s.notebook.versions.iter().enumerate().map(|(i, v)| {
-            desk::item(
+            desk::link(
                 t,
                 format!("version-{i}"),
                 &format!(
@@ -287,7 +287,7 @@ pub(super) fn versions(s: &State, t: Theme) -> El {
                     s.display(v.when, "%b %-d, %Y  %H:%M:%S"),
                     markdown::preview(&v.body)
                 ),
-                "Review  ›",
+                "Review",
                 move |s, _| {
                     let body = s
                         .notebook

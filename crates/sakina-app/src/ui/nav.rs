@@ -120,7 +120,7 @@ pub(super) fn close_panel(t: Theme) -> El {
         .center()
         .gap(6.)
         .px(12.)
-        .h(44.)
+        .min_h(controls::HEIGHT)
         .radius(10.)
         .fill(t.tint)
         .hover(t.line)
@@ -147,11 +147,16 @@ fn glyph(page: Page) -> &'static Icon {
 
 fn link(t: Theme, key: &str, name: &'static str, action: fn(&mut State) -> Outcome) -> El {
     t.button_row(key, name)
-        .h(if cfg!(target_os = "macos") { 38. } else { 44. })
+        .min_h(if cfg!(target_os = "macos") {
+            38.
+        } else {
+            controls::HEIGHT
+        })
         .min_w(44.)
         .center()
         .press_scale(0.96)
-        .child(labelled(name, 14., 600., t.accent))
+        .child(capped(|| labelled(name, 14., 600., t.accent)))
+        .large_content(name, None)
         .on_press(move |s: &mut State, tx: &mut Tx| {
             tx.blur();
             tx.instant();
@@ -176,8 +181,13 @@ pub(super) fn exit_sample(s: &mut State) -> Outcome {
 
 const SIDEBAR_WIDTH: f32 = 216.;
 
+// Large text needs the phone layout on a wider screen.
+pub(super) fn narrow(width: f32) -> bool {
+    width / text_scale() < 760.
+}
+
 pub(super) fn content_width(s: &State, width: f32) -> f32 {
-    if width < 760. {
+    if narrow(width) {
         width - 32.
     } else if s.sidebar_hidden {
         width - 64.
@@ -223,7 +233,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         .button_row("nav-theme", &format!("Experience, {}", t.look.label()))
         .help("Change experience")
         .center_y()
-        .h(40.)
+        .min_h(40.)
         .px(10.)
         .gap(8.)
         .radius(8.)
@@ -330,8 +340,12 @@ fn search(s: &mut State, tx: &mut Tx) {
 }
 
 pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
-    let height = if cfg!(target_os = "macos") { 38. } else { 44. };
-    let mut header = row().w_full().px(10.).h(height).center_y();
+    let height = if cfg!(target_os = "macos") {
+        38.
+    } else {
+        controls::HEIGHT
+    };
+    let mut header = row().w_full().px(10.).min_h(height).center_y();
     if !compact {
         let label = if s.sidebar_hidden {
             "Show sidebar"
@@ -433,6 +447,10 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     header
 }
 
+pub(super) fn bar_height() -> f32 {
+    capped(|| 45. + grown(11.))
+}
+
 pub(super) struct Tabs {
     primary: Vec<Item>,
     more: Vec<Item>,
@@ -467,7 +485,7 @@ impl Tabs {
         let mut bar = row()
             .key("tabs")
             .w_full()
-            .h(56.)
+            .h(bar_height())
             .px(4.)
             .border_sides([0.5, 0., 0., 0.], t.line);
         for &(page, name) in &self.primary {
@@ -520,7 +538,7 @@ impl Tabs {
             list = list.child(rule(0.5, t.line).w_full()).child(
                 t.button_row(format!("nav-{}", page.key()), name)
                     .w_full()
-                    .h(56.)
+                    .min_h(56.)
                     .center_y()
                     .gap(14.)
                     .press(t.tint)
@@ -559,7 +577,10 @@ fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
     .gap(3.)
     .press_scale(0.94)
     .child(icon(page.map_or(&MORE, glyph), 23.).color(ink))
-    .child(labelled(name, 11., if active { 720. } else { 500. }, ink))
+    .child(capped(|| {
+        labelled(name, 11., if active { 720. } else { 500. }, ink)
+    }))
+    .large_content(name, Some(page.map_or(&MORE, glyph).into()))
     .on_press(move |s: &mut State, tx: &mut Tx| {
         if let Some(page) = page {
             select(s, tx, page);

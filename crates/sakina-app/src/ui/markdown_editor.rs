@@ -315,8 +315,8 @@ impl Field {
                 },
             )
             .fill(t.bg)
-            .px(8.);
-        let mut bar = row().key("md-toolbar").w_full().center_y();
+            .px(if compact { 6. } else { 8. });
+        let mut bar = row().key("md-toolbar").w_full().center_y().flex_wrap();
         if tools.preview {
             return bar.child(mode);
         }

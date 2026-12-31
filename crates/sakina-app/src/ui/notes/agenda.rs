@@ -161,7 +161,7 @@ pub(in crate::ui) fn view(s: &State, t: Theme) -> Option<El> {
         let snap = snapshot.clone();
         let mut control = row()
             .w(44.)
-            .min_h(44.)
+            .min_h(controls::HEIGHT)
             .center_y()
             .child(markdown::checkmark(t, task.done));
         if task.note < s.notes.len() {

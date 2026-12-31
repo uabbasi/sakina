@@ -42,7 +42,10 @@ pub(super) fn show(s: &mut State, tx: &mut Tx, p: Panel) {
     s.notebook.panel = (s.notebook.panel != Some(p)).then_some(p);
     s.notebook.limit = 0;
     s.notebook.command = TextEdit::default();
-    if s.notebook.panel == Some(Panel::Commands) {
+    // On a phone the keyboard would cover the list.
+    if s.notebook.panel == Some(Panel::Commands)
+        && !cfg!(any(target_os = "ios", target_os = "android"))
+    {
         tx.focus("command-filter", true)
     } else {
         tx.blur()
@@ -50,12 +53,15 @@ pub(super) fn show(s: &mut State, tx: &mut Tx, p: Panel) {
     tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
 
-pub(super) fn nav(s: &State, t: Theme) -> El {
+pub(super) fn nav(s: &State, t: Theme, phone: bool) -> El {
     let mut bar = row().w_full().gap(3.).scroll_x();
     for (id, name, p) in [
         ("bookmarks", "Bookmarks", Panel::Bookmarks),
         ("commands", "Commands", Panel::Commands),
-    ] {
+    ]
+    .into_iter()
+    .filter(|_| !phone)
+    {
         bar = bar.child(
             t.action(id, name, move |s, tx| {
                 show(s, tx, p);
@@ -97,6 +103,17 @@ pub(super) fn nav(s: &State, t: Theme) -> El {
     bar
 }
 
+// An item that opens something, with an arrow at its end.
+pub(super) fn link(
+    t: Theme,
+    key: String,
+    name: &str,
+    hint: &str,
+    action: impl Fn(&mut State, &mut Tx) -> Outcome + 'static,
+) -> El {
+    item(t, key, name, hint, action).child(rune::icon(&nav::NEXT, 14.).color(t.quiet))
+}
+
 pub(in crate::ui) fn open_path(s: &mut State, path: &str) -> Outcome {
     let i = s
         .visible_notes()
@@ -115,7 +132,7 @@ pub(super) fn item(
     t.button_row(key, name)
         .w_full()
         .center_y()
-        .min_h(44.)
+        .min_h(controls::HEIGHT)
         .px(10.)
         .py(7.)
         .gap(12.)
@@ -139,11 +156,17 @@ pub(super) fn item(
 pub(super) fn panel(s: &State, t: Theme, p: Panel) -> El {
     let mut page = col().w_full().gap(6.).child(
         row().child(
-            t.button("panel-close", "‹  Back to notes", |s| {
-                s.notebook.panel = None;
-                Ok(())
-            })
-            .fill(t.bg)
+            t.control(
+                "panel-close".into(),
+                "Back".into(),
+                t.bg,
+                t.accent,
+                Some(&nav::PREV),
+                |s, _| {
+                    s.notebook.panel = None;
+                    Ok(())
+                },
+            )
             .px(4.),
         ),
     );
@@ -198,7 +221,22 @@ pub(super) fn panel(s: &State, t: Theme, p: Panel) -> El {
 }
 
 fn commands(s: &State) -> Vec<&'static str> {
-    let mut items = vec![
+    let mut items = vec![];
+    if let Some(path) = current(s) {
+        if s.selected.is_some_and(|i| i < s.notes.len()) {
+            items.push("Edit note");
+        }
+        items.push(if s.library.saved.marks.iter().any(|p| p == path) {
+            "Remove bookmark"
+        } else {
+            "Bookmark note"
+        });
+        items.push("Open map");
+        if s.selected.is_some_and(|i| i < s.notes.len()) {
+            items.push("Version history");
+        }
+    }
+    items.extend([
         "Find a note",
         "New note",
         "Daily note",
@@ -207,17 +245,7 @@ fn commands(s: &State) -> Vec<&'static str> {
         "Show bookmarks",
         "Browse tags",
         "Refresh notes",
-    ];
-    if let Some(path) = current(s) {
-        items.push(if s.library.saved.marks.iter().any(|p| p == path) {
-            "Remove bookmark"
-        } else {
-            "Bookmark note"
-        });
-        if s.selected.is_some_and(|i| i < s.notes.len()) {
-            items.extend(["Edit note", "Version history"]);
-        }
-    }
+    ]);
     let q = s.notebook.command.text.trim().to_lowercase();
     items.retain(|name| name.to_lowercase().contains(&q));
     items
@@ -251,6 +279,7 @@ fn run(s: &mut State, tx: &mut Tx, name: &str) -> Outcome {
             edit(s)?;
             tx.focus("body", true);
         }
+        "Open map" => network::open(s, tx),
         "Version history" => recovery::history(s)?,
         _ => return Err("Unknown command.".into()),
     }

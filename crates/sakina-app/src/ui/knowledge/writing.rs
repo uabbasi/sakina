@@ -86,7 +86,7 @@ pub(super) fn edit(t: Theme, note: &Note) -> El {
         tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
         Ok(())
     })
-    .min_h(44.)
+    .min_h(controls::HEIGHT)
 }
 
 pub(super) fn editor(s: &Session, t: Theme) -> El {

@@ -216,7 +216,7 @@ impl Grid {
                     tx.scroll_into_view(format!("cell-{y}-{x}"));
                     Ok(())
                 })
-                .min_h(44.),
+                .min_h(controls::HEIGHT),
             );
         }
         let w = ((width - 80.) / self.align.len() as f32).clamp(128., 340.);
@@ -225,11 +225,11 @@ impl Grid {
             let mut line = row();
             for (j, cell) in row_data.iter().enumerate() {
                 line = line.child(
-                    t.line_input(cell, TextStyle::new(15., if i == 0 { 640. } else { 440. }))
+                    t.line_input(cell, font(15., if i == 0 { 640. } else { 440. }))
                         .key(format!("cell-{i}-{j}"))
                         .label(format!("Row {}, column {}", i + 1, j + 1))
                         .w(w)
-                        .h(48.)
+                        .h(room(48.))
                         .px(9.)
                         .fill(if i == 0 { t.tint } else { t.card })
                         .border(
@@ -279,7 +279,7 @@ impl Grid {
                             s.notebook.grid = None;
                             Ok(())
                         })
-                        .min_h(44.),
+                        .min_h(controls::HEIGHT),
                     ),
             )
             .child(tools)

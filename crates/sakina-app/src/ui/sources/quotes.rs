@@ -197,7 +197,7 @@ pub(super) fn card(s: &State, t: Theme) -> El {
     c = c.child(
         t.card_footer().mt(7.).child(
             t.button_row("saved-quotes", &label)
-                .min_h(44.)
+                .min_h(controls::HEIGHT)
                 .gap(6.)
                 .center_y()
                 .w_full()

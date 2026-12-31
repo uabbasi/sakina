@@ -81,10 +81,15 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme, actions: Actions) -> (E
         }
         for (range, glyph) in marks.boxes {
             let start = map.model_to_display(range.start);
-            field = field.link(Link::new(
-                start..start + glyph.len(),
-                format!("check-{}", range.end - 2),
-            ));
+            let words = text[range.end..].lines().next().unwrap_or_default().trim();
+            field = field.link(
+                Link::new(
+                    start..start + glyph.len(),
+                    format!("check-{}", range.end - 2),
+                )
+                .role("button")
+                .label(task_label(glyph == "☑", words)),
+            );
         }
     }
     // macOS asks the checker to process the entire document on each change.
@@ -166,14 +171,14 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
                 marks.boxes.push((start..b, if done { "☑" } else { "☐" }));
                 marks
                     .spans
-                    .push(Span::new(start, b).color(t.accent).size(20.));
+                    .push(Span::new(start, b).color(t.accent).size(grown(20.)));
                 continue;
             }
             Event::Start(Tag::Heading { level, .. }) => {
                 let marks = raw.bytes().take_while(|&c| c == b'#').count();
                 (
                     span.weight(730.)
-                        .size(if level as usize == 1 { 24. } else { 19. }),
+                        .size(grown(if level as usize == 1 { 24. } else { 19. })),
                     marks + usize::from(raw.as_bytes().get(marks) == Some(&b' ')),
                     0,
                 )
@@ -208,7 +213,7 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
                 (span.color(t.quiet), n, n)
             }
             Event::InlineMath(_) | Event::DisplayMath(_) => (span.mono().bg(t.tint, 2.), 0, 0),
-            Event::FootnoteReference(_) => (span.color(t.accent).size(13.), 0, 0),
+            Event::FootnoteReference(_) => (span.color(t.accent).size(grown(13.)), 0, 0),
             Event::Start(Tag::Strong) => (span.weight(730.), 2, 2),
             Event::Start(Tag::Emphasis) => (span.italic(), 1, 1),
             Event::Code(_) => {
@@ -573,16 +578,16 @@ pub(super) fn has_title(source: &str) -> bool {
 pub(super) fn type_style(t: Theme, heading: usize) -> TextStyle {
     if heading > 0 {
         let size = [0., 30., 22., 19., 17., 16., 15.][heading];
-        return t.look.display_style(size).lh(size * 1.24);
+        return t.look.display_style(size).lh(leading(size, size * 1.24));
     }
     match t.look {
-        Look::Still | Look::Rhythm | Look::Compass => TextStyle::new(16., 400.).lh(25.),
-        Look::Pace => TextStyle::new(15.5, 465.).lh(22.),
-        Look::Folio => TextStyle::new(18., 430.)
+        Look::Still | Look::Rhythm | Look::Compass => font(16., 400.).lh(leading(16., 25.)),
+        Look::Pace => font(15.5, 465.).lh(leading(15.5, 22.)),
+        Look::Folio => font(18., 430.)
             .family(rune::Family::Named(
                 "Iowan Old Style, Georgia, Liberation Serif, DejaVu Serif",
             ))
-            .lh(28.),
+            .lh(leading(18., 28.)),
     }
 }
 
@@ -640,7 +645,7 @@ impl Block {
                     "sup>" | "sub>" => {
                         self.shifts
                             .push((a..b, if name == "sup>" { 5. } else { -3. }));
-                        span.size(12.)
+                        span.size(grown(12.))
                     }
                     "kbd>" => span.mono().bg(t.tint, 3.).weight(600.),
                     "mark>" => span.bg(t.accent.alpha(0.25), 2.),
@@ -790,13 +795,14 @@ impl Block {
                 .push((0..self.words.len(), Target::Local(target)));
         }
         let body = if self.cell {
-            TextStyle::new(if t.look == Look::Folio { 16. } else { 14.5 }, 420.).lh(21.)
+            let size = if t.look == Look::Folio { 16. } else { 14.5 };
+            font(size, 420.).lh(leading(size, 21.))
         } else if filename {
-            TextStyle::new(15., 510.).lh(22.)
+            font(15., 510.).lh(leading(15., 22.))
         } else if entry.is_some() {
-            t.look.display_style(19.).lh(24.)
+            t.look.display_style(19.).lh(leading(19., 24.))
         } else if self.code {
-            TextStyle::new(14., 450.).mono().lh(21.)
+            font(14., 450.).mono().lh(leading(14., 21.))
         } else {
             type_style(t, self.heading)
         };
@@ -813,6 +819,9 @@ impl Block {
             .selectable(true)
             .wrap_anywhere()
             .w_full();
+        if self.heading > 0 {
+            content = content.role("heading").level(self.heading as u32);
+        }
         for (range, pixels) in self.images {
             content = content.inline_image(range, pixels);
         }
@@ -961,25 +970,35 @@ pub(super) fn checkmark(t: Theme, done: bool) -> El {
         .center()
         .border(1.5, if done { t.accent } else { t.quiet });
     if done {
-        mark = mark.fill(t.accent).child(labelled("✓", 15., 700., t.bg));
+        mark = mark
+            .fill(t.accent)
+            .child(text("✓").font(TextStyle::new(15., 700.)).color(t.bg));
     }
     mark
 }
 
-fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &str) -> El {
-    let box_area = row().w(44.).min_h(44.).center_y().child(checkmark(t, done));
-    let Some(toggle) = toggle else {
-        return box_area;
-    };
+fn task_label(done: bool, words: &str) -> String {
     let status = if done {
         "Mark incomplete"
     } else {
         "Mark complete"
     };
     let title: String = words.chars().take(90).collect();
+    format!("{status} · {title}")
+}
+
+fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &str) -> El {
+    let box_area = row()
+        .w(controls::HEIGHT)
+        .min_h(controls::HEIGHT)
+        .center_y()
+        .child(checkmark(t, done));
+    let Some(toggle) = toggle else {
+        return box_area;
+    };
     controls::pressable(
         box_area.key(format!("md-task-{line}")),
-        format!("{status} · {title}"),
+        task_label(done, words),
     )
     .hover(t.tint)
     .press(t.tint)
@@ -1191,7 +1210,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                                         Ok(())
                                     },
                                 )
-                                .min_h(44.),
+                                .min_h(controls::HEIGHT),
                             ),
                         );
                     }
@@ -1272,9 +1291,12 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 let start = block.words.len();
                 block.words.push_str(&format!("[{number}]"));
                 let end = block.words.len();
-                block
-                    .spans
-                    .push(Span::new(start, end).size(13.).weight(630.).color(t.accent));
+                block.spans.push(
+                    Span::new(start, end)
+                        .size(grown(13.))
+                        .weight(630.)
+                        .color(t.accent),
+                );
                 if inline.link.is_none() && inline.image == 0 {
                     block.links.push((
                         start..end,
