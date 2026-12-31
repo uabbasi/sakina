@@ -323,27 +323,17 @@ fn ranked<'a>(
     if terms.is_empty() {
         return vec![];
     }
-    let mut remaining = 16 * 1024 * 1024;
-    let mut priority: Vec<_> = notes.into_iter().filter(|n| eligible(n, prep)).collect();
-    priority.sort_by_cached_key(|n| matches(terms, title(n)).len() < (2 * terms.len()).div_ceil(3));
-    let mut hits = vec![];
-    for note in priority {
-        if remaining == 0 {
-            break;
-        }
-        if note.body.len() > remaining {
-            continue;
-        }
-        remaining -= note.body.len();
+    // Bound retained excerpts, not the amount of the folder searched.
+    let limit = if prep { 2 } else { 10 };
+    let mut hits = Vec::with_capacity(limit + 1);
+    for note in notes.into_iter().filter(|n| eligible(n, prep)) {
         if let Some((score, hit)) = passage(note, query, terms, prep) {
-            hits.push((score, if prep { note.modified } else { 0 }, hit))
+            hits.push((score, if prep { note.modified } else { 0 }, hit));
+            hits.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)).then(a.2.path.cmp(&b.2.path)));
+            hits.truncate(limit);
         }
     }
-    hits.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)).then(a.2.path.cmp(&b.2.path)));
-    hits.into_iter()
-        .take(if prep { 2 } else { 10 })
-        .map(|(_, _, p)| p)
-        .collect()
+    hits.into_iter().map(|(_, _, p)| p).collect()
 }
 
 /// Return up to ten sourced excerpts, ranked by query coverage.
