@@ -599,7 +599,7 @@ impl State {
         }
         s.refresh()?;
         crate::ui::notes::recovery::load(&mut s);
-        #[cfg(any(target_os = "ios", target_os = "android"))]
+        #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
         crate::ui::notes::inbox::refresh(&mut s);
         #[cfg(any(target_os = "android", test))]
         if let Err(e) = crate::ui::upgrade::pending::load(&mut s) {

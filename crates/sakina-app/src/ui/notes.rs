@@ -9,7 +9,7 @@ mod benchmark;
 pub(in crate::ui) mod desk;
 pub(super) mod experience;
 pub(super) mod grid;
-#[cfg(any(target_os = "ios", target_os = "android", test))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
 pub(crate) mod inbox;
 pub(super) use experience::Extension;
 mod index;
@@ -24,7 +24,7 @@ pub(crate) struct Library {
     tabs: Vec<String>,
     focus: Option<Focus>,
     choosing_experience: bool,
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     quick: Vec<sakina_storage::Document>,
 }
 pub(crate) mod meaning;
@@ -919,7 +919,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, export: Option<El>) -> E
                 toggle_note(s, i, line)
             }));
     }
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     if !s.library.quick.is_empty() {
         content = content.child(line);
         return content.child(inbox::view(s, t));
@@ -1311,7 +1311,7 @@ fn library(s: &State, t: Theme, width: f32) -> El {
             .on_press(commands)
     });
     let page = page.child(tools);
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     let page = if !s.library.quick.is_empty() && s.notebook.query.text.is_empty() {
         page.child(inbox::view(s, t))
     } else {

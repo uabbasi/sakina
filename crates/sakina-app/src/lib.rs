@@ -139,7 +139,7 @@ pub fn start() {
         }
         if focused {
             s.tick();
-            #[cfg(any(target_os = "ios", target_os = "android"))]
+            #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
             ui::notes::inbox::refresh(s);
             ui::moment::refocus(s);
             ui::notes::watch::refocus(s);
