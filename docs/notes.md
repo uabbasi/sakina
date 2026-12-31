@@ -65,6 +65,23 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 
 You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. Selecting a web link opens it in your browser. Remote images require a separate tap. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
 
+### Quick notes
+
+**Mac.** While Sakina is running, press **⌘'** (Command and apostrophe) from any app. Type a thought or press the mic button or your Mac’s dictation key. **Return** saves it to the inbox. **Shift+Return** adds a line. **Esc** hides the box and keeps the text for next time, until you quit.
+
+Closing the main window leaves the shortcut active. Click Sakina’s Dock icon to reopen the window. **⌘Q** quits Sakina and releases the shortcut. To change it or turn it off, go to **Settings → Notes → Quick note shortcut**. Choose **Change** and press the keys you want. If macOS reports a conflict, Sakina turns the shortcut off so you can choose another.
+
+**iPhone.** Open **New note** from the widget and tap the keyboard mic to dictate into the editor. To save straight to the inbox, create a shortcut in Shortcuts with two actions, then assign it to the Action Button.
+
+1. **Dictate Text**
+2. **Save quick note** with **Dictated Text** as its input
+
+**Android.** Open the quick note widget, type or tap **🎤 Speak**, then choose **Save to inbox**. You can also begin with **Dictate** on the widget.
+
+The voice tip appears the first three times. Your device handles dictation. Android requests offline recognition, but the speech service may use the network.
+
+**Filing.** Open **Notes** to see the five newest inbox previews. Captures stay on this device, outside search and the assistant, until you add them. **Add** opens the daily note for the capture date with the text filed under its time. With two or more captures, **Add all to their days** files the entire inbox in time order and keeps you on the list. If filing stops, the notice tells you how many were added. The remaining captures stay in the inbox.
+
 ### Settings
 
 Choose **Settings** at the bottom of the sidebar. On a phone, tap **Settings** or **More → Settings** in the bottom bar. On a phone, open a section and use the back arrow to return to the list. Close with **×** or Escape to return to your work. Save drafts before changing folders or importing data.

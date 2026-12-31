@@ -17,7 +17,7 @@ The December 2026 research on note apps found one pattern ahead of the rest: peo
 - Mac capture is a shortcut and a small box inside Sakina. The inbox stays, with an "Add all" button.
 - The shortcut is two keys, not three, and you can change it.
 - No Swift. Sakina is on Rune and stays on one stack.
-- Voice typing is offered with a gentle nudge on all three platforms and uses the devices' own local voice models.
+- Voice typing is offered with a gentle nudge on all three platforms and uses each device’s own dictation service.
 - Voice recording is to be a first-class way to capture. That is the next design.
 
 ## Not in this design
@@ -59,7 +59,7 @@ Why ⌘' and not ⌘/: a system-wide shortcut takes the key away from every othe
 
 ## Part 2: voice nudge
 
-Voice here means the voice typing the device already provides, which runs on the device. Sakina adds no speech code of its own in this design. Rune's text fields already accept dictated text.
+Voice here means the voice typing the device already provides. Processing depends on the device and speech service. Android asks for offline recognition but cannot require it. Sakina adds no speech code of its own in this design. Rune's text fields already accept dictated text.
 
 - **Mac:** the mic button in the quick note box starts the Mac's dictation into the box. The Mac's own dictation key works there too.
 - **Android:** the quick-note screen already starts the phone's speech recogniser, preferring the offline model, when opened for speaking. It gains a mic button so you can also start speaking after it opens.
@@ -100,7 +100,7 @@ Quick notes · 3 in inbox
 
 **Voice**
 
-- **A. Point to the device's own voice typing (this design).** No speech code, no new permissions, runs on the device. Weakest on iPhone, where the app cannot start dictation itself.
+- **A. Point to the device's own voice typing (this design).** No speech code or new permissions in Sakina. Weakest on iPhone, where the app cannot start dictation itself.
 - B. Sakina's own record button on each platform's local speech model. One tap everywhere, a live transcript, hold-to-talk. This is the voice recorder Usman asked for and needs its own design: microphone and speech permissions, and calling Apple's speech framework from Rust.
 - C. Ship one speech model inside Sakina. Same behaviour everywhere, but a large download and it ignores the good models the devices already have. Ruled out by Usman's direction.
 
