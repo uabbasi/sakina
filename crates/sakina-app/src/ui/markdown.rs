@@ -82,14 +82,13 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme, actions: Actions) -> (E
         for (range, glyph) in marks.boxes {
             let start = map.model_to_display(range.start);
             let words = text[range.end..].lines().next().unwrap_or_default().trim();
-            field = field.link(
+            field = field.link(controls::pressable_text(
                 Link::new(
                     start..start + glyph.len(),
                     format!("check-{}", range.end - 2),
-                )
-                .role("button")
-                .label(task_label(glyph == "☑", words)),
-            );
+                ),
+                task_label(glyph == "☑", words),
+            ));
         }
     }
     // macOS asks the checker to process the entire document on each change.

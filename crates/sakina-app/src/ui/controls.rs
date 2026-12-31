@@ -39,6 +39,11 @@ pub(super) fn pressable(content: El, label: impl Into<String>) -> El {
     content.role("button").label(label.into()).focusable(true)
 }
 
+/// The same for a button that is part of a field's text.
+pub(super) fn pressable_text(link: rune::Link, label: String) -> rune::Link {
+    link.role("button").label(label)
+}
+
 impl Theme {
     pub(super) fn control_radius(self) -> f32 {
         match self.look {
