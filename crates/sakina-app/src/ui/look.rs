@@ -586,3 +586,40 @@ fn text_is_legible_on_all_experience_surfaces() {
         }
     }
 }
+
+#[test]
+fn design_file_lists_the_shipped_palettes() {
+    let doc = include_str!("../../../../DESIGN.md");
+    for look in [
+        Look::Still,
+        Look::Pace,
+        Look::Folio,
+        Look::Rhythm,
+        Look::Compass,
+    ] {
+        for light in [true, false] {
+            let t = look.palette(light);
+            let row = format!(
+                "| {} | {} |",
+                look.label(),
+                if light { "light" } else { "dark" }
+            );
+            let line = doc
+                .lines()
+                .find(|l| l.starts_with(&row))
+                .unwrap_or_else(|| panic!("DESIGN.md has no row {row}"));
+            let listed: Vec<Color> = line
+                .split('#')
+                .skip(1)
+                .map(|hex| Color::srgb(u32::from_str_radix(&hex[..6], 16).unwrap()))
+                .collect();
+            assert_eq!(
+                listed,
+                [
+                    t.bg, t.card, t.ink, t.quiet, t.accent, t.tint, t.line, t.error
+                ],
+                "{row}"
+            );
+        }
+    }
+}
