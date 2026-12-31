@@ -106,13 +106,18 @@ impl Theme {
         self.card().py(10.).gap(6.)
     }
     fn card_header(self, glyph: &'static rune::Icon, title: &str) -> El {
-        row()
+        let heading = row()
             .w_full()
             .gap(8.)
             .min_h(controls::HEIGHT)
             .center_y()
             .child(rune::icon(glyph, 19.).color(self.accent))
-            .child(self.look.display(title, 18., self.ink).w(0.).grow(1.))
+            .child(self.look.display(title, 18., self.ink).w(0.).grow(1.));
+        if text_scale() > 1.3 {
+            col().w_full().items_start().child(heading)
+        } else {
+            heading
+        }
     }
     fn card_footer(self) -> El {
         row()
@@ -257,7 +262,23 @@ fn page_scroll(s: &State, page: Page) -> String {
 #[cfg(target_os = "macos")]
 const MAC_TITLE_INSET: f32 = 96.;
 
+// Android only registers its system Back callback while a handler is mounted.
+// Leave the top-level list to the OS and never navigate on a cancelled swipe.
+fn android_back(panel: El) -> El {
+    if !cfg!(any(target_os = "android", test)) {
+        return panel;
+    }
+    panel.on_back_gesture(|s: &mut State, event, tx| {
+        if matches!(event, rune::BackGestureEvent::Committed) {
+            notes::shortcut(s, &rune::Key::Escape.into(), tx)
+        } else {
+            false
+        }
+    })
+}
+
 fn edge_back(panel: El, back: fn(&mut State, &mut Tx)) -> El {
+    let panel = android_back(panel);
     if !cfg!(any(target_os = "ios", test)) {
         return panel;
     }
@@ -325,8 +346,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.page == Page::Welcome {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
-    if s.library.reader.is_none() && notes::can_go_back(s) {
+    if notes::can_go_back(s) {
         root = edge_back(root, notes::go_back);
+    } else if s.page == Page::Today
+        && s.library.reader.is_none()
+        && (s.navigation.guide.is_some()
+            || s.event_draft.is_some()
+            || s.opened_prep.is_some()
+            || s.agenda_open)
+    {
+        root = android_back(root);
     }
     if let Some(reader) = &s.library.reader
         && !reader.from_editor

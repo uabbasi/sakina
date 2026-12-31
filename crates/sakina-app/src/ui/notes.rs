@@ -389,7 +389,7 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     if s.navigation.guide.is_some() && s.page == Page::Today {
         return guide::key(s, ev, tx);
     }
-    // Android sends its Back gesture as Escape.
+    // Keyboard Escape and Android's committed Back gesture share this path.
     if ev.key == rune::Key::Escape && ev.mods == rune::Mods::NONE {
         if can_go_back(s) {
             go_back(s, tx);
@@ -1309,7 +1309,16 @@ fn library(s: &State, t: Theme, width: f32) -> El {
             "notes-search",
             "Search notes, attachments and #tags",
         )
-        .placeholder("Search notes, files or #tags", t.quiet)
+        .placeholder(
+            if width < 155. {
+                "Search"
+            } else if width < 290. {
+                "Search notes"
+            } else {
+                "Search notes, files or #tags"
+            },
+            t.quiet,
+        )
         .fill(t.card)
         .on_edit(|s: &mut State| &mut s.notebook.query)
         .on_key_preview(keys)
@@ -2685,6 +2694,31 @@ mod tests {
         back(&mut rt);
         assert!(rt.find("keep-writing").is_none() && rt.state.notebook.editing());
         assert_eq!(rt.state.body.text, "Herbs and mint");
+    }
+
+    #[test]
+    fn android_back_only_intercepts_open_notes_and_library() {
+        use rune::BackGestureEvent::{Cancelled, Committed};
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Garden", "Herbs").unwrap();
+        s.navigate(Page::Notes);
+        s.selected = None;
+        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(!rt.back_gesture(Committed));
+        tap(&mut rt, "note-0");
+        rt.frame(0.1);
+        rt.back_gesture(Cancelled);
+        assert!(rt.state.selected.is_some());
+        assert!(rt.back_gesture(Committed));
+        rt.frame(0.1);
+        assert!(rt.state.selected.is_none());
+        reader::show(&mut rt.state, &mut Tx::default());
+        rt.invalidate();
+        rt.frame(0.1);
+        assert!(rt.back_gesture(Committed));
+        assert!(rt.state.library.reader.is_none());
     }
 
     #[test]

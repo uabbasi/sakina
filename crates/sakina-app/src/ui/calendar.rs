@@ -365,7 +365,7 @@ mod tests {
             assert!(x >= 0. && x + w <= 321., "{key}: {x} + {w}");
         }
         assert!(rt.find("event-start").unwrap().1 < rt.find("event-end").unwrap().1);
-        rt.key(rune::Key::Escape.into());
+        assert!(rt.back_gesture(rune::BackGestureEvent::Committed));
         rt.frame(0.1);
         assert_eq!(rt.state.event_draft.as_ref().unwrap().title.text, "Lunch");
         assert!(rt.state.notice.contains("Cancel"));
@@ -373,6 +373,13 @@ mod tests {
         rt.key(rune::Key::Escape.into());
         rt.frame(0.1);
         assert!(!rt.state.agenda_open);
+        rt.frame(0.2);
+        let [_, top, _, _] = rt.presented("today-notes").unwrap().0;
+        let action = rt
+            .find("today-graph")
+            .or_else(|| rt.find("moment-start"))
+            .unwrap();
+        assert!(action.1 >= top + controls::HEIGHT);
     }
     #[test]
     fn shared_events_keep_identity_and_reject_conflicts() {
