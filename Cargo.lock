@@ -3035,6 +3035,7 @@ dependencies = [
  "rune-highlights",
  "rune-kit-core",
  "rune-mermaid",
+ "rune-objc",
  "sakina-android-transfer",
  "sakina-apple",
  "sakina-assistant",

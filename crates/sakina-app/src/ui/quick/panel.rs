@@ -41,10 +41,31 @@ fn submit(q: &mut Quick, tx: &mut Tx) {
     }
 }
 
+#[cfg(all(target_os = "macos", not(test)))]
+fn dictate() -> bool {
+    use rune_objc::{AnyObject, BOOL, from_objc_bool, lookup_class, msg_send, sel};
+    let Some(class) = lookup_class(c"NSApplication") else {
+        return false;
+    };
+    let nil = std::ptr::null_mut::<AnyObject>();
+    // SAFETY: This button runs on the main thread and sends the standard AppKit action to the first responder.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class, sharedApplication];
+        let accepted: BOOL = msg_send![app, sendAction: sel!(startDictation:), to: nil, from: nil];
+        from_objc_bool(accepted)
+    }
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+fn dictate() -> bool {
+    false
+}
+
 pub(crate) fn view(q: &Quick, _: &mut Cx<Quick>) -> El {
     let t = Look::Still.theme(q.light);
     let field = t
         .text_area(&q.text, "quick-text", "Quick note")
+        .placeholder("Quick note", t.quiet)
         .w(0.)
         .min_w(0.)
         .grow(1.)
@@ -66,7 +87,12 @@ pub(crate) fn view(q: &Quick, _: &mut Cx<Quick>) -> El {
         .fill(t.tint)
         .hover(t.accent.alpha(0.2))
         .child(labelled("🎤", 20., 500., t.ink))
-        .on_press(|_: &mut Quick, tx: &mut Tx| tx.focus("quick-text", false));
+        .on_press(|q: &mut Quick, tx: &mut Tx| {
+            tx.focus("quick-text", false);
+            q.error=if dictate(){ String::new() }else{
+                "Dictation is off. Turn it on in System Settings → Keyboard → Dictation, or type here.".into()
+            };
+        });
     let mut footer = row()
         .w_full()
         .center_y()
@@ -301,6 +327,22 @@ mod tests {
         assert!(rt.state.error.is_empty());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
     }
+    #[test]
+    fn the_mic_button_says_how_to_turn_dictation_on_when_it_cannot_start() {
+        let root = tempfile::tempdir().unwrap();
+        let mut rt = box_for(root.path(), "keep me", true);
+        let (x, y) = rt.find("quick-mic").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.02);
+        assert_eq!(
+            rt.state.error,
+            "Dictation is off. Turn it on in System Settings → Keyboard → Dictation, or type here."
+        );
+        assert_eq!(rt.state.text.text, "keep me");
+        assert!(rt.state.text.focused);
+    }
+
     #[test]
     fn escape_keeps_what_was_typed() {
         let root = tempfile::tempdir().unwrap();

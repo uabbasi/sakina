@@ -44,6 +44,7 @@ url = "2"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os="macos")'.dependencies]
+rune-objc = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db", features = ["app-kit"] }
 roxmltree = "0.21"
 
 [lib]
