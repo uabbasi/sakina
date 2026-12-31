@@ -30,7 +30,7 @@ pub(in crate::ui) struct Revision {
 #[derive(Clone, PartialEq)]
 pub(super) struct Note {
     topic: Topic,
-    path: PathBuf,
+    path: std::path::PathBuf,
     revision: Revision,
     contents: Option<String>,
 }

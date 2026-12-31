@@ -31,6 +31,42 @@ fn setup() -> (TempDir, TempDir, State) {
 }
 
 #[test]
+fn guide_and_graph_fit_large_text_on_phones() {
+    for graph in [false, true] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        if graph {
+            scene(&mut s);
+        } else {
+            s.example();
+            s.navigate(Page::Today);
+            guide::open(&mut s);
+        }
+        let mut rt = Runtime::new(s, view, (320., 1900.), Env::new(true, 1.));
+        rt.set_system_text_scale(3.1);
+        rt.frame(0.3);
+        rt.frame(0.3);
+        let mut labels = 0;
+        for e in rt
+            .elements()
+            .iter()
+            .filter(|e| !e.exiting && (e.text.is_some() || e.role == "button"))
+        {
+            labels += 1;
+            let [x, _, w, _] = e.rect;
+            assert!(
+                x >= -1. && x + w <= 321.,
+                "{:?} {:?} {:?}",
+                e.path,
+                e.text,
+                e.rect
+            );
+        }
+        assert!(labels > 4);
+    }
+}
+
+#[test]
 fn sparse_graph_starts_drafts_without_writing_notes() {
     for (text, title) in [("Water the plants", ""), ("See [[Basil]]", "Basil")] {
         let dir = tempdir().unwrap();

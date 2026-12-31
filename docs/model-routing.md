@@ -27,7 +27,7 @@ Recognition is deliberately limited. A small English vocabulary covers common ge
 
 ### ChatGPT accounts and models
 
-The desktop preview uses OpenAI’s [Sign in with ChatGPT for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source). [Connect through your browser](onboarding.md#connect-chatgpt) without an API key. Sakina sends requests directly to OpenAI. It never reads credentials from Hermes, Pi or another app.
+The desktop preview uses OpenAI’s [Sign in with ChatGPT for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source). [Connect through your browser](onboarding.md#connect-chatgpt) without an API key. Sakina sends requests directly to OpenAI. It never reads credentials from another app.
 
 Open **Settings → ChatGPT plan** or **ChatGPT accounts and models** in Chat.
 
@@ -73,4 +73,4 @@ When adding a source or model, follow these rules.
 2. Assign a minimum protection level when reading the source. Classify the original before clipping anything, including note paths and properties. Carry the highest level through selection, summaries, replies and follow-ups. The most restrictive input wins.
 3. Keep authorization separate from the model recommendation. A one-use permit binds the exact question and excerpt, provider identity, policy and revision. Recheck the source, grants and recipient before a network effect. A missing grant, changed recipient, stale workspace or closed view must stop the request.
 4. Use a fixed endpoint and prevent redirects. Show the exact disclosure, record the local activity before submitting and handle cancellation. Keep credentials out of previews and activity. Test all failure paths with fake transports.
-5. Run `cargo test --locked --all-features -p sakina-camel -p sakina-chatgpt -p sakina-assistant -p sakina-app`. With the upstream checkout available, set `CAMEL_REFERENCE_ROOT` to its repository root for the five direct-reader parity cases in `Tests/camel-reference.py`. The standalone tests always check grants, including changed text, Unicode, recipient, role order and policy revision.
+5. Run `cargo test --locked --all-features -p sakina-camel -p sakina-chatgpt -p sakina-assistant -p sakina-app`. The standalone tests always check grants, including changed text, Unicode, recipient, role order and policy revision.

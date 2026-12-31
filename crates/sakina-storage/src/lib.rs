@@ -18,6 +18,13 @@ const DATABASE: &str = "workspace.json";
 
 pub struct Folder(Dir, NoteLimits);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Scan {
+    Index,
+    Preview,
+    Backup,
+}
+
 /// Optional Markdown groups in a user-picked, read-only preview. This never
 /// changes the policies for the working notebook, attachments or writes.
 #[derive(Default)]
@@ -462,7 +469,7 @@ impl Folder {
             // before scanning could silently displace a later sorted note.
             let mut entries = self.1.entries;
             let mut bytes = self.1.bytes;
-            self.visit("", 0, &mut entries, &mut bytes, &mut drop)?;
+            self.visit(Scan::Index, &mut entries, &mut bytes, &mut drop)?;
             if entries == 0 || text.len() > bytes {
                 return Err(Error::other(
                     "This note would exceed the folder's reading limit. Choose a smaller folder.",
@@ -472,44 +479,52 @@ impl Folder {
         })
     }
     pub fn notes(&self) -> io::Result<Vec<Document>> {
+        self.collect_notes(Scan::Index)
+    }
+    fn collect_notes(&self, scan: Scan) -> io::Result<Vec<Document>> {
         let mut notes = Vec::new();
         let mut entries = self.1.entries;
         let mut bytes = self.1.bytes;
-        self.visit("", 0, &mut entries, &mut bytes, &mut |note| {
-            notes.push(note)
-        })?;
+        self.visit(scan, &mut entries, &mut bytes, &mut |note| notes.push(note))?;
         notes.sort_by_key(|n| std::cmp::Reverse(n.modified));
         Ok(notes)
     }
     fn visit(
         &self,
-        prefix: &str,
-        depth: u8,
+        scan: Scan,
         entries: &mut usize,
         bytes: &mut usize,
         accept: &mut impl FnMut(Document),
     ) -> io::Result<()> {
-        self.walk(
-            prefix,
-            depth,
-            entries,
-            false,
-            &mut |folder, path, name, stamp| {
-                if markdown_file(name)
-                    && stamp.size <= *bytes as u64
-                    && let Ok(Some(body)) = folder.read(name)
-                    && body.len() <= *bytes
-                    && let Ok(body) = String::from_utf8(body)
-                {
-                    *bytes -= body.len();
-                    accept(Document {
-                        path,
-                        body,
-                        modified: stamp.millis(),
-                    });
-                }
-            },
-        )
+        let mut failure = None;
+        self.walk("", 0, entries, scan, &mut |folder, path, name, stamp| {
+            if !markdown_file(name) || failure.is_some() {
+                return;
+            }
+            if stamp.size <= *bytes as u64
+                && let Ok(Some(body)) = folder.read(name)
+                && body.len() <= *bytes
+                && (scan != Scan::Backup || body.len() as u64 == stamp.size)
+                && let Ok(body) = String::from_utf8(body)
+            {
+                *bytes -= body.len();
+                accept(Document {
+                    path,
+                    body,
+                    modified: stamp.millis(),
+                });
+            } else if scan == Scan::Backup {
+                let reason = if stamp.size > LIMIT as u64 {
+                    "This note exceeds the 4 MiB limit."
+                } else if stamp.size > *bytes as u64 {
+                    "The notes exceed the folder size limit."
+                } else {
+                    "Check that the file is available and saved as UTF-8, then try again."
+                };
+                failure = Some(Error::other(format!("Couldn’t back up {path}. {reason}")));
+            }
+        })?;
+        failure.map_or(Ok(()), Err)
     }
 
     pub fn preview(&self, include: [bool; 3]) -> io::Result<Preview> {
@@ -520,7 +535,7 @@ impl Folder {
             "",
             0,
             &mut remaining,
-            true,
+            Scan::Preview,
             &mut |folder, path, name, stamp| {
                 let mut optional = false;
                 for group in path
@@ -567,38 +582,67 @@ impl Folder {
         prefix: &str,
         depth: u8,
         entries: &mut usize,
-        preview: bool,
+        scan: Scan,
         item: &mut impl FnMut(&Self, String, &str, Stamp),
     ) -> io::Result<()> {
-        let mut names: Vec<_> = self
-            .0
-            .entries()?
-            .take(*entries)
-            .inspect(|_| *entries -= 1)
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
+        let strict = scan == Scan::Backup;
+        let mut names = Vec::new();
+        for entry in self.0.entries()? {
+            if *entries == 0 {
+                if strict {
+                    return Err(Error::other("Too many items to back up this folder."));
+                }
+                break;
+            }
+            *entries -= 1;
+            match entry.and_then(|e| e.file_name().into_string().map_err(|_| invalid())) {
+                Ok(name) => names.push(name),
+                Err(e) if strict => return Err(e),
+                Err(_) => continue,
+            }
+        }
         names.sort();
         for name in names {
             if check(&name).is_err() {
                 continue;
             }
             let lower = name.to_lowercase();
-            let Ok(meta) = self.0.symlink_metadata(&name) else {
-                continue;
+            let meta = match self.0.symlink_metadata(&name) {
+                Ok(meta) => meta,
+                Err(e) if strict => {
+                    return Err(Error::other(format!("Cannot check {prefix}{name}. {e}")));
+                }
+                Err(_) => continue,
             };
-            if meta.is_dir() && depth < 16 && *entries > 0 {
-                if excluded_directory(&lower) && !(preview && optional_group(&lower).is_some()) {
+            if meta.is_dir() {
+                if excluded_directory(&lower)
+                    && !(scan == Scan::Preview && optional_group(&lower).is_some())
+                {
                     continue;
                 }
-                if let Ok(child) = self.0.open_dir_nofollow(&name) {
-                    Self(child, self.1).walk(
+                if depth >= 16 {
+                    if strict {
+                        return Err(Error::other(format!(
+                            "Folder nested too deeply to back up {prefix}{name}."
+                        )));
+                    }
+                    continue;
+                }
+                if *entries == 0 && !strict {
+                    continue;
+                }
+                match self.0.open_dir_nofollow(&name) {
+                    Ok(child) => Self(child, self.1).walk(
                         &format!("{prefix}{name}/"),
                         depth + 1,
                         entries,
-                        preview,
+                        scan,
                         item,
-                    )?;
+                    )?,
+                    Err(e) if strict => {
+                        return Err(Error::other(format!("Cannot open {prefix}{name}. {e}")));
+                    }
+                    Err(_) => continue,
                 }
             } else if meta.is_file()
                 && meta.nlink() == 1
@@ -736,6 +780,8 @@ pub trait Vault: Send + Sync {
     fn tasks(&self) -> io::Result<Option<Vec<u8>>>;
     fn save_tasks(&self, old: Option<&[u8]>, new: &[u8]) -> io::Result<()>;
     fn notes(&self) -> io::Result<Vec<Document>>;
+    /// Fail if any eligible note cannot be included in the snapshot.
+    fn backup_notes(&self) -> io::Result<Vec<Document>>;
     fn create_note(&self, title: &str, body: &str) -> io::Result<()>;
     fn create_markdown(&self, title: &str, text: &str) -> io::Result<()>;
     /// Replace the exact UTF-8 source returned by notes(), including line endings.
@@ -806,7 +852,7 @@ impl Vault for Folder {
             "",
             0,
             &mut remaining,
-            false,
+            Scan::Index,
             &mut |folder, path, name, stamp| {
                 let changed = previous.get(&path) != Some(&stamp);
                 if is_attachment(name) {
@@ -884,6 +930,9 @@ impl Vault for Folder {
     fn notes(&self) -> io::Result<Vec<Document>> {
         Folder::notes(self)
     }
+    fn backup_notes(&self) -> io::Result<Vec<Document>> {
+        self.collect_notes(Scan::Backup)
+    }
     fn create_note(&self, title: &str, body: &str) -> io::Result<()> {
         Folder::create_note(self, title, body)
     }
@@ -914,7 +963,7 @@ impl Vault for Folder {
                 let mut found = false;
                 let mut entries = self.1.entries;
                 let mut bytes = self.1.bytes;
-                self.visit("", 0, &mut entries, &mut bytes, &mut |n| {
+                self.visit(Scan::Index, &mut entries, &mut bytes, &mut |n| {
                     if n.path == path && n.body == expected {
                         found = true;
                     }

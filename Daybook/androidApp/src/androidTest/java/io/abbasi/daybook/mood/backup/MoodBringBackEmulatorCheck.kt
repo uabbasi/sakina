@@ -34,7 +34,7 @@ import org.myfastingapp.app.data.myFastingAppSettings
 
 /**
  * MOOD1's emulator check of Bring back with mood, through the .dev app's own HomeBackup and a local receiver (FAMILY_PLAN
- * M4's "Build A"): `DAYBOOK_DATA=/tmp/… python3 server/daybook_backup.py --dev-login me@example.com`,
+ * M4's "Build A"): `DAYBOOK_DATA=/tmp/… cargo run --locked -p sakina-receivers --bin daybook-backup -- --dev-login me@example.com`,
  * `bin/adb-emu reverse tcp:8787 tcp:8787`, and the .dev app's files/backup-url holding http://127.0.0.1:8787. The copy
  * is any v4 file placed in a UUID folder under that login. The phone side is an in-memory database, so the app's own
  * rows are never touched; the settings it writes are put back. Skipped unless run with `-e copy <installId>/<name>`:

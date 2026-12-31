@@ -1,5 +1,4 @@
-//! Exercise the same grant as the Swift reference app. These fixtures use
-//! synthetic data and the optional upstream comparison never calls a model.
+//! Compare the native grant to the pinned direct-reader SQL with synthetic data.
 use sakina_camel::{Permit, Policy, Privacy};
 
 const ACCOUNT: &str = "example-account";
@@ -45,39 +44,30 @@ fn direct_reader_grant_survives_refresh_but_no_context_change() {
 }
 
 #[test]
-fn compare_direct_reader_decisions_with_upstream_when_available() {
-    use std::{path::Path, process::Command};
-    let Some(root) = std::env::var_os("CAMEL_REFERENCE_ROOT") else {
-        return;
-    };
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-    // The same authorization query the 0.65 app sent to CaMeL.
-    let query = include_str!("direct-viewer.sql").trim_end();
-    let output = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(repo.join("tests/camel-reference.py"))
-        .arg(root)
-        .arg(query)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let mut allowed = 0;
-    let permit = grant();
-    for row in &rows {
-        let result = permit.allows(
-            Policy::Review,
-            REVISION,
-            row["account"].as_str().unwrap(),
-            row["question"].as_str().unwrap(),
-            row["excerpt"].as_str().unwrap(),
-        );
-        assert_eq!(result, row["allowed"].as_bool().unwrap());
-        allowed += usize::from(result);
+fn direct_reader_matches_reference_query() -> rusqlite::Result<()> {
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE relationships (tenant, object_kind, object_id, relation, subject_kind, subject_id, subject_relation)")?;
+    let user = |a: &str| format!("https://api.openai.com/v1/responses#{a}");
+    for doc in [format!("question:{QUESTION}"), format!("excerpt:{EXCERPT}")] {
+        db.execute(
+            "INSERT INTO relationships VALUES ('sakina','document',?,'viewer','user',?,NULL)",
+            [doc, user(ACCOUNT)],
+        )?;
     }
-    assert_eq!((rows.len(), allowed), (5, 1));
+    let mut query = db.prepare(include_str!("direct-viewer.sql"))?;
+    let permit = grant();
+    for (q, e, a) in [
+        (QUESTION, EXCERPT, ACCOUNT),
+        ("What's due??", EXCERPT, ACCOUNT),
+        (QUESTION, "Café\0 closes at six.!", ACCOUNT),
+        (QUESTION, EXCERPT, "example-account-other"),
+        (EXCERPT, QUESTION, ACCOUNT),
+    ] {
+        let mut allowed = true;
+        for doc in [format!("question:{q}"), format!("excerpt:{e}")] {
+            allowed &= query.exists(["sakina", "document", &doc, &user(a)])?;
+        }
+        assert_eq!(permit.allows(Policy::Review, REVISION, a, q, e), allowed);
+    }
+    Ok(())
 }

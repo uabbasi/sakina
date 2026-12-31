@@ -11,7 +11,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-// What the home server's receiver (server/daybook_backup.py) says, as the app reads it. The shapes come from
+// What the home server's daybook-backup receiver sends to the app. The shapes come from
 // docs/FAMILY_PLAN.md, "Rules the receiver follows"; everything the app assumes about the wire is in this file.
 
 /** `GET /v1/backups`: every install under this Tailscale login, each with its newest copies first. */

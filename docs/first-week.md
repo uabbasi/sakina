@@ -27,10 +27,10 @@ Pair a tiny action with a familiar cue such as opening Today before the first ap
 2. Before writing anything, choose **Get started → Setup options → Help improve setup · Optional**. Choose **Join and keep my report here** for a local study. Participation is optional. Counts start at consent. A moderator can separately time launch to consent with a stopwatch, with permission. Do not collect screen recordings, names, note contents or credentials.
 3. Let the participant explore unaided. For a moderated session, ask afterward what they expected to happen, which moment helped, what felt intrusive and what they would open tomorrow. Record friction by step. Avoid asking them to reveal what they wrote.
 4. After 15 minutes, and again after eight days if willing, use **Settings → Setup study → Review my report → Save a copy of this report**. Share only that reviewed JSON file privately with the study operator. Give each file a unique filename. Never request the workspace, the internal study file or the Markdown folder.
-5. Store the files privately outside source control. Analyze them locally with Python 3.11 or newer. This path needs no server, model or paid service.
+5. Store the files privately outside source control. Analyze them locally with Cargo. This path needs no server, model or paid service.
 
 ```sh
-python3 scripts/sakina-study.py analyze "$HOME/sakina-pilot"
+cargo run --locked -p sakina-receivers --bin sakina-study -- analyze "$HOME/sakina-pilot"
 ```
 
 Use counts and denominators. Report the number invited, voluntary opt-ins and reports received separately. Volunteers who leave without sending a report are invisible. Small samples and self-selection make these observations directional. Inspect repeated delays, retries and debriefs before changing one part of setup and repeating the pilot. Avoid attributing motives to a long gap.
@@ -49,7 +49,7 @@ Use counts and denominators. Report the number invited, voluntary opt-ins and re
 Use a receiver only when participants agree and an existing operator-controlled HTTPS endpoint is available. Ordinary builds have no configured destination. On a trusted POSIX machine, start the local receiver with a new, private directory.
 
 ```sh
-python3 scripts/sakina-study.py serve "$HOME/sakina-pilot" --port 8765
+cargo run --locked -p sakina-receivers --bin sakina-study -- serve "$HOME/sakina-pilot" --port 8765
 ```
 
 The receiver binds to `127.0.0.1`. It accepts only JSON submissions to `POST /v1/study` up to 8192 bytes and stores up to 2048 immutable snapshots. The receiver has no participant authentication. Keep it behind an access-controlled, rate-limited HTTPS proxy on a private pilot network. Expose only that route, disable request and body logging, and omit forwarded client addresses. Never publish the directory. Before enrolling anyone, explain who runs the endpoint, who can read the reports, how to withdraw and the date raw snapshots will be removed. Retain only aggregate counts after analysis.
@@ -62,4 +62,4 @@ SAKINA_STUDY_URL=https://pilot.example.org/v1/study scripts/rune-mac.sh
 
 **Join and share this session** sends progress after actions and at the first three time boundaries while the app is running. The host can see network addresses and arrival times. **Stop sharing** ends future automatic submissions. Closing the app ends session sharing. A later launch continues local measurement through day 8. **Send this report once** sends a reviewed snapshot when available. A failed delivery can be handled by exporting locally. Clearing local data cannot recall submissions in transit or copies already shared.
 
-For a dry run, `python3 scripts/test-sakina-study.py` exercises the analyzer and loopback receiver with synthetic reports. Test the actual HTTPS path with synthetic data before inviting participants.
+For a dry run, `cargo test --locked -p sakina-receivers` exercises the analyzer and loopback receiver with synthetic reports. Test the actual HTTPS path with synthetic data before inviting participants.

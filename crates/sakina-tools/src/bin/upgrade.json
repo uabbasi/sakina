@@ -1,0 +1,7 @@
+{
+  "Library/Application Support/Sakina/statement.json": "{\"rows\":[{\"date\":\"3/2/2026\",\"amount\":12.34,\"description\":\"Book\"}]}",
+  "Library/Application Support/Sakina/portfolio.json": "{\"positions\":[],\"balances\":[{\"date\":\"2026-02-10\",\"account\":\"Card\",\"accountClass\":\"Liability\",\"accountID\":\"cc1\",\"balance\":25}]}",
+  "Library/Application Support/Sakina/Daybook/journal.json": "{\"schemaVersion\":3,\"exportedAtEpochMillis\":1780000000000,\"settings\":{},\"sessions\":[],\"weights\":[{\"weightKg\":74,\"recordedEpochMillis\":1780000000000,\"createdEpochMillis\":1780000000000}]}",
+  "Documents/Notes/Classes/Plan.md": "Day one\n",
+  "Documents/Notes/Sakina Tasks.md": "- [ ] Print handouts <!-- sakina-task:11111111-1111-4111-8111-111111111111 -->\n"
+}

@@ -389,10 +389,21 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     if s.navigation.guide.is_some() && s.page == Page::Today {
         return guide::key(s, ev, tx);
     }
-    // Android sends its Back gesture as Escape.
-    if ev.key == rune::Key::Escape && ev.mods == rune::Mods::NONE && can_go_back(s) {
-        go_back(s, tx);
-        return true;
+    // Keyboard Escape and Android's committed Back gesture share this path.
+    if ev.key == rune::Key::Escape && ev.mods == rune::Mods::NONE {
+        if can_go_back(s) {
+            go_back(s, tx);
+            return true;
+        }
+        if s.page == Page::Today && !s.more_open && !s.blocked && s.preview.is_none() {
+            if s.event_draft.is_some() {
+                tx.blur();
+                s.notice = "Save the event or choose Cancel to discard it.".into();
+            } else if s.opened_prep.take().is_none() {
+                return std::mem::take(&mut s.agenda_open);
+            }
+            return true;
+        }
     }
     if s.panel.from.is_some()
         || s.blocked
@@ -1298,7 +1309,16 @@ fn library(s: &State, t: Theme, width: f32) -> El {
             "notes-search",
             "Search notes, attachments and #tags",
         )
-        .placeholder("Search notes, files or #tags", t.quiet)
+        .placeholder(
+            if width < 155. {
+                "Search"
+            } else if width < 290. {
+                "Search notes"
+            } else {
+                "Search notes, files or #tags"
+            },
+            t.quiet,
+        )
         .fill(t.card)
         .on_edit(|s: &mut State| &mut s.notebook.query)
         .on_key_preview(keys)
@@ -2677,6 +2697,31 @@ mod tests {
     }
 
     #[test]
+    fn android_back_only_intercepts_open_notes_and_library() {
+        use rune::BackGestureEvent::{Cancelled, Committed};
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Garden", "Herbs").unwrap();
+        s.navigate(Page::Notes);
+        s.selected = None;
+        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(!rt.back_gesture(Committed));
+        tap(&mut rt, "note-0");
+        rt.frame(0.1);
+        rt.back_gesture(Cancelled);
+        assert!(rt.state.selected.is_some());
+        assert!(rt.back_gesture(Committed));
+        rt.frame(0.1);
+        assert!(rt.state.selected.is_none());
+        reader::show(&mut rt.state, &mut Tx::default());
+        rt.invalidate();
+        rt.frame(0.1);
+        assert!(rt.back_gesture(Committed));
+        assert!(rt.state.library.reader.is_none());
+    }
+
+    #[test]
     fn a_swipe_from_the_left_edge_goes_back() {
         use rune::TouchPhase;
         let root = tempdir().unwrap();
@@ -2703,6 +2748,22 @@ mod tests {
             rt.state.selected = None;
             rt.invalidate();
         }
+        reader::show(&mut rt.state, &mut Tx::default());
+        rt.invalidate();
+        rt.frame(0.1);
+        rt.touch(2, TouchPhase::Started, 5., 400., 0.2);
+        for i in 1..=4 {
+            rt.touch(
+                2,
+                TouchPhase::Moved,
+                5. + i as f32 * 38.,
+                400.,
+                0.2 + i as f64 * 0.01,
+            );
+        }
+        rt.touch(2, TouchPhase::Ended, 160., 400., 0.25);
+        rt.frame(0.1);
+        assert!(rt.state.library.reader.is_none());
     }
 
     #[test]

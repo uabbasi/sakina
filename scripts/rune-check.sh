@@ -16,9 +16,6 @@ cargo tree --locked -p sakina-app -e normal --prefix none -f '{p} {f}' |
     }
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --locked --all-features
-python3 scripts/test-google-client.py
-python3 scripts/test-sakina-study.py
-python3 -m unittest discover -s platforms/ios
 cargo run --quiet --locked -p sakina-model --example check_records -- examples/ontology/study.json
 cargo run --quiet --locked -p sakina-modules --example validate -- examples/modules/*.json
 cargo run --quiet --locked -p sakina-model --example vocabulary | diff -u docs/vocabulary.json -

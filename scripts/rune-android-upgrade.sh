@@ -20,11 +20,7 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target}
 scripts/rune-android.sh "$abi"
 stage=$(cd "$CARGO_TARGET_DIR/rune-android/$abi" && pwd)
 out="$stage/rehearsal"
-host=$(cargo metadata --format-version 1 --locked --filter-platform "$triple" | python3 -c '
-import json, pathlib, sys
-[rune] = [p for p in json.load(sys.stdin)["packages"] if p["name"] == "rune"]
-print(pathlib.Path(rune["manifest_path"]).parent / "android/src/main/java")
-')
+host=$(cargo run --quiet --locked -p sakina-tools --bin android -- host "$triple")
 mkdir -p "$out/kotlin"
 # Both applications use their own generated resource namespace. Only the
 # rehearsal combines the hosts, so import the legacy R class in this copy.
@@ -39,4 +35,4 @@ cp "$build/legacy/outputs/apk/debug/androidApp-debug.apk" "$out/legacy.apk"
 cp "$build/legacy/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk" "$out/tests.apk"
 "${gradle[@]}" -PsakinaRehearsal=rune -PruneHost="$host" -Pstaging="$stage" :androidApp:assembleDebug
 cp "$build/rune/outputs/apk/debug/androidApp-debug.apk" "$out/rune.apk"
-python3 platforms/android/rehearsal.py "$out" "$abi"
+cargo run --quiet --locked -p sakina-tools --bin android-upgrade -- "$out" "$abi"

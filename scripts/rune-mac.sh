@@ -44,7 +44,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -lint "$app/Contents/Info.plist"
 if [[ -n ${SAKINA_GOOGLE_CLIENT_FILE:-} ]]; then
-    /usr/bin/python3 scripts/embed-google-client.py "$SAKINA_GOOGLE_CLIENT_FILE" "$app/Contents/Resources/SakinaGoogleClient.json"
+    cargo run --quiet --locked -p sakina-tools --bin embed-google-client -- "$SAKINA_GOOGLE_CLIENT_FILE" "$app/Contents/Resources/SakinaGoogleClient.json"
 else
     echo "Google sign-in requires a personal Desktop client in this build." >&2
 fi

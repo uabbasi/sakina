@@ -343,7 +343,12 @@ fn begin(s: &mut State, tx: &mut Tx, read: Read) -> Outcome {
 
 fn disconnect(s: &mut State, service: Service) -> Outcome {
     #[cfg(target_os = "macos")]
-    mac::forget(s, service);
+    {
+        if service == Service::Contacts {
+            mac::disconnect_contacts(s)?;
+        }
+        mac::forget(s, service);
+    }
     s.apple.clear(service);
     s.refresh()?;
     if service == Service::Calendar && s.data.apple_calendar {

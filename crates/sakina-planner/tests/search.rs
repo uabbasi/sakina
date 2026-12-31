@@ -186,7 +186,7 @@ fn bounded_contiguous_late_match() {
 }
 
 #[test]
-fn title_matches_get_the_budget_first() {
+fn title_and_body_matches_beyond_sixteen_mib_are_searchable() {
     let mut notes: Vec<_> = (0..32)
         .map(|i| note(&format!("A-{i}.md"), &"a".repeat(512 * 1024)))
         .collect();
@@ -195,4 +195,7 @@ fn title_matches_get_the_budget_first() {
         "Allow the mold to cool before release.",
     ));
     assert_eq!(search("zinc casting", &notes)[0].title, "Zinc casting");
+    assert_eq!(search("mold", &notes)[0].title, "Zinc casting");
+    notes.reverse();
+    assert_eq!(search("mold", &notes)[0].title, "Zinc casting");
 }

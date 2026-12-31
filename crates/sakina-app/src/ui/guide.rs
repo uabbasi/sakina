@@ -79,9 +79,10 @@ pub(super) fn view(s: &State, g: &Guide, t: Theme, width: f32, height: f32) -> E
     let header = row()
         .w_full()
         .min_h(52.)
+        .flex_wrap()
         .center_y()
         .gap(8.)
-        .child(t.look.display("Guide", 22., t.ink).w(0.).grow(1.))
+        .child(beside(t.look.display("Guide", 22., t.ink)))
         .child(
             t.button("guide-end", "End guide", end)
                 .help("Return to Today (Esc)"),
@@ -118,7 +119,11 @@ pub(super) fn view(s: &State, g: &Guide, t: Theme, width: f32, height: f32) -> E
                     .px(22.)
                     .pt(20.)
                     .gap(8.)
-                    .child(labelled(label, 14., 600., t.accent).wrap().w_full())
+                    .child(
+                        labelled(label, 14., 600., t.accent)
+                            .wrap_anywhere()
+                            .w_full(),
+                    )
                     .child(
                         t.look
                             .display(title, if compact { 29. } else { 35. }, t.ink)
@@ -286,15 +291,13 @@ pub(super) fn view(s: &State, g: &Guide, t: Theme, width: f32, height: f32) -> E
     }
     if second {
         actions = actions.child(el().grow(1.)).child(
-            t.card_footer()
-                .child(t.small("1 of 2").w(0.).grow(1.))
-                .child(
-                    t.action("guide-next", "Next event  ↓", |_, tx| {
-                        tx.scroll_into_view("guide-event");
-                        Ok(())
-                    })
-                    .fill(t.card),
-                ),
+            t.card_footer().child(beside(t.small("1 of 2"))).child(
+                t.action("guide-next", "Next event  ↓", |_, tx| {
+                    tx.scroll_into_view("guide-event");
+                    Ok(())
+                })
+                .fill(t.card),
+            ),
         );
     }
     let show_event = first.is_none() || second;

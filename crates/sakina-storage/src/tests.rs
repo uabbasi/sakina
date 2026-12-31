@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn backup_requires_a_complete_scan_but_preserves_exclusions() {
+    let root = tempfile::tempdir().unwrap();
+    let mut folder = Folder::open(root.path()).unwrap();
+    std::fs::write(root.path().join("first.md"), "hello").unwrap();
+    std::fs::create_dir(root.path().join("nested")).unwrap();
+    std::fs::write(root.path().join("nested/second.md"), "world").unwrap();
+    std::fs::create_dir(root.path().join("Trash")).unwrap();
+    std::fs::write(root.path().join("Trash/deleted.md"), [0xff]).unwrap();
+    std::fs::write(root.path().join(TASKS), [0xff]).unwrap();
+    folder.1.bytes = 9;
+    assert_eq!(folder.notes().unwrap().len(), 1);
+    assert!(
+        folder
+            .backup_notes()
+            .unwrap_err()
+            .to_string()
+            .contains("nested/second.md")
+    );
+    folder.1.bytes = 10;
+    folder.1.entries = 4;
+    assert!(folder.backup_notes().is_err());
+    folder.1.entries = 5;
+    assert_eq!(folder.backup_notes().unwrap().len(), 2);
+}
+
+#[test]
 fn capture_preserves_markdown_and_avoids_collisions() {
     let name = |body| capture_title(body, ["garden.md", "Garden (2).md"].into_iter(), "Note");
     assert_eq!(name("## Garden\n\nWater the basil"), "Garden (3)");

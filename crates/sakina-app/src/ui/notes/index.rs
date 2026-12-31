@@ -10,6 +10,7 @@ pub(crate) struct Index {
     pub(in crate::ui) rows: Vec<std::sync::Arc<Row>>,
     incoming: Vec<OnceLock<Vec<usize>>>,
     pub(super) tasks: OnceLock<Vec<agenda::Item>>,
+    prep: std::sync::Mutex<Option<(String, Vec<sakina_planner::Passage>)>>,
     targets: HashMap<String, Option<usize>>,
 }
 
@@ -109,6 +110,20 @@ pub(in crate::ui) fn properties(
 }
 
 impl Index {
+    // The index is replaced whenever the notebook changes. Keep only the next event.
+    pub(in crate::ui) fn prep(&self, s: &State, title: &str) -> Vec<sakina_planner::Passage> {
+        let mut last = self.prep.lock().unwrap();
+        if let Some((saved, hits)) = last.as_ref()
+            && saved == title
+        {
+            return hits.clone();
+        }
+        let mut hits = meeting_passages(policy(), title, &s.notes);
+        hits.truncate(2);
+        *last = Some((title.to_owned(), hits.clone()));
+        hits
+    }
+
     pub(super) fn new<'a>(notes: impl Iterator<Item = &'a Note>) -> Self {
         Self::reuse(notes, &HashMap::new())
     }

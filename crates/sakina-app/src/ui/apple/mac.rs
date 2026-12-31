@@ -125,6 +125,38 @@ fn replace(
         s.selected = Some(s.notes.len() + pos);
     }
 }
+pub(super) fn disconnect_contacts(s: &mut State) -> Outcome {
+    let link = &s.apple.link;
+    if link
+        .change
+        .as_ref()
+        .is_some_and(|(_, item)| item.kind == "Contacts")
+        || link
+            .draft
+            .as_ref()
+            .is_some_and(|(item, _, _)| item.kind == "Contacts")
+    {
+        return Err("Finish editing the contact before disconnecting.".into());
+    }
+    if link.saved.directory {
+        remember(
+            s,
+            Access {
+                directory: false,
+                ..link.saved
+            },
+        )?;
+    }
+    let link = &mut s.apple.link;
+    link.pending.directory = false;
+    link.contacts = None;
+    link.retry_contacts = None;
+    link.retries = 0;
+    link.contacts_error = None;
+    link.revision = None;
+    Ok(())
+}
+
 pub(super) fn forget(s: &mut State, service: Service) {
     let kind = match service {
         Service::Contacts => "Contacts",
@@ -993,6 +1025,11 @@ pub(in crate::ui) fn setup(s: &State, t: Theme) -> El {
     } else if !busy {
         contacts = contacts.child(t.small("Not connected"));
     }
+    if link.saved.directory || link.revision.is_some() {
+        contacts = contacts.child(t.button("apple-directory-off", "Disconnect Contacts", |s| {
+            disconnect(s, Service::Contacts)
+        }));
+    }
     page.child(views::service(t, &nav::CALENDAR, calendar))
         .child(views::service(t, &nav::TASKS, reminders))
         .child(views::service(t, &nav::NOTES, notes))
@@ -1620,6 +1657,48 @@ mod tests {
                 .resolve("Apple Contacts/Mira Patel.md")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn disconnect_contacts_survives_restart_and_cancels_retries() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.apple.link.started = true;
+        remember(
+            &mut s,
+            Access {
+                notes: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        receive_contacts(
+            &mut s,
+            Some(Catalog {
+                contacts: Some(4),
+                items: vec![Item {
+                    kind: "Contacts".into(),
+                    title: "Mira".into(),
+                    ..Default::default()
+                }],
+            }),
+            4,
+        );
+        s.apple.link.retry_contacts = Some(Instant::now());
+        s.apple.link.pending.directory = true;
+        disconnect(&mut s, Service::Contacts).unwrap();
+        assert!(s.apple.link.revision.is_none());
+        assert!(s.apple.link.retry_contacts.is_none());
+        assert!(!s.apple.link.pending.directory);
+        assert_eq!(s.apple.visible().count(), 0);
+        let mut next = s.reopen().unwrap();
+        // Keep the poll from starting any real Apple requests.
+        next.apple.link.worker = Some(mpsc::channel().1);
+        poll(&mut next, &mut Tx::default(), false);
+        assert!(next.apple.link.saved.notes);
+        assert!(!next.apple.link.saved.directory);
+        assert!(!next.apple.link.pending.directory);
+        assert!(next.apple.link.contacts.is_none());
     }
 
     #[test]
