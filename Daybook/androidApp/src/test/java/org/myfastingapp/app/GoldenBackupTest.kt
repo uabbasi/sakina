@@ -278,23 +278,4 @@ class GoldenBackupTest {
             assertFailsWith<IllegalArgumentException> { decode("""{"exportedAtEpochMillis":1,"weights":[${weight(10.0, 1, 1)}]}""") }.message,
         )
     }
-
-    @Test
-    fun csvTimestampsAreUtcInstants() {
-        val csv = BackupCodec().encodeCsv(
-            listOf(
-                FastSession(8, "16_8", "16:8", 57_600, ms("2026-11-01T08:30:00.001Z"), null, 1, 1),
-                FastSession(1, "16_8", "16:8", 57_600, ms("2026-11-01T03:00:00Z"), ms("2026-11-01T20:00:00Z"), 1, 1),
-                FastSession(7, "manual", "Evening, \"long\" one", 57_600, ms("2026-09-29T06:12:30Z"), ms("2026-09-29T22:13:33.266Z"), 1, 1),
-            ),
-        )
-        assertEquals(
-            "id,plan_id,plan_name,target_seconds,start_iso,end_iso,duration_seconds\n" +
-                "7,manual,\"Evening, \"\"long\"\" one\",57600,2026-09-29T06:12:30Z,2026-09-29T22:13:33.266Z,57663\n" +
-                // Across the fall-back: 17 real hours, 61,200 s.
-                "1,16_8,16:8,57600,2026-11-01T03:00:00Z,2026-11-01T20:00:00Z,61200\n" +
-                "8,16_8,16:8,57600,2026-11-01T08:30:00.001Z,,\n",
-            csv,
-        )
-    }
 }

@@ -248,10 +248,6 @@ class MyFastingAppViewModel(
         return repository.exportBackupJson(settingsStore.settings.first())
     }
 
-    suspend fun exportCsv(): String {
-        return repository.exportSessionsCsv()
-    }
-
     fun importJson(rawJson: String) {
         viewModelScope.launch {
             runCatching {

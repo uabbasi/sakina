@@ -15,6 +15,13 @@ final class DaybookJournalTests: XCTestCase {
         XCTAssertEqual(try DaybookJournal.readBackup(merged.backup()).journal.sessions, merged.sessions)
     }
 
+    func testAFastWithAnImpossibleTimeIsSkipped() throws {
+        let file = Data(#"{"schemaVersion":3,"exportedAtEpochMillis":1000,"sessions":[{"planId":"16_8","planName":"16:8","targetSeconds":57600,"startEpochMillis":9223372036854775000,"createdEpochMillis":1000,"updatedEpochMillis":2000}],"weights":[{"weightKg":75,"recordedEpochMillis":1000,"createdEpochMillis":1000}]}"#.utf8)
+        let imported = try DaybookJournal.readBackup(file)
+        XCTAssertEqual(imported.skipped, 1)
+        XCTAssertTrue(imported.journal.sessions.isEmpty)
+    }
+
     func testFutureAndWhollyUnreadableImportsFail() {
         for s in [#"{"schemaVersion":5,"exportedAtEpochMillis":1}"#, #"{"schemaVersion":4,"exportedAtEpochMillis":1,"weights":[{}]}"#, "{}"] {
             XCTAssertThrowsError(try DaybookJournal.readBackup(Data(s.utf8)))

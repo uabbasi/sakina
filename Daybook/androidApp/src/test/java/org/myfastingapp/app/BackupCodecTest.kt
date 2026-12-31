@@ -57,14 +57,6 @@ class BackupCodecTest {
     }
 
     @Test
-    fun csvEscapesPlanNames() {
-        val csv = codec.encodeCsv(listOf(session(planName = "Custom, long")))
-
-        assertTrue(csv.contains("\"Custom, long\""))
-        assertTrue(csv.lines().first().contains("duration_seconds"))
-    }
-
-    @Test
     fun rejectsOlderBackupSchemasDuringDevelopment() {
         assertThrows(IllegalArgumentException::class.java) {
             codec.decode("""{"schemaVersion":2,"exportedAtEpochMillis":100}""")

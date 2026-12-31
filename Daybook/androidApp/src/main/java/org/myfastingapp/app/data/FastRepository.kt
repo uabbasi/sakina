@@ -195,10 +195,6 @@ class FastRepository(
         return backupCodec.encode(settings, allSessionsSnapshot(), allWeightsSnapshot(), System.currentTimeMillis(), moodSnapshot())
     }
 
-    suspend fun exportSessionsCsv(): String {
-        return backupCodec.encodeCsv(allSessionsSnapshot())
-    }
-
     /** Replaces everything with the backup's contents; returns how many unreadable rows were skipped. */
     suspend fun importBackupJson(json: String): Int {
         val backup = backupCodec.decode(json)
@@ -206,6 +202,11 @@ class FastRepository(
         require(backup.skipped == 0 || backup.sessions.isNotEmpty() || backup.weights.isNotEmpty()) {
             "None of the entries in this backup could be read."
         }
+        // Restoring two empty lists would erase this phone's fasts and weigh-ins. A file with only moods has both empty.
+        require(
+            backup.sessions.isNotEmpty() || backup.weights.isNotEmpty() ||
+                (allSessionsSnapshot().isEmpty() && allWeightsSnapshot().isEmpty()),
+        ) { "This file has no fasts or weigh-ins to restore." }
         val activeCount = backup.sessions.count { it.endEpochMillis == null }
         require(activeCount <= 1) { "Backup contains more than one active fast." }
         backup.sessions
@@ -215,30 +216,33 @@ class FastRepository(
                 val leftEnd = left.endEpochMillis ?: Long.MAX_VALUE
                 require(leftEnd <= right.startEpochMillis) { "Backup contains overlapping fasts." }
             }
-        dao.replaceAll(
-            backup.sessions.map { session ->
-                FastSessionEntity(
-                    id = 0,
-                    planId = session.planId,
-                    planName = session.planName,
-                    targetSeconds = session.targetSeconds,
-                    startEpochMillis = session.startEpochMillis,
-                    endEpochMillis = session.endEpochMillis,
-                    createdEpochMillis = session.createdEpochMillis,
-                    updatedEpochMillis = session.updatedEpochMillis,
-                )
-            },
-        )
-        weightDao.replaceAll(
-            backup.weights.map { entry ->
-                WeightEntryEntity(
-                    id = 0,
-                    weightKg = entry.weightKg,
-                    recordedEpochMillis = entry.recordedEpochMillis,
-                    createdEpochMillis = entry.createdEpochMillis,
-                )
-            },
-        )
+        // Both tables change together, or neither does.
+        inTransaction {
+            dao.replaceAll(
+                backup.sessions.map { session ->
+                    FastSessionEntity(
+                        id = 0,
+                        planId = session.planId,
+                        planName = session.planName,
+                        targetSeconds = session.targetSeconds,
+                        startEpochMillis = session.startEpochMillis,
+                        endEpochMillis = session.endEpochMillis,
+                        createdEpochMillis = session.createdEpochMillis,
+                        updatedEpochMillis = session.updatedEpochMillis,
+                    )
+                },
+            )
+            weightDao.replaceAll(
+                backup.weights.map { entry ->
+                    WeightEntryEntity(
+                        id = 0,
+                        weightKg = entry.weightKg,
+                        recordedEpochMillis = entry.recordedEpochMillis,
+                        createdEpochMillis = entry.createdEpochMillis,
+                    )
+                },
+            )
+        }
         settingsStore.replace(backup.settings)
         return backup.skipped
     }

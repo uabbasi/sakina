@@ -216,7 +216,7 @@ struct RootView: View {
                 if useMemory {
                     guard (try? await model.coachMemory(profile.id)) == memory, stillShared() else { return nil }
                 } else {
-                    model.phoneHistory[device, default: [:]][scope] = Array((history + ["You: " + question, "Sakina: " + String(response.text.prefix(450))]).suffix(6))
+                    model.phoneHistory[device, default: [:]][scope] = Array((history + ["You: " + question, "Coach: " + String(response.text.prefix(450))]).suffix(6))
                 }
                 return PhoneAnswer(text: response.text, credit: response.credit, sources: response.sources)
             }

@@ -102,9 +102,12 @@ public extension DaybookJournal {
         book.settings.fastDays = DaybookDate.weekdays.filter(book.settings.fastDays.contains)
         book.settings.weightUnit = book.settings.weightUnit == "kg" ? "kg" : "lb"
         book.settings.targetWeightKg = book.settings.targetWeightKg.map { min(500, max(20, $0)) }
-        book.sessions = try rows(tree, "sessions", DaybookFast()) {
-            !$0.planId.isEmpty && !$0.planName.isEmpty && (1800...604800).contains($0.targetSeconds) && $0.startEpochMillis > 0 &&
-                ($0.endEpochMillis ?? .max) > $0.startEpochMillis
+        book.sessions = try rows(tree, "sessions", DaybookFast()) { fast in
+            // Later sums of a time near Int64.max would trap. Nothing real is past the year 2100.
+            let sane: ClosedRange<Int64> = 1...4_102_444_800_000
+            return !fast.planId.isEmpty && !fast.planName.isEmpty && (1800...604800).contains(fast.targetSeconds) &&
+                sane.contains(fast.startEpochMillis) &&
+                (fast.endEpochMillis.map { $0 > fast.startEpochMillis && sane.contains($0) } ?? true)
         }
         book.weights = try rows(tree, "weights", DaybookWeight()) {
             (20...500).contains($0.weightKg) && $0.recordedEpochMillis > 0 && $0.createdEpochMillis > 0

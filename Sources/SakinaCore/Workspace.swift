@@ -100,7 +100,6 @@ public actor Workspace: TodayService {
 extension DaySample {
     private static let workshopStart = "2:30"
     public static let workshopOpenBlock = "\(workshopStart)–3:00 PM"
-    public static let workshopSuggestion = "Your workshop outline is due tomorrow, and you have half an hour free at \(workshopStart)."
 
     static func preview(student: Bool) -> Self {
         let calendar = Calendar.current

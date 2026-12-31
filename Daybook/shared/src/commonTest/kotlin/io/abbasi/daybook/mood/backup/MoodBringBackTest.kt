@@ -153,6 +153,19 @@ class MoodBringBackTest {
         assertEquals(result.lists, merge(result.lists, file, prefs).lists)
     }
 
+    @Test
+    fun aStarterWithAGoalStaysWhenTheOwnersActivitiesArrive() {
+        val (everyday, starters) = starterSet()
+        val goal = Goal("goal1", activityUid = starters[3].uid, repeat = Goal.DAILY, startDate = "2026-09-01")
+        val phone = MoodLists(moods = DEFAULT_MOODS, groups = listOf(everyday), activities = starters, goals = listOf(goal))
+        val own = Activity(uid = "aown", name = "pottery", groupUid = everyday.uid, updatedEpochMillis = 7)
+        val file = readMood(json, moodJson(json, MoodLists(groups = listOf(everyday), activities = listOf(own))), null)
+        val result = merge(phone, file, MoodPrefs(enabled = true))
+
+        assertEquals(setOf(starters[3].uid, "aown"), result.lists.activities.map { it.uid }.toSet())
+        assertEquals(listOf(goal), result.lists.goals)
+    }
+
     // ---- dangling references ----
 
     @Test

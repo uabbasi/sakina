@@ -426,11 +426,12 @@ fun untouchedStarters(lists: MoodLists): Set<String> {
 }
 
 /**
- * The starter activities no entry uses, and "Everyday" when nothing else is in it: they go once the owner's own
- * activities arrive, by import or a Bring back of definitions (§4.1). Returns (activity uids, group uids).
+ * The starter activities no entry or goal uses, and "Everyday" when nothing else is in it: they go once the owner's
+ * own activities arrive, by import or a Bring back of definitions (§4.1). Returns (activity uids, group uids).
  */
 fun unusedStarters(lists: MoodLists): Pair<Set<String>, Set<String>> {
     val used = lists.entries.flatMapTo(HashSet()) { it.activityUids }
+    lists.goals.mapTo(used) { it.activityUid } // as on Mac and desktop: a goal must not lose its activity
     val acts = untouchedStarters(lists).filterTo(HashSet()) { it !in used }
     val everyday = namedGroup(EVERYDAY).uid
     val groups = lists.groups.filter { g -> g.uid == everyday && g.updatedEpochMillis == 0L && lists.activities.none { it.groupUid == g.uid && it.uid !in acts } }

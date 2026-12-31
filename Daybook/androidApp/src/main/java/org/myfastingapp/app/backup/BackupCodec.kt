@@ -18,7 +18,6 @@ import org.myfastingapp.app.domain.UserSettings
 import org.myfastingapp.app.domain.WeightEntry
 import org.myfastingapp.app.domain.WeightUnit
 import java.time.DayOfWeek
-import java.time.Instant
 
 class BackupCodec(
     private val json: Json = Json {
@@ -102,34 +101,6 @@ class BackupCodec(
         return ImportedBackup(settings, sessions, weights, skipped, mood)
     }
 
-    fun encodeCsv(sessions: List<FastSession>): String {
-        val header = listOf(
-            "id",
-            "plan_id",
-            "plan_name",
-            "target_seconds",
-            "start_iso",
-            "end_iso",
-            "duration_seconds",
-        ).joinToString(",")
-
-        val rows = sessions
-            .sortedBy { it.startEpochMillis }
-            .map { session ->
-                val end = session.endEpochMillis
-                listOf(
-                    session.id.toString(),
-                    session.planId,
-                    session.planName,
-                    session.targetSeconds.toString(),
-                    Instant.ofEpochMilli(session.startEpochMillis).toString(),
-                    end?.let { Instant.ofEpochMilli(it).toString() }.orEmpty(),
-                    end?.let { ((it - session.startEpochMillis) / 1_000L).coerceAtLeast(0L).toString() }.orEmpty(),
-                ).joinToString(",") { it.csvEscape() }
-            }
-        return (listOf(header) + rows).joinToString("\n") + "\n"
-    }
-
     private fun FastSession.toBackup(): SessionBackup = SessionBackup(
         planId = planId,
         planName = planName,
@@ -145,12 +116,6 @@ class BackupCodec(
         recordedEpochMillis = recordedEpochMillis,
         createdEpochMillis = createdEpochMillis,
     )
-
-    private fun String.csvEscape(): String {
-        val needsQuotes = any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        if (!needsQuotes) return this
-        return "\"" + replace("\"", "\"\"") + "\""
-    }
 }
 
 data class ImportedBackup(

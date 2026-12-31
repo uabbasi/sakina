@@ -40,6 +40,8 @@ class QuickNoteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // A stray tap beside the dialog must not throw the note away.
+        setFinishOnTouchOutside(false)
         body = EditText(this).apply {
             id = android.R.id.edit
             hint = "Write a quick note…"

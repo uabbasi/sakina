@@ -20,6 +20,7 @@ import org.myfastingapp.app.data.MyFastingAppDatabase
 import org.myfastingapp.app.data.SettingsStore
 import org.myfastingapp.app.domain.FastPlans
 import org.myfastingapp.app.domain.MIN_SAVED_FAST_MILLIS
+import org.myfastingapp.app.domain.UserSettings
 
 @RunWith(AndroidJUnit4::class)
 class FastSessionDaoTest {
@@ -249,6 +250,15 @@ class FastSessionDaoTest {
         assertEquals("Fasts under 10h aren't saved. Check the times.", error?.message)
 
         repository.addCompletedFast("13:11", 13L * 60L * 60L, start, now, now)
+        assertEquals(1, database.fastSessionDao().getAllSnapshot().size)
+    }
+
+    @Test
+    fun aFileWithoutFastsOrWeighInsDoesNotEraseThePhone() = runTest {
+        val moodOnly = BackupCodec().encode(UserSettings(), emptyList(), emptyList(), 1_000L)
+        assertEquals(0, repository.importBackupJson(moodOnly)) // an empty phone has nothing to lose
+        database.fastSessionDao().insert(entity())
+        assertTrue(runCatching { repository.importBackupJson(moodOnly) }.isFailure)
         assertEquals(1, database.fastSessionDao().getAllSnapshot().size)
     }
 
