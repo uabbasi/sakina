@@ -40,8 +40,6 @@ pub struct Data {
     pub(crate) version: u32,
     pub journal: Journal,
     #[serde(default)]
-    pub android_import: Option<crate::ui::upgrade::Preferences>,
-    #[serde(default)]
     pub ai: sakina_assistant::Preferences,
     #[serde(default)]
     pub ai_revision: u64,
@@ -59,7 +57,7 @@ pub struct Data {
     #[serde(default)]
     pub google_calendar_zone: Option<String>,
     #[serde(default)]
-    pub rhythm: sakina_android_transfer::RhythmSettings,
+    pub rhythm: sakina_planner::RhythmSettings,
     #[serde(default)]
     pub prepared_at: Option<i64>,
     #[serde(default)]
@@ -93,8 +91,6 @@ pub struct Data {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub match_device: bool,
     pub vault: Option<PathBuf>,
-    #[serde(default)]
-    pub apple_notes: Option<String>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[serde(default)]
     vault_bookmark: Option<Bookmark>,
@@ -115,7 +111,6 @@ impl Default for Data {
     fn default() -> Self {
         Self {
             version: 1,
-            android_import: None,
             ai: Default::default(),
             ai_revision: 0,
             chatgpt: None,
@@ -148,7 +143,6 @@ impl Default for Data {
             light: false,
             match_device: true,
             vault: None,
-            apple_notes: None,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             vault_bookmark: None,
         }
@@ -262,9 +256,6 @@ pub struct State {
     pub knowledge: crate::ui::knowledge::Session,
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub conversations: crate::ui::conversations::Session,
-    #[cfg(any(target_os = "android", test))]
-    pub pending_android: Option<Vec<u8>>,
-    pub upgrade_draft: Option<Box<crate::ui::upgrade::Draft>>,
     pub modules: Option<sakina_modules::Registry>,
     pub module_draft: Option<sakina_modules::Manifest>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -392,9 +383,6 @@ impl State {
             knowledge: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             conversations: Default::default(),
-            #[cfg(any(target_os = "android", test))]
-            pending_android: None,
-            upgrade_draft: None,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             chatgpt: Default::default(),
             assistant: Default::default(),
@@ -618,10 +606,6 @@ impl State {
         crate::ui::notes::recovery::load(&mut s);
         #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
         crate::ui::notes::inbox::refresh(&mut s);
-        #[cfg(any(target_os = "android", test))]
-        if let Err(e) = crate::ui::upgrade::pending::load(&mut s) {
-            s.notice = e;
-        }
         Ok(s)
     }
     pub fn vault_ready(&self) -> bool {
@@ -631,20 +615,6 @@ impl State {
         self.data
             .vault
             .clone()
-            .or_else(|| {
-                self.data
-                    .apple_notes
-                    .as_deref()
-                    .and_then(crate::ui::upgrade::apple_folder_name)
-                    .map(|name| self.root.join(name))
-            })
-            .or_else(|| {
-                self.data
-                    .android_import
-                    .as_ref()
-                    .and_then(|p| p.folder_name())
-                    .map(|name| self.root.join(name))
-            })
             .unwrap_or_else(|| self.vault_provider.location(&self.root))
     }
     pub fn visible_notes(&self) -> impl Iterator<Item = &Note> {
@@ -731,24 +701,8 @@ impl State {
             self.data.vault_bookmark = Some(scope.bookmark().clone());
             self.vault_scope = Some(scope);
         }
-        if self
-            .data
-            .android_import
-            .as_ref()
-            .is_some_and(|p| p.folder_name().is_none())
-            || self
-                .data
-                .apple_notes
-                .as_deref()
-                .is_some_and(|name| crate::ui::upgrade::apple_folder_name(name).is_none())
-            || (self.data.apple_notes.is_some() && self.data.android_import.is_some())
-        {
-            return Err("Invalid imported notes location.".into());
-        }
         let dir: Box<dyn Vault> = if self.data.vault.is_some() {
             Box::new(Folder::open_notebook(&self.vault()).map_err(message)?)
-        } else if self.data.android_import.is_some() || self.data.apple_notes.is_some() {
-            Box::new(Folder::open(&self.vault()).map_err(message)?)
         } else {
             self.vault_provider
                 .open_default(&self.root)
@@ -779,7 +733,6 @@ impl State {
         let mut next = Self::empty(self.root.clone());
         next.vault_provider = self.vault_provider.clone();
         next.data.vault = path;
-        next.data.apple_notes = self.data.apple_notes.clone();
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let Some(folder) = &next.data.vault {
             let scope = bookmark::prepare(folder)?;
@@ -787,7 +740,6 @@ impl State {
             next.data.vault_bookmark = Some(scope.bookmark().clone());
             next.vault_scope = Some(scope);
         }
-        next.data.android_import = self.data.android_import.clone();
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         if let Some(path) = &next.data.vault {
             self.knowledge.check_notes(path)?;
@@ -1359,7 +1311,6 @@ impl State {
             self.knowledge.cancel_edit();
             self.conversations.leave();
         }
-        self.upgrade_draft = None;
         self.module_draft = None;
         self.source_draft = None;
         self.news = Default::default();
@@ -1452,20 +1403,6 @@ mod startup_tests {
         s.switch_folder(None).unwrap();
         assert!(s.vault_ready());
         assert!(s.data.vault_bookmark.is_none());
-    }
-    #[test]
-    fn invalid_import_pointer_cannot_open_a_different_vault() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut s = State::open(dir.path()).unwrap();
-        std::fs::write(s.vault().join("Private.md"), "private").unwrap();
-        s.update(|d, _| {
-            d.apple_notes = Some("../other".into());
-            Ok(())
-        })
-        .unwrap();
-        s.reload().unwrap();
-        assert!(!s.vault_ready());
-        assert!(s.notes.is_empty());
     }
     #[test]
     fn default_provider_survives_example_reload_and_explicit_folder_switch() {

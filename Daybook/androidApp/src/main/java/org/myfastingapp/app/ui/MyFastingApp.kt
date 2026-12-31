@@ -113,7 +113,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.myfastingapp.app.data.exportRuneTransfer
 import io.abbasi.daybook.mood.MoodPrefs
 import io.abbasi.daybook.mood.MoodViewModel
 import org.myfastingapp.app.BuildConfig
@@ -722,17 +721,6 @@ private fun SettingsScreen(
             }
         }
     }
-    val runeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null && moodPrefs != null) {
-            scope.launch {
-                runCatching {
-                    val copy = context.exportRuneTransfer()
-                    withContext(Dispatchers.IO) { context.writeText(uri, copy) }
-                }.onSuccess { showMessage("Transfer saved. Review the file in Sakina Rune.") }
-                    .onFailure { showMessage("Could not export a complete transfer. Keep Daybook installed and try again.") }
-            }
-        }
-    }
     var autoBackupUri by remember { mutableStateOf(AutoBackupWorker.target(context)) }
     val autoBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -788,15 +776,6 @@ private fun SettingsScreen(
         SettingsSection(title = "Assistant activity") { PhoneActivitySettings() }
         SettingsSection(title = "Home server") {
             HomeServerBackup(viewModel)
-        }
-        if (moodPrefs != null) {
-            SettingsSection(title = "Move to Sakina Rune") {
-                Text(
-                    "Save an unencrypted copy of your journal, mood, tasks, plan, imported notes, finance, reading and news preferences. Choose a private location. Sign-ins, connected folders, private feeds and AI history stay here.",
-                    color = Muted, style = MaterialTheme.typography.bodySmall,
-                )
-                StillButton("Save Rune transfer", { runeLauncher.launch("sakina-transfer-${LocalDate.now()}.json") }, Modifier.fillMaxWidth(), StillButtonKind.Secondary)
-            }
         }
         SettingsSection(title = "Backup file") {
             val holds = if (moodPrefs != null) "fasts, weights, settings and mood" else "fasts, weights and settings"

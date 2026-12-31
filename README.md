@@ -2,7 +2,7 @@
 
 Your life is personal. Keep your AI that way.
 
-Sakina brings a private personal assistant and the Daybook journal to Mac, iPhone and Android. Open Today to see your next commitment, make a plan, and get ready for a meeting. Ask a question about a note to see the passage behind the answer. Daybook tracks fasting, weight, moods, activities and goals on the device.
+Capture a thought without choosing a title or folder. Keep your notes as Markdown files, follow links between them and find them again later. [Calm, Pace, Folio, Rhythm and Compass](docs/looks.md) give you five ways to start in the same workspace. Writing and search work without an account or an AI model.
 
 Download the [Mac installer, Android APK or iPhone Simulator build](https://github.com/uabbasi/sakina/releases). The preview release includes signing and installation details.
 
@@ -48,25 +48,15 @@ scripts/rune-check.sh
 
 On Mac and Linux, **Knowledge graph** opens your library directly. Use the tour to explore fictional records. To try the standalone CLI, run `cargo run --locked -p sakina-cli -- --example person "Sam Rivera"`. The CLI uses these [Markdown notes](docs/personal-knowledge-graph/README.md). See the [CLI guide](crates/sakina-cli/README.md) for installation and editing.
 
-[Build and migration guide](docs/rune-migration.md) · [iPhone and iPad](platforms/ios/README.md) · [Android](platforms/android/README.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
-
-The 0.70 alpha uses separate app identities. Keep 0.65 installed and use copies of your files until the replacement passes the [release checks](docs/rune-migration.md#release-checks). The source of the 0.65 Mac and iPhone apps is at the [v0.65-preview tag](https://github.com/uabbasi/sakina/tree/v0.65-preview).
+[Build and verification guide](docs/build.md) · [iPhone and iPad](platforms/ios/README.md) · [Android](platforms/android/README.md) · [Personal information model](docs/ontology.md) · [Publish a module](docs/modules.md)
 
 ## Run on Android
 
-The Android app starts from Daybook 1.7 and keeps its Room database, application ID and existing data formats. Debug installs beside the production Daybook app. Use JDK 21 and Android SDK platform 37 with build-tools 36.0.0. Compile and install on an Android 16 (API 36) or later device or emulator.
-
-```sh
-cd Daybook
-./gradlew --max-workers=2 :androidApp:assembleDebug
-adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
-```
-
-Open Daybook, then choose **Sakina** for your assistant. Existing production installations require their original signing key for an in-place update. The [Android guide](Daybook/README.md) covers private build settings, backup access and separate development installs.
+Use the [Android build guide](platforms/android/README.md) for the Rust app. Run `scripts/rune-android.sh arm64-v8a` and install the APK it prints on an Android 16 or later test device. The separate [Daybook project](Daybook/README.md) builds a different app.
 
 ## Move a journal between devices
 
-In Daybook settings, export a JSON backup. On the other device, choose the backup, review what it contains, and confirm the import. Fasting, weights, mood definitions, entries and goals share a backup format across the three apps. Moving a backup is explicit. Your Android Room database and Apple journal stay separate. The optional [private backup receiver](Daybook/server/README.md) supports both families of apps.
+In Daybook settings, export a JSON backup. On the other device, choose the backup, review what it contains, and confirm the import. Fasting, weights, mood definitions, entries and goals share a backup format across the three apps. Moving a backup is explicit. Each device keeps its own journal. The optional [private backup receiver](Daybook/server/README.md) supports both families of apps.
 
 Read the [privacy notes](docs/privacy.md) and the [guide to quote files and modules](docs/quote-modules.md).
 
@@ -76,7 +66,7 @@ Read the [privacy notes](docs/privacy.md) and the [guide to quote files and modu
 scripts/rune-check.sh
 ```
 
-The checks use fictional records. See the [Android guide](Daybook/README.md) for the Daybook tests and the [migration guide](docs/rune-migration.md#release-checks) for simulator tests.
+The checks use fictional records. See the [Android guide](Daybook/README.md) for the Daybook tests and the [build guide](docs/build.md#release-checks) for simulator tests.
 
 ## Source and platform differences
 

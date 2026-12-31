@@ -290,11 +290,7 @@ pub(crate) fn resume_name(s: &mut State, look: Look, draft: String) {
 }
 
 pub(super) fn take_tour(s: &mut State) -> Outcome {
-    if has_draft(s)
-        || s.preview.is_some()
-        || s.upgrade_draft.is_some()
-        || (s.page == Page::Welcome && !s.body.text.is_empty())
-    {
+    if has_draft(s) || s.preview.is_some() || (s.page == Page::Welcome && !s.body.text.is_empty()) {
         return Err("Finish or discard the current draft before opening the sample.".into());
     }
     s.measure(Milestone::SampleOpened);

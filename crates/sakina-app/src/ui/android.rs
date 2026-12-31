@@ -74,7 +74,6 @@ fn snapshot(root: &Path, start: bool, today: &str, now: i64) -> Outcome<String> 
         "active":active,"plan":settings.plan().1,"minute":settings.fast_start_minute,
         "days":settings.fast_days, "scheduled":settings.schedule_set,
         "lastMeal":settings.nudge_last_meal, "begin":settings.nudge_begin, "goal":settings.nudge_goal,
-        "skip":data.android_import.as_ref().and_then(|p|p.extras.skip_start_nudges_on.as_ref()),
         "moodEnabled":settings.mood_enabled,"mood":mood
     }).to_string())
 }
@@ -93,7 +92,6 @@ pub(crate) fn refresh(s: &mut State) {
             s.raw = next.raw;
             s.data = next.data;
             s.preview = None;
-            s.upgrade_draft = None;
         }
         Err(_) => {
             STARTED.store(true, Ordering::Release);

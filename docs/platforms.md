@@ -1,30 +1,19 @@
-# Sakina 0.65 and Daybook
+# Where Sakina works
 
-This describes the released 0.65 apps, the reference for the [Rune replacement](rune-migration.md). Android Daybook is still built from this repository. The source of the Mac and iPhone apps is at the [v0.65-preview tag](https://github.com/uabbasi/sakina/tree/v0.65-preview).
+Use the [Rust app](build.md) for the five Notes experiences. Each device starts with its own workspace. A shared Markdown folder can carry files between devices through its provider. Pairing lets a phone use a running computer with specific permissions. Neither arrangement synchronizes the whole workspace.
 
-The Mac app, iPhone app and Android app can each run with local storage. Android keeps Daybook’s original package and Room database. The two Apple apps use the same Swift journal. Choose a backup to transfer data between devices. Pairing a phone with a Mac gives access to a separate Mac workspace.
+| Surface | Capture and storage | Other capabilities and limits |
+| --- | --- | --- |
+| Mac | Write in Notes or press **⌘'** while Sakina is running. Choose a writable Markdown folder. | Native graph, Apple integration including Notes, optional Google connection, desktop models and hosting for paired phones. |
+| iPhone and iPad | Write in Notes, use the configured widget or set up **Save quick note** in Shortcuts. Use Files for a notebook. | Native graph, Calendar, Contacts, Reminders and paired access. Apple Notes integration requires the Mac app. Widgets need the right signing and app group. |
+| Android | Use Notes or the quick note widget. The local notebook is writable. A picked **Phone notes folder** gives read access for search. | Phone calendar for the session, Daybook widgets, optional Drive backup and paired access. No native graph page. Build the [Sakina APK](../platforms/android/README.md) for these features. |
+| Linux | Write in Notes or use a local Markdown folder. | Native graph, optional Google connection and hosting for paired phones. |
+| Windows | Desktop Notes and local files. | Shared Rust screens with platform limits. No native graph page. |
+| Web and CLI | Work with the host’s enabled features through the [local service](application-services.md). | A smaller set of operations. The separate paired browser has its own grants. Neither reproduces the five native home screens. |
 
-| Experience | Mac | iPhone | Android |
-| --- | --- | --- | --- |
-| Fasting, weight, mood and goals | Native Daybook | Same native Daybook | Original Daybook screens, widgets and Room data. Production Mood follows the existing owner setting |
-| Journal transfers | Daybook JSON import/export, Daylio CSV and archive import | Same Apple implementation, Files chooser | Original JSON, CSV and Daylio workflows |
-| Day plan and tasks | Brief at the chosen time while Sakina is running, next step, meeting prep, vault tasks, optional Reminders list | Foreground brief, local tasks, Apple Calendar and Reminders, day plan and meeting prep | Phone tasks, chosen calendar access, brief while Today is open, Add or Dismiss, sourced prep and fictional example |
-| Notes | Folder-backed Markdown and local Ask | Files folder, Markdown creation, sourced passages and optional Apple Intelligence | Reviewed file imports, persisted folder access, sourced passages and optional on-device Gemini Nano |
-| Spending and net worth | CSV and Tiller, ledger, holdings, tax lots, Portfolio Atlas | CSV import and export, ledger, holdings, tax lots and Portfolio Atlas for imported or fictional holdings | Reviewed imports, monthly ledger and category drill-down, historical balances, holdings, allocation drill-down, tax lots, CSV exports and the offline example Atlas |
-| News, quotes, classes and boards | News feeds, daily quotes, Canvas and Trello | News, quotes, Canvas and Trello on the phone | Selected news feeds, Markdown quotes, Canvas course selection, assignment links and study planning, and Trello |
-| Private Mac connection | Tailscale Serve and single-use pairing codes | Native client for the paired workspace | Private browser workspace launched from the app |
-| Assistant on the Mac | Apple Intelligence, downloaded Qwen or Gemma, reviewed ChatGPT, messaging and AI history | Paired phone can ask about explicitly enabled Mac sources | Same paired capability in the private phone view |
-| Timer away from the app | Menu bar, optional widget in a provisioned app | Widget, local notifications | Original widget, notification and alarm behavior |
+## Keeping your work
 
-Pairing by itself exposes the existing Today task view. In Mac Settings → Phone, choose additional summaries for all paired phones or grant access to Ask my notes. A phone can then read the matching passage from the chosen vault. Source questions on the paired route run on the Mac and can fall back to the source text. Saved coach reflections have a separate switch. Stopping the listener clears sessions and grants. When the Mac owner separately enables reviewed ChatGPT requests, a paired phone can preview the exact question, excerpt, and destination account and choose Send. The Mac enforces the review and records the request and response. You can revoke individual phones. Google, Tiller, ChatGPT and messaging are configured on the Mac. The phones can connect to their own Canvas and Trello feeds.
-
-## Moving between devices
-
-- A Daybook JSON backup carries fasting, weights, mood records and goals. Phone tasks have a separate Markdown transfer. Assistant activity, connection permissions and accounts belong to the device where you set them up.
-- The Apple apps support a chosen backup folder and a private Daybook server. A folder in iCloud Drive or another Files provider uses that provider’s own sync. Android retains its Google Drive backup and private server options.
-- The downloadable Android preview uses a separate application ID. It opens a fresh database alongside an existing Daybook installation. Export a journal and import it into the preview to try it with a copy. Installing a production update over an existing installation requires its original signer.
-
-## Build and verification
-
-- Android build, test commands and private deployment properties are in the [Android guide](../Daybook/README.md).
-- Apple and Android can be tested with the synthetic records in `Daybook/server/testdata`. External services additionally require accounts and authorization. A fixture exercises app behavior independently of those accounts.
+- [File quick notes](notes.md#quick-notes) on the capturing device. Until filed, they stay outside the searchable notebook. Device dictation may use a network service.
+- [Encrypted file backups](privacy.md) cover notebook Markdown and the Daybook journal separately. Keep attachments, separate task files and connected originals with their own backups. Keep the password separately.
+- To move a journal, export Daybook JSON and review it on the receiving device before saving. A journal backup holds sensitive data. A plain JSON file is readable by anyone who can open it.
+- Follow the [release checks](build.md#release-checks) for local builds. Verify permissions, widgets, signing and background behavior on real devices before relying on them.

@@ -37,7 +37,7 @@ Open **Settings → ChatGPT plan** or **ChatGPT accounts and models** in Chat.
 - **Manage usage** opens [ChatGPT usage settings](https://chatgpt.com/settings/usage). Eligible requests use your plan allowance or available credits. A limit can apply to Sakina alone. If your account or workspace is ineligible or you reach a limit, you can still search or use a device model. Sakina never switches billing automatically.
 - **Sign out** ends the selected local session. On Mac, Keychain keeps saved accounts across launches. Linux and Windows keep the connection in memory for this session. See [what stays on your device](privacy.md#native-rune-preview).
 
-On Mac or Linux, you can [allow a paired phone to ask about notes](rune-migration.md#permissions-and-saved-destinations). Each send requires review on the phone, even with Smart routing. The computer holds the ChatGPT credentials.
+On Mac or Linux, you can [allow a paired phone to ask about notes](build.md#permissions-and-saved-destinations). Each send requires review on the phone, even with Smart routing. The computer holds the ChatGPT credentials.
 
 ### OpenAI API
 

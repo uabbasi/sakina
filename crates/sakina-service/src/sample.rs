@@ -6,7 +6,7 @@ use uuid::Uuid;
 pub(super) fn blank() -> Value {
     json!({"version":1,"journal":sakina_daybook::Journal::fresh(),"finance":sakina_finance::Finance::default(),
        "choices":sakina_planner::Choices::default(),"events":[],"covered_day":null,"light":false,"vault":null,
-       "sources":{},"rhythm":sakina_android_transfer::RhythmSettings::default()})
+       "sources":{},"rhythm":sakina_planner::RhythmSettings::default()})
 }
 pub(super) fn now() -> i64 {
     chrono::DateTime::parse_from_rfc3339("2026-11-23T16:35:00-08:00")

@@ -20,5 +20,4 @@ sakina-finance = { path = "../sakina-finance" }
 sakina-sources = { path = "../sakina-sources" }
 sakina-graph = { path = "../sakina-graph" }
 sakina-storage = { path = "../sakina-storage" }
-sakina-android-transfer = { path = "../sakina-android-transfer" }
 sakina-modules = { path = "../sakina-modules" }

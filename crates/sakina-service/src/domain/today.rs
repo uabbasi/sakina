@@ -1,7 +1,7 @@
 use super::*;
 use chrono::Timelike;
 use planner::{Choices, Event, Plan, Policy};
-use sakina_android_transfer::RhythmSettings;
+use sakina_planner::RhythmSettings;
 use std::collections::BTreeSet;
 
 #[derive(Deserialize)]

@@ -243,7 +243,7 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
         .child(labelled(t.look.label(), 14., 520., t.quiet))
         .on_press(|s: &mut State, tx: &mut Tx| {
             select(s, tx, Page::Settings);
-            if s.page == Page::Settings && s.upgrade_draft.is_none() && s.preview.is_none() {
+            if s.page == Page::Settings && s.preview.is_none() {
                 s.panel.detail = true;
                 s.settings = Settings::General;
                 s.onboarding.choosing = !s.demo && !s.onboarding.damaged();

@@ -161,9 +161,7 @@ fn options() -> OpenOptions {
     opt
 }
 fn limit(name: &str) -> usize {
-    if matches!(name, DATABASE | "pending-android-transfer.json")
-        || (name.starts_with("notebook-") && name.ends_with(".json"))
-    {
+    if name == DATABASE || (name.starts_with("notebook-") && name.ends_with(".json")) {
         64 * 1024 * 1024
     } else {
         LIMIT
@@ -736,7 +734,7 @@ impl Storage for Memory {
 
 /// A trusted adapter for the app's default notes collection. Each call
 /// reopens the same logical collection for the supplied workspace. Explicit
-/// folder grants and staged legacy imports always use their own folder.
+/// folder grants always use their own folder.
 pub trait VaultProvider: Send + Sync {
     /// A stable, distinct scope for consent checks, including after reopen.
     /// Never use another provider's location, even when its records match.

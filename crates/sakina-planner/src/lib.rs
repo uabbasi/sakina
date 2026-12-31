@@ -6,6 +6,27 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct RhythmSettings {
+    pub calendar: bool,
+    pub tasks: bool,
+    pub suggest: bool,
+    pub prep: bool,
+    pub brief_minute: i32,
+}
+impl Default for RhythmSettings {
+    fn default() -> Self {
+        Self {
+            calendar: true,
+            tasks: true,
+            suggest: true,
+            prep: true,
+            brief_minute: 450,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("Expected an IANA time zone such as America/Los_Angeles")]

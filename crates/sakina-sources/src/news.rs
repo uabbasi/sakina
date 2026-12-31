@@ -23,7 +23,7 @@ pub struct Publisher {
     pub url: &'static str,
 }
 
-/// In topic rotation order, matching the 0.65 apps.
+/// In topic rotation order.
 pub const PUBLISHERS: &[Publisher] = &[
     Publisher {
         id: "bbc-world",

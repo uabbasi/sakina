@@ -80,7 +80,6 @@ internal object DaybookBridge {
             lastMeal = json.getBoolean("lastMeal"),
             begin = json.getBoolean("begin"),
             goal = json.getBoolean("goal"),
-            skip = if (json.isNull("skip")) null else LocalDate.parse(json.getString("skip")),
             moodEnabled = json.getBoolean("moodEnabled"),
             moodLevel = mood?.getInt("level"),
             moodMinute = mood?.getInt("minute"),

@@ -3140,18 +3140,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
-name = "sakina-android-transfer"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "sakina-daybook",
- "sakina-finance",
- "sakina-planner",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "sakina-app"
 version = "0.70.0-alpha.1"
 dependencies = [
@@ -3178,7 +3166,6 @@ dependencies = [
  "rune-kit-core",
  "rune-mermaid",
  "rune-objc",
- "sakina-android-transfer",
  "sakina-apple",
  "sakina-assistant",
  "sakina-backup",
@@ -3441,7 +3428,6 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "iana-time-zone",
- "sakina-android-transfer",
  "sakina-daybook",
  "sakina-finance",
  "sakina-graph",
@@ -3496,14 +3482,11 @@ dependencies = [
  "lopdf",
  "pdf-extract",
  "plist",
- "regex",
  "ring",
- "roxmltree",
  "serde_json",
  "sha2",
  "tempfile",
  "ureq",
- "uuid",
  "zip",
 ]
 

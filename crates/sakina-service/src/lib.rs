@@ -178,7 +178,7 @@ impl Service {
             sample::blank()
         };
         // A path or bookmark embedded in a file cannot authorize an external folder.
-        let external = ["vault", "vault_bookmark", "apple_notes", "android_import"]
+        let external = ["vault", "vault_bookmark"]
             .iter()
             .any(|k| !data[*k].is_null());
         let mut tasks = None;

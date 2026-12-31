@@ -44,89 +44,6 @@ impl From<inputs::QuoteModule> for Reading {
         }
     }
 }
-fn publisher(name: &str) -> Outcome<&'static str> {
-    inputs::PUBLISHERS
-        .iter()
-        .find(|p| p.name == name)
-        .map(|p| p.id)
-        .ok_or_else(|| "The transfer names an unsupported news publication.".into())
-}
-impl Store {
-    pub(super) fn check_android(&self, extras: &sakina_android_transfer::Extras) -> Outcome {
-        if !self.quotes.is_empty()
-            || self.module.is_some()
-            || (!self.published.is_empty() && !self.default_cache)
-        {
-            return Err("This workspace already has personal quotes or news subscriptions. Choose an empty destination.".into());
-        }
-        for name in &extras.news_sources {
-            publisher(name)?;
-        }
-        if let Some(module) = &extras.reading_module
-            && (module.name.trim().is_empty()
-                || module.name.chars().count() > 52
-                || module.name.chars().any(char::is_control)
-                || !(1..=160).contains(&module.quotes.len()))
-        {
-            return Err("Check the transferred quote collection.".into());
-        }
-        for q in extras
-            .quotes
-            .iter()
-            .chain(extras.reading_module.iter().flat_map(|m| m.quotes.iter()))
-        {
-            if q.text.trim().is_empty()
-                || q.text.contains('\0')
-                || q.credit.chars().any(char::is_control)
-                || !matches!(
-                    q.landscape.as_deref(),
-                    None | Some("DawnMeadow" | "Moonlake" | "Tideland")
-                )
-            {
-                return Err("Check the transferred quotes and landscape names.".into());
-            }
-        }
-        Ok(())
-    }
-    // Transfer only known publications. Do not fetch during import.
-    pub(super) fn restore_android(
-        &mut self,
-        extras: &mut sakina_android_transfer::Extras,
-    ) -> Outcome {
-        self.check_android(extras)?;
-        let convert = |q: sakina_android_transfer::Quote| Quote {
-            text: q.text,
-            attribution: (!q.credit.is_empty()).then_some(q.credit),
-            landscape: q.landscape,
-            source: None,
-            work: None,
-        };
-        if !extras.news_sources.is_empty() {
-            self.published.clear();
-            self.default_cache = false;
-            self.news_updated = None;
-        }
-        for name in extras.news_sources.drain(..) {
-            self.published
-                .entry(publisher(&name)?.to_string())
-                .or_default();
-        }
-        self.quotes = extras.quotes.drain(..).map(convert).collect();
-        self.mix_quotes = std::mem::take(&mut extras.mix_quotes);
-        self.module = extras.reading_module.take().map(|m| Reading {
-            name: m.name,
-            presets: m.quotes.into_iter().map(convert).collect(),
-            presentation: if m.reading_page {
-                inputs::Presentation::ReadingPage
-            } else {
-                inputs::Presentation::Landscape
-            },
-        });
-        self.quote_offset = 0;
-        Ok(())
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Calendar,
@@ -1440,31 +1357,25 @@ mod tests {
     }
 
     #[test]
-    fn imported_readings_follow_the_android_day_and_switch_sources_without_reimport() {
+    fn reading_mix_rotates_and_survives_clearing_personal_quotes() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
-        let mut extras=serde_json::from_value(serde_json::json!({
-           "newsSources":["Hacker News"], "mixQuotes":true,
-           "quotes":[{"text":"Personal","credit":"Notebook"}],
-           "readingModule":{"name":"Collection","readingPage":true,"quotes":[{"text":"Selected","credit":"Example author"}]}
-        })).unwrap();
-        s.data.sources.restore_android(&mut extras).unwrap();
+        stage(&mut s, Source::Quotes, b"> Personal").unwrap();
+        commit(&mut s).unwrap();
+        stage(&mut s,Source::Quotes,br#"{"version":1,"id":"test.readings","name":"Collection","presentation":"readingPage","presets":[{"text":"Selected"}]}"#).unwrap();
+        commit(&mut s).unwrap();
+        s.data.sources.mix_quotes = true;
         s.zone = chrono_tz::UTC;
         s.now = 0;
-        // Android uses floorMod(epochDay + 719163, count), presets first.
         assert_eq!(selection(&s).unwrap().text, "Personal");
         s.now = 86_400_000;
         assert_eq!(selection(&s).unwrap().text, "Selected");
         s.data.sources.mix_quotes = false;
         assert_eq!(selection(&s).unwrap().text, "Personal");
-        assert!(s.data.sources.check_android(&extras).is_err());
         s.source_draft = Some(Draft::ClearQuotes);
         commit(&mut s).unwrap();
         assert_eq!(selection(&s).unwrap().text, "Selected");
-        s.source_draft = Some(Draft::Unsubscribe("hacker-news"));
-        commit(&mut s).unwrap();
         let restored = State::open(root.path()).unwrap();
-        assert!(restored.data.sources.published.is_empty());
         assert_eq!(selection(&restored).unwrap().text, "Selected");
     }
 

@@ -56,7 +56,6 @@ mod plugins;
 pub(crate) mod sources;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub(crate) mod timer;
-pub(crate) mod upgrade;
 
 fn landscape(bytes: &[u8]) -> Pixels {
     let image = image::load_from_memory(bytes)
@@ -246,9 +245,7 @@ fn scroll_key(s: &State) -> String {
     page_scroll(s, s.page)
 }
 fn page_scroll(s: &State, page: Page) -> String {
-    if page == Page::Settings && s.upgrade_draft.is_some() {
-        "scroll-upgrade-review".to_owned()
-    } else if page == Page::Daybook && s.preview.is_none() {
+    if page == Page::Daybook && s.preview.is_none() {
         daybook::scroll(s)
     } else if page == Page::Notes {
         format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
@@ -320,16 +317,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(t.heading("Sakina"))
             .child(t.body(&s.notice))
             .child(t.button("retry", "Retry", reload));
-    }
-    #[cfg(any(target_os = "android", test))]
-    if s.pending_android.is_some() && s.upgrade_draft.is_some() {
-        return root.px(16.).child(
-            col()
-                .grow(1.)
-                .min_h(0.)
-                .scroll(ScrollSpec::default())
-                .child(upgrade::pending::review(s, t)),
-        );
     }
     let pad = if compact { 16. } else { 32. };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -477,7 +464,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Page::Finance => finance::overview(s, t),
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
             Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
-            Page::Settings if s.upgrade_draft.is_some() => upgrade::upgrade(s, t),
             Page::Sources if s.demo && s.panel.from.is_none() => sample::sources(s, t),
             Page::Settings | Page::Sources => settings(s, t),
         };
@@ -1463,9 +1449,6 @@ fn notes_folder(s: &State, t: Theme) -> El {
             .child(t.heading("Notes folder"))
             .child(t.small(match &s.data.vault {
                 Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
-                None if s.data.android_import.is_some() || s.data.apple_notes.is_some() => {
-                    "Imported app folder".into()
-                }
                 None => "App folder · Notes".into(),
             }))
             .child(t.small("Sakina reads Markdown here and writes new notes and Sakina Tasks.md."))
@@ -1501,15 +1484,9 @@ fn notes_folder(s: &State, t: Theme) -> El {
                 }),
             );
         if s.data.vault.is_some() {
-            folder = folder.child(t.button(
-                "default-folder",
-                if s.data.android_import.is_some() || s.data.apple_notes.is_some() {
-                    "Use imported folder"
-                } else {
-                    "Use app folder"
-                },
-                |s| s.switch_folder(None),
-            ));
+            folder = folder.child(t.button("default-folder", "Use app folder", |s| {
+                s.switch_folder(None)
+            }));
         }
         folder
     };
@@ -1636,7 +1613,6 @@ fn close_settings(s: &mut State, tx: &mut Tx) {
     let Some(page) = s.panel.from else { return };
     tx.blur();
     tx.instant();
-    s.upgrade_draft = None;
     s.module_draft = None;
     s.source_draft = None;
     s.preview = None;
@@ -1719,7 +1695,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.instant();
                 tx.blur();
-                if s.preview.is_some() || s.upgrade_draft.is_some() {
+                if s.preview.is_some() {
                     s.notice = "Finish or cancel the import review first.".into();
                     return;
                 }
@@ -1804,8 +1780,6 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
     }
     c = if s.preview.is_some() {
         c.child(import_review(s, t))
-    } else if s.upgrade_draft.is_some() {
-        c.child(upgrade::upgrade(s, t))
     } else {
         settings_body(s, t, c, active)
     };
@@ -1982,7 +1956,6 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
         Data => {
             c = c
                 .child(backup::settings(s, t))
-                .child(upgrade::upgrade(s, t))
                 .child(pilot::settings(s, t))
                 .child(
                     t.button("markdown-notices", "Math and diagram licenses", |s| {
