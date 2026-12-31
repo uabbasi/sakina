@@ -563,7 +563,7 @@ impl State {
     fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
         Self::with_providers(root, storage, Arc::new(LocalNotes))
     }
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     pub(crate) fn reopen(&self) -> Outcome<Self> {
         Self::with_providers(
             &self.root,
@@ -670,16 +670,20 @@ impl State {
             .vault_io
             .as_ref()
             .ok_or("Choose a notes folder first.")?;
-        Ok(vault
-            .notes()
-            .map_err(message)?
-            .into_iter()
+        Ok(Self::documents(vault.notes().map_err(message)?))
+    }
+    pub(crate) fn backup_notes(&self) -> Outcome<Vec<Note>> {
+        let vault = self.current_notes_folder()?;
+        Ok(Self::documents(vault.backup_notes().map_err(message)?))
+    }
+    fn documents(docs: Vec<sakina_storage::Document>) -> Vec<Note> {
+        docs.into_iter()
             .map(|n| Note {
                 path: n.path,
                 body: n.body,
                 modified: n.modified,
             })
-            .collect())
+            .collect()
     }
     pub fn fresh_tasks(&mut self) -> Outcome {
         match self.read_tasks() {
@@ -755,16 +759,7 @@ impl State {
             std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(message)?,
         )
         .map_err(message)?;
-        let notes = dir
-            .notes()
-            .map_err(message)?
-            .into_iter()
-            .map(|n| Note {
-                path: n.path,
-                body: n.body,
-                modified: n.modified,
-            })
-            .collect();
+        let notes = Self::documents(dir.notes().map_err(message)?);
         self.tasks_unavailable = false;
         self.tasks = tasks;
         self.task_bytes = bytes;

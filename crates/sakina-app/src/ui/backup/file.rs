@@ -43,8 +43,7 @@ fn export(s: &mut State, tx: &mut Tx, journal: bool) -> Outcome {
         }
         s.data.journal.backup(s.now, std::env::consts::OS)?
     } else {
-        s.current_notes_folder()?;
-        let notes = s.fresh_notes()?;
+        let notes = s.backup_notes()?;
         if notes.is_empty() {
             return Err("No Markdown notes found.".into());
         }
@@ -187,6 +186,25 @@ pub(super) fn card(s: &State, t: Theme) -> El {
         }))
     }
     c.child(actions)
+}
+
+#[test]
+fn incomplete_notes_never_start_an_encrypted_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    s.navigate(Page::Settings);
+    s.write_markdown("Ideas", "original").unwrap();
+    let file = dir.path().join("Notes/Unreadable.md");
+    let password = "sample phrase for backup";
+    s.backup.file.password.text = password.into();
+    s.backup.file.confirm.text = password.into();
+    for body in [vec![0xff], vec![b'x'; 4 * 1024 * 1024 + 1]] {
+        std::fs::write(&file, body).unwrap();
+        let err = export(&mut s, &mut Tx::default(), false).unwrap_err();
+        assert!(err.contains("Unreadable.md"), "{err}");
+        assert!(s.backup.pending.is_none());
+        assert_eq!(s.backup.file.password.text, password);
+    }
 }
 
 #[test]
