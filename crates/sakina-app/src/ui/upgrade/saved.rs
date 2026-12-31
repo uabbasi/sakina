@@ -6,7 +6,7 @@ use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsExt, OpenOption
 use cap_std::fs::{Dir, OpenOptions};
 use std::{
     collections::BTreeMap,
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     time::SystemTime,
 };

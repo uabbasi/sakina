@@ -6,7 +6,6 @@ use sakina_daybook::{Journal, apple};
 use sakina_finance::Finance;
 use sakina_storage::{Folder, TASKS};
 use serde::{Deserialize, Serialize};
-use std::io::Read;
 
 #[cfg(any(target_os = "ios", target_os = "macos", all(test, unix)))]
 mod saved;

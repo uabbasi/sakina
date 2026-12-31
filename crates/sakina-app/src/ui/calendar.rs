@@ -72,6 +72,8 @@ pub(super) fn create_local(s: &mut State) -> Outcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status {
     Ready,
+    // Only the Apple and Android calendar readers report this.
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
     Loading,
     Reconnect,
     Missing,
@@ -254,6 +256,7 @@ pub(super) fn view(s: &State, t: Theme) -> El {
             c = c.child(t.small("No upcoming events marked busy."));
         }
         Status::Ready => {}
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
         Status::Loading => c = c.child(t.small("Updating today’s schedule…")),
         Status::Missing if !s.enabled(Page::Sources) => {
             c = c.child(t.small("To connect a calendar, turn on Sources in Settings → Pages."));
