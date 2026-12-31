@@ -29,6 +29,12 @@ pub type Outcome<T = ()> = Result<T, String>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Data {
+    #[serde(default)]
+    pub quick_key: Option<String>,
+    #[serde(default)]
+    pub quick_key_off: bool,
+    #[serde(default)]
+    pub voice_hints: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chatgpt: Option<PlanChoice>,
     pub(crate) version: u32,
@@ -113,6 +119,9 @@ impl Default for Data {
             ai: Default::default(),
             ai_revision: 0,
             chatgpt: None,
+            quick_key: None,
+            quick_key_off: false,
+            voice_hints: 0,
             smart_recipient: None,
             sources: Default::default(),
             journal: Journal::fresh(),
@@ -223,6 +232,8 @@ impl Visit {
     }
 }
 pub struct State {
+    #[cfg(any(target_os = "macos", test))]
+    pub quick_recording: bool,
     pub(crate) navigation: Navigation,
     pub moment: crate::ui::moment::Session,
     pub pilot: crate::ui::pilot::Session,
@@ -412,6 +423,8 @@ impl State {
             agenda_open: false,
             last_today: Default::default(),
             navigation: Default::default(),
+            #[cfg(any(target_os = "macos", test))]
+            quick_recording: false,
             page: Page::Today,
             more_open: false,
             sidebar_hidden: false,
@@ -603,7 +616,7 @@ impl State {
         }
         s.refresh()?;
         crate::ui::notes::recovery::load(&mut s);
-        #[cfg(any(target_os = "ios", target_os = "android"))]
+        #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
         crate::ui::notes::inbox::refresh(&mut s);
         #[cfg(any(target_os = "android", test))]
         if let Err(e) = crate::ui::upgrade::pending::load(&mut s) {

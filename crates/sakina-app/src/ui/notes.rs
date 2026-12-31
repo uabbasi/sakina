@@ -9,7 +9,7 @@ mod benchmark;
 pub(in crate::ui) mod desk;
 pub(super) mod experience;
 pub(super) mod grid;
-#[cfg(any(target_os = "ios", target_os = "android", test))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
 pub(crate) mod inbox;
 pub(super) use experience::Extension;
 mod index;
@@ -24,7 +24,7 @@ pub(crate) struct Library {
     tabs: Vec<String>,
     focus: Option<Focus>,
     choosing_experience: bool,
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     quick: Vec<sakina_storage::Document>,
 }
 pub(crate) mod meaning;
@@ -40,6 +40,7 @@ enum Draft {
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub voice_hint: bool,
     pub(super) media: media::Cache,
     pub(super) formulas: markdown::math::Cache,
     grid: Option<grid::Grid>,
@@ -293,9 +294,30 @@ pub(crate) fn can_capture(s: &State) -> bool {
         && (s.demo || s.vault_ready())
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+pub(crate) fn nudge(s: &mut State) -> bool {
+    // Persisting the hint count would invalidate a pending import review.
+    s.preview.is_none()
+        && s.data.voice_hints < 3
+        && s.update(|d, _| {
+            d.voice_hints += 1;
+            Ok(())
+        })
+        .is_ok()
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn hint_voice(s: &mut State) {
+    s.notebook.voice_hint = nudge(s);
+}
+
 pub(crate) fn capture(s: &mut State, tx: &mut Tx) {
     if can_capture(s) {
         s.notice = new_note(s, tx).err().unwrap_or_default();
+        #[cfg(target_os = "ios")]
+        if s.notice.is_empty() {
+            hint_voice(s);
+        }
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
     }
 }
@@ -357,6 +379,10 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
 }
 
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    #[cfg(any(target_os = "macos", test))]
+    if s.quick_recording && quick::record(s, ev, tx.physical_key()) {
+        return true;
+    }
     if s.library.reader.is_some() {
         return reader::keyboard(s, ev, tx);
     }
@@ -521,6 +547,7 @@ pub(super) fn open(s: &mut State, i: usize) -> Outcome {
 }
 
 pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
+    s.notebook.voice_hint = false;
     recovery::available(s)?;
     if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
         return Err("Choose a notes folder first.".into());
@@ -983,7 +1010,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool, export: Option<El>) -> E
                 toggle_note(s, i, line)
             }));
     }
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     if !s.library.quick.is_empty() {
         content = content.child(line);
         return content.child(inbox::view(s, t));
@@ -1388,7 +1415,7 @@ fn library(s: &State, t: Theme, width: f32) -> El {
             .on_press(commands)
     });
     let page = page.child(tools);
-    #[cfg(any(target_os = "ios", target_os = "android", test))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     let page = if !s.library.quick.is_empty() && s.notebook.query.text.is_empty() {
         page.child(inbox::view(s, t))
     } else {
@@ -1957,6 +1984,12 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
                         .child(labelled("Daily note", 14., 600., t.accent))
                         .child(t.look.display(date, size, t.ink));
                 } else {
+                    if s.notebook.voice_hint {
+                        paper = paper.child(
+                            t.small("Tap 🎤 on the keyboard to speak.")
+                                .key("voice-hint"),
+                        );
+                    }
                     if s.notebook.new_target.is_none() {
                         paper =
                             paper.child(t.small("Without a title, the first line names the file."));
