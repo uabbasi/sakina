@@ -239,7 +239,9 @@ pub(crate) fn can_capture(s: &State) -> bool {
 
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub(crate) fn nudge(s: &mut State) -> bool {
-    s.data.voice_hints < 3
+    // Persisting the hint count would invalidate a pending import review.
+    s.preview.is_none()
+        && s.data.voice_hints < 3
         && s.update(|d, _| {
             d.voice_hints += 1;
             Ok(())

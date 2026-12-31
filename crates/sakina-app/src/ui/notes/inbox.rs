@@ -71,7 +71,12 @@ pub(super) fn view(s: &State, t: Theme) -> El {
                 .w_full()
                 .center_y()
                 .gap(8.)
-                .child(t.small(s.display(note.modified, format)))
+                .child(labelled(
+                    s.display(note.modified, format),
+                    13.,
+                    450.,
+                    t.quiet,
+                ))
                 .child(
                     labelled(preview(&note.body), 16., 450., t.ink)
                         .wrap_anywhere()
@@ -349,6 +354,31 @@ mod filing_tests {
         );
         let dir = folder(&s).unwrap();
         assert!(dir.join(a).exists() && dir.join(b).exists());
+    }
+
+    #[test]
+    fn capture_regression_phone_row_fits_preview_and_add() {
+        let (_root, mut s) = setup();
+        capture(&s, A, "Pick up tea");
+        s.navigate(Page::Notes);
+        refresh(&mut s);
+        let mut rt = rune::Runtime::new(s, crate::view, (393., 852.), rune::Env::new(true, 2.));
+        rt.frame(0.);
+        let elements = rt.elements();
+        let preview = elements
+            .iter()
+            .find(|e| e.text.as_deref() == Some("Pick up tea"))
+            .unwrap();
+        let add = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("file-quick-0"))
+            .unwrap();
+        assert!(
+            preview.rect[2] > 0. && add.rect[0] + add.rect[2] <= 393.,
+            "{:?} {:?}",
+            preview.rect,
+            add.rect
+        );
     }
 
     #[test]

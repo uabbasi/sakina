@@ -46,11 +46,16 @@ const RESERVED: [&str; 14] = [
     "super+backquote",
 ];
 
+fn modified(mods: rune::Mods) -> bool {
+    mods.logo || mods.cmd || mods.ctrl || mods.alt
+}
+
 pub(crate) fn key(s: &State) -> Shortcut {
     s.data
         .quick_key
         .as_deref()
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| v.parse::<Shortcut>().ok())
+        .filter(|key| modified(key.modifiers()) && !RESERVED.contains(&key.to_string().as_str()))
         .unwrap_or_else(|| DEFAULT_KEY.parse().unwrap())
 }
 
@@ -93,7 +98,7 @@ pub(crate) fn record(
         return false;
     }
     let mods = ev.mods;
-    let modified = mods.logo || mods.cmd || mods.ctrl || mods.alt;
+    let modified = modified(mods);
     if ev.key == rune::Key::Escape && !modified && !mods.shift {
         s.quick_recording = false;
         s.notice.clear();
@@ -252,6 +257,15 @@ mod tests {
     }
 
     #[test]
+    fn capture_regression_unsafe_saved_shortcuts_use_the_default() {
+        let (_root, mut s) = setup();
+        for key_name in ["super+q", "shift+n", "n"] {
+            s.data.quick_key = Some(key_name.into());
+            assert_eq!(key(&s).to_string(), DEFAULT_KEY);
+        }
+    }
+
+    #[test]
     fn an_unparseable_saved_key_falls_back_to_the_default() {
         let (_root, mut s) = setup();
         s.data.quick_key = Some("not a key".into());
@@ -337,6 +351,20 @@ mod capture_tests {
             .unwrap();
         assert!(!allowed(&s));
     }
+    #[test]
+    fn capture_regression_preserves_import_review() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.preview(
+            crate::FileKind::Tasks,
+            b"- [ ] Pick up tea <!-- sakina-task:8cd2bb0a-5287-46fa-b013-9208ed771e21 -->\n",
+        )
+        .unwrap();
+        notes::nudge(&mut s);
+        assert!(s.preview.is_some());
+        assert_eq!(s.data.voice_hints, 0);
+    }
+
     #[test]
     fn the_nudge_shows_three_times_then_never() {
         let root = tempfile::tempdir().unwrap();

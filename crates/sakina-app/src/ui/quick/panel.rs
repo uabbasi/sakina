@@ -93,13 +93,14 @@ pub(crate) fn view(q: &Quick, _: &mut Cx<Quick>) -> El {
                 "Dictation is off. Turn it on in System Settings → Keyboard → Dictation, or type here.".into()
             };
         });
-    let mut footer = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(t.small("Return saves · Esc closes"));
+    let mut footer = row().w_full().center_y().justify_between().child(labelled(
+        "Return saves · Esc closes",
+        13.,
+        450.,
+        t.quiet,
+    ));
     if q.hint {
-        footer = footer.child(t.small("Press 🎤 to speak").key("quick-nudge"));
+        footer = footer.child(labelled("Press 🎤 to speak", 13., 450., t.quiet).key("quick-nudge"));
     }
     let mut card = col()
         .w_full()
@@ -367,6 +368,19 @@ mod tests {
         assert_eq!(q.folder, Some(other));
         assert!(q.hint && q.error.is_empty());
     }
+    #[test]
+    fn capture_regression_voice_hint_fits_inside_the_panel() {
+        let root = tempfile::tempdir().unwrap();
+        let rt = box_for(root.path(), "", true);
+        let elements = rt.elements();
+        let hint = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("quick-nudge"))
+            .unwrap();
+        let [x, _, width, _] = hint.rect;
+        assert!(width > 0. && x + width <= 480., "{:?}", hint.rect);
+    }
+
     #[test]
     fn the_box_shows_the_field_the_mic_and_the_nudge_only_when_asked() {
         let root = tempfile::tempdir().unwrap();
