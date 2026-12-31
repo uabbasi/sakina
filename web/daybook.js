@@ -3,7 +3,7 @@ import { el, box, title, heading, small, p, card, actions, button, submit, form,
 
 const hour = 3_600_000;
 const poundsPerKg = 2.2046226218487757;
-function duration(ms) {
+export function duration(ms) {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   return Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m";
 }

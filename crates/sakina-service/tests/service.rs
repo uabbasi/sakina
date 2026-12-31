@@ -275,6 +275,10 @@ fn home_modes_write_real_records_and_keep_permissions_and_focus_on_reopen() {
     let s = Service::open(root.path(), None, false).unwrap();
     assert_eq!(home(&s)["mode"], "Compass");
     assert_eq!(home(&s)["categories"][0]["name"], "Travel");
+    change(&s, "finance.budget", json!({"amount":"10"}));
+    assert_eq!(home(&s)["finance"]["spending"]["left"], "5.5");
+    change(&s, "finance.budget", json!({"amount":"off"}));
+    assert!(home(&s)["finance"]["spending"]["left"].is_null());
     assert!(home(&s)["finance"].get("balances").is_none());
     assert_eq!(read(&s, "settings")["data"]["plugins"], plugins);
     assert!(read(&s, "notes")["data"].as_array().unwrap().is_empty());

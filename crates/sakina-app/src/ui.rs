@@ -1205,12 +1205,17 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
         }
         label
     });
-    let title = if s.page == Page::Home && t.look == look::Look::Folio {
-        title
-            .trim_start_matches(sakina_modules::experience::SCHOOL)
-            .to_owned()
+    let (title, due) = if s.page == Page::Home && t.look == look::Look::Folio {
+        let label = title.trim_start_matches(sakina_modules::experience::SCHOOL);
+        let (course, name) = label.split_once(" · ").unwrap_or(("", label));
+        let subtitle = match (course, due) {
+            ("", d) => d,
+            (course, Some(date)) => Some(format!("{course} · {date}")),
+            (course, None) => Some(course.into()),
+        };
+        (name.to_owned(), subtitle)
     } else {
-        title
+        (title, due)
     };
     let mut name = text(title.clone())
         .font(font(16., 460.).lh(leading(16., 23.)))

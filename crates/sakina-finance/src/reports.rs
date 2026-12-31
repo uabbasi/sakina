@@ -33,6 +33,24 @@ pub struct Bucket {
     pub value: Money,
 }
 
+#[test]
+fn budget_tracks_calendar_month_in_cents() {
+    let mut f = Finance::default();
+    f.set_budget("10").unwrap();
+    assert!(f.set_budget("-1").is_err());
+    f.record_expense("2028-02-29", "Lunch", "10.01").unwrap();
+    let feb = f.spending("2028-02-29".parse().unwrap());
+    assert_eq!(feb.days_left, 1);
+    assert_eq!(feb.left.unwrap().cents(), -1);
+    assert_eq!(
+        f.spending("2028-03-01".parse().unwrap())
+            .left
+            .unwrap()
+            .cents(),
+        1000
+    );
+}
+
 fn buckets<'a>(amounts: impl Iterator<Item = (&'a str, Money)>) -> Vec<Bucket> {
     let mut totals = BTreeMap::new();
     for (key, amount) in amounts {
@@ -59,7 +77,42 @@ pub struct NetWorth {
     pub accounts: usize,
 }
 
+/// Home uses this calendar month, even when the newest import is older.
+#[derive(Debug, Serialize)]
+pub struct Spending {
+    pub month: String,
+    pub expense: Money,
+    pub income: Money,
+    pub budget: Option<Money>,
+    pub left: Option<Money>,
+    pub days_left: i64,
+}
+
 impl Finance {
+    pub fn spending(&self, today: NaiveDate) -> Spending {
+        use chrono::Datelike;
+        let month = today.format("%Y-%m").to_string();
+        let (income, expense) = self
+            .transactions
+            .iter()
+            .filter(|t| t.date.starts_with(&month))
+            .fold((Money::ZERO, Money::ZERO), |(i, e), t| {
+                (i + t.income(), e + t.expense())
+            });
+        let next = today
+            .with_day(1)
+            .unwrap()
+            .checked_add_months(Months::new(1));
+        Spending {
+            month,
+            expense,
+            income,
+            budget: self.monthly_budget,
+            left: self.monthly_budget.map(|budget| budget - expense),
+            days_left: next.map_or(0, |n| (n - today).num_days()),
+        }
+    }
+
     pub fn months(&self) -> Vec<Month> {
         let mut months = BTreeMap::new();
         for t in &self.transactions {

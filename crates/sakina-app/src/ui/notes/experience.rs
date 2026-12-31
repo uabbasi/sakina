@@ -206,12 +206,35 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
         match t.look {
             Look::Still if notes => {
                 page = page.child(daily_row(s, t, wide)).child(moment::today(s, t));
+                let current = daily_index(s, &daily_title(s));
+                let recent = recent_notes(s, current, 4);
+                let mut shelf = t.card().child(t.heading("Recent notes"));
+                let mut count = 0;
+                for &i in recent.iter().filter(|&&i| Some(i) != current).take(3) {
+                    if let Some(n) = s.visible_notes().nth(i) {
+                        shelf =
+                            shelf.child(result_row(s, t, n).key(format!("recent-{i}")).on_press(
+                                move |s: &mut State| {
+                                    s.notice = open(s, i).err().unwrap_or_default();
+                                },
+                            ));
+                        count += 1;
+                    }
+                }
+                if count > 0 {
+                    page = page.child(shelf);
+                }
                 let today = format!("{}.md", daily_title(s));
                 if let Some((i, n)) = s
                     .visible_notes()
                     .enumerate()
                     .filter(|(_, n)| n.path.starts_with("Day ") && n.path != today)
                     .max_by_key(|(_, n)| n.modified)
+                    && !recent
+                        .iter()
+                        .filter(|&&j| Some(j) != current)
+                        .take(3)
+                        .any(|&j| j == i)
                 {
                     page = page.child(t.card().child(t.heading("Look back")).child(t.button(
                         "previous-day",
@@ -249,13 +272,34 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
                             .child(t.button("enable-mood", "Turn on check-ins", daybook::enable)),
                     );
                 }
-                let timer = s.data.journal.active_fast().map_or_else(
-                    || "Fasting timer".to_string(),
-                    |f| {
-                        let minutes = (s.now - f.start_epoch_millis).max(0) / 60_000;
-                        format!("Fasting · {}h {}m", minutes / 60, minutes % 60)
-                    },
-                );
+                if let Some(f) = s.data.journal.active_fast() {
+                    let elapsed = f.elapsed_seconds(s.now).max(0);
+                    let goal = f.target_seconds.max(1);
+                    page = page.child(
+                        t.card()
+                            .child(t.heading("Fasting timer"))
+                            .child(t.look.display(
+                                format!("{}h {:02}m", elapsed / 3600, elapsed / 60 % 60),
+                                30.,
+                                t.accent,
+                            ))
+                            .child(controls::meter(
+                                t,
+                                elapsed.min(goal) as usize,
+                                goal as usize,
+                            ))
+                            .child(t.small(format!(
+                                "Target · {}h {:02}m",
+                                goal / 3600,
+                                goal / 60 % 60
+                            ))),
+                    );
+                }
+                let timer = if s.data.journal.active_fast().is_some() {
+                    "View timer"
+                } else {
+                    "Fasting timer"
+                };
                 page = page.child(
                     row()
                         .w_full()
@@ -325,9 +369,47 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
     )
 }
 
+#[derive(Default)]
+pub(crate) struct School {
+    pub(crate) course: TextEdit,
+    adding: bool,
+    day: Option<chrono::NaiveDate>,
+}
+
 fn work(s: &State, t: Theme, school: bool) -> El {
     use sakina_modules::experience::SCHOOL;
-    let list = TaskList::new(s, false);
+    let mut list = TaskList::new(s, false);
+    let today = chrono::DateTime::from_timestamp_millis(s.now)
+        .unwrap_or_default()
+        .with_timezone(&s.zone)
+        .date_naive();
+    let coursework = school && Extension::Coursework.shown(s) && s.enabled(Page::Sources);
+    if coursework {
+        let courses: std::collections::HashMap<_, _> = s
+            .data
+            .sources
+            .assignments
+            .iter()
+            .map(|a| (format!("{}/{}", a.course_id, a.id), &a.course))
+            .collect();
+        for task in list.items.iter_mut().filter(|v| v.source == "Canvas") {
+            if let Some(course) = courses.get(&task.id) {
+                task.title = format!("{course} · {}", task.title);
+            }
+        }
+    }
+    let order: Vec<_> = ordered_tasks(s, &list.items)
+        .into_iter()
+        .filter(|&i| {
+            let task = &list.items[i];
+            !school || task.title.starts_with(SCHOOL) || (task.source == "Canvas" && coursework)
+        })
+        .collect();
+    let adding = s.school.adding || order.is_empty();
+    let selected_day = s
+        .school
+        .day
+        .filter(|day| *day >= today && (*day - today).num_days() < 7);
     let mut c = col().w_full().gap(12.);
     let active = s
         .data
@@ -354,33 +436,39 @@ fn work(s: &State, t: Theme, school: bool) -> El {
         "What needs doing?"
     }));
     if school {
-        let today = chrono::DateTime::from_timestamp_millis(s.now)
-            .unwrap_or_default()
-            .with_timezone(&s.zone)
-            .date_naive();
         let mut dates = row().w_full().gap(3.);
-        let deadlines: Vec<_> = list
-            .items
+        let deadlines: Vec<_> = order
             .iter()
-            .filter(|task| {
-                !task.done
-                    && (task.title.starts_with(SCHOOL)
-                        || (task.source == "Canvas" && Extension::Coursework.shown(s)))
-            })
-            .filter_map(|task| task_date(s, task))
+            .filter_map(|&i| task_date(s, &list.items[i]))
             .collect();
         for offset in 0..7 {
             let day = today + chrono::Days::new(offset);
             let count = deadlines.iter().filter(|&&d| d == day).count();
-            let selected = s.body.text == day.to_string();
+            let selected = if adding {
+                s.body.text == day.to_string()
+            } else {
+                selected_day == Some(day)
+            };
             dates = dates.child(look::day_button(
                 t,
                 day,
                 selected,
                 count > 0,
                 format!("due-{offset}"),
-                format!("Set due date to {} · {count} due", day.format("%A, %B %-d")),
+                format!(
+                    "{} {} · {count} due",
+                    if adding {
+                        "Set due date to"
+                    } else {
+                        "Show assignments for"
+                    },
+                    day.format("%A, %B %-d")
+                ),
                 move |s, _| {
+                    if !adding {
+                        s.school.day = (!selected).then_some(day);
+                        return;
+                    }
                     s.body = if selected {
                         TextEdit::default()
                     } else {
@@ -389,39 +477,103 @@ fn work(s: &State, t: Theme, school: bool) -> El {
                 },
             ));
         }
-        capture = capture
-            .child(t.input(s, "Class and assignment"))
-            .child(t.small("Due date (optional)"))
-            .child(dates)
-            .child(controls::field_action(
-                t.field(&s.body, "assignment-date", "Due date")
-                    .placeholder("YYYY-MM-DD", t.quiet)
-                    .on_edit(|s: &mut State| &mut s.body),
-                t.button("home-add", "Add assignment", |s| {
-                    let title = s.input.text.trim();
-                    if title.is_empty() {
-                        return Err("Enter an assignment.".into());
+        if !adding {
+            let mut week = t
+                .card()
+                .child(t.heading(format!(
+                    "{} – {}",
+                    today.format("%b %-d"),
+                    (today + chrono::Days::new(6)).format("%b %-d")
+                )))
+                .child(dates);
+            let n = deadlines
+                .iter()
+                .filter(|&&d| d >= today && (d - today).num_days() < 7)
+                .count();
+            let late = deadlines.iter().filter(|&&d| d < today).count();
+            week = week.child(t.small(format!("{n} due in the next 7 days · {late} overdue")));
+            let mut line = row().flex_wrap().gap(8.).child(t.primary(
+                "new-assignment",
+                "Add assignment",
+                move |s, _| {
+                    s.school.adding = true;
+                    if let Some(day) = selected_day {
+                        s.body = TextEdit::new(day.to_string());
                     }
-                    let mut assignment = format!("{SCHOOL}{title}");
-                    let date = s.body.text.trim();
-                    if !date.is_empty() {
-                        let due = date
-                            .parse::<chrono::NaiveDate>()
-                            .map_err(|_| "Use YYYY-MM-DD for the due date.")?;
-                        if sakina_planner::parse_deadline(title).is_some() {
-                            return Err("Enter the due date only once.".into());
-                        }
-                        assignment.push_str(&format!(" due {due}"));
-                    }
-                    let original = std::mem::replace(&mut s.input, TextEdit::new(assignment));
-                    if let Err(e) = s.edit_task(None) {
-                        s.input = original;
-                        return Err(e);
-                    }
-                    s.body = TextEdit::default();
                     Ok(())
-                }),
+                },
             ));
+            if selected_day.is_some() {
+                line = line.child(
+                    t.button("whole-week", "All dates", |s| {
+                        s.school.day = None;
+                        Ok(())
+                    })
+                    .fill(t.card),
+                );
+            }
+            c = c.child(week.child(line));
+        } else {
+            capture = capture
+                .child(
+                    t.field(&s.school.course, "course-name", "Class")
+                        .placeholder("Class (optional)", t.quiet)
+                        .on_edit(|s: &mut State| &mut s.school.course),
+                )
+                .child(t.input(s, "Assignment"))
+                .child(t.small("Due date (optional)"))
+                .child(dates)
+                .child(controls::field_action(
+                    t.field(&s.body, "assignment-date", "Due date")
+                        .placeholder("YYYY-MM-DD", t.quiet)
+                        .on_edit(|s: &mut State| &mut s.body),
+                    t.button("home-add", "Add assignment", |s| {
+                        let title = s.input.text.trim();
+                        if title.is_empty() {
+                            return Err("Enter an assignment.".into());
+                        }
+                        let course = s.school.course.text.trim();
+                        if course.contains(" · ") {
+                            return Err("Use a class name without the middle dot.".into());
+                        }
+                        let mut assignment = if course.is_empty() {
+                            format!("{SCHOOL}{title}")
+                        } else {
+                            format!("{SCHOOL}{course} · {title}")
+                        };
+                        let date = s.body.text.trim();
+                        if !date.is_empty() {
+                            let due = date
+                                .parse::<chrono::NaiveDate>()
+                                .map_err(|_| "Use YYYY-MM-DD for the due date.")?;
+                            if sakina_planner::parse_deadline(title).is_some() {
+                                return Err("Enter the due date only once.".into());
+                            }
+                            assignment.push_str(&format!(" due {due}"));
+                        }
+                        let original = std::mem::replace(&mut s.input, TextEdit::new(assignment));
+                        if let Err(e) = s.edit_task(None) {
+                            s.input = original;
+                            return Err(e);
+                        }
+                        s.body = TextEdit::default();
+                        s.school = Default::default();
+                        Ok(())
+                    }),
+                ));
+            if !order.is_empty() {
+                capture = capture.child(
+                    t.button("cancel-assignment", "Cancel", |s| {
+                        s.input = TextEdit::default();
+                        s.body = TextEdit::default();
+                        s.school = Default::default();
+                        Ok(())
+                    })
+                    .fill(t.card),
+                );
+            }
+            return c.child(capture);
+        }
     } else {
         capture = capture.child(controls::field_action(
             t.input(s, "Task"),
@@ -431,20 +583,30 @@ fn work(s: &State, t: Theme, school: bool) -> El {
             capture = capture.child(t.small(label));
         }
     }
-    let mut rows = t
-        .card()
-        .child(t.heading(if school { "Due next" } else { "Up next" }));
+    let mut rows = t.card();
+    let mut group = String::new();
     let mut count = 0;
-    for i in ordered_tasks(s, &list.items) {
+    for i in order {
         let task = &list.items[i];
         if !school && active == Some(i) && s.data.focus.is_some() {
             continue;
         }
-        if school
-            && !(task.title.starts_with(SCHOOL)
-                || (task.source == "Canvas" && Extension::Coursework.shown(s)))
-        {
+        let date = task_date(s, task);
+        if school && selected_day.is_some() && selected_day != date {
             continue;
+        }
+        let label = match date {
+            None if school => "No due date".into(),
+            None => "Inbox".into(),
+            Some(d) if d < today => "Overdue".into(),
+            Some(d) if d == today => "Today".into(),
+            Some(d) if d == today + chrono::Days::new(1) => "Tomorrow".into(),
+            Some(d) if school => d.format("%A, %b %-d").to_string(),
+            _ => "Upcoming".into(),
+        };
+        if label != group {
+            rows = rows.child(t.heading(&label));
+            group = label;
         }
         let mut item = col().w_full().child(task_row(t, &list, i));
         if !school && Extension::Task.shown(s) && s.data.focus.is_none() {
@@ -463,14 +625,20 @@ fn work(s: &State, t: Theme, school: bool) -> El {
         }
         rows = rows.child(item);
         count += 1;
-        if count == if Extension::Priorities.shown(s) { 3 } else { 5 } {
+        if !school && count == if Extension::Priorities.shown(s) { 3 } else { 5 } {
             break;
         }
     }
     if count > 0 {
         c = c.child(rows);
     }
-    c = c.child(capture);
+    if school {
+        if count == 0 {
+            c = c.child(t.body("Nothing due on this day."));
+        }
+    } else {
+        c = c.child(capture);
+    }
     if !school && s.data.focus.is_none() && (count == 0 || !Extension::Task.shown(s)) {
         c = c.child(t.card().child(pace(s, t)));
     }

@@ -7,7 +7,7 @@ pub(crate) mod attachment;
 #[cfg(test)]
 mod benchmark;
 pub(in crate::ui) mod desk;
-pub(super) mod experience;
+pub(crate) mod experience;
 pub(super) mod grid;
 #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
 pub(crate) mod inbox;
@@ -81,6 +81,21 @@ fn is_note(_s: &State, _i: usize) -> bool {
     true
 }
 
+fn recent_notes(s: &State, today: Option<usize>, limit: usize) -> Vec<usize> {
+    let mut recent: Vec<_> = s
+        .visible_notes()
+        .enumerate()
+        .filter(|(i, _)| is_note(s, *i))
+        .map(|(i, n)| (Some(i) != today, std::cmp::Reverse(n.modified), i))
+        .collect();
+    if recent.len() > limit {
+        recent.select_nth_unstable(limit);
+        recent.truncate(limit);
+    }
+    recent.sort_unstable();
+    recent.into_iter().map(|(_, _, i)| i).collect()
+}
+
 impl Session {
     pub(super) fn viewing_file(&self) -> bool {
         self.viewer.is_some()
@@ -137,18 +152,7 @@ impl Session {
                 older.truncate(limit.min(5));
                 return older;
             }
-            let mut recent: Vec<_> = s
-                .visible_notes()
-                .enumerate()
-                .filter(|(i, _)| is_note(s, *i))
-                .map(|(i, n)| (Some(i) != today, std::cmp::Reverse(n.modified), i))
-                .collect();
-            if recent.len() > limit {
-                recent.select_nth_unstable(limit);
-                recent.truncate(limit);
-            }
-            recent.sort_unstable();
-            return recent.into_iter().map(|(_, _, i)| i).collect();
+            return recent_notes(s, today, limit);
         }
         if query.is_empty() {
             return s

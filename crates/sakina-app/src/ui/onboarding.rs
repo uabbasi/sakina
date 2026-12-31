@@ -174,6 +174,7 @@ pub(super) fn choose(s: &mut State, look: Look) -> Outcome {
         }
         Page::Home
             if s.moment.has_draft()
+                || !s.school.course.text.trim().is_empty()
                 || !s.input.text.trim().is_empty()
                 || !s.body.text.trim().is_empty() =>
         {

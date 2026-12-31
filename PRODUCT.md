@@ -43,9 +43,9 @@ People can settle into one preferred experience and switch whenever they choose.
 | --- | --- | --- |
 | Calm | Reflect on what matters and live with purpose | Write in today’s note |
 | Pace | Make progress on a task | Choose a task and start a 25-minute focus session |
-| Folio | Keep track of questions and coursework | Add an assignment and review upcoming deadlines |
+| Folio | Keep track of questions and coursework | See the school week and what’s due across classes |
 | Rhythm | Notice patterns in habits and mood | Check in with Daybook |
-| Compass | Understand where money went | Record an expense and inspect spending by category |
+| Compass | Understand where money went | See what’s left this month and trace spending to transactions |
 
 ## Capabilities and Constraints
 

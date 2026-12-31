@@ -277,7 +277,18 @@ pub fn render(method: &str, data: &Value) -> String {
                             "daybook entry MOOD [NOTE [ACTIVITY ...]] · {}",
                             names(&journal["moods"])
                         ));
-                        lines.push("daybook start HOURS · daybook stop".into());
+                        if let Some(start) = journal["active"]["start"].as_i64() {
+                            let minutes =
+                                (data["now"].as_i64().unwrap_or(start) - start).max(0) / 60_000;
+                            lines.push(format!(
+                                "Fasting · {}h {:02}m · target {}h · daybook stop",
+                                minutes / 60,
+                                minutes % 60,
+                                journal["active"]["target_hours"]
+                            ));
+                        } else {
+                            lines.push("daybook start HOURS".into());
+                        }
                         if let Some(week) = journal["week"].as_object().filter(|w| !w.is_empty()) {
                             let days = week
                                 .iter()
@@ -295,15 +306,20 @@ pub fn render(method: &str, data: &Value) -> String {
                         }
                     }
                     "Compass" => {
-                        lines.push("expense CATEGORY USD · finance".into());
-                        if let Some(m) = rows(&data["finance"]["months"]).last() {
-                            lines.push(format!(
-                                "{} · Income ${} · Spent ${}",
-                                text(&m["date"]),
-                                text(&m["income"]),
-                                text(&m["expense"])
-                            ));
+                        let m = &data["finance"]["spending"];
+                        if let Some(left) = m["left"].as_str() {
+                            let (amount, status) = left
+                                .strip_prefix('-')
+                                .map_or((left, "left"), |n| (n, "over budget"));
+                            lines.push(format!("USD {amount} {status} · monthly budget ${} · {} days including today",text(&m["budget"]),m["days_left"]));
                         }
+                        lines.push(format!(
+                            "{} · Income ${} · Spent ${}",
+                            text(&m["month"]),
+                            text(&m["income"]),
+                            text(&m["expense"])
+                        ));
+                        lines.push("budget USD|off · expense CATEGORY USD · finance".into());
                         for c in rows(&data["categories"]) {
                             lines.push(format!("{} · ${}", text(&c["name"]), text(&c["value"])));
                         }
@@ -311,7 +327,12 @@ pub fn render(method: &str, data: &Value) -> String {
                     _ => {
                         lines.push("daily TEXT · notes".into());
                         lines.push(text(&data["daily"]["body"]).into());
-                        if let Some(path) = data["previous"]["path"].as_str() {
+                        for path in rows(&data["recent"]) {
+                            lines.push(format!("Recent · {}", text(path)));
+                        }
+                        if let Some(path) = data["previous"]["path"].as_str()
+                            && !rows(&data["recent"]).contains(&data["previous"]["path"])
+                        {
                             lines.push(format!("Look back · {path}"));
                         }
                     }
@@ -328,6 +349,7 @@ pub fn render(method: &str, data: &Value) -> String {
         "focus.set" => {
             lines.push("Timer updated. Run home in Pace for the current session.".into())
         }
+        "finance.budget" => lines.push("Monthly budget updated.".into()),
         "finance.expense" => lines.push("Expense recorded.".into()),
         "school.add" => tasks(&mut lines, data),
         "notes.history" => {

@@ -2,7 +2,7 @@ import { el, box, title, heading, small, p, card, actions, button, submit, form,
   field, select, tabs, item, when, day, time, dateTime, listing } from "./ui.js";
 import { knowledge } from "./knowledge.js";
 import { guide } from "./guide.js";
-import { daybook, checkIn, entries, week } from "./daybook.js";
+import { daybook, checkIn, entries, week, duration } from "./daybook.js";
 
 const pages = new Map([
   ["home", ["Home", home]],
@@ -131,6 +131,18 @@ function render(ctx) {
 // expire without a server event, so check the plan at the next minute boundary.
 function scheduleToday(ctx) {
   clearTimeout(todayTimer);
+  if (ctx.route === "home" && ctx.data.daybook?.active && !ctx.config.example) {
+    const started=performance.now();
+    const elapsed=ctx.data.now-ctx.data.daybook.active.start;
+    function tickFast() {
+      if (!ctx.active) return;
+      const ms=elapsed + performance.now()-started;
+      main.querySelector(".clock").textContent=duration(ms);
+      main.querySelector("progress").value=ms;
+      todayTimer=setTimeout(tickFast,60000-ms%60000);
+    }
+    tickFast();
+  }
   if (ctx.route === "home" && ctx.data.focus && !ctx.config.example) {
     const end = ctx.data.focus.Work ?? ctx.data.focus.Break;
     const started = performance.now();
@@ -409,28 +421,22 @@ function home(ctx) {
   else if (data.mode === "Pace" || data.mode === "Folio") content = work(ctx);
   else if (data.mode === "Rhythm") {
     const journal = {...ctx, data:data.daybook};
-    content = [checkIn(journal), card(box("bar",heading("This week"),el("a",{href:"#daybook"},"Fasting timer")),week(journal.data)), entries(journal.data, true)];
+    const fast = data.daybook.active;
+    content = [card(box("bar",heading("This week"),el("a",{href:"#daybook"},fast?"View timer":"Fasting timer")),week(journal.data)),
+      checkIn(journal),fast && card(heading("Fasting timer"),p(duration(data.now-fast.start),"clock"),
+        el("progress",{max:fast.target_hours*3600000,value:data.now-fast.start,"aria-label":"Fasting time"}),
+        small("Target · "+duration(fast.target_hours*3600000))),entries(journal.data, true)];
   } else if (data.mode === "Compass") {
-    const f = data.finance;
-    const latest = f.months.at(-1);
-    const list = box("compact");
-    const scale = data.categories.reduce((max,c)=>Math.max(max,Math.abs(Number(c.value))),1);
-    content = [latest && card(heading(new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(latest.date+"-01"))),
-      p(dollars(latest.expense)+" spent","clock"), small("Income " + dollars(latest.income)),
-      data.categories.map(c => {
-        const category=c.name || "Uncategorized";
-        return button([box("bar",category,el("strong",{},dollars(c.value))),
-          el("progress",{"aria-hidden":true, value:Math.abs(Number(c.value)),max:scale})], () => {
-            list.replaceChildren(heading(category),table(["Date","Description","Amount"],
-              f.transactions.filter(v => v.category === c.name),v=>[v.date,v.description,dollars(v.amount)]));
-          },{class:"category-row"});
-      }),list),
-      ctx.editable && card(heading("Record an expense"), form(values =>
-      ctx.write("finance.expense", Object.fromEntries(values), "Expense recorded."),
-      input("category","Category",{required:true,maxlength:80}), input("amount","Amount in USD",{required:true,inputmode:"decimal"}), submit("Add expense"))),
-      !latest && small("Add your first expense to see spending by category."),
-      el("a",{href:"#finance"},"All months and transactions")];
+    content = spendingHome(ctx);
   } else {
+    function recent(path) {
+      return item(path.split("/").at(-1).replace(/\.md$/i,""),null,()=>{
+        const visit=crypto.randomUUID();
+        noteVisits.set(visit,path);
+        history.pushState({visit,fromHome:true},"","#notes");
+        load("notes");
+      });
+    }
     const body = data.daily?.body || "";
     const header = "# Day " + data.day;
     const preview = body.split("\n",1)[0].trim() === header ? body.slice(header.length).trimStart() : body;
@@ -440,67 +446,136 @@ function home(ctx) {
         history.pushState(null,"","#notes");
         await load("notes");
         if (current?.route === "notes") startNote(current,current.data.find(n=>n.path==="Day "+current.config.day+".md"),true);
-      }))),data.previous && card(heading("Look back"), item(data.previous.path.replace(/\.md$/i,""),null,()=>{
-        const visit=crypto.randomUUID();
-        noteVisits.set(visit,data.previous.path);
-        history.pushState({visit,fromHome:true},"","#notes");
-        load("notes");
-      }))];
+      }))),data.recent.length>0 && card(heading("Recent notes"),data.recent.map(recent)),
+      data.previous && !data.recent.includes(data.previous.path) && card(heading("Look back"),recent(data.previous.path))];
   }
   return box("stack",head,content,actions(el("a",{href:"#settings"},"Privacy and recovery")));
 }
 
-function dueDate(today, rows) {
-  const due = input("due","Due date",{type:"date"});
-  const days = Array.from({length:7}, (_,i) => {
+function spendingHome(ctx) {
+  const {finance, categories} = ctx.data;
+  const m = finance.spending;
+  const month = new Date(m.month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
+  const over = m.left?.startsWith("-");
+  const edit = ctx.state.budget;
+  function budget(show) {
+    if (show && ctx.dirty) return fail(new Error("Save your expense or clear the fields first."));
+    ctx.dirty = false;
+    ctx.state.budget = show;
+    ctx.redraw();
+    if (show) main.querySelector("[name=limit]").focus();
+  }
+  const save = amount=>ctx.write("finance.budget",{amount},"Budget updated.");
+  const scale = categories.reduce((max,c)=>Math.max(max,Math.abs(Number(c.value))),0.01);
+  return [
+    card(box("bar",heading(month),ctx.editable && !edit && button(m.budget?"Edit budget":"Set budget",()=>budget(true),{id:"budget-edit"})),
+      m.budget ? [
+        p(dollars(m.left.replace(/^-/,""))+(over?" over budget":" left"),"clock"),
+        el("progress",{max:m.budget,value:Math.max(0,Math.min(Number(m.expense),Number(m.budget))),"aria-label":"Monthly budget used"}),
+        p(dollars(m.expense)+" spent of "+dollars(m.budget)),
+        small(m.days_left===1?"Last day of the month":m.days_left+" days left, including today")
+      ] : [p(dollars(m.expense)+" spent","clock"),small("Set a budget to track how much you have left each month.")],
+      m.income!=="0" && small("Income "+dollars(m.income)),
+      edit && form(values=>save(values.get("limit")),
+        field("Monthly spending limit in USD",input("limit","Monthly budget",{required:true,inputmode:"decimal",pattern:".*[0-9].*",value:m.budget})),
+        actions(submit("Save budget"),button("Cancel",()=>budget(false)),m.budget && button("Remove limit",()=>save("off"))))),
+    categories.length>0 && card(heading("Where it went"),categories.map(c=>{
+      const detail = box("compact");
+      const toggle = button([box("bar",c.name || "Uncategorized",el("strong",{},dollars(c.value))),
+        el("progress",{"aria-hidden":true,value:Math.abs(Number(c.value)),max:scale})],()=>{
+          const open = toggle.getAttribute("aria-expanded")==="false";
+          toggle.setAttribute("aria-expanded",String(open));
+          detail.replaceChildren(...(open?[table(["Date","Description","Amount"],
+            finance.transactions.filter(v=>v.category===c.name),v=>[v.date,v.description,dollars(v.amount)])]:[]));
+        },{class:"category-row","aria-expanded":"false"});
+      return [toggle,detail];
+    })),
+    ctx.editable && !edit && card(heading("Record an expense"), form(values =>
+      ctx.write("finance.expense", Object.fromEntries(values), "Expense recorded."),
+      input("category","Category",{required:true,maxlength:80}),input("amount","Amount in USD",{required:true,inputmode:"decimal"}),submit("Add expense"))),
+    el("a",{href:"#finance"},"All months and transactions")];
+}
+
+function schoolDays(today, rows, selected, pick, adding) {
+  return box("due-strip",Array.from({length:7}, (_,i) => {
     const date = new Date(today+"T00:00:00Z");
     date.setUTCDate(date.getUTCDate()+i);
     const iso = date.toISOString().slice(0,10);
     const count = rows.filter(t=>t.deadline===iso).length;
     const name = date.toLocaleDateString("en-US",{weekday:"short",timeZone:"UTC"});
-    return button([name,el("strong",{},date.getUTCDate()), count>0 && "•"], () => {
-      due.value = due.value===iso ? "" : iso;
-      due.dispatchEvent(new Event("input",{bubbles:true}));
-    },{"data-day":iso,"aria-pressed":"false","aria-label":"Set due date to "+iso+" · "+count+" due"});
-  });
-  due.addEventListener("input",()=>days.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.day===due.value))));
-  return box("compact",small("Due date (optional)"),box("due-strip",days),due);
+    return button([name,el("strong",{},date.getUTCDate()),count>0?"•":"\u00a0"],()=>pick(iso),{
+      "data-day":iso,"aria-pressed":String(selected===iso),
+      "aria-label":(adding?"Set due date to ":"Show assignments for ")+iso+" · "+count+" due"});
+  }));
 }
 
 function work(ctx) {
-  const {tasks,mode,focus,focus_task,now,zone,assignments=[]}=ctx.data;
+  const {tasks,mode,focus,focus_task,now,zone,assignments=[],day:today}=ctx.data;
   const school=mode==="Folio";
   const active=tasks.find(t=>t.id===focus_task && !t.done);
   const end=focus?.Work ?? focus?.Break;
   const timer=(action,id)=>ctx.write("focus.set",{action,id});
   const completed=end<=now;
-  const label=school?"Add assignment":"Add task";
   const rows=tasks.filter(task=>!task.done && task!==active);
-  const done = task=>button("Done",()=>ctx.write("tasks.set",{id:task.id,done:true},"Completed."));
-  function taskLabel(task) {
-    if (!school) return p(task.title);
-    const label = task.title.replace(/^School · /,"");
-    if (!task.deadline) return p(label);
-    return box("compact",p(label.replace(" due " + task.deadline, "")),
-      small((task.deadline < ctx.data.day ? "Overdue · " : "Due ") + task.deadline));
+  const done=task=>button("Done",()=>ctx.write("tasks.set",{id:task.id,done:true},"Completed."),{"aria-label":"Complete "+task.title});
+  const date = new Intl.DateTimeFormat("sv-SE",{timeZone:zone});
+  for(const a of assignments) rows.push({...a,deadline:date.format(a.due),imported:true});
+  rows.sort((a,b)=>(a.deadline||"9999").localeCompare(b.deadline||"9999"));
+  const selected = ctx.state.day;
+  const links=el("a",{href:"#tasks"},"All tasks");
+  const taskInput=input("title",school?"Assignment":"Task",{required:true,pattern:".*\\S.*",maxlength:school?210:300});
+  if (school && ctx.editable && (ctx.state.adding || !rows.length)) {
+    const due = input("due","Due date",{type:"date",value:selected});
+    const strip = schoolDays(today,rows,selected,iso=>{
+      due.value = due.value===iso ? "" : iso;
+      due.dispatchEvent(new Event("input",{bubbles:true}));
+    },true);
+    due.addEventListener("input",()=>[...strip.children].forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.day===due.value))));
+    return [card(heading("Add coursework"),form(values=>{
+      const course=values.get("course").trim();
+      if(course.includes(" · "))return ctx.error(new Error("Use a class name without the middle dot."));
+      const title=(course?course+" · ":"")+values.get("title").trim()+(due.value?" due "+due.value:"");
+      ctx.write("school.add",{title},"Assignment added.");
+    },input("course","Class (optional)",{maxlength:50}),taskInput,small("Due date (optional)"),strip,due,
+    actions(submit("Add assignment"),rows.length>0 && button("Cancel",()=>{ctx.state.adding=false;ctx.dirty=false;ctx.redraw();})))),links];
   }
-  const capture = ctx.editable && card(heading(school?"Add coursework":"What needs doing?"),form(values=>
-      ctx.write(school?"school.add":"tasks.add",{title:values.get("title").trim() + (values.get("due") ? " due " + values.get("due") : "")},school?"Assignment added.":"Task added."),
-      input("title",school?"Class and assignment":"Task",{required:true,pattern:".*\\S.*",maxlength:school?270:300}),
-      school ? dueDate(ctx.data.day,rows) : small("For a deadline, end with “due "+ctx.data.day+"”."),submit(label)));
+  const groups = new Map();
+  const isoAfter=n=>new Date(Date.parse(today)+86400000*n).toISOString().slice(0,10);
+  const formatted=iso=>new Date(iso).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
+  for (const task of rows) {
+    const d=task.deadline;
+    if (selected && d!==selected) continue;
+    const label=!d?(school?"No due date":"Inbox"):d<today?"Overdue":d===today?"Today":d===isoAfter(1)?"Tomorrow":school?formatted(d):"Upcoming";
+    if(!groups.has(label))groups.set(label,[]);
+    groups.get(label).push(task);
+  }
+  function renderTask(task) {
+    if(task.imported) return item(task.title,task.course+" · Canvas · "+dateTime(task.due,zone),()=>location.hash="sources");
+    let label = task.title.replace(/^School · /,"").replace(/ due \d{4}-\d\d-\d\d$/,"");
+    const parts=school?label.split(" · "):[];
+    const course=parts.length>1?parts.shift():"";
+    if(course)label=parts.join(" · ");
+    const meta=[course,task.deadline && "Due "+formatted(task.deadline)].filter(Boolean).join(" · ");
+    return box("bar",box("compact",p(label),meta && small(meta)),ctx.editable && actions(
+      !school && !focus && button("Focus 25 min",()=>timer("start",task.id)),done(task)));
+  }
+  const pick=iso=>{ctx.state.day=iso===selected?null:iso;ctx.redraw();};
   return [
+    school && card(heading(formatted(today)+" – "+formatted(isoAfter(6))),
+      schoolDays(today,rows,selected,pick,false),
+      small(rows.filter(t=>t.deadline>=today && t.deadline<isoAfter(7)).length+" due in the next 7 days · "+rows.filter(t=>t.deadline<today).length+" overdue"),
+      actions(ctx.editable && button("Add assignment",()=>{ctx.state.adding=true;ctx.redraw();},{id:"new-assignment"}),selected && button("All dates",()=>pick(selected)))),
     !school && focus && card(heading(active?.title || (focus.Work?"Focus":"Break")),
       p(completed?"Session complete":Math.ceil((end-now)/60000)+" min left","clock"),
       !completed && small("Until "+time(end,zone)),
-      ctx.editable && actions(active && done(active), completed && focus.Work && button("Break 5 min",()=>timer("break")),
+      ctx.editable && actions(active && done(active),completed && focus.Work && button("Break 5 min",()=>timer("break")),
         button("End session",()=>timer("stop")))),
-    rows.length>0 && card(heading(school?"Due next":"Up next"),listing(rows,t=>box("bar",taskLabel(t), ctx.editable && actions(
-      !school && !focus && button("Focus 25 min",()=>timer("start",t.id)),
-      done(t))),"")),
-    school && assignments.length>0 && card(heading("Course deadlines"),listing(assignments,a=>item(a.title,a.course+" · "+dateTime(a.due,zone),()=>location.hash="sources"))),
-    capture,
+    groups.size>0 && card([...groups].map(([name,items])=>[heading(name),listing(items,renderTask,"")])),
+    selected && !groups.size && p("Nothing due on this day."),
+    !school && ctx.editable && card(heading("What needs doing?"),form(values=>ctx.write("tasks.add",{title:values.get("title").trim()},"Task added."),
+      taskInput,small("For a deadline, end with “due "+today+"”."),submit("Add task"))),
     !school && ctx.editable && !focus && !rows.length && button("Focus 25 min",()=>timer("start")),
-    el("a",{href:"#tasks"},"All tasks")];
+    links];
 }
 
 function versions(ctx,note) {

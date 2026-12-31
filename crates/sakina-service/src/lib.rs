@@ -414,7 +414,7 @@ impl Service {
             "settings" => ("", false),
             "home" if self.allow.is_none() => ("", false),
             "notes.history" if self.allow.is_none() => ("notes", false),
-            "finance.expense" if self.can_manage() => ("finance", true),
+            "finance.expense" | "finance.budget" if self.can_manage() => ("finance", true),
             "focus.set" | "school.add" if self.can_manage() => ("tasks", true),
             "mode.set" | "plugin.set" if self.can_manage() => ("", true),
             _ => operation(method)

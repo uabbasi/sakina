@@ -12,6 +12,19 @@ pub use money::Money;
 pub use reports::*;
 
 impl Finance {
+    pub fn set_budget(&mut self, amount: &str) -> Result<(), String> {
+        self.monthly_budget = if amount == "off" {
+            None
+        } else {
+            let limit = Money::parse(amount.trim())?;
+            if limit <= Money::ZERO {
+                return Err("Enter a monthly budget greater than zero.".into());
+            }
+            Some(limit)
+        };
+        Ok(())
+    }
+
     pub fn record_expense(
         &mut self,
         day: &str,
@@ -47,6 +60,8 @@ use std::collections::HashSet;
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_budget: Option<Money>,
     pub transactions: Vec<Transaction>,
     pub balances: Vec<Balance>,
     pub positions: Vec<Position>,

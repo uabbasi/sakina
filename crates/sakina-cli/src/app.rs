@@ -95,6 +95,7 @@ impl Options {
                 Write("focus.set", json!({"action":action}))
             }
             ["assignment", title] => Write("school.add", json!({"title":title})),
+            ["budget", amount] => Write("finance.budget", json!({"amount":amount})),
             ["expense", category, amount] => Write(
                 "finance.expense",
                 json!({"category":category,"amount":amount}),

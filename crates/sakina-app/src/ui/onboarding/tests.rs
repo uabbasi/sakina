@@ -36,6 +36,7 @@ fn web_cli_and_native_resume_the_same_work() {
     assert!(rt.state.body.text.parse::<chrono::NaiveDate>().is_ok());
     tap(&mut rt, "due-1");
     assert!(rt.state.body.text.is_empty());
+    rt.state.school.course = TextEdit::new("Chemistry");
     rt.state.input = TextEdit::new("Chemistry lab");
     rt.state.body = TextEdit::new("2027-02-30");
     tap(&mut rt, "home-add");
@@ -45,6 +46,15 @@ fn web_cli_and_native_resume_the_same_work() {
     tap(&mut rt, "home-add");
     let task = edit("home", json!({}))["data"]["tasks"][0].clone();
     assert_eq!(task["deadline"], "2027-02-12");
+    assert_eq!(
+        task["title"],
+        "School · Chemistry · Chemistry lab due 2027-02-12"
+    );
+    assert!(rt.find("new-assignment").is_some());
+    tap(&mut rt, "due-1");
+    assert!(rt.find("toggle-0").is_none());
+    tap(&mut rt, "whole-week");
+    assert!(rt.find("toggle-0").is_some());
     choose(&mut rt.state, Look::Pace).unwrap();
     assert_eq!(edit("home", json!({}))["data"]["mode"], "Pace");
     edit("focus.set", json!({"action":"start","id":task["id"]}));
@@ -60,7 +70,22 @@ fn web_cli_and_native_resume_the_same_work() {
         "finance.expense",
         json!({"category":"Lunch","amount":"12.65"}),
     );
-    let money = start(dir.path(), 375.);
+    let mut money = start(dir.path(), 375.);
+    tap(&mut money, "budget-edit");
+    money.state.finance_view.budget_input = Some(TextEdit::new("15"));
+    money.invalidate();
+    money.frame(0.15);
+    tap(&mut money, "save-budget");
+    assert!(
+        money.state.data.finance.monthly_budget.is_some(),
+        "{} {:?}",
+        money.state.notice,
+        money.state.page
+    );
+    assert_eq!(
+        edit("home", json!({}))["data"]["finance"]["spending"]["left"],
+        "2.35"
+    );
     assert_eq!(
         money.state.data.finance.transactions[0].amount.cents(),
         -1265

@@ -105,21 +105,30 @@ pub fn start() {
             }),
             ("home-folio", |s| {
                 s.example();
-                s.tasks.push(sakina_planner::Task::new(
-                    "lab",
-                    "School · Biology lab due 2026-11-24",
-                ));
+                for (id, title) in [
+                    ("lab", "Biology · Submit lab report due 2026-11-23"),
+                    ("quiz", "Biology · Cell division quiz due 2026-11-26"),
+                    ("essay", "History · Outline the essay due 2026-11-24"),
+                    ("sources", "History · Compare two sources due 2026-11-27"),
+                ] {
+                    s.tasks
+                        .push(sakina_planner::Task::new(id, format!("School · {title}")));
+                }
                 s.onboarding.show_look(ui::look::Look::Folio);
                 s.navigate(Page::Home);
             }),
             ("home-rhythm", |s| {
                 s.example();
                 s.data.journal.settings.mood_enabled = true;
+                if s.data.journal.active_fast().is_none() {
+                    s.data.journal.start_fast(s.now - 9 * 3_600_000).unwrap();
+                }
                 s.onboarding.show_look(ui::look::Look::Rhythm);
                 s.navigate(Page::Home);
             }),
             ("home-compass", |s| {
                 s.example();
+                s.data.finance.set_budget("3200").unwrap();
                 s.onboarding.show_look(ui::look::Look::Compass);
                 s.navigate(Page::Home);
             }),

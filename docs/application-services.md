@@ -12,9 +12,9 @@ Start with `sakina --workspace DIR home` or open Home in the browser. Choose a p
 | --- | --- |
 | Calm | `daily "What mattered today"` appends to today’s Markdown note |
 | Pace | `tasks add "Book train"`, `focus start TASK_ID`, `focus stop`, `tasks done TASK_ID` |
-| Folio | `assignment "Biology lab due 2027-01-08"` saves coursework in Tasks |
+| Folio | `assignment "Biology · Lab report due 2027-01-08"` saves coursework in Tasks |
 | Rhythm | `daybook entry good "A quiet evening" reading` saves a mood and activity |
-| Compass | `expense Groceries 42.75` adds a local USD expense, and `finance` shows the ledger |
+| Compass | `budget 1200` sets the monthly limit in USD. `expense Groceries 42.75` records an expense. `home` shows the remaining budget, `finance` shows the ledger and `budget off` removes the limit. |
 
 Open **Privacy and recovery** or run `privacy` to review access. Plugin changes affect the whole workspace. Restricted web sessions open an allowed page and cannot load Home, switch modes or read private history. Read-only sessions cannot change data.
 

@@ -16,6 +16,7 @@ Workspace
   daily TEXT                Append to today's Markdown note
   focus start [TASK_ID] | focus stop | focus break
   assignment TITLE          Add schoolwork, optionally ending in due YYYY-MM-DD
+  budget USD|off            Set or remove the monthly spending limit
   expense CATEGORY USD      Record a local expense
   privacy                   Review access and recovery
   history PATH              Preview earlier Markdown edits

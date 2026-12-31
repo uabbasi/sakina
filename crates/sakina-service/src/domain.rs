@@ -65,6 +65,18 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
             };
             Ok(Value::Null)
         }
+        "finance.budget" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Budget {
+                amount: String,
+            }
+            let request: Budget = params(p)?;
+            let mut book: sakina_finance::Finance = field(w, "finance")?;
+            book.set_budget(&request.amount)?;
+            w.data["finance"]["monthly_budget"] = json!(book.monthly_budget);
+            Ok(Value::Null)
+        }
         "finance.expense" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]

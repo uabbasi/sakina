@@ -113,14 +113,14 @@ impl Service {
                 let book: sakina_finance::Finance =
                     serde_json::from_value(s.work.data["finance"].clone())
                         .map_err(|_| "Check the finance data.")?;
-                let months = book.months();
-                let latest = months.last().map(|m| m.date.as_str());
+                let spending = book.spending(today);
+                let latest = Some(spending.month.as_str());
                 out["categories"] = json!(book.categories(latest));
                 let expenses: Vec<_> = book.ledger(latest,None,"").into_iter()
                     .filter(|t| t.expense() != sakina_finance::Money::ZERO)
                     .map(|t|json!({"date":t.date,"description":t.description,"category":t.category,"amount":t.amount}))
                     .collect();
-                out["finance"] = json!({"months":months,"transactions":expenses});
+                out["finance"] = json!({"spending":spending,"transactions":expenses});
             }
             "Rhythm" => {
                 let mut journal = domain::run(&mut s.work, "daybook", &json!({}))?;
@@ -148,6 +148,11 @@ impl Service {
                     out["daybook"]["week"] = Value::Object(week);
                     entries.truncate(3);
                 }
+                out["daybook"]["active"] = journal["fasts"]
+                    .as_array()
+                    .and_then(|rows| rows.iter().find(|f| f["end"].is_null()))
+                    .cloned()
+                    .unwrap_or_default();
                 for field in ["day", "zone", "entries", "activities", "moods", "levels"] {
                     out["daybook"][field] = journal[field].take();
                 }
@@ -155,6 +160,9 @@ impl Service {
             _ => {
                 let file = format!("Day {day}.md");
                 out["daily"] = json!(s.work.notes.iter().find(|n| n.path == file));
+                let mut recent: Vec<_> = s.work.notes.iter().filter(|n| n.path != file).collect();
+                recent.sort_by_key(|n| std::cmp::Reverse(n.modified));
+                out["recent"] = json!(recent.iter().take(3).map(|n| &n.path).collect::<Vec<_>>());
                 out["previous"] = json!(
                     s.work
                         .notes
