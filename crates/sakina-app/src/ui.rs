@@ -41,6 +41,8 @@ pub(crate) mod moment;
 mod nav;
 pub(crate) mod notes;
 mod privacy;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod quick;
 pub(crate) mod sample;
 use look::Look;
 pub(crate) mod network;
@@ -1813,6 +1815,10 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
             c = c.child(t.small(format!("Time zone  ·  {}", s.zone)));
         }
         Notebook => {
+            #[cfg(any(target_os = "macos", test))]
+            {
+                c = c.child(quick::settings(s, t));
+            }
             c=c.child(notes_folder(s,t))
               .child(t.small("Markdown changes refresh automatically. Drafts, bookmarks and earlier versions stay in local app storage."))
               .child(row().child(t.button("refresh","Reload local data",reload)));

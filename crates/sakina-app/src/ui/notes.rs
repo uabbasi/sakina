@@ -300,6 +300,10 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
 }
 
 pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    #[cfg(any(target_os = "macos", test))]
+    if s.quick_recording && quick::record(s, ev, tx.physical_key()) {
+        return true;
+    }
     if s.library.reader.is_some() {
         return reader::keyboard(s, ev, tx);
     }
