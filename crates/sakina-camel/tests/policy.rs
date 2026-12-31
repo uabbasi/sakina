@@ -252,3 +252,20 @@ fn issue_rechecks_actual_text_and_rejects_incomplete_identities() {
         .is_none()
     );
 }
+
+#[test]
+fn noai_restricts_a_note_as_a_hashtag_or_as_a_tag_property() {
+    for text in [
+        "Plan #noai",
+        "Plan #NoAI",
+        "---\ntags: [journal, noai]\n---\nPlan",
+        "---\ntags:\n  - journal\n  - noai\n---\nPlan",
+        "---\ntag: noai\n---\nPlan",
+        "---\ntags:\n  - \"noai\"\n---\nPlan",
+    ] {
+        assert_eq!(classify(text), Restricted, "{text}");
+    }
+    for text in ["I said noai to them", "My tags are fun and noai is one"] {
+        assert_eq!(classify(text), Personal, "{text}");
+    }
+}

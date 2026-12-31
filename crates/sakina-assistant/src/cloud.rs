@@ -424,7 +424,8 @@ impl<'a> ChatGpt<'a> {
             .proxy(None)
             .max_redirects(0)
             .http_status_as_error(false)
-            .timeout_global(Some(std::time::Duration::from_secs(60)))
+            // Covers the whole streamed answer, and a long one outlasts a minute.
+            .timeout_global(Some(std::time::Duration::from_secs(300)))
             .build()
             .into();
         Self {

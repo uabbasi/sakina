@@ -352,15 +352,13 @@ fn execute(
 #[cfg(all(feature = "https", any(target_os = "macos", target_os = "linux")))]
 impl Engine {
     fn artifact(self) -> Result<(String, u64)> {
-        let (path, size) = match self {
-            Self::Qwen => (
-                "Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9",
-                1_117_320_736,
-            ),
-            Self::Gemma => (
-                "ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27",
-                806_058_240,
-            ),
+        let path = match self {
+            Self::Qwen => {
+                "Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9"
+            }
+            Self::Gemma => {
+                "ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd85737ffc5aef028638d3341d49869c27"
+            }
             Self::Apple | Self::Nano => return Err(Error::Unavailable),
         };
         Ok((
@@ -368,7 +366,7 @@ impl Engine {
                 "https://huggingface.co/{path}/{}",
                 self.filename().ok_or(Error::Unavailable)?
             ),
-            size,
+            self.weights()?.0,
         ))
     }
 

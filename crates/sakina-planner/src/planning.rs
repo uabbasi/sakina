@@ -13,7 +13,7 @@ fn local_day(now: i64, zone: Tz) -> Result<NaiveDate, Error> {
     Ok(date.with_timezone(&zone).date_naive())
 }
 
-fn at(day: NaiveDate, hour: u32, zone: Tz) -> Result<i64, Error> {
+pub(super) fn at(day: NaiveDate, hour: u32, zone: Tz) -> Result<i64, Error> {
     // Some zones advance at midnight. Use the first representable instant.
     let time = day.and_hms_opt(hour, 0, 0).ok_or(Error::InvalidDate)?;
     for minutes in 0..=180 {

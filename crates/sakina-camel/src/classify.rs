@@ -89,6 +89,12 @@ static GENERAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&pattern).unwrap()
 });
 
+/// `#noai` anywhere, or `noai` as a tag property or tag list item, which is
+/// how Obsidian stores a tag without its `#`.
+static NO_AI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)#noai|^\s*tags?\s*:.*\bnoai\b|^\s*-\s+["']?noai["']?\s*$"#).unwrap()
+});
+
 /// Unknown input is personal even if no sensitive marker was recognized.
 /// Normalize only to detect more sensitive data. A transformation of private
 /// input must never broaden the set of messages eligible for cloud use.
@@ -106,7 +112,7 @@ pub fn classify(text: &str) -> Privacy {
             .flat_map(char::to_lowercase)
             .collect()
     };
-    if normalized.contains("#noai") || CREDENTIAL.is_match(&normalized) {
+    if NO_AI.is_match(&normalized) || CREDENTIAL.is_match(&normalized) {
         Privacy::Restricted
     } else if SENSITIVE.is_match(&normalized) {
         Privacy::Sensitive

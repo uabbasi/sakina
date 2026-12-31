@@ -44,7 +44,7 @@ pub fn revision() -> u64 {
     }
 }
 
-fn valid_address(address: &str) -> bool {
+pub(crate) fn valid_address(address: &str) -> bool {
     address.len() <= 254
         && !address
             .chars()

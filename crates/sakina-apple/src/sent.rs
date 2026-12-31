@@ -23,15 +23,7 @@ pub struct Preview {
 fn decode(data: &[u8]) -> Result<Preview, String> {
     const BAD: &str = "Couldn’t read the Mail preview. Try again.";
     let preview: Preview = serde_json::from_slice(data).map_err(|_| BAD)?;
-    let address = |value: &str| {
-        value.len() <= 254
-            && !value
-                .chars()
-                .any(|c| c.is_control() || c.is_whitespace() || ",;<>/?#".contains(c))
-            && value.split_once('@').is_some_and(|(name, domain)| {
-                !name.is_empty() && !domain.is_empty() && !domain.contains('@')
-            })
-    };
+    let address = crate::people::valid_address;
     if preview.checked > 40
         || (preview.limited && preview.checked != 40)
         || preview.owners.len() > preview.checked

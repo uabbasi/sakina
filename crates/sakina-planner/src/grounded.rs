@@ -173,6 +173,23 @@ pub fn answer<'a>(
                 .map(|t| t.with_timezone(&zone))
                 .filter(|t| t.date_naive() == date)
         };
+        // An event that began on an earlier day still belongs to a day it overlaps.
+        let bounds = crate::planning::at(date, 0, zone).ok().zip(
+            date.succ_opt()
+                .and_then(|d| crate::planning::at(d, 0, zone).ok()),
+        );
+        let clock = |ms| {
+            DateTime::from_timestamp_millis(ms).map_or_else(String::new, |t| {
+                let t = t.with_timezone(&zone);
+                let other_day = t.date_naive() != date;
+                t.format(if other_day {
+                    "%a %-I:%M %p"
+                } else {
+                    "%-I:%M %p"
+                })
+                .to_string()
+            })
+        };
         let next = query
             .split(|c: char| !c.is_alphanumeric())
             .any(|w| w.eq_ignore_ascii_case("next"));
@@ -180,7 +197,12 @@ pub fn answer<'a>(
             .events
             .unwrap_or_default()
             .iter()
-            .filter(|e| on_day(e.start).is_some())
+            .filter(|e| match bounds {
+                Some((from, to)) => {
+                    e.start < to && e.end.unwrap_or(e.start).max(e.start.saturating_add(1)) > from
+                }
+                None => on_day(e.start).is_some(),
+            })
             .filter(|e| {
                 if next {
                     crate::planning::upcoming(e, now, day.policy)
@@ -230,11 +252,7 @@ pub fn answer<'a>(
             match events.first() {
                 Some(e) if e.all_day => format!("All day · {}", e.title),
                 Some(e) if e.start <= now => format!("In progress · {}", e.title),
-                Some(e) => format!(
-                    "{} at {}",
-                    e.title,
-                    on_day(e.start).unwrap().format("%-I:%M %p")
-                ),
+                Some(e) => format!("{} at {}", e.title, clock(e.start)),
                 None if tasks.is_empty() =>
                     "I couldn’t find an upcoming event or a task due in the available sources."
                         .into(),
@@ -245,7 +263,7 @@ pub fn answer<'a>(
             let when = if e.all_day {
                 "All day".into()
             } else {
-                on_day(e.start).unwrap().format("%-I:%M %p").to_string()
+                clock(e.start)
             };
             out.sources.push(Source {
                 kind: "calendar",
@@ -448,5 +466,63 @@ mod tests {
         assert!(run("What’s next today?", &hidden).sources.is_empty());
         assert!(answer(q, &notes, NOW, Tz::UTC, None).sources.is_empty());
         assert!(!asks_day("tomorrow's reading list"));
+    }
+    #[test]
+    fn a_day_includes_events_that_began_earlier_and_still_overlap_it() {
+        const DAY: i64 = 86_400_000;
+        let today = NOW - NOW.rem_euclid(DAY);
+        let event = |id: &str, start, end, all_day| Event {
+            id: id.into(),
+            title: id.into(),
+            source: "Team".into(),
+            start,
+            end: Some(end),
+            all_day,
+            busy: true,
+        };
+        let events = [
+            event("Conference", today - DAY, today + 2 * DAY, true),
+            event(
+                "Night shift",
+                today + DAY - 3_600_000,
+                today + DAY + 3_600_000,
+                false,
+            ),
+            event("Ended at midnight", today - DAY, today, true),
+        ];
+        let hidden = BTreeSet::new();
+        let run = |q: &str| {
+            answer(
+                q,
+                [],
+                NOW,
+                Tz::UTC,
+                Some(Schedule {
+                    policy: Policy::Mac,
+                    events: Some(&events),
+                    tasks: None,
+                    prep: false,
+                    hidden_prep: &hidden,
+                    covered: true,
+                }),
+            )
+        };
+        let titles = |q: &str| {
+            let sources = run(q).sources;
+            sources.into_iter().map(|s| s.text).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            titles("What's on my calendar today?"),
+            ["Night shift", "Conference"]
+        );
+        assert_eq!(
+            titles("What's on my calendar tomorrow?"),
+            ["Night shift", "Conference"]
+        );
+        assert!(
+            run("What's on my calendar tomorrow?")
+                .summary
+                .contains("Night shift at ")
+        );
     }
 }

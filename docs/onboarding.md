@@ -16,7 +16,7 @@ Use **Rediscover** to revisit up to five notes last changed at least six months 
 
 The **New note** widget on Apple devices opens the editor. On iPhone, combine **Dictate Text** with **Save quick note** in Shortcuts to capture without opening the editor. On Android, use the quick note widget to type or dictate. Your device handles speech recognition and may use an online service. These quick captures wait on the device until you add them to the note for the day you captured them. File them before removing the app.
 
-A successful local save does not confirm sync to another device. Use your shared Markdown folder or original Apple account for sync. To keep a note out of Sakina’s assistant context, add `#noai` in its text. Other apps with access to the folder can still read the file.
+A successful local save does not confirm sync to another device. Use your shared Markdown folder or original Apple account for sync. To keep a note out of Sakina’s assistant context, add `#noai` in its text or `noai` to its `tags` property. Other apps with access to the folder can still read the file.
 
 ## Preview your notes
 

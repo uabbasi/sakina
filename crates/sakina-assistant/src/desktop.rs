@@ -278,17 +278,7 @@ impl Job {
                     if choice["finish_reason"] != "stop" {
                         return Err(Error::Interrupted);
                     }
-                    let text = choice["message"]["content"]
-                        .as_str()
-                        .ok_or(Error::Empty)?
-                        .trim();
-                    if text.is_empty() {
-                        return Err(Error::Empty);
-                    }
-                    if text.len() > 32768 {
-                        return Err(Error::TooLarge);
-                    }
-                    text.into()
+                    reply(&choice["message"]["content"])?
                 }
                 Backend::Ollama(model) => {
                     let answer = transport(
@@ -298,14 +288,7 @@ impl Job {
                     if answer["done"] != true {
                         return Err(Error::Interrupted);
                     }
-                    let text = answer["response"].as_str().ok_or(Error::Empty)?.trim();
-                    if text.is_empty() {
-                        return Err(Error::Empty);
-                    }
-                    if text.len() > 32768 {
-                        return Err(Error::TooLarge);
-                    }
-                    text.into()
+                    reply(&answer["response"])?
                 }
             };
             if !active() {
@@ -319,12 +302,25 @@ impl Job {
     }
 }
 
+fn reply(value: &Value) -> Result<String> {
+    let text = value.as_str().ok_or(Error::Empty)?.trim();
+    if text.is_empty() {
+        return Err(Error::Empty);
+    }
+    if text.len() > 32768 {
+        return Err(Error::TooLarge);
+    }
+    Ok(text.into())
+}
+
 // Inspect actual strings, including nested fields and escaped newlines.
-// Numeric sampler seeds in a workflow are parameters, not user text.
+// Numeric sampler seeds in a workflow are parameters, not user text. A key
+// names a parameter (ComfyUI has weight_dtype), so only a credential name
+// refuses the workflow. Every string value gets the full check.
 fn private_workflow(value: &Value) -> bool {
     match value {
         Value::Object(fields) => fields.iter().any(|(key, value)| {
-            classify(&format!("{key}:")) > Privacy::Personal || private_workflow(value)
+            classify(&format!("{key}:")) == Privacy::Restricted || private_workflow(value)
         }),
         Value::Array(items) => items.iter().any(private_workflow),
         Value::String(text) => classify(text) > Privacy::Personal,
@@ -408,6 +404,8 @@ mod tests {
             &json!({"nodes":[{"auth_token":"example"}]})
         ));
         assert!(!private_workflow(&json!({"seed": 123456789123456_i64})));
+        assert!(!private_workflow(&json!({"weight_dtype": "default"})));
+        assert!(private_workflow(&json!({"text": "my weight is 80 kg"})));
         let mut file = NamedTempFile::new().unwrap();
         file.write_all(
             br#"{"42":{"inputs":{"text":"{{prompt}}","caption":"First line\nbl\u006fod pressure"}}}"#,

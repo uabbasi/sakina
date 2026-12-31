@@ -54,12 +54,6 @@ pub enum Purpose {
     ShorterPassage,
     ModuleHelp,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Local(Engine),
-    Passages,
-    Cloud,
-}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Consent {
     Reviewed,
@@ -81,38 +75,6 @@ impl Route {
     pub fn permits(self, consent: Consent) -> bool {
         self == Self::Smart
             || matches!(self, Self::LocalFirst | Self::Subscription) && consent == Consent::Reviewed
-    }
-}
-impl Preferences {
-    pub fn migrate(mode: &str, engine: &str, route: &str, automatic: bool) -> Self {
-        let route = match route {
-            "Only on this Mac" => Route::Local,
-            "Start on my Mac" => Route::LocalFirst,
-            "Use my ChatGPT" => Route::Subscription,
-            "Paused" | "No AI" => Route::Paused,
-            _ if matches!(mode, "Passages only" | "No AI") => Route::Paused,
-            _ if mode == "OpenAI" => Route::LocalFirst,
-            _ => Route::Local,
-        };
-        let engine = match engine {
-            "Qwen" => Engine::Qwen,
-            "Gemma" => Engine::Gemma,
-            "Apple Intelligence" => Engine::Apple,
-            _ if mode == "Qwen" => Engine::Qwen,
-            _ => Engine::Apple,
-        };
-        Self {
-            route,
-            engine,
-            automatic_summaries: automatic,
-        }
-    }
-    pub fn mode(self, purpose: Purpose) -> Mode {
-        if self.route == Route::Paused || purpose == Purpose::Summary && !self.automatic_summaries {
-            Mode::Passages
-        } else {
-            Mode::Local(self.engine)
-        }
     }
 }
 fn prefix(text: &str, n: usize) -> &str {
@@ -141,10 +103,6 @@ pub fn reviewed_input(question: &str, excerpt: &str) -> String {
 }
 pub fn valid_excerpt(candidate: &str, original: &str) -> bool {
     !candidate.trim().is_empty() && original.contains(candidate)
-}
-pub fn shorter<'a>(suggestion: &'a str, selected: &str) -> Option<&'a str> {
-    let candidate = suggestion.trim();
-    (candidate.len() < selected.len() && valid_excerpt(candidate, selected)).then_some(candidate)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
