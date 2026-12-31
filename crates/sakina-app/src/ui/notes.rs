@@ -2311,7 +2311,8 @@ mod tests {
                 let search = rt.find("notes-search").unwrap().1;
                 assert!(search < 100., "{search}");
                 let order = rt.find("notes-order").unwrap().1;
-                assert!(order < 240., "{order}");
+                // 236 with the Mac fonts, 242 with those on Linux and Windows.
+                assert!(order < 250., "{order}");
             }
             assert!(rt.find("focus-start").is_none());
             assert!(rt.find("study-note").is_none());
@@ -2838,6 +2839,9 @@ mod tests {
             let key = scroll_key(&s);
             let mut rt = Runtime::new(s, view, (920., 340.), Env::new(true, 1.));
             rt.frame(0.);
+            // Page Down goes to the view under the pointer. With no pointer it
+            // goes to the first that overflows, which can be the sidebar here.
+            rt.pointer_move(550., 205.);
             let max = rt.scroll_max_f64(&key).unwrap().1;
             for (phase, dy) in [
                 (GesturePhase::Began, -3.),
