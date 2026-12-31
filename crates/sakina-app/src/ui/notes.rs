@@ -2332,6 +2332,32 @@ mod tests {
     }
 
     #[test]
+    fn every_experience_saves_an_untitled_first_note_as_markdown() {
+        for look in LOOKS {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.navigate(Page::Notes);
+            s.onboarding.show_look(look);
+            let mut rt = Runtime::new(s, view, (360., 720.), Env::new(true, 1.));
+            rt.frame(0.);
+            tap(&mut rt, "new-note");
+            assert!(rt.state.body.focused, "{look:?}");
+            let thought = "Ask about the community garden";
+            rt.key(Key::Text(thought.into()).into());
+            rt.frame(0.05);
+            tap(&mut rt, "create");
+            drop(rt);
+
+            let reopened = State::open(root.path()).unwrap();
+            assert_eq!(reopened.notes.len(), 1, "{look:?}");
+            let note = &reopened.notes[0];
+            assert!(note.path.ends_with(".md") && note.body.contains(thought));
+            let file = reopened.vault().join(&note.path);
+            assert!(std::fs::read_to_string(file).unwrap().contains(thought));
+        }
+    }
+
+    #[test]
     fn each_experience_keeps_capture_and_toolbar_in_reach() {
         for (width, height) in [(320., 740.), (390., 844.), (1120., 780.)] {
             let root = tempdir().unwrap();

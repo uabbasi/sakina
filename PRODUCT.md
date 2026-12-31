@@ -39,7 +39,7 @@ When convenience conflicts with privacy, privacy wins.
 
 ### Five ways into one workspace
 
-People can settle into one preferred experience and switch whenever they choose. The same notes, tasks, calendar, search and knowledge graph are available across experiences. Each starts with one main action and a small set of optional tools.
+People can settle into one preferred experience and switch whenever they choose. All five share notes, tasks, calendar and search. On [platforms with a knowledge graph](docs/platforms.md), they share that graph too. Each starts with one main action and a small set of optional tools.
 
 | Experience | What the person wants to do | Where they start |
 | --- | --- | --- |

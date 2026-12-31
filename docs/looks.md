@@ -1,5 +1,7 @@
 # Five ways to start in Notes
 
+The [December 2026 product audit](experience-audit.md) compares each starting point with the job someone wants to finish.
+
 Select the experience name beside **Notes** or open **Settings → General → Change experience**. Choose a starting point, then **Done**. Notes, search, tasks, connections and the graph stay in the same workspace. This device remembers the tools you select for each experience.
 
 | Experience | First action | Optional tools |
