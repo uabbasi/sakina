@@ -124,6 +124,7 @@ fn daybook_imports_are_visible_and_keep_check_in_drafts_on_navigation() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         s.navigate(Page::Daybook);
+        s.data.match_device = false;
         s.data.light = width < 400.;
         let mut rt = Runtime::new(s, view, (width, 844.), Env::new(false, 1.));
         rt.frame(0.);

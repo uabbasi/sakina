@@ -417,7 +417,7 @@ fn timeline(bits: u32, label: &str, t: Theme, accent: Color) -> El {
         .center_y()
         .h(18.)
         .gap(2.)
-        .child(labelled(label, 12., 530., t.quiet).w(85.));
+        .child(labelled(label, 12., 530., t.quiet).w(85. * text_scale()));
     for i in (0..30).rev() {
         let hit = bits & (1 << i) != 0;
         track = track.child(
@@ -457,7 +457,11 @@ pub(super) fn avatar(t: Theme, name: &str, i: usize, size: f32) -> El {
         .center()
         .radius(size / 2.)
         .fill(bg)
-        .child(labelled(initials, size * 0.36, 620., ink))
+        .child(
+            text(initials)
+                .font(TextStyle::new(size * 0.36, 620.))
+                .color(ink),
+        )
 }
 
 pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
@@ -549,20 +553,22 @@ pub(super) fn highlights(s: &State, people: &[Person], t: Theme) -> El {
         ("Texts received", top.seen[6], t.accent),
     ] {
         if bits != 0 {
-            chart = chart.child(timeline(bits, label, t, color));
+            chart = chart.child(capped(|| timeline(bits, label, t, color)));
         }
     }
-    let detail = t.card().child(t.body(insight).wrap_anywhere()).child(
-        chart.child(
-            row()
-                .w_full()
-                .pl(87.)
-                .pr(25.)
-                .justify_between()
-                .child(labelled("29 days ago", 12., 470., t.quiet))
-                .child(labelled("Today", 12., 470., t.quiet)),
-        ),
-    );
+    let axis = capped(|| {
+        row()
+            .w_full()
+            .pl(85. * text_scale() + 2.)
+            .pr(25.)
+            .justify_between()
+            .child(labelled("29 days ago", 12., 470., t.quiet))
+            .child(labelled("Today", 12., 470., t.quiet))
+    });
+    let detail = t
+        .card()
+        .child(t.body(insight).wrap_anywhere())
+        .child(chart.child(axis));
     panel = panel.child(list).child(detail);
     if invites > 0 {
         panel = panel.child(t.small("An invitation doesn’t mean you attended."));

@@ -10,7 +10,7 @@ pub(in crate::ui) static MIST: LazyLock<Pixels> = LazyLock::new(|| {
 
 fn caption(t: Theme, label: &str) -> El {
     text(label)
-        .font(TextStyle::new(11., 600.).tracking(1.2))
+        .font(font(11., 600.).tracking(1.2))
         .color(t.quiet)
 }
 
@@ -27,7 +27,7 @@ pub(super) fn masthead(s: &State, t: Theme) -> El {
     }
     col()
         .w_full()
-        .h(86.)
+        .h(room(86.))
         .radius(t.look.rounding())
         .pixels_fit(&MIST, SurfaceFit::Fill)
         .child(head)
@@ -35,7 +35,7 @@ pub(super) fn masthead(s: &State, t: Theme) -> El {
 
 pub(super) fn settings(t: Theme) -> El {
     t.button_row("journal-transfer", "Daybook settings and imports")
-        .size(44., 44.)
+        .size(controls::HEIGHT, controls::HEIGHT)
         .center()
         .radius(t.look.rounding())
         .fill(t.card)
@@ -67,9 +67,11 @@ pub(super) fn tabs(s: &State, t: Theme) -> El {
                 (Tab::Weights, Tab::Fasts) | (Tab::Goals, Tab::Entries)
             );
         bar = bar.child(
-            t.action(format!("journal-{key}"), label, move |s, tx| {
-                tx.blur();
-                switch(s, tab)
+            capped(|| {
+                t.action(format!("journal-{key}"), label, move |s, tx| {
+                    tx.blur();
+                    switch(s, tab)
+                })
             })
             .w(0.)
             .grow(1.)
@@ -188,15 +190,17 @@ fn week(s: &State, t: Theme) -> El {
         let mut day = col()
             .w(0.)
             .grow(1.)
-            .h(62.)
+            .min_h(62.)
             .gap(3.)
             .center()
-            .child(labelled(
-                date.format("%a").to_string(),
-                12.,
-                550.,
-                if date == today { t.accent } else { t.quiet },
-            ))
+            .child(capped(|| {
+                labelled(
+                    date.format("%a").to_string(),
+                    12.,
+                    550.,
+                    if date == today { t.accent } else { t.quiet },
+                )
+            }))
             .child(
                 el().size(16., 16.)
                     .radius(3.)
@@ -274,7 +278,7 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
         } else {
             format!("{start}–{}:{:02}", to / 3600, to / 60 % 60)
         };
-        phases = phases.child(
+        phases = phases.child(capped(|| {
             col()
                 .w(0.)
                 .grow(1.)
@@ -282,7 +286,7 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
                 .items_center()
                 .child(
                     el().w_full()
-                        .h(34.)
+                        .min_h(34.)
                         .radius(3.)
                         .fill(fill)
                         .center()
@@ -293,8 +297,8 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
                             if current { t.bg } else { t.ink },
                         )),
                 )
-                .child(labelled(title, 11., 500., if current { t.accent } else { t.ink }).wrap()),
-        );
+                .child(labelled(title, 11., 500., if current { t.accent } else { t.ink }).wrap())
+        }));
     }
     let (title, body) = match active {
         None => ("Not fasting", "Start when your last meal is done."),
@@ -307,10 +311,10 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
         .gap(9.)
         .child(
             t.button_row("change-plan", "Change plan")
-                .h(40.)
+                .min_h(40.)
                 .center_y()
                 .hover(t.tint)
-                .child(caption(t, &format!("YOUR PLAN  ·  {plan}  ⌄")))
+                .child(capped(|| caption(t, &format!("YOUR PLAN  ·  {plan}  ⌄"))))
                 .on_press(|s: &mut State, _: &mut Tx| s.daybook.plan_open = !s.daybook.plan_open),
         )
         .child(
@@ -373,7 +377,7 @@ fn times(s: &State, t: Theme) -> El {
             .grow(1.)
             .min_h(48.)
             .gap(4.)
-            .child(caption(t, label))
+            .child(capped(|| caption(t, label)))
             .child(labelled(value, 16., 500., t.ink).wrap());
         if label == "WEIGHT" {
             cell = controls::pressable(cell, "Log weight")

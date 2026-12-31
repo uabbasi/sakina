@@ -470,12 +470,15 @@ pub(super) fn draw(
                     .center()
                     .radius(6.)
                     .fill(t.card.alpha(0.92))
-                    .child(labelled(
-                        title,
-                        12.,
-                        if Some(i) == focus { 690. } else { 500. },
-                        if Some(i) == focus { t.accent } else { t.ink },
-                    )),
+                    // The drawing measures its labels, so their size is fixed.
+                    .child(
+                        text(title)
+                            .font(TextStyle::new(
+                                12.,
+                                if Some(i) == focus { 690. } else { 500. },
+                            ))
+                            .color(if Some(i) == focus { t.accent } else { t.ink }),
+                    ),
             );
             break;
         }

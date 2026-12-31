@@ -163,19 +163,14 @@ pub(super) fn writing(s: &State, t: Theme, wide: bool) -> El {
         Look::Rhythm => {
             let enabled = s.enabled(Page::Daybook);
             let label = if enabled { "Check in" } else { "Write a note" };
-            let mut choices = row().w_full().gap(8.).center_y();
+            let mut choices = row().w_full().gap(8.).center_y().flex_wrap();
             let moods = daybook::mood_choices(s, t);
             if moods.is_none() {
                 choices = choices.child(rune::icon(t.look.glyph(), 24.).color(t.accent));
             }
             band = band.child(
                 choices
-                    .child(
-                        t.look
-                            .display("How are you feeling?", 18., t.ink)
-                            .w(0.)
-                            .grow(1.),
-                    )
+                    .child(beside(t.look.display("How are you feeling?", 18., t.ink)))
                     .child(t.action("rhythm-check", label, move |s, tx| {
                         if enabled {
                             daybook::open_tab(s, tx, daybook::Tab::Entries)
@@ -194,16 +189,15 @@ pub(super) fn writing(s: &State, t: Theme, wide: bool) -> El {
                     .w_full()
                     .gap(10.)
                     .center_y()
+                    .flex_wrap()
                     .py(8.)
                     .child(rune::icon(t.look.glyph(), if wide { 38. } else { 27. }).color(t.accent))
-                    .child(
+                    .child(beside(
                         col()
-                            .w(0.)
-                            .grow(1.)
                             .gap(3.)
                             .child(t.look.display("Spending", 19., t.ink))
                             .child(t.small(s.display(s.now, "%B %Y"))),
-                    )
+                    ))
                     .child(t.action("money-review", "Start review", |s, tx| {
                         template(
                             s,

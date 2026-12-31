@@ -114,7 +114,7 @@ impl Theme {
         row()
             .w_full()
             .gap(8.)
-            .min_h(44.)
+            .min_h(controls::HEIGHT)
             .center_y()
             .child(rune::icon(glyph, 19.).color(self.accent))
             .child(self.look.display(title, 18., self.ink).w(0.).grow(1.))
@@ -132,10 +132,10 @@ impl Theme {
         self.look.heading(label, self.ink)
     }
     fn body(self, label: impl Into<String>) -> El {
-        labelled(label, 15., 450., self.ink).wrap().w_full()
+        flowing(labelled(label, 15., 450., self.ink)).w_full()
     }
     fn small(self, label: impl Into<String>) -> El {
-        labelled(label, 13., 450., self.quiet).wrap().w_full()
+        flowing(labelled(label, 13., 450., self.quiet)).w_full()
     }
     fn files(self, kind: FileKind, key: &str) -> El {
         row()
@@ -158,8 +158,57 @@ fn text(words: impl Into<String>) -> El {
     rune::text(words.into()).selectable(true)
 }
 
+thread_local! {
+    // The system text size. The view refreshes it before building anything.
+    static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
+}
+fn text_scale() -> f32 {
+    TEXT_SCALE.get()
+}
+// Body text follows the setting. Titles gain the same number of points, so they stay larger
+// than the body without filling a phone.
+fn grown(size: f32) -> f32 {
+    size + size.min(17.) * (text_scale() - 1.)
+}
+fn leading(size: f32, line: f32) -> f32 {
+    line * grown(size) / size
+}
+// A height that holds one line of text.
+fn room(height: f32) -> f32 {
+    height + 22. * (text_scale() - 1.)
+}
+fn font(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(grown(size), weight)
+}
+// Tab bars, week strips and graph nodes have a fixed width. Their labels grow by at most 30%.
+fn capped<T>(build: impl FnOnce() -> T) -> T {
+    let scale = text_scale();
+    TEXT_SCALE.set(scale.min(1.3));
+    let built = build();
+    TEXT_SCALE.set(scale);
+    built
+}
+
+// Words that share a wrapping row with a button. Large text gives them the whole line.
+fn beside(words: El) -> El {
+    if text_scale() > 1.3 {
+        words.w_full()
+    } else {
+        words.w(0.).grow(1.)
+    }
+}
+
+// A long word can be wider than the screen at the largest sizes.
+fn flowing(words: El) -> El {
+    if text_scale() > 1.3 {
+        words.wrap_anywhere()
+    } else {
+        words.wrap()
+    }
+}
+
 fn labelled(label: impl Into<String>, size: f32, weight: f32, ink: Color) -> El {
-    text(label).font(TextStyle::new(size, weight)).color(ink)
+    text(label).font(font(size, weight)).color(ink)
 }
 fn reload(s: &mut State) -> Outcome {
     s.reload()
@@ -214,10 +263,16 @@ fn page_scroll(s: &State, page: Page) -> String {
 const MAC_TITLE_INSET: f32 = 96.;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = s.onboarding.look().theme(s.data.light);
+    TEXT_SCALE.set(cx.system_text_scale().clamp(1., 3.2));
+    let look = s.onboarding.look();
+    let t = look.palette(if s.data.match_device {
+        !cx.system_dark()
+    } else {
+        look.light(s.data.light)
+    });
     let (width, height) = cx.window_size();
-    let compact =
-        width < 760. || (cfg!(any(target_os = "ios", target_os = "android")) && height < 500.);
+    let compact = nav::narrow(width)
+        || (cfg!(any(target_os = "ios", target_os = "android")) && height < 500.);
     let [top, right, bottom, left] = cx.safe_area();
     let mut root = col()
         .w_full()
@@ -344,13 +399,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(receipt) = apple::mac::receipt(s, t) {
         content = content.child(receipt);
     }
-    if !notice.is_empty() {
-        content = content.child(if daybook_open {
-            t.body(notice).px(16.).py(6.)
-        } else {
-            t.body(notice)
-        });
-    }
     if s.preview.is_some() && s.panel.from.is_none() {
         content = content.child(import_review(s, t));
     } else {
@@ -408,12 +456,36 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         content
     };
+    // Keep the message in view when the page below is scrolled. The column stays when the
+    // message goes, so the page isn't mounted again.
+    let mut area = col().min_h(0.).min_w(0.).grow(1.);
+    if !notice.is_empty() {
+        area = area.child(
+            t.body(notice)
+                .key("notice")
+                .live_region(rune::LiveRegion::Polite)
+                .px(pad)
+                .py(6.),
+        );
+    }
+    let content = area.child(content);
+    if cfg!(any(target_os = "ios", test)) && notes::can_go_back(s) {
+        root = root.on_edge_drag(
+            rune::SwipeEdge::Left,
+            20.,
+            |s: &mut State, d: &mut rune::Drag, tx| {
+                if d.phase == rune::Phase::Up && !d.cancelled() && d.dx > 60. {
+                    notes::go_back(s, tx);
+                }
+            },
+        );
+    }
     layout = layout.child(content);
     root = root.child(layout);
     if let Some(tabs) = tabs {
         if tabs.open(s) {
             // Leave the document in layout so its internal scroll views survive More.
-            root = root.child(el().h(56.)).child(
+            root = root.child(el().h(nav::bar_height())).child(
                 col()
                     .absolute(0., 0.)
                     .size(width, height)
@@ -601,12 +673,15 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             plan = plan.child(t.card_header(&nav::TODAY, "Reserved time"));
         }
         plan = plan
-            .child(labelled(
-                format!("{} – {}", s.time(step.start), s.time(step.end)),
-                16.,
-                600.,
-                t.accent,
-            ))
+            .child(
+                labelled(
+                    format!("{} – {}", s.time(step.start), s.time(step.end)),
+                    16.,
+                    600.,
+                    t.accent,
+                )
+                .wrap(),
+            )
             .child(t.body(&task.title))
             .child(t.small("Time reserved in Sakina. The task stays open."))
             .child(
@@ -626,12 +701,15 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
         plan = plan
             .child(t.card_header(&nav::TODAY, "Suggested time"))
             .child(t.body(&step.task.title).wrap_anywhere())
-            .child(labelled(
-                format!("{} – {}", s.time(step.start), s.time(step.end)),
-                16.,
-                600.,
-                t.accent,
-            ))
+            .child(
+                labelled(
+                    format!("{} – {}", s.time(step.start), s.time(step.end)),
+                    16.,
+                    600.,
+                    t.accent,
+                )
+                .wrap(),
+            )
             .child(t.small("Reserve this time in Sakina only. Your calendar won’t change."));
         let step = step.clone();
         plan = plan.child(
@@ -1108,7 +1186,7 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
         label
     });
     let mut name = text(title.clone())
-        .font(TextStyle::new(16., 460.).lh(23.))
+        .font(font(16., 460.).lh(leading(16., 23.)))
         .wrap_anywhere()
         .color(if done { t.quiet } else { t.ink })
         .w_full();
@@ -1122,7 +1200,7 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
     };
     let line = row()
         .w_full()
-        .min_h(44.)
+        .min_h(controls::HEIGHT)
         .py(6.)
         .center_y()
         .gap(12.)
@@ -1588,7 +1666,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
         let selected = section == active && !compact;
         let mut item = t
             .button_row(format!("settings-{label}"), label)
-            .h(if compact { 54. } else { 44. })
+            .min_h(if compact { 54. } else { 44. })
             .w_full()
             .center_y()
             .px(12.)
@@ -1648,7 +1726,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
     if compact && !list {
         head = head.child(
             t.icon_button("settings-back", "Back to settings", &nav::PREV, t.quiet)
-                .size(44., 44.)
+                .size(controls::HEIGHT, controls::HEIGHT)
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     tx.blur();
                     tx.instant();
@@ -1748,18 +1826,27 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
         General => {
             let mut actions = row().flex_wrap().gap(8.).child(t.button(
                 "appearance",
-                if t.look.light(s.data.light) {
+                if t.light {
                     "Use dark theme"
                 } else {
                     "Use light theme"
                 },
-                |s| {
+                move |s| {
                     s.update(|d, _| {
-                        d.light = !d.light;
+                        d.match_device = false;
+                        d.light = t.look.light(!t.light);
                         Ok(())
                     })
                 },
             ));
+            if !s.data.match_device {
+                actions = actions.child(t.button("match-device", "Match device theme", |s| {
+                    s.update(|d, _| {
+                        d.match_device = true;
+                        Ok(())
+                    })
+                }));
+            }
             if !s.demo && !s.onboarding.damaged() {
                 actions = actions.child(t.button(
                     "looks",

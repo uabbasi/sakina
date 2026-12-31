@@ -83,6 +83,9 @@ pub struct Data {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict_breaks: bool,
     pub light: bool,
+    /// Follow the device's light or dark setting. Saved workspaces keep their chosen theme.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub match_device: bool,
     pub vault: Option<PathBuf>,
     #[serde(default)]
     pub apple_notes: Option<String>,
@@ -134,6 +137,7 @@ impl Default for Data {
             timer_notifications: false,
             strict_breaks: false,
             light: false,
+            match_device: true,
             vault: None,
             apple_notes: None,
             #[cfg(any(target_os = "macos", target_os = "ios"))]

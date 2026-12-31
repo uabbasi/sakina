@@ -26,16 +26,22 @@ controls::symbol!(
 static PACE: LazyLock<Pixels> = LazyLock::new(|| landscape(include_bytes!("../../art/pace.jpg")));
 static FOLIO: LazyLock<Pixels> = LazyLock::new(|| landscape(include_bytes!("../../art/folio.jpg")));
 
+// Words over a landscape photo need the same ink and shade in every palette.
+pub(super) fn plate_colors() -> [Color; 2] {
+    [0xffffff, 0x07151f].map(Color::srgb)
+}
+
 impl Look {
     pub(super) fn light(self, switched: bool) -> bool {
         switched ^ (self == Self::Folio)
     }
 
+    #[cfg(test)]
     pub(super) fn theme(self, switched: bool) -> Theme {
         self.palette(self.light(switched))
     }
 
-    fn palette(self, light: bool) -> Theme {
+    pub(super) fn palette(self, light: bool) -> Theme {
         let [bg, card, ink, quiet, accent, tint, line] = match (self, light) {
             (Self::Still, false) => [
                 0x0e191b, 0x18272a, 0xf3f6f1, 0xa2b8b7, 0x98e2c9, 0x203f3b, 0x293d40,
@@ -111,14 +117,11 @@ impl Look {
     }
 
     pub(super) fn display(self, words: impl Into<String>, size: f32, ink: Color) -> El {
-        text(words)
-            .font(self.display_style(size))
-            .color(ink)
-            .w_full()
-            .wrap()
+        flowing(text(words).font(self.display_style(size)).color(ink)).w_full()
     }
 
     pub(super) fn display_style(self, size: f32) -> TextStyle {
+        let size = grown(size);
         match self {
             Self::Still => TextStyle::new(size, 540.).tracking(-size * 0.032),
             Self::Rhythm => TextStyle::new(size, 680.).tracking(-size * 0.022),
@@ -140,6 +143,8 @@ impl Look {
             Self::Pace => self.display(words, 20., ink),
             Self::Folio => self.display(words, 22., ink),
         }
+        .role("heading")
+        .level(2)
     }
 
     pub(super) fn plate(self) -> &'static Pixels {
@@ -193,7 +198,7 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
                 row()
                     .min_w(106.)
                     .grow(1.)
-                    .h(44.)
+                    .min_h(controls::HEIGHT)
                     .gap(7.)
                     .center()
                     .key(format!("look-{label}")),
@@ -296,13 +301,13 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
         .center()
         .gap(12.)
         .w_full()
-        .h(52.)
+        .min_h(52.)
         .radius(look.rounding())
         .fill(t.accent)
         .hover(t.ink.alpha(0.12))
         .press(t.ink.alpha(0.22))
-        .child(labelled(action, 17., 650., t.bg))
-        .child(labelled("→", 21., 580., t.bg))
+        .child(capped(|| labelled(action, 17., 650., t.bg)))
+        .child(capped(|| labelled("→", 21., 580., t.bg)))
         .on_press(onboarding::begin);
     let center = rune::Align::Center;
     let heading = look.display(
@@ -311,13 +316,11 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
         t.ink,
     );
     let detail = text("Write now. Find it later with search, tags and links.")
-        .font(
-            TextStyle::new(if compact { 16. } else { 18. }, 450.).lh(if compact {
-                22.
-            } else {
-                26.
-            }),
-        )
+        .font(if compact {
+            font(16., 450.).lh(leading(16., 22.))
+        } else {
+            font(18., 450.).lh(leading(18., 26.))
+        })
         .color(t.quiet)
         .w_full()
         .wrap()
@@ -443,13 +446,15 @@ fn week(s: &State, t: Theme) -> El {
             .radius(8.)
             .fill(if active { t.ink } else { t.card })
             .press(t.accent.alpha(0.3))
-            .child(labelled(d.format("%a").to_string(), 12., 520., ink))
-            .child(
+            .child(capped(|| {
+                labelled(d.format("%a").to_string(), 12., 520., ink)
+            }))
+            .child(capped(|| {
                 t.look
                     .display(d.format("%-d").to_string(), 21., ink)
-                    .w(27.)
-                    .center(),
-            )
+                    .w(grown(27.))
+                    .center()
+            }))
             .child(
                 el().h(5.)
                     .w(5.)
@@ -535,7 +540,7 @@ pub(super) fn today(s: &State, t: Theme, compact: bool) -> El {
             ),
         );
     }
-    let art = if t.look == Look::Still && s.data.light {
+    let art = if t.look == Look::Still && t.light {
         &*LIGHT
     } else {
         t.look.plate()
@@ -579,6 +584,43 @@ fn text_is_legible_on_all_experience_surfaces() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn design_file_lists_the_shipped_palettes() {
+    let doc = include_str!("../../../../DESIGN.md");
+    for look in [
+        Look::Still,
+        Look::Pace,
+        Look::Folio,
+        Look::Rhythm,
+        Look::Compass,
+    ] {
+        for light in [true, false] {
+            let t = look.palette(light);
+            let row = format!(
+                "| {} | {} |",
+                look.label(),
+                if light { "light" } else { "dark" }
+            );
+            let line = doc
+                .lines()
+                .find(|l| l.starts_with(&row))
+                .unwrap_or_else(|| panic!("DESIGN.md has no row {row}"));
+            let listed: Vec<Color> = line
+                .split('#')
+                .skip(1)
+                .map(|hex| Color::srgb(u32::from_str_radix(&hex[..6], 16).unwrap()))
+                .collect();
+            assert_eq!(
+                listed,
+                [
+                    t.bg, t.card, t.ink, t.quiet, t.accent, t.tint, t.line, t.error
+                ],
+                "{row}"
+            );
         }
     }
 }

@@ -889,14 +889,14 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let step = s.onboarding.profile.step;
     let mut header = row()
         .w_full()
-        .min_h(44.)
+        .min_h(controls::HEIGHT)
         .center_y()
         .justify_between()
         .child(
             t.look
                 .display("Sakina", 23., t.ink)
                 .key("welcome-title")
-                .w(104.),
+                .w(leading(23., 104.)),
         );
     #[cfg(target_os = "macos")]
     {
@@ -914,7 +914,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 open_editor(s, tx)
             })
             .fill(t.bg)
-            .min_h(44.),
+            .min_h(controls::HEIGHT),
         );
     }
     let composing = step == Step::Moment && s.moment.has_draft();
@@ -957,7 +957,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             },
         );
         header = header.child(if step == Step::Name {
-            skip.fill(t.bg).min_h(44.)
+            skip.fill(t.bg).min_h(controls::HEIGHT)
         } else {
             skip
         });

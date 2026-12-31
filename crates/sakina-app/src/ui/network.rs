@@ -34,16 +34,20 @@ pub(super) struct Node {
 
 pub(super) fn button(t: Theme) -> El {
     t.action("open-map", "Map", |s, tx| {
-        s.map = Some(Map::Local(0));
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-        if s.page == Page::Knowledge {
-            s.knowledge.open_map();
-            s.map = Some(Map::Whole);
-        }
-        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+        open(s, tx);
         Ok(())
     })
     .px(8.)
+}
+
+pub(super) fn open(s: &mut State, tx: &mut Tx) {
+    s.map = Some(Map::Local(0));
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    if s.page == Page::Knowledge {
+        s.knowledge.open_map();
+        s.map = Some(Map::Whole);
+    }
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
 
 pub(super) fn shortened(name: &str, len: usize) -> String {
@@ -85,11 +89,18 @@ pub(super) fn view(
     let end = (offset + cap).min(count);
     let mut top = row().w_full().center_y().gap(8.).flex_wrap();
     if let Some(back) = back {
-        top = top.child(t.button("map-back", "‹  Back", move |s| {
-            back(s)?;
-            s.map = Some(Map::Local(0));
-            Ok(())
-        }));
+        top = top.child(t.control(
+            "map-back".into(),
+            "Back".into(),
+            t.tint,
+            t.accent,
+            Some(&nav::PREV),
+            move |s, _| {
+                back(s)?;
+                s.map = Some(Map::Local(0));
+                Ok(())
+            },
+        ));
     }
     top = top.child(
         t.look
@@ -149,7 +160,7 @@ pub(super) fn view(
         ];
         shape = shape.line(dot, dot, 6., LineCap::Round, color);
         let id = n.id;
-        labels.push(
+        labels.push(capped(|| {
             controls::pressable(
                 col().key(format!("neighbor-{i}")),
                 format!("{} · {} · {}", n.label, n.kind, n.relation),
@@ -187,8 +198,8 @@ pub(super) fn view(
                 s.notice = jump(s, &id).err().unwrap_or_default();
                 s.map = Some(Map::Local(0));
                 tx.scroll_to_instant(scroll_key(s), 0., 0.);
-            }),
-        );
+            })
+        }));
     }
     let mid = if small { w * 0.62 } else { w * 0.30 };
     let diagram = el()
@@ -198,7 +209,7 @@ pub(super) fn view(
         .border(1., t.line)
         .child(canvas(shape).absolute(0., 0.).size(w, h))
         .children(labels)
-        .child(
+        .child(capped(|| {
             controls::pressable(col().key("map-focus"), focus)
                 .absolute((w - mid) / 2., h / 2. - 44.)
                 .size(mid, 88.)
@@ -215,8 +226,8 @@ pub(super) fn view(
                         .align(rune::Align::Center),
                 )
                 .child(labelled(format!("{count} linked"), 12., 520., t.bg))
-                .on_press(|s: &mut State| s.map = None),
-        );
+                .on_press(|s: &mut State| s.map = None)
+        }));
     page = page.child(diagram);
     if count > cap {
         let mut pager = row().w_full().gap(12.).center_y();

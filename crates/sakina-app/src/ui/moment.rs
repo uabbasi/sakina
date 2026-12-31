@@ -207,7 +207,7 @@ fn compose(s: &State, t: Theme, mut card: El, reflection: bool) -> El {
                 },
             )
             .fill(t.card)
-            .min_h(44.),
+            .min_h(controls::HEIGHT),
         );
         card = card.child(actions);
     }

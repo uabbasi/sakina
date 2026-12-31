@@ -56,7 +56,7 @@ fn go(
         Ok(())
     })
     .px(2.)
-    .min_h(44.)
+    .min_h(controls::HEIGHT)
     .fill(t.bg)
 }
 
@@ -420,7 +420,7 @@ pub(super) fn day_title(n: &Note) -> String {
 
 pub(super) fn source_view(t: Theme, source: &str) -> El {
     text(source.to_owned())
-        .font(TextStyle::new(14., 430.).mono().lh(21.))
+        .font(font(14., 430.).mono().lh(leading(14., 21.)))
         .color(t.ink)
         .w_full()
         .wrap_anywhere()
@@ -506,8 +506,9 @@ fn section(t: Theme, title: &str) -> El {
         .w_full()
         .gap(0.)
         .child(
-            text(title.to_uppercase())
-                .font(TextStyle::new(12., 650.).tracking(1.2))
+            flowing(text(title.to_uppercase()))
+                .w_full()
+                .font(font(12., 650.).tracking(1.2))
                 .color(t.quiet)
                 .pb(9.),
         )

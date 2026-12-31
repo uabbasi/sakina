@@ -78,7 +78,7 @@ pub(super) fn view(s: &State, g: &Guide, t: Theme, width: f32, height: f32) -> E
     let compact = width < 500.;
     let header = row()
         .w_full()
-        .h(52.)
+        .min_h(52.)
         .center_y()
         .gap(8.)
         .child(t.look.display("Guide", 22., t.ink).w(0.).grow(1.))

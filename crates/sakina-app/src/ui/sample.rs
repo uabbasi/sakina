@@ -646,7 +646,9 @@ pub(super) fn navigation(s: &State, t: Theme, compact: bool) -> Option<El> {
                     format!("‹  Return to tour   ·   {step} of 5"),
                     move |s, tx| go(s, tx, step),
                 )
-                .fill(t.bg),
+                .fill(t.bg)
+                .shrink()
+                .min_w(0.),
             ),
         );
     }
@@ -677,7 +679,7 @@ pub(super) fn navigation(s: &State, t: Theme, compact: bool) -> Option<El> {
         };
         bar = bar.child(
             t.action(key, "‹  Back", move |s, tx| go(s, tx, step - 1))
-                .min_h(44.)
+                .min_h(controls::HEIGHT)
                 .px(8.)
                 .fill(t.bg),
         );
@@ -702,7 +704,14 @@ pub(super) fn navigation(s: &State, t: Theme, compact: bool) -> Option<El> {
         "knowledge-finish",
     ][step - 1];
     Some(
-        bar.child(labelled(label, 14., 580., t.ink).w(0.).grow(1.).wrap())
+        bar.flex_wrap()
+            .child(
+                labelled(label, 14., 580., t.ink)
+                    .w(0.)
+                    .min_w(if compact { 70. * text_scale() } else { 0. })
+                    .grow(1.)
+                    .wrap(),
+            )
             .child(t.primary(key, &next, move |s, tx| go(s, tx, step + 1))),
     )
 }

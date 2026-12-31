@@ -132,7 +132,7 @@ fn tiles(buckets: &[Tile<'_>], width: f32, height: f32, offset: usize) -> El {
                 .chars()
                 .take(((width - 8.) / 8.) as usize)
                 .collect::<String>();
-            item = item.child(labelled(label, 12., 600., Color::srgb(0xffffff)));
+            item = item.child(capped(|| labelled(label, 12., 600., Color::srgb(0xffffff))));
         }
         return item;
     }
