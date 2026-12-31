@@ -7,16 +7,9 @@ struct DaybookTimerState: Codable {
     var start: Date?
     var target: TimeInterval
 
-    #if SAKINA_RUNE
     static let group = "group.org.sakina.rune.daybook"
     static let kind = "SakinaRuneTimer"
     static let address = URL(string: "sakina-rune://daybook")!
-    #else
-    static let group = "group.org.sakina.daybook"
-    static let kind = "DaybookFastingTimer"
-    static let address = URL(string: "sakina://daybook")!
-
-    #endif
 
     static var file: URL? {
         #if os(macOS)

@@ -62,16 +62,9 @@ fn landscape(bytes: &[u8]) -> Pixels {
         .into_rgba8();
     Pixels::from_rgba(image.width(), image.height(), image.into_raw())
 }
-static DARK: LazyLock<Pixels> = LazyLock::new(|| {
-    landscape(include_bytes!(
-        "../../../Native/Assets.xcassets/Moonlake.imageset/landscape.jpg"
-    ))
-});
-static LIGHT: LazyLock<Pixels> = LazyLock::new(|| {
-    landscape(include_bytes!(
-        "../../../Native/Assets.xcassets/DawnMeadow.imageset/landscape.jpg"
-    ))
-});
+static DARK: LazyLock<Pixels> = LazyLock::new(|| landscape(include_bytes!("../art/moonlake.jpg")));
+static LIGHT: LazyLock<Pixels> =
+    LazyLock::new(|| landscape(include_bytes!("../art/dawn-meadow.jpg")));
 
 #[derive(Clone, Copy)]
 struct Theme {

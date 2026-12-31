@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/NousResearch/hermes-agent",
+  "revision": "6005aa1fd9aac8b1024ace50fec8cd1c85a04bae",
+  "sha256": {
+    "LICENSE": "821556e6336796450ab852d375117b48a4887e71d255794fd6318d99982a5ab6",
+    "skills/productivity/meeting-action-items/SKILL.md": "1902f782551da96ee1f9b34d6f13af627f06150a498d874b0cc2a75d06d35aa8"
+  }
+}

@@ -76,7 +76,7 @@ ChatGPT sign-in, token refresh, model discovery and sign-out record their operat
 
 Your AI routing preferences live on this Mac. AI settings let you export those preferences as JSON or forget them. The AI choices apply to the same notes and modules when you switch models. Local vault files remain under your control. Signing out of ChatGPT removes local tokens and attempts to revoke the provider grant. Old API key records from an earlier preview can be removed explicitly in AI settings.
 
-The ChatGPT integration uses a narrow part of the CaMeL runtime. Before every text submission, the recipient must have permission for the exact question and excerpt authorized by the selected route. The app also checks the active policy and account. [Sakina’s authorization checks](../Sources/SakinaCore/CamelCloudPermit.swift)
+The ChatGPT integration uses a narrow part of the CaMeL runtime. Before every text submission, the recipient must have permission for the exact question and excerpt authorized by the selected route. The app also checks the active policy and account. [Sakina’s authorization checks](../crates/sakina-camel/src/lib.rs)
 
 ## Module help
 

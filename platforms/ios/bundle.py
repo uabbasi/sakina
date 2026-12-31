@@ -252,7 +252,7 @@ def main():
         "--display-name", "Sakina Rune", "--bundle-id", BUNDLE,
         "--version", "0.70", "--deployment-target", MINIMUM,
         "--info-plist", plist, "--privacy-manifest", Path(__file__).with_name("PrivacyInfo.xcprivacy"),
-        "--icon", "iOS/Assets.xcassets/AppIcon.appiconset/Sakina.png", "--out", out,
+        "--icon", "platforms/ios/Icon.png", "--out", out,
     ]
     if args.sign and not args.widget:
         command.extend(["--sign", args.sign, "--provisioning-profile", args.profile,

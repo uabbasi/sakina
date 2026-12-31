@@ -156,7 +156,7 @@ def check(home, plugin_source, export):
 
 
 if __name__ == "__main__":
-    default_connector = Path(__file__).resolve().parents[1] / "Sources/SakinaCore/Resources/HermesConnector"
+    default_connector = Path(__file__).resolve().parents[1] / "crates/sakina-coach/hermes/connector"
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--connector", type=Path, default=default_connector, help="Native-installed connector directory")
     parser.add_argument("export", nargs="?", type=Path, help="Native-exported sakina-brief.json")

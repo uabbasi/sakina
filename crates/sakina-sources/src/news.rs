@@ -23,7 +23,7 @@ pub struct Publisher {
     pub url: &'static str,
 }
 
-/// In topic rotation order, matching SakinaCore.NewsReader.brief.
+/// In topic rotation order, matching the 0.65 apps.
 pub const PUBLISHERS: &[Publisher] = &[
     Publisher {
         id: "bbc-world",

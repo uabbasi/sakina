@@ -56,7 +56,6 @@ private struct TimerFace: View {
     }
 }
 
-#if SAKINA_RUNE
 private struct QuickEntry: TimelineEntry {
     let date = Date()
 }
@@ -123,12 +122,6 @@ struct SaveQuickNote: AppIntent {
         try Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtection])
         return .result(dialog: "Saved in Sakina’s inbox on this iPhone.")
     }
-}
-#endif
-#else
-@main
-struct TimerWidgets: WidgetBundle {
-    var body: some Widget { DaybookWidget() }
 }
 #endif
 struct DaybookWidget: Widget {

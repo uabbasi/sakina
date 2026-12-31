@@ -22,6 +22,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 SRCROOT="$PWD" TARGET_BUILD_DIR="$stage" CONTENTS_FOLDER_PATH="ModelTest.app/Contents" UNLOCALIZED_RESOURCES_FOLDER_PATH="ModelTest.app/Contents/Resources" ARCHS=arm64 bash scripts/embed-local-model.sh
-codesign --sign - --entitlements Native/Sakina.entitlements "$app"
+codesign --sign - --entitlements platforms/mac/Sakina.entitlements "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/check_model" "$1" --temporary

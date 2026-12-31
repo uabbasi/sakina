@@ -325,11 +325,11 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         )),
         "/moonlake.jpg" => Some((
             "image/jpeg",
-            include_bytes!("../../../Native/Assets.xcassets/Moonlake.imageset/landscape.jpg"),
+            include_bytes!("../../sakina-app/art/moonlake.jpg"),
         )),
         "/dawn.jpg" => Some((
             "image/jpeg",
-            include_bytes!("../../../Native/Assets.xcassets/DawnMeadow.imageset/landscape.jpg"),
+            include_bytes!("../../sakina-app/art/dawn-meadow.jpg"),
         )),
         _ => None,
     }

@@ -68,8 +68,6 @@ fn main() {
             "src/Contacts.swift",
             "src/Bookmarks.swift",
             "src/Timer.swift",
-            "-D",
-            "SAKINA_RUNE",
             "../../Widgets/TimerState.swift",
             "-o",
         ])

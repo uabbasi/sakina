@@ -115,8 +115,7 @@ impl Reply {
     }
     pub(crate) fn browser() -> Self {
         let nonce = Uuid::new_v4();
-        let page = include_str!("../../../Sources/SakinaCore/Phone.html")
-            .replace("__NONCE__", &nonce.to_string());
+        let page = include_str!("Phone.html").replace("__NONCE__", &nonce.to_string());
         Self {
             status: "200 OK",
             mime: "text/html; charset=utf-8",
