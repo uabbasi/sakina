@@ -236,6 +236,16 @@ pub(crate) fn can_capture(s: &State) -> bool {
         && (s.demo || s.vault_ready())
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+pub(crate) fn nudge(s: &mut State) -> bool {
+    s.data.voice_hints < 3
+        && s.update(|d, _| {
+            d.voice_hints += 1;
+            Ok(())
+        })
+        .is_ok()
+}
+
 pub(crate) fn capture(s: &mut State, tx: &mut Tx) {
     if can_capture(s) {
         s.notice = new_note(s, tx).err().unwrap_or_default();

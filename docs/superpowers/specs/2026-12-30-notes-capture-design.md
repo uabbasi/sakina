@@ -46,6 +46,7 @@ The December 2026 research on note apps found one pattern ahead of the rest: peo
 ```
 
 - **Key:** ⌘' (command, apostrophe) by default, from any app, while Sakina is running.
+- **Closing and reopening:** Closing the main Mac window leaves Sakina running. The shortcut still opens just the capture box. Click Sakina’s Dock icon to reopen the main window. Quit Sakina (⌘Q) to stop the shortcut.
 - **Changing the key:** Settings shows "Quick note shortcut: ⌘'" with **Change** and an on/off switch. Change waits for your next key press and saves it. A shortcut needs ⌘, ⌥ or ⌃ plus one key. Sakina refuses a short list that would break the Mac (such as ⌘Q, ⌘W, ⌘Tab, ⌘Space, ⌘C, ⌘V) and says why.
 - **Box:** a small floating panel in the upper middle of the main display, with one text field and a mic button. Return saves. Shift+Return adds a line. Esc closes the box and keeps what you typed for the next time it opens.
 - **Save:** the text is trimmed and written to the inbox folder the app already reads on the Mac (`QuickNotes` in Sakina's data folder), as one Markdown file named with a new UUID. The rules match the phone apps: not empty, at most 65,536 bytes, no NUL bytes. An empty box just closes. Text that is too long stays in the box with a one-line reason.
@@ -85,7 +86,7 @@ Quick notes · 3 in inbox
 
 ## How it is built
 
-- **Rust on Rune only.** The toolkit (`rune`, pinned at `af2e602`) has a global shortcut (`App::global_shortcut`, which on the Mac uses the system hot-key call that needs no permission prompt), floating panel windows (`WindowOptions::launcher_panel`) and more than one window per app (`rune::run_windows`). Its `examples/launcher` is a notes app with a shortcut-opened panel. Build Part 1 on those.
+- **Rust on Rune only.** The toolkit (`rune`, pinned at `af2e602`) has a global shortcut (`AppHandle::register_shortcut`, which on the Mac uses the system hot-key call that needs no permission prompt), floating panel windows (`WindowOptions::launcher_panel`) and more than one window per app (`App::window` with `App::keep_running`). Its `examples/launcher` is a notes app with a shortcut-opened panel. Build Part 1 on those.
 - The Android mic button is a small change to the existing Kotlin quick-note screen. Android's shell is Kotlin today; this adds no new language.
 - No Swift is added or changed.
 
@@ -117,6 +118,7 @@ Quick notes · 3 in inbox
 ## Checks
 
 - Automated: filing all across two days; filing a capture that is not the newest; a retry after a failure adds nothing twice; save rules for the box (empty, too long, NUL, UUID file name); the key does nothing when the switch is off, in the sample workspace or when locked; a changed key is saved and used; refused keys are refused; the nudge stops after three showings.
+- Close the main window, summon the box with ⌘', save a capture, and click the Dock icon. Confirm the main window reopens with the updated inbox. Quit and check that the key is released.
 - By hand on a real Mac: the box opens over another app, Sakina stays behind, focus returns to the other app, the mic button starts dictation, the taken-key notice appears for a key macOS itself uses.
 - By hand on a phone: the Android mic button, and the iPhone Action Button Shortcut from `docs/notes.md`.
 - `docs/notes.md` gains a short "Quick notes" section covering the Mac key, voice and the inbox.
@@ -127,5 +129,4 @@ Quick notes · 3 in inbox
 - Whether the toolkit can swap a global shortcut while the app runs. If it cannot, a changed key applies the next time Sakina starts, and Settings says so.
 - How the toolkit reports a key that is already taken.
 - Whether the Mac lets Sakina start dictation from the mic button without Swift. If it does not, the button shows which key to press instead.
-- Whether Sakina keeps running when its window is closed. This design does not change that. If it quits, say so in `docs/notes.md`.
 - Final wording of notices.

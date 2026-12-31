@@ -33,6 +33,8 @@ pub struct Data {
     pub quick_key: Option<String>,
     #[serde(default)]
     pub quick_key_off: bool,
+    #[serde(default)]
+    pub voice_hints: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chatgpt: Option<PlanChoice>,
     pub(crate) version: u32,
@@ -116,6 +118,7 @@ impl Default for Data {
             chatgpt: None,
             quick_key: None,
             quick_key_off: false,
+            voice_hints: 0,
             smart_recipient: None,
             sources: Default::default(),
             journal: Journal::fresh(),
