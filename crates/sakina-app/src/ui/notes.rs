@@ -2308,8 +2308,10 @@ mod tests {
             let (_, next) = rt.find("note-1").unwrap();
             assert!((44. ..=60.).contains(&(first - next).abs()));
             if size.0 > 800. {
-                assert!(rt.find("notes-search").unwrap().1 < 100.);
-                assert!(rt.find("notes-order").unwrap().1 < 240.);
+                let search = rt.find("notes-search").unwrap().1;
+                assert!(search < 100., "{search}");
+                let order = rt.find("notes-order").unwrap().1;
+                assert!(order < 240., "{order}");
             }
             assert!(rt.find("focus-start").is_none());
             assert!(rt.find("study-note").is_none());
@@ -2854,10 +2856,8 @@ mod tests {
             assert!(pos > 0., "{page:?} {pos} of {max}");
             rt.key(Key::PageDown.into());
             rt.frame(0.45);
-            assert!(
-                rt.scroll_offset_f64(&key).unwrap().1 > pos,
-                "{page:?} PageDown"
-            );
+            let after = rt.scroll_offset_f64(&key).unwrap().1;
+            assert!(after > pos, "{page:?} PageDown {pos} to {after} of {max}");
         }
     }
 
