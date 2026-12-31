@@ -171,11 +171,7 @@ impl App {
                     service
                 };
                 let port = options.port.unwrap_or(0);
-                if json_mode {
-                    sakina_web::serve_json(service, port)?;
-                } else {
-                    sakina_web::serve(service, port)?;
-                }
+                sakina_web::serve(service, port, json_mode)?;
                 // The server emits its startup line and blocks until shutdown.
                 return Ok(Output::new(
                     "serve",

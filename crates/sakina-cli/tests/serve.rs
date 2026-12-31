@@ -51,16 +51,38 @@ fn json_server_announces_a_private_loopback_url_and_enforces_grants() {
     assert_eq!(addr.ip().to_string(), "127.0.0.1");
     assert_ne!(addr.port(), 0);
     let token = url.split_once("#token=").unwrap().1;
-    let call = |payload: Value| {
+    let send = |from: &str, payload: Value| {
         let mut socket = TcpStream::connect_timeout(&addr, wait).unwrap();
         socket.set_read_timeout(Some(wait)).unwrap();
         let payload = payload.to_string();
-        write!(socket,"POST /api HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",payload.len()).unwrap();
+        write!(socket,"POST /api HTTP/1.1\r\nHost: {from}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",payload.len()).unwrap();
         let mut response = String::new();
         socket.read_to_string(&mut response).unwrap();
+        response
+    };
+    let call = |payload: Value| {
+        let response = send(host, payload);
         let (_, body) = response.split_once("\r\n\r\n").unwrap();
         serde_json::from_str::<Value>(body).unwrap()
     };
+    // A page on another name that resolves to this address must not get in.
+    assert!(send("evil.example", json!({"method":"settings"})).starts_with("HTTP/1.1 403"));
+    // Neither a huge declared body nor clients that never send theirs may
+    // stop the server for everyone else.
+    let mut stalled = vec![];
+    for length in [
+        "1000000000000000000",
+        "2000",
+        "2000",
+        "2000",
+        "2000",
+        "2000",
+    ] {
+        let mut socket = TcpStream::connect_timeout(&addr, wait).unwrap();
+        write!(socket, "POST /api HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n").unwrap();
+        stalled.push(socket);
+    }
+    thread::sleep(Duration::from_millis(300));
     let settings = call(json!({"method":"settings"}));
     assert_eq!(settings["data"]["read_only"], true);
     assert_eq!(settings["data"]["manage_plugins"], false);

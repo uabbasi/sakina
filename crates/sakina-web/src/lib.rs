@@ -19,7 +19,9 @@ use uuid::Uuid;
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'";
 const LIMIT: usize = 1024 * 1024;
-const MAX_STREAMS: usize = 8;
+// A browser shares about six connections to one host among all its tabs, and
+// each tab holds one update stream. Leave some for the requests themselves.
+const MAX_STREAMS: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,13 +41,7 @@ struct Host {
     streams: AtomicUsize,
     service: Service,
 }
-pub fn serve(service: Service, port: u16) -> Result<()> {
-    start(service, port, false)
-}
-pub fn serve_json(service: Service, port: u16) -> Result<()> {
-    start(service, port, true)
-}
-fn start(service: Service, port: u16, json_mode: bool) -> Result<()> {
+pub fn serve(service: Service, port: u16, json_mode: bool) -> Result<()> {
     service.revision()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .map_err(|e| format!("Cannot start local server. {e}"))?;
@@ -53,7 +49,7 @@ fn start(service: Service, port: u16, json_mode: bool) -> Result<()> {
         .local_addr()
         .map_err(|e| e.to_string())?
         .to_string();
-    let server = Arc::new(Server::from_listener(listener, None).map_err(|e| e.to_string())?);
+    let server = Server::from_listener(listener, None).map_err(|e| e.to_string())?;
     let host = Arc::new(Host {
         address,
         token: Uuid::new_v4().simple().to_string(),
@@ -73,19 +69,27 @@ fn start(service: Service, port: u16, json_mode: bool) -> Result<()> {
         );
     }
     std::io::stdout().flush().map_err(|e| e.to_string())?;
-    thread::scope(|scope| {
-        for _ in 0..4 {
-            scope.spawn(|| {
-                while !stopping.load(Ordering::Acquire) {
-                    match server.recv_timeout(Duration::from_millis(200)) {
-                        Ok(Some(req)) => host.handle(req),
-                        Ok(None) => continue,
-                        Err(_) => break,
-                    }
-                }
-            });
+    // One thread a request. tiny_http reads the rest of an unread body when a
+    // request is dropped, so a client that stalls must block only its own thread.
+    // shortcut: no limit on threads, add one if this ever listens beyond loopback.
+    while !stopping.load(Ordering::Acquire) {
+        match server.recv_timeout(Duration::from_millis(200)) {
+            Ok(Some(request)) => {
+                let host = host.clone();
+                thread::spawn(move || host.handle(request));
+            }
+            Ok(None) => {}
+            Err(e) => return Err(format!("The local server stopped. {e}")),
         }
-    });
+    }
+    // Let requests in flight finish, so an example folder is removed, without
+    // waiting for a stalled one.
+    for _ in 0..100 {
+        if Arc::strong_count(&host) == 1 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
     Ok(())
 }
 
@@ -127,6 +131,12 @@ fn error(r: Request, status: u16, message: &str) {
 
 impl Host {
     fn handle(self: &Arc<Self>, mut r: Request) {
+        // Dropping an unread request makes tiny_http allocate the declared body
+        // length. Leak a request that claims an absurd one and never answer it.
+        // shortcut: each one keeps its socket open, close it once tiny_http can.
+        if r.body_length().is_some_and(|n| n > 16 * LIMIT) {
+            return std::mem::forget(r);
+        }
         if header(&r, "Host") != Some(self.address.as_str())
             || header(&r, "Origin").is_some_and(|v| v != format!("http://{}", self.address))
             || header(&r, "Sec-Fetch-Site").is_some_and(|s| !matches!(s, "same-origin" | "none"))

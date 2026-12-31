@@ -12,7 +12,7 @@ pub use saved::Keychain;
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     net::{TcpListener, TcpStream},
     time::{Duration, Instant},
 };
@@ -229,16 +229,27 @@ impl Attempt {
 
     fn accept(&self, mut stream: TcpStream) -> Option<Result<String>> {
         stream.set_nonblocking(false).ok()?;
-        stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
         stream
             .set_write_timeout(Some(Duration::from_secs(1)))
             .ok()?;
-        let mut request = String::new();
-        BufReader::new((&mut stream).take(8192))
-            .read_line(&mut request)
-            .ok()?;
+        // One deadline for the whole request line. A timeout for each read
+        // would let a slow writer hold sign-in open past its limit and Cancel.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut request = Vec::new();
+        let mut buf = [0; 1024];
+        while !request.contains(&b'\n') {
+            let left = deadline.checked_duration_since(Instant::now())?;
+            stream.set_read_timeout(Some(left)).ok()?;
+            let n = stream.read(&mut buf).ok()?;
+            if n == 0 || request.len() + n > 8192 {
+                return None;
+            }
+            request.extend_from_slice(&buf[..n]);
+        }
+        let request = String::from_utf8(request).ok()?;
         let path = request
-            .trim_end()
+            .lines()
+            .next()?
             .strip_prefix("GET ")?
             .strip_suffix(" HTTP/1.1")?;
         let result = self.callback(path)?;
@@ -484,9 +495,11 @@ mod tests {
         assert!(grant.authorized(Source::Tiller));
         assert!(!grant.authorized(Source::Drive));
         assert!(!grant.authorized(Source::Gmail));
-        assert!(grant.sheets().is_err());
-        assert!(grant.workbook("https://example.org").is_err());
-        assert!(grant.inbox().is_err());
+        let active = std::sync::atomic::AtomicBool::new(true);
+        let reader = grant.while_active(&active);
+        assert!(reader.sheets().is_err());
+        assert!(reader.workbook("https://example.org").is_err());
+        assert!(reader.inbox().is_err());
         assert!(a.grant(br#"{"access_token":"example","token_type":"Bearer","expires_in":3600,"scope":"other"}"#).is_err());
     }
     #[test]

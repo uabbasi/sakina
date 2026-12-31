@@ -185,10 +185,6 @@ impl Reply {
         )
     }
     /// A single reply delivered asynchronously through Server::poll.
-    pub fn deferred(receiver: Receiver<Reply>) -> Self {
-        Self::deferred_cancellable(receiver, Arc::new(AtomicBool::new(true)))
-    }
-
     /// Start with a fresh true flag. Check it before any outbound work.
     /// Dropping the waiting socket, timing out, revoking access or consuming
     /// the answer clears it. Already transmitted data cannot be recalled.

@@ -63,6 +63,14 @@ impl Server {
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                // A caller that gave up while queued is no reason to end sharing.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::ConnectionAborted
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::Interrupted
+                    ) => {}
                 Err(e) => return Err(e),
             }
         }
@@ -233,7 +241,10 @@ mod tests {
         for succeeds in [true, false] {
             let now = Instant::now();
             let (tx, rx) = mpsc::channel();
-            let (mut gate, mut client, mut peer) = pending_send(now, Reply::deferred(rx));
+            let (mut gate, mut client, mut peer) = pending_send(
+                now,
+                Reply::deferred_cancellable(rx, Arc::new(AtomicBool::new(true))),
+            );
             let mut changed = false;
             for _ in 0..3 {
                 assert!(

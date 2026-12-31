@@ -438,7 +438,7 @@
         busy = false,
         reachable = false,
         pageVisit = 0;
-      let draft, suggestedDraft, lastUpdate;
+      let draft, suggestedDraft, lastUpdate, shownSections;
       const dateFormat = new Intl.DateTimeFormat(undefined, {
         weekday: 'long',
         month: 'long',
@@ -474,6 +474,7 @@
         lastUpdate = undefined;
         reachable = false;
         el('today').hidden = true;
+        shownSections = undefined;
         el('sharedSections').replaceChildren();
         el('tasks').replaceChildren();
         el('title').value = '';
@@ -486,7 +487,10 @@
         reachable = true;
         el('today').hidden = false;
         el('pair').hidden = true;
-        el('sharedSections').replaceChildren(...(s.sharedSections || []).map((section) => {
+        // Rebuild only on a change. A refresh after switching apps must keep a
+        // typed question, an answer and an open review.
+        const sections = JSON.stringify(s.sharedSections || []);
+        if (sections !== shownSections) el('sharedSections').replaceChildren(...(s.sharedSections || []).map((section) => {
           const card = node('section');
           card.className = section.example ? 'card sample' : 'card';
           const source = node('p', (section.example ? 'Fictional example · ' : '') + section.source);
@@ -562,6 +566,7 @@
           }
           return card;
         }));
+        shownSections = sections;
         const sample = s.sample;
         for (const id of ['day', 'action', 'week']) el(id).hidden = !sample;
         if (sample) {
@@ -642,7 +647,9 @@
         });
         if (visit !== pageVisit) throw new Error();
         if (!response.ok) {
-          if (response.status === 401 || response.status === 403) {
+          // A refused question is shown beside it. It does not end the session.
+          const question = path === '/api/v1/ask' || path.startsWith('/api/v1/cloud/');
+          if (response.status === 401 || (response.status === 403 && !question)) {
             clearPersonal();
             el('pair').hidden = response.status !== 401;
           }

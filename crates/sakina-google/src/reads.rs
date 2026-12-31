@@ -93,7 +93,6 @@ pub struct Reader<'a> {
     agent: ureq::Agent,
     active: &'a AtomicBool,
 }
-static ACTIVE: AtomicBool = AtomicBool::new(true);
 impl Grant {
     pub fn while_active<'a>(&'a self, active: &'a AtomicBool) -> Reader<'a> {
         Reader {
@@ -101,27 +100,6 @@ impl Grant {
             agent: agent(),
             active,
         }
-    }
-    pub fn sheets(&self) -> Result<Vec<Sheet>> {
-        self.while_active(&ACTIVE).sheets()
-    }
-    pub fn workbook(&self, input: &str) -> Result<Workbook> {
-        self.while_active(&ACTIVE).workbook(input)
-    }
-    pub fn contacts(&self, cursor: Option<&str>) -> Result<ContactPage> {
-        self.while_active(&ACTIVE).contacts(cursor)
-    }
-    pub fn inbox(&self) -> Result<Vec<Row>> {
-        self.while_active(&ACTIVE).inbox()
-    }
-    pub fn files(&self) -> Result<Vec<Row>> {
-        self.while_active(&ACTIVE).files()
-    }
-    pub fn calendar(&self, day: NaiveDate, zone: Tz) -> Result<Vec<Event>> {
-        self.while_active(&ACTIVE).calendar(day, zone)
-    }
-    pub fn steps(&self, day: NaiveDate) -> Result<Option<u64>> {
-        self.while_active(&ACTIVE).steps(day)
     }
 }
 
