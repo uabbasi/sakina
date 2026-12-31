@@ -264,6 +264,21 @@ fn page_scroll(s: &State, page: Page) -> String {
 #[cfg(target_os = "macos")]
 const MAC_TITLE_INSET: f32 = 96.;
 
+fn edge_back(panel: El, back: fn(&mut State, &mut Tx)) -> El {
+    if !cfg!(any(target_os = "ios", test)) {
+        return panel;
+    }
+    panel.on_edge_drag(
+        rune::SwipeEdge::Left,
+        20.,
+        move |s: &mut State, d: &mut rune::Drag, tx| {
+            if d.phase == rune::Phase::Up && !d.cancelled() && d.dx > 60. {
+                back(s, tx);
+            }
+        },
+    )
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     TEXT_SCALE.set(cx.system_text_scale().clamp(1., 3.2));
     let look = s.onboarding.look();
@@ -316,6 +331,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if s.page == Page::Welcome {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
+    }
+    if s.library.reader.is_none() && notes::can_go_back(s) {
+        root = edge_back(root, notes::go_back);
     }
     if let Some(reader) = &s.library.reader
         && !reader.from_editor
@@ -471,17 +489,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     let content = area.child(content);
-    if cfg!(any(target_os = "ios", test)) && notes::can_go_back(s) {
-        root = root.on_edge_drag(
-            rune::SwipeEdge::Left,
-            20.,
-            |s: &mut State, d: &mut rune::Drag, tx| {
-                if d.phase == rune::Phase::Up && !d.cancelled() && d.dx > 60. {
-                    notes::go_back(s, tx);
-                }
-            },
-        );
-    }
     layout = layout.child(content);
     root = root.child(layout);
     if let Some(tabs) = tabs {
@@ -819,12 +826,15 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             t.card_header(&nav::CALENDAR, "Next event")
         };
         agenda = agenda.child(next).child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(12.)
-                .child(labelled(s.time(event.start), 16., 600., t.accent))
-                .child(t.body(&event.title).w(0.).grow(1.).wrap_anywhere()),
+            (if text_scale() > 1.3 {
+                col()
+            } else {
+                row().center_y()
+            })
+            .w_full()
+            .gap(12.)
+            .child(labelled(s.time(event.start), 16., 600., t.accent))
+            .child(beside(t.body(&event.title).wrap_anywhere())),
         );
         if !s.demo && event.source != "Calendar" {
             agenda = agenda.child(t.small(&event.source).wrap_anywhere());
@@ -857,10 +867,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                 agenda = agenda.child(t.small(hint));
                 actions = actions.child(t.action("prep-template", label, notes::prepare_event));
             }
-            for p in meeting_passages(policy(), &event.title, &s.notes)
-                .into_iter()
-                .take(2)
-            {
+            for p in notes::index(s).prep(s, &event.title) {
                 if !s.demo {
                     agenda = agenda.child(
                         t.small(format!("{}  ·  Line {}", p.path, p.line))
@@ -1213,6 +1220,7 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
     {
         info = info.child(t.small(date));
     }
+    let deadline = due.map(|d| format!(" · {d}")).unwrap_or_default();
     if i >= s.tasks.len() {
         if task.source != "Apple Reminders" {
             return info
@@ -1231,7 +1239,7 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
             info = info.child(t.small(format!("Reminders · {}", item.detail)));
             return controls::pressable(
                 line.child(info).key(format!("reminder-{i}")),
-                format!("{action} in Reminders · {title}"),
+                format!("{action} in Reminders · {title}{deadline}"),
             )
             .radius(7.)
             .hover(t.tint)
@@ -1248,7 +1256,6 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
             .child(t.small("Edit in Apple Reminders"))
             .py(7.);
     }
-    let deadline = due.map(|d| format!(" · {d}")).unwrap_or_default();
     controls::pressable(
         line.child(info).key(format!("toggle-{i}")),
         format!("{action} · {title}{deadline}"),

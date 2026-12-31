@@ -845,6 +845,11 @@ mod tests {
             .find(|e| e.key.as_deref() == Some("body"))
             .unwrap();
         let [x, y, _, _] = body.rect;
+        let (first_x, first_y) = rt.find("check-3").unwrap();
+        assert!(
+            first_x - x >= 24. && first_y - y >= 24.,
+            "{x} {y} {first_x} {first_y}"
+        );
         rt.pointer_down(x + 8., y + 13.);
         rt.pointer_up(x + 8., y + 13.);
         rt.frame(0.05);
@@ -855,7 +860,7 @@ mod tests {
         rt.frame(0.65);
         let (second_x, second_y) = rt.find("check-14").unwrap();
         assert!(
-            (second_x - x).abs() < 14.,
+            (second_x - first_x).abs() < 3. && second_y - first_y >= 48.,
             "checkbox drifted off the marker"
         );
         rt.pointer_down(second_x, second_y);

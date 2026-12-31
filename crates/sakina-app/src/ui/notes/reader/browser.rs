@@ -1240,13 +1240,13 @@ impl Reader {
         } else {
             self.folders
         };
-        let mut panel = col()
-            .key("reader")
-            .label("Library")
-            .modal_tx(false, close)
-            .w_full()
-            .h_full()
-            .min_h(0.);
+        let mut panel = edge_back(
+            col().key("reader").label("Library").modal_tx(false, close),
+            back,
+        )
+        .w_full()
+        .h_full()
+        .min_h(0.);
         #[cfg(not(target_os = "android"))]
         if self.confirm_edit
             && let Some(path) = &self.book.root

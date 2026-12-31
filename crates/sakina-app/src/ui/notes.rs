@@ -390,9 +390,20 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
         return guide::key(s, ev, tx);
     }
     // Android sends its Back gesture as Escape.
-    if ev.key == rune::Key::Escape && ev.mods == rune::Mods::NONE && can_go_back(s) {
-        go_back(s, tx);
-        return true;
+    if ev.key == rune::Key::Escape && ev.mods == rune::Mods::NONE {
+        if can_go_back(s) {
+            go_back(s, tx);
+            return true;
+        }
+        if s.page == Page::Today && !s.more_open && !s.blocked && s.preview.is_none() {
+            if s.event_draft.is_some() {
+                tx.blur();
+                s.notice = "Save the event or choose Cancel to discard it.".into();
+            } else if s.opened_prep.take().is_none() {
+                return std::mem::take(&mut s.agenda_open);
+            }
+            return true;
+        }
     }
     if s.panel.from.is_some()
         || s.blocked
@@ -2703,6 +2714,22 @@ mod tests {
             rt.state.selected = None;
             rt.invalidate();
         }
+        reader::show(&mut rt.state, &mut Tx::default());
+        rt.invalidate();
+        rt.frame(0.1);
+        rt.touch(2, TouchPhase::Started, 5., 400., 0.2);
+        for i in 1..=4 {
+            rt.touch(
+                2,
+                TouchPhase::Moved,
+                5. + i as f32 * 38.,
+                400.,
+                0.2 + i as f64 * 0.01,
+            );
+        }
+        rt.touch(2, TouchPhase::Ended, 160., 400., 0.25);
+        rt.frame(0.1);
+        assert!(rt.state.library.reader.is_none());
     }
 
     #[test]

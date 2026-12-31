@@ -87,7 +87,7 @@ pub(super) fn live(field: El, edit: &TextEdit, t: Theme, actions: Actions) -> (E
                     start..start + glyph.len(),
                     format!("check-{}", range.end - 2),
                 ),
-                task_label(glyph == "☑", words),
+                task_label(glyph.contains('☑'), words),
             ));
         }
     }
@@ -167,10 +167,24 @@ fn decorations(text: &str, active: Range<usize>, t: Theme) -> Decorations {
                 } else {
                     a
                 };
-                marks.boxes.push((start..b, if done { "☑" } else { "☐" }));
+                // Rune uses the displayed link bounds for both touch and accessibility.
+                // Pad the replacement only. The source and the editable words stay intact.
+                let touch = cfg!(any(target_os = "ios", target_os = "android", test));
+                let glyph = match (touch, done) {
+                    (true, true) => "\u{2002}☑\u{2002}",
+                    (true, false) => "\u{2002}☐\u{2002}",
+                    (false, true) => "☑",
+                    (false, false) => "☐",
+                };
+                marks.boxes.push((start..b, glyph));
+                let size = if touch {
+                    grown(20.).max(38.)
+                } else {
+                    grown(20.)
+                };
                 marks
                     .spans
-                    .push(Span::new(start, b).color(t.accent).size(grown(20.)));
+                    .push(Span::new(start, b).color(t.accent).size(size));
                 continue;
             }
             Event::Start(Tag::Heading { level, .. }) => {

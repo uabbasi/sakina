@@ -456,7 +456,7 @@ fn desktop_header(t: Theme, session: &Session, folder: &Folder, width: f32) -> E
         .gap(5.)
         .min_w(0.)
         .grow(1.)
-        .child(labelled(heading, 27., 620., t.ink).wrap().w_full())
+        .child(labelled(heading, 27., 620., t.ink).wrap_anywhere().w_full())
         .child(t.small(label).wrap_anywhere());
     let mut actions = row()
         .gap(8.)

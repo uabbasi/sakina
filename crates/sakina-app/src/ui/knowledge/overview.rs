@@ -302,7 +302,7 @@ pub(super) fn draw(
     let points = &layout.points;
     let focus = points.iter().position(|p| p.id == id);
     let outer = (nav::content_width(s, width) - 2.).clamp(260., 1460.);
-    let side = outer >= 760.;
+    let side = outer >= 760. && text_scale() <= 1.3;
     let w = if side { outer - 276. } else { outer };
     let small = outer < 580.;
     let h = if points.len() <= 4 && !s.knowledge.attached() {
@@ -315,19 +315,20 @@ pub(super) fn draw(
         430.
     };
     let mut head = row().w_full().gap(6.).center_y().flex_wrap().child(
-        t.look
-            .display(
-                if s.knowledge.attached() {
-                    "Whole graph"
-                } else {
-                    "Your graph"
-                },
-                if small { 21. } else { 26. },
-                t.ink,
-            )
-            .min_w(130.)
-            .w(0.)
-            .grow(1.),
+        beside(
+            t.look
+                .display(
+                    if s.knowledge.attached() {
+                        "Whole graph"
+                    } else {
+                        "Your graph"
+                    },
+                    if small { 21. } else { 26. },
+                    t.ink,
+                )
+                .min_w(130.),
+        )
+        .wrap_anywhere(),
     );
     if !small || layout.total > points.len() {
         let count = if layout.total > points.len() {
@@ -335,12 +336,16 @@ pub(super) fn draw(
         } else {
             format!("{} items", points.len())
         };
-        head = head.child(labelled(
-            format!("{count}   ·   {} links", layout.edges.len()),
-            14.,
-            500.,
-            t.quiet,
-        ));
+        head = head.child(
+            labelled(
+                format!("{count}   ·   {} links", layout.edges.len()),
+                14.,
+                500.,
+                t.quiet,
+            )
+            .max_w_full()
+            .wrap_anywhere(),
+        );
     }
     let mut legend = row().w_full().gap(12.).center_y().flex_wrap();
     for kind in Note::KINDS.iter().copied().chain(["Reference"]) {
@@ -350,7 +355,13 @@ pub(super) fn draw(
                     .gap(5.)
                     .center_y()
                     .child(el().size(8., 8.).radius(4.).fill(network::color(t, kind)))
-                    .child(labelled(kind, 12., 500., t.quiet)),
+                    .max_w_full()
+                    .child(
+                        labelled(kind, 12., 500., t.quiet)
+                            .shrink()
+                            .min_w(0.)
+                            .wrap_anywhere(),
+                    ),
             );
         }
     }

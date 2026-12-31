@@ -177,24 +177,22 @@ pub(super) fn view(s: &State, t: Theme) -> El {
                     .on_edit(|s: &mut State| &mut s.event_draft.as_mut().unwrap().date),
             )
             .child(
-                row()
+                (if text_scale() > 1.3 { col() } else { row() })
                     .w_full()
                     .gap(8.)
                     .child(
-                        t.field(&d.start, "event-start", "Start (HH:MM)")
-                            .w(0.)
-                            .grow(1.)
+                        beside(t.field(&d.start, "event-start", "Start (HH:MM)"))
                             .on_edit(|s: &mut State| &mut s.event_draft.as_mut().unwrap().start),
                     )
                     .child(
-                        t.field(&d.end, "event-end", "End (HH:MM)")
-                            .w(0.)
-                            .grow(1.)
+                        beside(t.field(&d.end, "event-end", "End (HH:MM)"))
                             .on_edit(|s: &mut State| &mut s.event_draft.as_mut().unwrap().end),
                     ),
             )
             .child(
                 row()
+                    .w_full()
+                    .flex_wrap()
                     .gap(8.)
                     .child(t.button("save-event", "Save event", save))
                     .child(
@@ -349,6 +347,32 @@ mod tests {
             assert!(save(&mut rt.state).unwrap_err().contains("daylight"));
             assert!(rt.state.event_draft.is_some());
         }
+    }
+    #[test]
+    fn today_back_protects_event_and_large_text_fits() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.navigate(Page::Today);
+        s.agenda_open = true;
+        s.event_draft = Some(lunch(&s));
+        let mut rt =
+            rune::Runtime::new(s, crate::ui::view, (320., 1800.), rune::Env::new(true, 1.));
+        rt.on_key = Some(notes::shortcut);
+        rt.set_system_text_scale(3.1);
+        rt.frame(0.);
+        for key in ["event-start", "event-end", "save-event", "cancel-event"] {
+            let [x, _, w, _] = rt.presented(key).unwrap().0;
+            assert!(x >= 0. && x + w <= 321., "{key}: {x} + {w}");
+        }
+        assert!(rt.find("event-start").unwrap().1 < rt.find("event-end").unwrap().1);
+        rt.key(rune::Key::Escape.into());
+        rt.frame(0.1);
+        assert_eq!(rt.state.event_draft.as_ref().unwrap().title.text, "Lunch");
+        assert!(rt.state.notice.contains("Cancel"));
+        rt.state.event_draft = None;
+        rt.key(rune::Key::Escape.into());
+        rt.frame(0.1);
+        assert!(!rt.state.agenda_open);
     }
     #[test]
     fn shared_events_keep_identity_and_reject_conflicts() {
