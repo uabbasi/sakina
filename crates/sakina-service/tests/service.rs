@@ -212,3 +212,101 @@ fn restricted_notifications_track_visible_changes_only() {
     change(&s, "tasks.add", json!({"title":"Visit museum"}));
     assert_ne!(t.revision().unwrap(), initial);
 }
+
+#[test]
+fn home_modes_write_real_records_and_keep_permissions_and_focus_on_reopen() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let home = |s: &Service| read(s, "home")["data"].clone();
+    assert_eq!(home(&s)["mode"], "Calm");
+    let plugins = read(&s, "settings")["data"]["plugins"].clone();
+    let stale = read(&s, "home");
+    change(&s, "mode.set", json!({"mode":"pace"}));
+    assert!(
+        s.call(
+            "mode.set",
+            json!({"mode":"Compass"}),
+            stale["revision"].as_str()
+        )
+        .is_err()
+    );
+    change(&s, "tasks.add", json!({"title":"Finish slides"}));
+    let id = home(&s)["tasks"][0]["id"].clone();
+    change(&s, "focus.set", json!({"action":"start","id":id}));
+    let timer = home(&s)["focus"].clone();
+    assert!(timer["Work"].is_i64());
+    change(&s, "mode.set", json!({"mode":"Folio"}));
+    assert_eq!(home(&s)["tasks"], json!([]));
+    change(
+        &s,
+        "school.add",
+        json!({"title":"Physics lab due 2027-01-22"}),
+    );
+    assert_eq!(home(&s)["tasks"][0]["deadline"], "2027-01-22");
+    change(&s, "mode.set", json!({"mode":"Rhythm"}));
+    change(
+        &s,
+        "daybook.entry",
+        json!({"mood":"good","activities":["reading"],"note":"quiet"}),
+    );
+    assert_eq!(home(&s)["daybook"]["entries"][0]["mood"], "good");
+    assert!(home(&s)["daybook"].get("weights").is_none());
+    change(&s, "mode.set", json!({"mode":"Compass"}));
+    let before = read(&s, "home");
+    assert!(
+        s.call(
+            "finance.expense",
+            json!({"category":"Travel","amount":"-1"}),
+            before["revision"].as_str()
+        )
+        .is_err()
+    );
+    change(
+        &s,
+        "finance.expense",
+        json!({"category":"Travel","amount":"4.50"}),
+    );
+    drop(s);
+    let s = Service::open(root.path(), None, false).unwrap();
+    assert_eq!(home(&s)["mode"], "Compass");
+    assert_eq!(home(&s)["categories"][0]["name"], "Travel");
+    assert!(home(&s)["finance"].get("balances").is_none());
+    assert_eq!(read(&s, "settings")["data"]["plugins"], plugins);
+    assert!(read(&s, "notes")["data"].as_array().unwrap().is_empty());
+    change(&s, "mode.set", json!({"mode":"Pace"}));
+    let pace = home(&s);
+    assert_eq!(pace["focus_task"], id);
+    assert_eq!(pace["focus"], timer);
+    change(&s, "focus.set", json!({"action":"stop"}));
+    assert!(
+        home(&s)["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["done"] == false)
+    );
+}
+
+#[test]
+fn history_and_home_respect_scope_and_disabled_pages() {
+    let dir = tempdir().unwrap();
+    let s = Service::open(dir.path(), None, false).unwrap();
+    change(&s, "notes.create", json!({"body":"Before"}));
+    let path = json!({"path":"Before.md"});
+    change(&s, "notes.edit", json!({"path":"Before.md","body":"After"}));
+    assert_eq!(
+        s.call("notes.history", path.clone(), None).unwrap()["data"][0]["body"],
+        "Before"
+    );
+    let limited = Service::open(dir.path(), None, false)
+        .unwrap()
+        .restrict(&["notes", "tasks"])
+        .unwrap();
+    assert!(limited.call("notes.history", path.clone(), None).is_err());
+    assert!(limited.call("home", json!({}), None).is_err());
+    change(&s, "plugin.set", json!({"id":"notes","enabled":false}));
+    assert!(s.call("notes.history", path, None).is_err());
+    let home = read(&s, "home");
+    assert!(home["data"]["unavailable"].is_string());
+    assert!(home["data"]["daily"].is_null());
+}

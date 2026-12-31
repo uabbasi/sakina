@@ -36,7 +36,9 @@ pub(super) fn view(s: &State, t: Theme) -> El {
     let mut files = t
         .card()
         .child(t.card_header(&nav::FILES, "Files and backups"))
-        .child(t.body(location));
+        .child(t.body(location))
+.child(t.small("Open a Markdown note’s version history to review up to 10 earlier edits on this device. History isn’t a backup."))
+.child(t.small("Notebook backups cover Markdown text. Back up attachments, Inbox captures, drafts, tasks and Apple originals separately. Daybook has its own backup."));
     if s.enabled(Page::Notes) && s.vault_ready() {
         files=files.child(t.small(s.vault().display().to_string()).wrap_anywhere().selectable(true))
           .child(t.small("Markdown is readable by apps with folder access. A synced folder may copy files to other devices."));

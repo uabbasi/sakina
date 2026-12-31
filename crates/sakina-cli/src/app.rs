@@ -32,6 +32,15 @@ pub fn is_command(word: &str) -> bool {
     matches!(
         word,
         "serve"
+            | "home"
+            | "mode"
+            | "focus"
+            | "daily"
+            | "assignment"
+            | "expense"
+            | "privacy"
+            | "history"
+            | "recover"
             | "settings"
             | "plugins"
             | "today"
@@ -77,6 +86,24 @@ impl Options {
         }
         let command = match words {
             ["serve"] => Serve,
+            ["home"] => Read("home", json!({})),
+            ["privacy"] => Read("privacy", json!({})),
+            ["mode", name] => Write("mode.set", json!({"mode":name})),
+            ["daily", body] => Write("daily", json!({"body":body})),
+            ["focus", "start", id] => Write("focus.set", json!({"action":"start","id":id})),
+            ["focus", action @ ("start" | "break" | "stop")] => {
+                Write("focus.set", json!({"action":action}))
+            }
+            ["assignment", title] => Write("school.add", json!({"title":title})),
+            ["expense", category, amount] => Write(
+                "finance.expense",
+                json!({"category":category,"amount":amount}),
+            ),
+            ["history", path] => Read("notes.history", json!({"path":path})),
+            ["recover", path, version] => Write(
+                "recover",
+                json!({"path":path,"version":version.parse::<usize>().map_err(|_|"Choose a version number from history.")?}),
+            ),
             ["settings"] | ["plugins"] | ["plugins", "list"] => Read("settings", json!({})),
             ["plugins", op @ ("enable" | "disable"), id] => {
                 Write("plugin.set", json!({"id":id,"enabled":*op=="enable"}))
@@ -179,6 +206,9 @@ impl App {
                     json!({"stopped":true}),
                 ));
             }
+            Command::Read("privacy", params) => {
+                ("privacy", service.call("settings", params, None)?)
+            }
             Command::Read(method, params) => (method, service.call(method, params, None)?),
             Command::Write(method, params) => {
                 let check_fast = method == "daybook.stop" && !options.discard_short;
@@ -196,7 +226,57 @@ impl App {
                     .as_deref()
                     .or_else(|| snapshot["revision"].as_str())
                     .ok_or("No workspace revision was available.")?;
-                (method, service.call(method, params, Some(revision))?)
+                let reply = match method {
+                    "daily" => {
+                        let config = service.call("settings", json!({}), None)?;
+                        let name = format!(
+                            "Day {}",
+                            config["data"]["day"]
+                                .as_str()
+                                .ok_or("Cannot read the day.")?
+                        );
+                        let path = format!("{name}.md");
+                        let notes = service.call("notes", json!({}), None)?;
+                        let value = params["body"].as_str().unwrap_or_default();
+                        let saved = if let Some(note) = notes["data"]
+                            .as_array()
+                            .and_then(|list| list.iter().find(|n| n["path"] == path))
+                        {
+                            let old = note["body"].as_str().ok_or("Cannot read the daily note.")?;
+                            let line = if old.contains("\r\n") { "\r\n" } else { "\n" };
+                            let sep = if old.ends_with('\n') { "" } else { line };
+                            service.call(
+                                "notes.edit",
+                                json!({"path":path,"body":format!("{old}{sep}{value}{line}")}),
+                                Some(revision),
+                            )?
+                        } else {
+                            service.call(
+                                "notes.create",
+                                json!({"title":name,"body":value}),
+                                Some(revision),
+                            )?
+                        };
+                        json!({"data":{"path":path},"revision":saved["revision"]})
+                    }
+                    "recover" => {
+                        let history =
+                            service.call("notes.history", json!({"path":params["path"]}), None)?;
+                        let index = params["version"]
+                            .as_u64()
+                            .and_then(|v| v.checked_sub(1))
+                            .ok_or("Versions start at 1.")?
+                            as usize;
+                        let body = history["data"][index]["body"]
+                            .as_str()
+                            .ok_or("Choose a version from history.")?;
+                        let saved =
+                            service.call("notes.create", json!({"body":body}), Some(revision))?;
+                        json!({"data":{"path":saved["created"]},"revision":saved["revision"]})
+                    }
+                    _ => service.call(method, params, Some(revision))?,
+                };
+                (method, reply)
             }
         };
         let text = if json_mode {

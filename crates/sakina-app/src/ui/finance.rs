@@ -15,6 +15,8 @@ enum Lens {
 }
 #[derive(Default)]
 pub(crate) struct View {
+    category_input: TextEdit,
+    amount_input: TextEdit,
     lens: Lens,
     months: Option<u32>,
     holding: Option<String>,
@@ -738,7 +740,60 @@ fn spending(s: &State, t: Theme, f: &Finance) -> El {
     }
     c
 }
-fn book(s: &State) -> &Finance {
+
+pub(super) fn home(s: &State, t: Theme, show_balances: bool, show_holdings: bool) -> El {
+    let f = book(s);
+    let mut c = col().w_full().gap(12.);
+    if std::ptr::eq(f, &s.data.finance) {
+        c = c.child(
+            t.card()
+                .child(t.heading("Record an expense"))
+                .child(
+                    t.field(
+                        &s.finance_view.category_input,
+                        "expense-category",
+                        "Category",
+                    )
+                    .placeholder("Category", t.quiet)
+                    .on_edit(|s: &mut State| &mut s.finance_view.category_input),
+                )
+                .child(controls::field_action(
+                    t.field(
+                        &s.finance_view.amount_input,
+                        "expense-amount",
+                        "Amount in USD",
+                    )
+                    .placeholder("USD", t.quiet)
+                    .on_edit(|s: &mut State| &mut s.finance_view.amount_input),
+                    t.primary("expense-add", "Add expense", |s, _| {
+                        let category = s.finance_view.category_input.text.clone();
+                        let amount = s.finance_view.amount_input.text.clone();
+                        let day = s.day();
+                        s.update(|d, _| d.finance.record_expense(&day, &category, &amount))?;
+                        s.finance_view = View::default();
+                        s.month = Some(day[..7].into());
+                        s.input = TextEdit::default();
+                        s.notice = "Expense recorded.".into();
+                        Ok(())
+                    }),
+                )),
+        );
+    }
+    c = c.child(spending(s, t, f));
+    if show_balances {
+        c = c.child(balances(s, t, f));
+    }
+    if show_holdings && !f.positions.is_empty() {
+        c = c.child(portfolio(s, t, f));
+    }
+    c.child(
+        t.action("open-finance", "Accounts and statements", |s, tx| {
+            nav::select(s, tx, Page::Finance);
+            Ok(())
+        }),
+    )
+}
+pub(super) fn book(s: &State) -> &Finance {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if !s.demo
         && s.finance_view.tiller

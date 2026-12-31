@@ -1,0 +1,149 @@
+use super::*;
+
+const MODES: [&str; 5] = ["Calm", "Pace", "Folio", "Rhythm", "Compass"];
+
+pub(super) fn mode(s: &Snapshot) -> &'static str {
+    let profile = s
+        .profile
+        .as_deref()
+        .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+        .unwrap_or_default();
+    MODES
+        .into_iter()
+        .find(|m| profile["look"] == *m)
+        .unwrap_or("Calm")
+}
+
+impl Service {
+    pub(super) fn set_mode(&self, s: &Snapshot, p: &Value) -> Result<()> {
+        let name = p["mode"].as_str().ok_or("Choose a mode.")?;
+        let name = MODES
+            .into_iter()
+            .find(|m| m.eq_ignore_ascii_case(name))
+            .ok_or("Choose Calm, Pace, Folio, Rhythm or Compass.")?;
+        let mut profile = match &s.profile {
+            Some(bytes) => serde_json::from_slice(bytes)
+                .map_err(|_| "Check welcome.json before switching modes.")?,
+            None => json!({"step":"Ready","complete":true,"name":""}),
+        };
+        if !profile.is_object() {
+            return Err("Check welcome.json before switching modes.".into());
+        }
+        profile["look"] = json!(if name == "Calm" { "Still" } else { name });
+        self.folder
+            .replace(
+                "welcome.json",
+                s.profile.as_deref(),
+                &serde_json::to_vec(&profile).map_err(|e| e.to_string())?,
+            )
+            .map_err(io)
+    }
+
+    pub(super) fn home(&self, s: &mut Snapshot) -> Result<Value> {
+        let mode = mode(s);
+        let day = s
+            .work
+            .zone
+            .timestamp_millis_opt(s.work.now)
+            .unwrap()
+            .date_naive()
+            .to_string();
+        let plugin = match mode {
+            "Pace" | "Folio" => "tasks",
+            "Rhythm" => "daybook",
+            "Compass" => "finance",
+            _ => "notes",
+        };
+        let mut out = json!({"mode":mode,"day":day,"zone":s.work.zone.name(),"plugin":plugin,"now":s.work.now});
+        if self.check_access(s, plugin).is_err() {
+            out["unavailable"] = json!(format!(
+                "Check {plugin} in Settings or open the native app for an external folder."
+            ));
+            return Ok(out);
+        }
+        match mode {
+            "Pace" | "Folio" => {
+                let mut rows = domain::run(&mut s.work, "tasks", &json!({}))?;
+                let tasks = rows.as_array_mut().ok_or("Cannot read tasks.")?;
+                if mode == "Folio" {
+                    tasks.retain(|v| {
+                        v["title"]
+                            .as_str()
+                            .is_some_and(|t| t.starts_with(sakina_modules::experience::SCHOOL))
+                    });
+                    if self.enabled(&s.features, "sources") {
+                        let mut sources = domain::run(&mut s.work, "sources", &json!({}))?;
+                        let assignments = sources["assignments"]
+                            .as_array_mut()
+                            .ok_or("Cannot read course deadlines.")?;
+                        assignments.retain(|a| {
+                            a["due"].as_i64().is_some_and(|due| {
+                                due >= s.work.now
+                                    || (a["all_day"] == true
+                                        && s.work
+                                            .zone
+                                            .timestamp_millis_opt(due)
+                                            .single()
+                                            .is_some_and(|dt| dt.date_naive().to_string() == day))
+                            })
+                        });
+                        assignments.sort_by_key(|a| a["due"].as_i64());
+                        out["assignments"] = sources["assignments"].take();
+                    }
+                } else {
+                    out["focus"] = s.work.data["focus"].clone();
+                    out["focus_task"] = s.work.data["focus_task"].clone();
+                }
+                for task in tasks.iter_mut() {
+                    if let Some((_, due)) =
+                        sakina_planner::parse_deadline(task["title"].as_str().unwrap_or_default())
+                    {
+                        task["deadline"] = json!(due.to_string());
+                    }
+                }
+                tasks.sort_by_key(|t| {
+                    (
+                        t["done"] == true,
+                        t["deadline"].as_str().unwrap_or("9999").to_owned(),
+                    )
+                });
+                out["tasks"] = rows;
+            }
+            "Compass" => {
+                let book: sakina_finance::Finance =
+                    serde_json::from_value(s.work.data["finance"].clone())
+                        .map_err(|_| "Check the finance data.")?;
+                let months = book.months();
+                let latest = months.last().map(|m| m.date.as_str());
+                out["categories"] = json!(book.categories(latest));
+                let expenses: Vec<_> = book.ledger(latest,None,"").into_iter()
+                    .filter(|t| t.expense() != sakina_finance::Money::ZERO)
+                    .map(|t|json!({"date":t.date,"description":t.description,"category":t.category,"amount":t.amount}))
+                    .collect();
+                out["finance"] = json!({"months":months,"transactions":expenses});
+            }
+            "Rhythm" => {
+                let mut journal = domain::run(&mut s.work, "daybook", &json!({}))?;
+                if let Some(entries) = journal["entries"].as_array_mut() {
+                    entries.truncate(3);
+                }
+                for field in ["zone", "entries", "activities", "moods", "levels"] {
+                    out["daybook"][field] = journal[field].take();
+                }
+            }
+            _ => {
+                let file = format!("Day {day}.md");
+                out["daily"] = json!(s.work.notes.iter().find(|n| n.path == file));
+                out["previous"] = json!(
+                    s.work
+                        .notes
+                        .iter()
+                        .filter(|n| n.path.starts_with("Day ") && n.path != file)
+                        .max_by_key(|n| n.modified)
+                        .map(|n| json!({"path":n.path}))
+                );
+            }
+        }
+        Ok(out)
+    }
+}

@@ -2,7 +2,7 @@
 
 Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start with familiar people on iPhone](apple-activity.md). From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
-Choose **Write a note** and write a few lines. A title is optional. For an untitled Markdown note, Sakina uses the first line for the filename and keeps the text exactly as you typed it. Choose a title yourself if that line is sensitive. The checkbox button turns a line into a task. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
+Choose [a starting mode](looks.md) on Welcome. Only Calm begins with writing. In Calm, choose **Write a note** and write a few lines. A title is optional. For an untitled Markdown note, Sakina uses the first line for the filename and keeps the text exactly as you typed it. Choose a title yourself if that line is sensitive. The checkbox button turns a line into a task. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
 
 To try Sakina without saving a note, choose **Write a note → Setup options → Explore a sample notebook** before you start writing. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
 
@@ -10,7 +10,7 @@ The tour opens a fictional notebook. Use **Next** and **Back** above the page to
 
 ## Keep a notebook
 
-After setup, Sakina opens on **Notes**. Choose **New note** for a standalone file, or use **Today’s note** to collect several thoughts in one place. In the desktop app, press **⌘N** on Mac or **Ctrl+N** on other platforms. In the browser, save with **⌘Enter** or **Ctrl+Enter** before closing the tab. Browser drafts only last for that tab session.
+After setup, Sakina opens on **Home**. Select **Notes** for the shared library. Choose **New note** for a standalone file, or use **Today’s note** to collect several thoughts in one place. In the desktop app, press **⌘N** on Mac or **Ctrl+N** on other platforms. In the browser, save with **⌘Enter** or **Ctrl+Enter** before closing the tab. Browser drafts only last for that tab session.
 
 Use **Rediscover** to revisit up to five notes last changed at least six months ago. The selection rotates daily. Use **Back to recent** to return to the newest notes.
 

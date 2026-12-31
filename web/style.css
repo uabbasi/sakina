@@ -360,11 +360,11 @@ td.money, th.money, .date { white-space: nowrap; }
 .db-times button { background:none; flex-direction:column; align-items:flex-start; padding:0; font-size:16px; }
 .db-controls > button { width:100%; }
 .db-controls > button[type=submit] { background:var(--accent); color:var(--bg); }
-.daybook .level-5 { --mood:var(--accent); }
-.daybook .level-4 { --mood:color-mix(in srgb-linear,var(--accent),var(--quiet)); }
-.daybook .level-3 { --mood:var(--quiet); }
-.daybook .level-2 { --mood:color-mix(in srgb-linear,var(--error),var(--quiet)); }
-.daybook .level-1 { --mood:var(--error); }
+:is(.daybook, .db-faces) .level-5 { --mood:var(--accent); }
+:is(.daybook, .db-faces) .level-4 { --mood:color-mix(in srgb-linear,var(--accent),var(--quiet)); }
+:is(.daybook, .db-faces) .level-3 { --mood:var(--quiet); }
+:is(.daybook, .db-faces) .level-2 { --mood:color-mix(in srgb-linear,var(--error),var(--quiet)); }
+:is(.daybook, .db-faces) .level-1 { --mood:var(--error); }
 .db-faces { flex-wrap:wrap; }
 .db-faces label { cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:5px; font-size:12px; min-width:40px; }
 .db-faces input[type=radio] {
@@ -384,3 +384,14 @@ td.money, th.money, .date { white-space: nowrap; }
   .daybook { height: max(460px, 100dvh - 195px); }
   .daybook .split { grid-template-columns:minmax(0,1fr); }
 }
+
+:root[data-mode="Pace"] { --bg:#141416; --card:#222225; --accent:#ff915f; --tint:#46271f; --line:#353437; }
+:root[data-mode="Folio"] { --bg:#191c2b; --card:#24293d; --accent:#b3c6ff; --tint:#303d61; --line:#393e53; }
+:root[data-mode="Rhythm"] { --bg:#221925; --card:#332437; --accent:#ffb2cc; --tint:#503047; --line:#49354a; }
+:root[data-mode="Compass"] { --bg:#0a1528; --card:#112440; --accent:#77ceff; --tint:#163956; --line:#223855; }
+:root.light[data-mode="Pace"] { --bg:#f7f6f4; --card:white; --accent:#9e3307; --tint:#ffe6d8; --line:#e4dcd6; }
+:root.light[data-mode="Folio"] { --bg:#f8f5ed; --card:#fffdf7; --accent:#314c9a; --tint:#e2e8f8; --line:#dcd9cf; }
+:root.light[data-mode="Rhythm"] { --bg:#fff7f8; --card:white; --accent:#90285b; --tint:#ffe3ee; --line:#ecd9e1; }
+:root.light[data-mode="Compass"] { --bg:#f2f6fc; --card:white; --accent:#075896; --tint:#d9edff; --line:#d1deed; }
+[data-mode="Folio"] :is(h1,h2) { font-family: Georgia, serif; }
+.bar select[name="mode"] { width:auto; }

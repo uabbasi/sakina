@@ -11,6 +11,37 @@ pub use csv::{Import, Kind, transactions_csv};
 pub use money::Money;
 pub use reports::*;
 
+impl Finance {
+    pub fn record_expense(
+        &mut self,
+        day: &str,
+        category: &str,
+        amount: &str,
+    ) -> Result<(), String> {
+        let category = category.trim();
+        if day.parse::<chrono::NaiveDate>().is_err()
+            || category.is_empty()
+            || category.chars().count() > 80
+            || category.chars().any(char::is_control)
+        {
+            return Err("Check the date and enter a category up to 80 characters.".into());
+        }
+        let amount = Money::parse(amount.trim())?;
+        if amount <= Money::ZERO {
+            return Err("Enter a positive USD amount.".into());
+        }
+        self.transactions.push(Transaction {
+            date: day.into(),
+            description: category.into(),
+            amount: -amount,
+            category: category.into(),
+            account: "Manual".into(),
+            kind: "Expense".into(),
+        });
+        Ok(())
+    }
+}
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 

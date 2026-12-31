@@ -103,7 +103,7 @@ impl Look {
         match self {
             Self::Still => "Reflect in today’s note",
             Self::Pace => "Focus for 25 minutes, then take a break",
-            Self::Folio => "Capture ideas and questions from class",
+            Self::Folio => "Plan homework and track deadlines",
             Self::Rhythm => "Check in with how you feel",
             Self::Compass => "Review spending and plan ahead",
         }
@@ -291,10 +291,36 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
     } else {
         24.
     };
-    let action = if s.library.saved.pending {
-        "Resume draft"
-    } else {
-        "Write a note"
+    let (action, heading_text, description) = match look {
+        Look::Still => (
+            if s.library.saved.pending {
+                "Resume draft"
+            } else {
+                "Write a note"
+            },
+            "A notebook that\ngrows with you.",
+            "Write now. Find it later with search, tags and links.",
+        ),
+        Look::Pace => (
+            "Open Pace",
+            "One task at a time.",
+            "Choose a task and start a 25-minute focus session.",
+        ),
+        Look::Folio => (
+            "Open Folio",
+            "Your school week.",
+            "Add assignments and see what’s due next.",
+        ),
+        Look::Rhythm => (
+            "Open Rhythm",
+            "Check in with yourself.",
+            "Track moods and activities. Look back at your week.",
+        ),
+        Look::Compass => (
+            "Open Compass",
+            "Where did it go?",
+            "Record expenses and explore spending by category.",
+        ),
     };
     let primary = t
         .button_row("welcome-start", action)
@@ -310,12 +336,8 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
         .child(capped(|| labelled("→", 21., 580., t.bg)))
         .on_press(onboarding::begin);
     let center = rune::Align::Center;
-    let heading = look.display(
-        "A notebook that\ngrows with you.",
-        if compact { 25. } else { 34. },
-        t.ink,
-    );
-    let detail = text("Write now. Find it later with search, tags and links.")
+    let heading = look.display(heading_text, if compact { 25. } else { 34. }, t.ink);
+    let detail = text(description)
         .font(if compact {
             font(16., 450.).lh(leading(16., 22.))
         } else {
@@ -336,10 +358,15 @@ pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 .child(detail),
         )
         .child(
-            col().w_full().gap(12.).child(primary).child(
-                t.small("Start on this device. No account required.")
-                    .align(center),
-            ),
+            col()
+                .w_full()
+                .gap(12.)
+                .child(primary)
+                .child(looks(t, true))
+                .child(
+                    t.small("Start on this device. No account required.")
+                        .align(center),
+                ),
         );
     if compact {
         col().w_full().gap(gap).child(art.w_full()).child(panel)

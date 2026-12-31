@@ -1,24 +1,28 @@
-# Five ways to start in Notes
+# Choose your Home
 
-The [December 2026 product audit](experience-audit.md) compares each starting point with the job someone wants to finish.
+In the app, choose a mode on Welcome or go to **Home → Change mode**. Select **Done** to close the chooser. In the browser, use the menu on Home. In the [CLI](application-services.md), run `sakina --workspace DIR mode pace`, then `sakina --workspace DIR home`.
 
-Select the experience name beside **Notes** or open **Settings → General → Change experience**. Choose a starting point, then **Done**. Notes, search, tasks, connections and the graph stay in the same workspace. This device remembers the tools you select for each experience.
+All five modes use the same workspace. A switch changes the starting screen. It keeps records and permissions intact. Notes, search and tasks have their own destinations.
 
-| Experience | First action | Optional tools |
+| Mode | What you can do on Home | Optional native tools |
 | --- | --- | --- |
-| Calm | Write in today’s note | Gratitude, Check in, Focus timer |
-| Pace | Focus for 25 minutes | Next task, Day plan, Top three |
-| Folio | Start a study note | Next assignment, Focus timer, Self-test |
-| Rhythm | Check in with Daybook | Goals, Trends, Fasting log |
-| Compass | Start a monthly spending review in a note | Finances, Savings goal, Wish list |
+| Calm | Start or continue today’s note and look back at an earlier day | Gratitude, Check in, Focus timer |
+| Pace | Add a task, pick one and focus for 25 minutes | Focus buttons, Day plan, Top three only |
+| Folio | Add coursework with an optional due date and see what’s due next | Next assignment, Focus timer, Schedule |
+| Rhythm | Record a mood with activities and revisit check-ins | Goals, Trends, Fasting log |
+| Compass | Record a USD expense and inspect spending by category | Finances, Balances, Holdings |
 
-Select **+** beside a tool to show it. Select a checked tool to hide it. Pace starts with Next task and Folio starts with Next assignment. Changing experiences leaves plugin permissions alone. If a page is off, its tools stay unavailable until you enable it in **Settings → Pages**. With Daybook off, Rhythm offers a reflection note. Compass works without connecting a financial account.
+Choose **+** beside a tool to show it. Select a checked tool to hide it. Pace starts with Focus buttons and Folio starts with Next assignment. If a page is off, enable it in **Settings → Pages**. A mode will never re-enable a page for you.
 
-Try adding **Focus timer** in Folio. Start it and switch to Pace. The same timer continues until you end it or close the app. When the session ends, you can take a five-minute break. When a course is selected in **Settings → Sources → Courses**, Next assignment can add its title and due date to your study draft. Saving the note never submits coursework.
+Pace keeps the timer end time and chosen task through a restart. Ending a session leaves the task open until you check it off. Folio saves manual assignments in Tasks with a **School ·** prefix. Keep that prefix when editing the task outside Sakina so it stays in Folio. Imported deadlines come from Sources. Checking off a task never submits coursework.
+
+Rhythm saves to Daybook. Compass records manual spending in local Finance. Both work without connecting a service. If you’re viewing a connected spreadsheet, switch to local finances before adding an expense.
+
+**Privacy and recovery** on Home leads to access settings and recovery options. See [privacy](privacy.md) for backup coverage.
 
 ## Sample notebooks
 
-In the [native preview](onboarding.md), choose **Get started → Setup options → Experience** and [Explore a sample notebook](walkthrough.md). Rhythm and Compass share Calm’s sample. The screenshots below show earlier versions.
+In the [native preview](onboarding.md), choose **Write a note → Setup options → Experience** and [Explore a sample notebook](walkthrough.md). Rhythm and Compass share Calm’s sample. The screenshots below show earlier versions.
 
 | Look | Whose day you try | Reading style |
 | --- | --- | --- |

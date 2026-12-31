@@ -8,24 +8,6 @@ mod history;
 mod still;
 pub(super) use still::MIST;
 
-pub(super) fn mood_choices(s: &State, t: Theme) -> Option<El> {
-    if s.enabled(Page::Daybook)
-        && s.data.journal.settings.mood_enabled
-        && (1..=5).contains(
-            &s.data
-                .journal
-                .mood
-                .moods
-                .iter()
-                .filter(|m| !m.archived)
-                .count(),
-        )
-    {
-        Some(still::faces(s, t))
-    } else {
-        None
-    }
-}
 use sakina_daybook::note;
 mod records;
 pub(crate) use editor::Session;
@@ -81,7 +63,7 @@ fn choose_custom(s: &mut State) -> Outcome {
     Ok(())
 }
 
-fn enable(s: &mut State) -> Outcome {
+pub(super) fn enable(s: &mut State) -> Outcome {
     s.update(|d, _| {
         d.journal.settings.mood_enabled = true;
         Ok(())
@@ -90,7 +72,7 @@ fn enable(s: &mut State) -> Outcome {
 
 fn save_entry(s: &mut State) -> Outcome {
     let offset = s.offset(s.now);
-    let from_today = s.page == Page::Today;
+    let from_today = matches!(s.page, Page::Today | Page::Home);
     let activities = s.activities.clone();
     let mood = s.mood.clone();
     let note = s.daybook.reflection.text.trim().to_owned();
@@ -131,7 +113,7 @@ fn save_goal(s: &mut State) -> Outcome {
     s.notice = "Daily goal saved.".into();
     Ok(())
 }
-fn check_in(s: &State, t: Theme) -> El {
+pub(super) fn check_in(s: &State, t: Theme) -> El {
     let j = &s.data.journal;
     let moods = still::faces(s, t);
     let mut activity = row().gap(6.).flex_wrap().w_full();
@@ -173,6 +155,10 @@ fn check_in(s: &State, t: Theme) -> El {
                 .child(t.primary("save-entry", "Save check-in", |s, _| save_entry(s)))
                 .child(
                     t.button("entry-details", "All activities & details", |s| {
+                        if s.page == Page::Home {
+                            s.navigate(Page::Daybook);
+                            switch(s, Tab::Entries)?;
+                        }
                         entry::open(s, None)
                     })
                     .fill(t.card),

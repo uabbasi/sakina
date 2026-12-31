@@ -19,6 +19,73 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
+fn web_cli_and_native_resume_the_same_work() {
+    use serde_json::json;
+    let dir = tempdir().unwrap();
+    let service = sakina_service::Service::open(dir.path(), None, false).unwrap();
+    let edit = |method, p| {
+        service
+            .call(method, p, Some(&service.revision().unwrap()))
+            .unwrap()
+    };
+    edit("mode.set", json!({"mode":"Folio"}));
+    let mut rt = start(dir.path(), 375.);
+    assert_eq!(rt.state.page, Page::Home);
+    assert_eq!(rt.state.onboarding.look(), Look::Folio);
+    rt.state.input = TextEdit::new("Chemistry lab");
+    rt.state.body = TextEdit::new("2027-02-30");
+    tap(&mut rt, "home-add");
+    assert!(rt.state.tasks.is_empty());
+    assert_eq!(rt.state.input.text, "Chemistry lab");
+    rt.state.body = TextEdit::new("2027-02-12");
+    tap(&mut rt, "home-add");
+    let task = edit("home", json!({}))["data"]["tasks"][0].clone();
+    assert_eq!(task["deadline"], "2027-02-12");
+    choose(&mut rt.state, Look::Pace).unwrap();
+    assert_eq!(edit("home", json!({}))["data"]["mode"], "Pace");
+    edit("focus.set", json!({"action":"start","id":task["id"]}));
+    let mut resumed = start(dir.path(), 375.);
+    assert_eq!(
+        resumed.state.data.focus_task.as_deref(),
+        task["id"].as_str()
+    );
+    tap(&mut resumed, "focus-stop");
+    assert!(edit("home", json!({}))["data"]["focus"].is_null());
+    edit("mode.set", json!({"mode":"Compass"}));
+    edit(
+        "finance.expense",
+        json!({"category":"Lunch","amount":"12.65"}),
+    );
+    let money = start(dir.path(), 375.);
+    assert_eq!(
+        money.state.data.finance.transactions[0].amount.cents(),
+        -1265
+    );
+    assert!(money.state.data.focus.is_none());
+}
+
+#[test]
+fn each_other_mode_starts_on_its_own_work_and_reopens_there() {
+    for (mode, control) in [
+        (Look::Pace, "home-add"),
+        (Look::Folio, "assignment-date"),
+        (Look::Rhythm, "enable-mood"),
+        (Look::Compass, "expense-amount"),
+    ] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), 360.);
+        tap(&mut rt, &format!("look-{}", mode.label()));
+        tap(&mut rt, "welcome-start");
+        for view in [&rt, &start(dir.path(), 360.)] {
+            assert_eq!(view.state.page, Page::Home);
+            assert_eq!(view.state.onboarding.look(), mode);
+            assert!(view.find(control).is_some(), "{mode:?}");
+            assert!(view.find("home-note").is_none());
+        }
+    }
+}
+
+#[test]
 fn one_action_opens_the_real_editor_before_optional_setup() {
     for (width, height, top, bottom) in [
         (360., 640., 24., 24.),
@@ -47,7 +114,6 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
             "welcome-without-ai",
             "welcome-next",
             "pilot-about",
-            "look-Calm",
             "input",
         ] {
             assert!(rt.find(key).is_none(), "unexpected {key}");
@@ -69,7 +135,7 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
                 .iter()
                 .filter(|e| e.focusable && !e.exiting)
                 .count(),
-            1
+            6
         );
         let [x, y, w, h] = control.rect;
         assert!(control.focusable && !control.disabled);
@@ -105,7 +171,7 @@ fn sidebar_preserves_typing_and_pins_appearance_and_settings_below_navigation() 
     tap(&mut rt, "welcome-start");
     let (toggle, _) = rt.find("toggle-sidebar").unwrap();
     assert!(toggle < rt.find("files").unwrap().0);
-    assert!(rt.find("nav-finance").is_none() && rt.find("nav-daybook").is_some());
+    assert!(rt.find("nav-finance").is_some() && rt.find("nav-daybook").is_some());
     let footer = rt.find("nav-settings").unwrap().1;
     assert!(footer > rt.find("nav-tasks").unwrap().1 + 200.);
     assert_eq!(footer, rt.find("nav-theme").unwrap().1);
@@ -162,7 +228,7 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         assert!(rt.take_url_requests().is_empty());
         assert!(!dir.path().join("study.json").exists());
         let next = start(dir.path(), width);
-        assert_eq!(next.state.page, Page::Notes);
+        assert_eq!(next.state.page, Page::Home);
         assert_eq!(next.state.data.ai.route, Route::Paused);
     }
 }
@@ -278,9 +344,9 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.onboarding.profile.step, Step::Connect);
         tap(&mut rt, "welcome-skip");
-        assert_eq!(rt.state.page, Page::Ask);
+        assert_eq!(rt.state.page, Page::Home);
         let mut rt = start(dir.path(), width);
-        assert_eq!(rt.state.page, Page::Notes);
+        assert_eq!(rt.state.page, Page::Home);
         if rt.find("nav-more").is_some() {
             tap(&mut rt, "nav-more");
         }
@@ -313,7 +379,7 @@ fn no_provider_or_name_required_and_sample_is_isolated() {
     assert!(rt.state.data.events.is_empty());
     assert!(rt.find("welcome-example").is_some());
     tap(&mut rt, "welcome-skip");
-    assert_eq!(rt.state.page, Page::Ask);
+    assert_eq!(rt.state.page, Page::Home);
     assert_eq!(rt.state.onboarding.name(), "Your assistant");
     assert!(!rt.state.data.apple_calendar);
     assert!(!dir.path().join("workspace.json").exists());
@@ -334,7 +400,7 @@ fn optional_tasks_and_disabled_features_are_respected() {
     assert!(rt.find("google-options").is_none());
     assert!(rt.find("welcome-apple").is_none());
     tap(&mut rt, "welcome-skip");
-    assert_eq!(rt.state.page, Page::Settings);
+    assert_eq!(rt.state.page, Page::Home);
 }
 
 #[test]
@@ -556,7 +622,7 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
         let stats = report();
         assert_eq!(stats["steps"]["skip"].is_object(), skip);
         assert_eq!(stats["steps"]["setup_complete"].is_object(), !skip);
-        assert_eq!(start(app.path(), 1120.).state.page, Page::Notes);
+        assert_eq!(start(app.path(), 1120.).state.page, Page::Home);
     }
 }
 
@@ -614,7 +680,7 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
         tap(&mut rt, "welcome-skip");
-        assert_eq!(rt.state.page, Page::Today);
+        assert_eq!(rt.state.page, Page::Home);
         if rt.find("nav-more").is_some() {
             tap(&mut rt, "nav-more");
         }
@@ -696,7 +762,7 @@ fn return_keeps_an_invalid_name_editable_and_allows_a_retry() {
 }
 
 #[test]
-fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
+fn without_ai_starts_home_and_searches_personal_notes_after_relaunch() {
     use sakina_assistant::Route;
     for width in [360., 1120.] {
         let dir = tempdir().unwrap();
@@ -707,7 +773,7 @@ fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
         tap(&mut rt, "look-Folio");
         tap(&mut rt, "welcome-name");
         tap(&mut rt, "welcome-without-ai");
-        assert_eq!(rt.state.page, Page::Today, "{}", rt.state.notice);
+        assert_eq!(rt.state.page, Page::Home, "{}", rt.state.notice);
         assert_eq!(rt.state.data.ai.route, Route::Paused);
         assert!(!assistant::models_enabled(&rt.state));
         assert!(rt.take_url_requests().is_empty());
@@ -715,10 +781,13 @@ fn without_ai_starts_today_and_searches_personal_notes_after_relaunch() {
             .write_note("Orchard", "Bring the orchard keys")
             .unwrap();
         let mut rt = start(dir.path(), width);
-        assert_eq!(rt.state.page, Page::Notes);
+        assert_eq!(rt.state.page, Page::Home);
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
         assert!(rt.state.onboarding.profile.name.is_empty());
         assert_eq!(rt.state.data.ai.route, Route::Paused);
+        if rt.find("nav-ask").is_none() {
+            tap(&mut rt, "nav-more");
+        }
         tap(&mut rt, "nav-ask");
         assert_eq!(rt.state.page, Page::Ask);
         tap(&mut rt, "chat-ai-settings");
@@ -813,14 +882,14 @@ fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-name");
     tap(&mut rt, "welcome-without-ai");
-    assert_eq!(rt.state.page, Page::Notes);
+    assert_eq!(rt.state.page, Page::Home);
     tap(&mut rt, "nav-settings");
     if rt.find("settings-list").is_some() && rt.find("appearance").is_none() {
         tap(&mut rt, "settings-General");
     }
     tap(&mut rt, "welcome-manage");
     tap(&mut rt, "welcome-skip");
-    assert_eq!(rt.state.page, Page::Notes);
+    assert_eq!(rt.state.page, Page::Home);
     assert_eq!(rt.state.data.ai.route, Route::Paused);
     assert!(rt.take_url_requests().is_empty());
 }

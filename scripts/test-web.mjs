@@ -94,7 +94,7 @@ try {
     assert.match(shell.headers.get('content-security-policy'),/frame-ancestors 'none'/)
     assert(!(await shell.text()).includes('Coast train'))
     await page.waitForFunction(() => window.eventReady)
-    await page.getByRole('heading',{name:'Notes',exact:true}).waitFor()
+    await page.getByRole('heading',{name:'Reflection',exact:true}).waitFor()
     await go('Today')
     await see('Saved headlines')
     await see('How to find a dark sky near the coast')
@@ -207,7 +207,7 @@ try {
     await click('Enable Notes')
     await link('Chat').waitFor()
     await page.setViewportSize({width:375, height:812})
-    for (const label of ['Today','Tasks','Notes','Chat','Daybook','Finance','Sources','Knowledge graph','Settings']) {
+    for (const label of ['Home','Today','Tasks','Notes','Chat','Daybook','Finance','Sources','Knowledge graph','Settings']) {
       await go(label)
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), label + ' overflowed')
     }
@@ -248,6 +248,13 @@ try {
     assert.equal(await link('Today').count(), 0)
     run('plugins','enable','tasks')
     await link('Today').waitFor()
+    await go('Home')
+    for (const [mode,heading] of [['Pace','Focus'],['Folio','Coursework'],['Rhythm','Check in'],['Compass','Spending'],['Calm','Reflection']]) {
+      await page.getByRole('combobox',{name:'Change mode'}).selectOption(mode)
+      await page.getByRole('heading',{name:heading,exact:true,level:1}).waitFor()
+      assert.equal(await page.getByRole('button',{name:'New note'}).isVisible(),mode==='Calm')
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), mode + ' overflowed')
+    }
   })
   await session(['--workspace',root,'serve','--allow','tasks','--read-only'], async page => {
     await views(page).see('From the CLI')
@@ -255,7 +262,7 @@ try {
     assert.equal(await page.locator('main form, main button').count(),0)
   })
   assert.deepEqual(errors, [])
-  console.log('Browser checks passed for all nine pages, limited sessions and CLI edits.')
+  console.log('Browser checks passed for all eleven pages, limited sessions and CLI edits.')
 } finally {
   await browser.close()
   rmSync(root, {recursive:true, force:true})

@@ -11,13 +11,13 @@ pub(in crate::ui) enum Extension {
     Plan,
     Priorities,
     Coursework,
-    Quiz,
+    Schedule,
     Goals,
     Trends,
     Fasts,
     Finance,
-    Savings,
-    Wishlist,
+    Balances,
+    Holdings,
 }
 
 impl Look {
@@ -26,9 +26,9 @@ impl Look {
         match self {
             Self::Still => &[Gratitude, Mood, Timer],
             Self::Pace => &[Task, Plan, Priorities],
-            Self::Folio => &[Coursework, Timer, Quiz],
+            Self::Folio => &[Coursework, Timer, Schedule],
             Self::Rhythm => &[Goals, Trends, Fasts],
-            Self::Compass => &[Finance, Savings, Wishlist],
+            Self::Compass => &[Finance, Balances, Holdings],
         }
     }
 }
@@ -38,18 +38,18 @@ impl Extension {
         match self {
             Self::Gratitude => ("Gratitude", Page::Notes),
             Self::Mood => ("Check in", Page::Daybook),
-            Self::Timer => ("Focus timer", Page::Notes),
-            Self::Task => ("Next task", Page::Tasks),
+            Self::Timer => ("Focus timer", Page::Tasks),
+            Self::Task => ("Focus buttons", Page::Tasks),
             Self::Plan => ("Day plan", Page::Today),
-            Self::Priorities => ("Top three", Page::Notes),
+            Self::Priorities => ("Top three only", Page::Tasks),
             Self::Coursework => ("Next assignment", Page::Sources),
-            Self::Quiz => ("Self-test", Page::Notes),
+            Self::Schedule => ("Schedule", Page::Today),
             Self::Goals => ("Goals", Page::Daybook),
             Self::Trends => ("Trends", Page::Daybook),
             Self::Fasts => ("Fasting log", Page::Daybook),
             Self::Finance => ("Finances", Page::Finance),
-            Self::Savings => ("Savings goal", Page::Notes),
-            Self::Wishlist => ("Wish list", Page::Notes),
+            Self::Balances => ("Balances", Page::Finance),
+            Self::Holdings => ("Holdings", Page::Finance),
         }
     }
 
@@ -73,26 +73,10 @@ impl Extension {
                 "## What am I grateful for today?",
                 "## Why it matters",
             ),
-            Self::Priorities => {
-                let intro = "## Top three\n\n- [ ] ";
-                compose(s, "", &format!("{intro}\n- [ ] \n- [ ] "))?;
-                s.body.set_caret(intro.len());
-                tx.focus("body", true);
+            Self::Schedule => {
+                nav::select(s, tx, Page::Today);
                 Ok(())
             }
-            Self::Quiz => template(
-                s,
-                tx,
-                "## Question",
-                "## Answer from memory\n\n\n## What to revisit",
-            ),
-            Self::Savings => template(
-                s,
-                tx,
-                "## What I’m saving for",
-                "## Target amount and date\n\n\n## Next step",
-            ),
-            Self::Wishlist => template(s, tx, "## Wish list", "## What can wait?"),
             Self::Goals => daybook::open_tab(s, tx, daybook::Tab::Goals),
             Self::Mood => daybook::open_tab(s, tx, daybook::Tab::Entries),
             Self::Trends => daybook::open_tab(s, tx, daybook::Tab::Trends),
@@ -101,7 +85,12 @@ impl Extension {
                 nav::select(s, tx, self.info().1);
                 Ok(())
             }
-            Self::Timer | Self::Task | Self::Coursework => unreachable!("inline tools"),
+            Self::Timer
+            | Self::Task
+            | Self::Coursework
+            | Self::Priorities
+            | Self::Balances
+            | Self::Holdings => unreachable!("inline tools"),
         }
     }
 }
@@ -145,98 +134,296 @@ pub(in crate::ui) fn tools(s: &State, t: Theme) -> El {
         .child(choices)
 }
 
-pub(super) fn writing(s: &State, t: Theme, wide: bool) -> El {
-    let mut band = col()
+pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
+    let mut page = col().key("home").w_full().max_w(760.).gap(16.);
+    let mut head = row()
         .w_full()
-        .key("daily-row")
-        .px(if t.look == Look::Still { 0. } else { 12. })
-        .py(if t.look == Look::Still { 0. } else { 5. })
-        .radius(t.look.rounding())
-        .fill(t.card);
-    let mut actions = row().w_full().gap(6.).center_y().flex_wrap();
-    let mut shortcuts = false;
-    let show_timer = t.look == Look::Pace || Extension::Timer.shown(s) || s.library.focus.is_some();
-    match t.look {
-        Look::Still => band = band.child(daily_row(s, t, wide)),
-        Look::Pace => (),
-        Look::Folio => band = band.border(1., t.line).child(study(s, t).py(8.)),
-        Look::Rhythm => {
-            let enabled = s.enabled(Page::Daybook);
-            let label = if enabled { "Check in" } else { "Write a note" };
-            let mut choices = row().w_full().gap(8.).center_y().flex_wrap();
-            let moods = daybook::mood_choices(s, t);
-            if moods.is_none() {
-                choices = choices.child(rune::icon(t.look.glyph(), 24.).color(t.accent));
-            }
-            band = band.child(
-                choices
-                    .child(beside(t.look.display("How are you feeling?", 18., t.ink)))
-                    .child(t.action("rhythm-check", label, move |s, tx| {
-                        if enabled {
-                            daybook::open_tab(s, tx, daybook::Tab::Entries)
-                        } else {
-                            template(s, tx, "## How I feel", "## What helped today")
-                        }
-                    })),
-            );
-            if let Some(moods) = moods {
-                band = band.child(moods.pb(6.));
-            }
-        }
-        Look::Compass => {
-            band = band.child(
-                row()
-                    .w_full()
-                    .gap(10.)
-                    .center_y()
-                    .flex_wrap()
-                    .py(8.)
-                    .child(rune::icon(t.look.glyph(), if wide { 38. } else { 27. }).color(t.accent))
-                    .child(beside(
-                        col()
-                            .gap(3.)
-                            .child(t.look.display("Spending", 19., t.ink))
-                            .child(t.small(s.display(s.now, "%B %Y"))),
-                    ))
-                    .child(t.action("money-review", "Start review", |s, tx| {
-                        template(
-                            s,
-                            tx,
-                            "## What was worth spending on?",
-                            "## What surprised me?\n\n\n## One change for next month",
-                        )
-                    })),
-            );
-        }
-    }
-    if show_timer {
-        band = band.child(pace(s, t).px(if t.look == Look::Still { 12. } else { 0. }));
-    }
-    if t.look != Look::Still {
-        actions = actions.child(t.tool("jot", "Today’s note", &nav::TODAY, jot).fill(t.card));
-        shortcuts = true;
-    }
-    for &ext in t.look.extensions() {
-        if ext.shown(s)
-            && !matches!(
-                ext,
-                Extension::Timer | Extension::Task | Extension::Coursework
+        .center_y()
+        .gap(8.)
+        .flex_wrap()
+        .child(t.heading(t.look.label()));
+    if !s.demo {
+        head = head.child(
+            t.button(
+                "change-mode",
+                if s.library.choosing_experience {
+                    "Done"
+                } else {
+                    "Change mode"
+                },
+                |s| {
+                    s.library.choosing_experience = !s.library.choosing_experience;
+                    Ok(())
+                },
             )
+            .fill(t.bg),
+        );
+    }
+    let notes = s.enabled(Page::Notes) && (s.demo || s.vault_ready());
+    if notes && t.look == Look::Still {
+        head = head
+            .child(el().grow(1.))
+            .child(t.action("home-note", "New note", new_note));
+    }
+    page = page.child(head);
+    if s.library.choosing_experience && !s.demo {
+        page = page.child(
+            t.card()
+                .child(look::looks(t, false))
+                .child(t.body(t.look.purpose()))
+                .child(tools(s, t)),
+        );
+    }
+    if notes && t.look == Look::Still && s.library.saved.pending {
+        page = page.child(t.action("resume-draft", "Review unsaved note", |s, tx| {
+            nav::select(s, tx, Page::Notes);
+            Ok(())
+        }));
+    }
+
+    let required = match t.look {
+        Look::Still => Page::Notes,
+        Look::Pace | Look::Folio => Page::Tasks,
+        Look::Rhythm => Page::Daybook,
+        Look::Compass => Page::Finance,
+    };
+    if !s.enabled(required) {
+        page = page.child(
+            t.card()
+                .child(t.body(format!(
+                    "{} is off. Your records are still here.",
+                    match required {
+                        Page::Tasks => "Tasks",
+                        Page::Daybook => "Daybook",
+                        Page::Finance => "Finance",
+                        _ => "Notes",
+                    }
+                )))
+                .child(t.action("home-pages", "Manage pages", |s, tx| {
+                    nav::select(s, tx, Page::Settings);
+                    s.settings = Settings::Pages;
+                    s.panel.detail = true;
+                    Ok(())
+                })),
+        );
+    } else {
+        match t.look {
+            Look::Still if notes => {
+                page = page.child(daily_row(s, t, wide)).child(moment::today(s, t));
+                let today = format!("{}.md", daily_title(s));
+                if let Some((i, n)) = s
+                    .visible_notes()
+                    .enumerate()
+                    .filter(|(_, n)| n.path.starts_with("Day ") && n.path != today)
+                    .max_by_key(|(_, n)| n.modified)
+                {
+                    page = page.child(t.card().child(t.heading("Look back")).child(t.button(
+                        "previous-day",
+                        n.path.trim_end_matches(".md").to_string(),
+                        move |s| open(s, i),
+                    )));
+                }
+            }
+            Look::Still => page = page.child(t.small("Check your notes folder in Settings.")),
+            Look::Pace | Look::Folio => page = page.child(work(s, t, t.look == Look::Folio)),
+            Look::Rhythm => {
+                if s.data.journal.settings.mood_enabled {
+                    page = page.child(daybook::check_in(s, t));
+                    let log = &s.data.journal.mood;
+                    if let Some(entry) = log
+                        .entries
+                        .iter()
+                        .max_by_key(|v| (&v.date, v.minute_of_day))
+                    {
+                        let mood = log
+                            .moods
+                            .iter()
+                            .find(|m| m.uid == entry.mood_uid)
+                            .map_or("Recorded", |m| m.name.as_str());
+                        page =
+                            page.child(t.small(format!("Last check-in · {} · {mood}", entry.date)));
+                    }
+                } else {
+                    page = page.child(
+                        t.card()
+                            .child(t.heading("How are you feeling?"))
+                            .child(t.small("Keep moods and activities in your private Daybook."))
+                            .child(t.button("enable-mood", "Turn on check-ins", daybook::enable)),
+                    );
+                }
+                page = page.child(t.action("rhythm-check", "Check-in history", |s, tx| {
+                    daybook::open_tab(s, tx, daybook::Tab::Entries)
+                }));
+            }
+            Look::Compass => {
+                page = page.child(finance::home(
+                    s,
+                    t,
+                    Extension::Balances.shown(s),
+                    Extension::Holdings.shown(s),
+                ))
+            }
+        }
+        if (t.look == Look::Pace
+            && !s
+                .data
+                .focus_task
+                .as_ref()
+                .is_some_and(|id| TaskList::new(s, false).items.iter().any(|v| v.id == *id)))
+            || Extension::Timer.shown(s)
         {
-            actions = actions.child(
-                t.action(format!("tool-{ext:?}"), ext.info().0, move |s, tx| {
-                    ext.open(s, tx)
-                })
-                .px(6.)
-                .fill(t.card),
-            );
-            shortcuts = true;
+            page = page.child(t.card().child(pace(s, t)));
+        }
+        let mut actions = row().w_full().flex_wrap().gap(6.);
+        let mut shortcuts = false;
+        for &ext in t.look.extensions() {
+            if ext.shown(s)
+                && !matches!(
+                    ext,
+                    Extension::Timer
+                        | Extension::Task
+                        | Extension::Coursework
+                        | Extension::Priorities
+                        | Extension::Balances
+                        | Extension::Holdings
+                )
+            {
+                actions = actions.child(
+                    t.action(format!("tool-{ext:?}"), ext.info().0, move |s, tx| {
+                        ext.open(s, tx)
+                    })
+                    .px(6.)
+                    .fill(t.card),
+                );
+                shortcuts = true;
+            }
+        }
+
+        if shortcuts {
+            page = page.child(actions);
         }
     }
-    if shortcuts {
-        band.child(el().w_full().h(1.).fill(t.line))
-            .child(actions.px(if t.look == Look::Still { 10. } else { 0. }))
-    } else {
-        band
+    page.child(
+        row().child(
+            t.action("home-privacy", "Privacy and recovery", |s, tx| {
+                nav::select(s, tx, Page::Settings);
+                if s.page == Page::Settings {
+                    s.settings = Settings::Privacy;
+                    s.panel.detail = true;
+                }
+                Ok(())
+            })
+            .fill(t.bg),
+        ),
+    )
+}
+
+fn work(s: &State, t: Theme, school: bool) -> El {
+    use sakina_modules::experience::SCHOOL;
+    let list = TaskList::new(s, false);
+    let mut c = col().w_full().gap(12.);
+    if let Some(id) = &s.data.focus_task
+        && let Some(task) = list.items.iter().find(|v| v.id == *id)
+        && !school
+    {
+        c = c.child(
+            t.card()
+                .child(t.heading("Focusing on"))
+                .child(t.body(&task.title))
+                .child(pace(s, t)),
+        );
     }
+    let mut capture = t.card().child(t.heading(if school {
+        "Add coursework"
+    } else {
+        "What needs doing?"
+    }));
+    if school {
+        capture = capture
+            .child(t.input(s, "Class and assignment"))
+            .child(t.small("Due date (optional)"))
+            .child(controls::field_action(
+                t.field(&s.body, "assignment-date", "Due date")
+                    .placeholder("YYYY-MM-DD", t.quiet)
+                    .on_edit(|s: &mut State| &mut s.body),
+                t.button("home-add", "Add assignment", |s| {
+                    let title = s.input.text.trim();
+                    if title.is_empty() {
+                        return Err("Enter an assignment.".into());
+                    }
+                    let mut assignment = format!("{SCHOOL}{title}");
+                    let date = s.body.text.trim();
+                    if !date.is_empty() {
+                        let due = date
+                            .parse::<chrono::NaiveDate>()
+                            .map_err(|_| "Use YYYY-MM-DD for the due date.")?;
+                        if sakina_planner::parse_deadline(title).is_some() {
+                            return Err("Enter the due date only once.".into());
+                        }
+                        assignment.push_str(&format!(" due {due}"));
+                    }
+                    let original = std::mem::replace(&mut s.input, TextEdit::new(assignment));
+                    if let Err(e) = s.edit_task(None) {
+                        s.input = original;
+                        return Err(e);
+                    }
+                    s.body = TextEdit::default();
+                    Ok(())
+                }),
+            ));
+    } else {
+        capture = capture.child(controls::field_action(
+            t.input(s, "Task"),
+            t.button("home-add", "Add task", capture_task),
+        ));
+        if let Some(label) = destinations::hint(s, sakina_model::Kind::Task) {
+            capture = capture.child(t.small(label));
+        }
+    }
+    c = c.child(capture);
+    let mut rows = t
+        .card()
+        .child(t.heading(if school { "Due next" } else { "Up next" }));
+    let mut count = 0;
+    for i in ordered_tasks(s, &list.items) {
+        let task = &list.items[i];
+        if school
+            && !(task.title.starts_with(SCHOOL)
+                || (task.source == "Canvas" && Extension::Coursework.shown(s)))
+        {
+            continue;
+        }
+        let mut item = col().w_full().child(task_row(t, &list, i));
+        if !school && Extension::Task.shown(s) && s.data.focus.is_none() {
+            let id = task.id.clone();
+            item = item.child(row().child(t.button(
+                format!("focus-task-{i}"),
+                "Focus 25 min",
+                move |s| {
+                    s.update(|d, now| {
+                        d.focus_task = Some(id.clone());
+                        d.focus = Some(Focus::start(now));
+                        Ok(())
+                    })
+                },
+            )));
+        }
+        rows = rows.child(item);
+        count += 1;
+        if count == if Extension::Priorities.shown(s) { 3 } else { 5 } {
+            break;
+        }
+    }
+    if count == 0 {
+        rows = rows.child(t.small(if school {
+            "No assignments due."
+        } else {
+            "No open tasks."
+        }));
+    }
+    c.child(rows)
+        .child(t.action("manage-tasks", "All tasks", |s, tx| {
+            nav::select(s, tx, Page::Tasks);
+            Ok(())
+        }))
 }

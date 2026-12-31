@@ -4,6 +4,22 @@ Sakina runs on your computer. The web app and CLI use the same workspace, permis
 
 For the proposed invite-only hosted version, see the [GCP launch plan](gcp-launch.md).
 
+## Home and recovery
+
+Start with `sakina --workspace DIR home` or open Home in the browser. Choose a primary activity with `sakina --workspace DIR mode calm` (or `pace`, `folio`, `rhythm`, `compass`). The native app, local web app and CLI remember the choice in the same workspace. Separate devices keep their own preferences and records.
+
+| Mode | Commands after `sakina --workspace DIR` |
+| --- | --- |
+| Calm | `daily "What mattered today"` appends to today’s Markdown note |
+| Pace | `tasks add "Book train"`, `focus start TASK_ID`, `focus stop`, `tasks done TASK_ID` |
+| Folio | `assignment "Biology lab due 2027-01-08"` saves coursework in Tasks |
+| Rhythm | `daybook entry good "A quiet evening" reading` saves a mood and activity |
+| Compass | `expense Groceries 42.75` adds a local USD expense, and `finance` shows the ledger |
+
+Open **Privacy and recovery** or run `privacy` to review access. Plugin changes affect the whole workspace. Restricted web sessions open an allowed page and cannot load Home, switch modes or read private history. Read-only sessions cannot change data.
+
+For a note in the built-in Markdown folder, open **Version history** or run `history "Garden.md"`. Choose **Recover as new note** and save, or run `recover "Garden.md" 1`. The newest previous edit is version 1. The original file stays in place. Up to ten earlier edits stay in local workspace files, subject to size limits. This requires the original note to still exist. Use the native app for [encrypted backups and restore](privacy.md).
+
 ## Daybook
 
 Open **Daybook** in the sidebar or **More → Daybook** on a phone. **Timer** shows your fasting plan and week. Use **Mood** for check-ins and goals, **Log** for fasts and weight, and **Trends** for summaries.

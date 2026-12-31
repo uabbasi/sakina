@@ -22,7 +22,6 @@ pub(crate) struct Library {
     watch: watch::Monitor,
     pub(in crate::ui) saved: recovery::Saved,
     tabs: Vec<String>,
-    focus: Option<Focus>,
     choosing_experience: bool,
     #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     quick: Vec<sakina_storage::Document>,
@@ -1045,23 +1044,10 @@ pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {
     tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
 
-#[derive(Clone, Copy)]
-enum Focus {
-    Work(i64),
-    Break(i64),
-}
-
-impl Focus {
-    fn end(self) -> i64 {
-        match self {
-            Self::Work(end) | Self::Break(end) => end,
-        }
-    }
-}
-
+use sakina_modules::experience::Focus;
 // Reuse the app's minute clock and wake once at the exact end of the session.
 pub(crate) fn focus_due(s: &State, current: i64, tx: &mut Tx) -> bool {
-    let Some(end) = s.library.focus.map(Focus::end) else {
+    let Some(end) = s.data.focus.map(Focus::end) else {
         return false;
     };
     if current < end {
@@ -1075,7 +1061,7 @@ pub(super) fn focus_status(s: &State, t: Theme) -> Option<El> {
     if s.demo {
         return None;
     }
-    let focus = s.library.focus?;
+    let focus = s.data.focus?;
     let name = match focus {
         Focus::Work(_) => "Focus",
         Focus::Break(_) => "Break",
@@ -1105,68 +1091,39 @@ fn pace(s: &State, t: Theme) -> El {
             t.accent,
             Some(&PLAY),
             |s, _| {
-                s.library.focus = Some(Focus::Work(
-                    chrono::Utc::now().timestamp_millis() + 25 * 60_000,
-                ));
-                Ok(())
+                s.update(|d, now| {
+                    d.focus_task = None;
+                    d.focus = Some(Focus::start(now));
+                    Ok(())
+                })
             },
         )
         .px(9.)
     };
     let stop = |label| {
         t.button("focus-stop", label, |s| {
-            s.library.focus = None;
-            Ok(())
+            s.update(|d, _| {
+                d.focus_task = None;
+                d.focus = None;
+                Ok(())
+            })
         })
     };
-    let mut line = row().w_full().center_y().gap(8.).py(7.).flex_wrap();
-    let Some(focus) = s.library.focus else {
-        let tasks = Extension::Task.shown(s).then(|| TaskList::new(s, false));
-        let next = tasks.as_ref().and_then(|list| {
-            ordered_tasks(s, &list.items)
-                .first()
-                .map(|&i| &list.items[i].title)
-        });
-        let label = next.map_or("Focus on writing", String::as_str);
-        let title = t
-            .look
-            .display(label, 17., t.ink)
-            .wrap_anywhere()
-            .max_lines(3);
-        if tasks.is_some() {
-            let name = "View tasks";
-            line = line.child(
-                t.button_row("focus-tasks", &format!("{name}, {label}"))
-                    .w(0.)
-                    .grow(1.)
-                    .min_h(controls::HEIGHT)
-                    .center_y()
-                    .hover(t.tint)
-                    .radius(t.control_radius())
-                    .child(
-                        col().w_full().gap(3.).child(title).child(
-                            row()
-                                .center_y()
-                                .gap(3.)
-                                .child(labelled(name, 13., 550., t.accent))
-                                .child(rune::icon(&nav::NEXT, 14.).color(t.accent)),
-                        ),
-                    )
-                    .on_press(|s: &mut State, tx: &mut Tx| nav::select(s, tx, Page::Tasks)),
-            );
-        } else {
-            line = line.child(title.w(0.).grow(1.));
-        }
-        return line.child(start());
+    let line = row().w_full().center_y().gap(8.).py(7.).flex_wrap();
+    let Some(focus) = s.data.focus else {
+        return line
+            .child(t.heading("Focus session").w(0.).grow(1.))
+            .child(start());
     };
     match focus {
         Focus::Work(end) if s.now >= end => line
             .child(t.small("Focus complete").w(0.).grow(1.))
             .child(t.button("focus-break", "Break 5 min", |s| {
-                s.library.focus = Some(Focus::Break(
-                    chrono::Utc::now().timestamp_millis() + 5 * 60_000,
-                ));
-                Ok(())
+                s.update(|d, now| {
+                    d.focus_task = None;
+                    d.focus = Some(Focus::rest(now));
+                    Ok(())
+                })
             }))
             .child(stop("Done").px(6.).fill(t.card)),
         Focus::Break(end) if s.now >= end => line
@@ -1189,48 +1146,6 @@ fn pace(s: &State, t: Theme) -> El {
     }
 }
 
-fn study(s: &State, t: Theme) -> El {
-    let assignment = if Extension::Coursework.shown(s) {
-        sources::next_assignment(s)
-    } else {
-        None
-    };
-    let (name, detail) = match assignment {
-        Some(a) => (
-            a.title.clone(),
-            format!("{} · Due {}", a.course, s.display(a.due, "%b %-d")),
-        ),
-        None => ("Class notes".into(), "Ideas and questions".into()),
-    };
-    let prefix = assignment
-        .map(|_| format!("{name}\n{detail}\n\n"))
-        .unwrap_or_default();
-
-    row()
-        .w_full()
-        .center_y()
-        .gap(8.)
-        .flex_wrap()
-        .child(rune::icon(&sources::BOOK, 24.).color(t.accent))
-        .child(beside(
-            col()
-                .child(
-                    t.look
-                        .display(&name, 20., t.ink)
-                        .max_lines(2)
-                        .wrap_anywhere(),
-                )
-                .child(t.small(&detail).wrap_anywhere().max_lines(2)),
-        ))
-        .child(t.action("study-note", "Take notes", move |s, tx| {
-            let intro = format!("{prefix}## Key ideas\n\n");
-            let body = format!("{intro}\n\n## Questions\n\n");
-            compose(s, "", &body)?;
-            s.body.set_caret(intro.len());
-            tx.focus("body", true);
-            Ok(())
-        }))
-}
 fn daily_row(s: &State, t: Theme, wide: bool) -> El {
     let exists = daily_index(s, &daily_title(s)).is_some();
     let label = if exists { "Continue" } else { "Start writing" };
@@ -1350,14 +1265,9 @@ fn library(s: &State, t: Theme, width: f32) -> El {
         );
     let mut page = col().key("notes-library").w_full().gap(4.);
     if !s.demo {
-        let open = s.library.choosing_experience;
-        let label = if open { "Done" } else { t.look.label() };
-        let hint = if open {
-            "Done".to_string()
-        } else {
-            format!("Change experience, {label}")
-        };
-        let mut picker = t
+        let label = t.look.label();
+        let hint = format!("Change experience, {label}");
+        let picker = t
             .button_row("choose-experience", &hint)
             .help(&hint)
             .min_h(controls::HEIGHT)
@@ -1368,13 +1278,12 @@ fn library(s: &State, t: Theme, width: f32) -> El {
             .hover(t.tint)
             .press(t.line)
             .child(rune::icon(t.look.glyph(), 17.).color(t.accent))
-            .child(labelled(label, 14., 560., t.accent));
-        if !open {
-            picker = picker.child(rune::icon(&DOWN, 14.).color(t.accent));
-        }
+            .child(labelled(label, 14., 560., t.accent))
+            .child(rune::icon(&DOWN, 14.).color(t.accent));
         head = head.child(picker.on_press(|s: &mut State, tx: &mut Tx| {
             tx.blur();
-            s.library.choosing_experience = !s.library.choosing_experience;
+            s.navigate(Page::Home);
+            s.library.choosing_experience = true;
         }));
     }
     let new = t
@@ -1387,14 +1296,6 @@ fn library(s: &State, t: Theme, width: f32) -> El {
         page = page
             .child(head.flex_wrap().child(el().grow(1.)).child(new))
             .child(search);
-    }
-    if !s.demo && s.library.choosing_experience {
-        page = page.child(
-            t.card()
-                .child(look::looks(t, false))
-                .child(t.body(t.look.purpose()))
-                .child(experience::tools(s, t)),
-        );
     }
     let mut tools = row()
         .w_full()
@@ -1444,7 +1345,7 @@ fn library(s: &State, t: Theme, width: f32) -> El {
     let page = if s.demo && s.notebook.query.text.is_empty() {
         page.child(sample::guide(s, t))
     } else if s.notebook.query.text.is_empty() && !s.notebook.rediscover {
-        page.child(experience::writing(s, t, wide))
+        page.child(daily_row(s, t, wide))
     } else {
         page
     };
@@ -2396,13 +2297,13 @@ mod tests {
     fn rhythm_mood_opens_a_prefilled_check_in_without_saving() {
         let root = tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
-        s.navigate(Page::Notes);
+        s.navigate(Page::Home);
         s.data.journal.settings.mood_enabled = true;
         s.onboarding.show_look(Look::Rhythm);
         let mut rt = Runtime::new(s, view, (390., 844.), Env::new(true, 1.));
         rt.frame(0.);
         tap(&mut rt, "mood-1");
-        assert_eq!(rt.state.page, Page::Daybook);
+        assert_eq!(rt.state.page, Page::Home);
         assert!(!rt.state.mood.is_empty());
         assert!(rt.find("save-entry").is_some());
         assert!(rt.state.data.journal.mood.entries.is_empty());
@@ -2412,29 +2313,29 @@ mod tests {
     fn experiences_share_notes_but_remember_tools_separately() {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
-        s.navigate(Page::Notes);
+        s.navigate(Page::Home);
         s.write_note("Shared", "Keep this").unwrap();
         let mut rt = Runtime::new(s, view, (390., 844.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "choose-experience");
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "toggle-Gratitude");
         assert!(rt.find("tool-Gratitude").is_some());
         tap(&mut rt, "look-Folio");
         assert!(rt.find("toggle-Gratitude").is_none());
         assert!(onboarding::toggle_extension(&mut rt.state, Extension::Gratitude).is_err());
         tap(&mut rt, "toggle-Timer");
-        tap(&mut rt, "choose-experience");
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "focus-start");
-        let end = rt.state.library.focus.unwrap().end();
-        tap(&mut rt, "choose-experience");
+        let end = rt.state.data.focus.unwrap().end();
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "look-Pace");
-        assert_eq!(rt.state.library.focus.unwrap().end(), end);
-        tap(&mut rt, "choose-experience");
+        assert_eq!(rt.state.data.focus.unwrap().end(), end);
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "focus-stop");
-        tap(&mut rt, "choose-experience");
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "look-Calm");
         assert!(rt.find("focus-start").is_none());
-        tap(&mut rt, "choose-experience");
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "tool-Gratitude");
         assert!(rt.state.body.focused && rt.state.body.text.contains("grateful"));
         let mut s = State::open(dir.path()).unwrap();
@@ -2449,22 +2350,24 @@ mod tests {
     fn experiences_respect_disabled_plugins_and_open_the_real_editors() {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
-        s.navigate(Page::Notes);
+        s.navigate(Page::Home);
         s.set_plugin("daybook", false).unwrap();
-        s.navigate(Page::Notes);
+        s.navigate(Page::Home);
         let mut rt = Runtime::new(s, view, (320., 740.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "choose-experience");
+        tap(&mut rt, "change-mode");
         tap(&mut rt, "look-Rhythm");
         assert!(rt.find("toggle-Trends").is_none());
         assert!(!rt.state.enabled(Page::Daybook));
         tap(&mut rt, "look-Compass");
-        tap(&mut rt, "choose-experience");
-        tap(&mut rt, "money-review");
-        assert!(rt.state.body.focused && rt.state.body.text.contains("spending"));
+        tap(&mut rt, "change-mode");
+        assert!(rt.find("expense-add").is_some());
+        assert!(rt.find("jot").is_none());
+        tap(&mut rt, "open-finance");
+        assert_eq!(rt.state.page, Page::Finance);
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
-        s.navigate(Page::Notes);
+        s.navigate(Page::Home);
         s.onboarding.show_look(Look::Rhythm);
         let mut rt = Runtime::new(s, view, (390., 844.), Env::new(true, 1.));
         rt.frame(0.);
@@ -2500,24 +2403,25 @@ mod tests {
             }
             assert!(rt.find("focus-start").is_none());
             assert!(rt.find("study-note").is_none());
+            rt.state.navigate(Page::Home);
             rt.state.onboarding.show_look(Look::Pace);
             rt.invalidate();
             tap(&mut rt, "focus-start");
-            let end = rt.state.library.focus.unwrap().end();
+            let end = rt.state.data.focus.unwrap().end();
             assert!(!focus_due(&rt.state, end - 1, &mut Tx::default()));
             assert!(focus_due(&rt.state, end, &mut Tx::default()));
             rt.state.now = end;
             rt.invalidate();
             tap(&mut rt, "focus-break");
-            assert!(matches!(rt.state.library.focus, Some(Focus::Break(_))));
+            assert!(matches!(rt.state.data.focus, Some(Focus::Break(_))));
             tap(&mut rt, "focus-stop");
-            assert!(rt.state.library.focus.is_none());
+            assert!(rt.state.data.focus.is_none());
             rt.state.onboarding.show_look(Look::Folio);
             rt.invalidate();
-            tap(&mut rt, "study-note");
-            assert!(rt.state.body.focused);
-            assert!(rt.state.body.text.contains("## Questions"));
-            assert_eq!(rt.state.body.focus, "## Key ideas\n\n".len());
+            rt.state.input = TextEdit::new("Biology due 2026-12-31");
+            tap(&mut rt, "home-add");
+            assert_eq!(rt.state.tasks[0].title, "School · Biology due 2026-12-31");
+            assert!(!rt.state.notebook.editing());
         }
     }
 

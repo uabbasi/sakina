@@ -2,9 +2,10 @@ import { el, box, title, heading, small, p, card, actions, button, submit, form,
   field, select, tabs, item, when, day, time, dateTime, listing } from "./ui.js";
 import { knowledge } from "./knowledge.js";
 import { guide } from "./guide.js";
-import { daybook } from "./daybook.js";
+import { daybook, checkIn, entries } from "./daybook.js";
 
 const pages = new Map([
+  ["home", ["Home", home]],
   ["notes", ["Notes", notes]], ["today", ["Today", today]], ["tasks", ["Tasks", tasks]],
   ["ask", ["Chat", ask]], ["daybook", ["Daybook", daybook]],
   ["finance", ["Finance", finance]], ["sources", ["Sources", sources]],
@@ -89,11 +90,13 @@ async function api(method, params = {}, revision) {
   return result;
 }
 function enabled(config, id) {
+  if (id === "home") return config.owner;
   return id === "settings" || config.plugins.some(plugin => plugin.id === id && plugin.enabled);
 }
 function navigation(config, route) {
+  document.documentElement.dataset.mode=config.mode;
   const canWriteNotes = !config.read_only && enabled(config, "notes");
-  quickNote.hidden = !canWriteNotes;
+  quickNote.hidden = !canWriteNotes || (route === "home" && config.mode !== "Calm");
   if (!canWriteNotes) noteDraft = null;
   quickNote.textContent = noteDraft ? "Resume note" : "New note";
   const links = [];
@@ -116,7 +119,7 @@ function changed(ctx) {
 function render(ctx) {
   if (ctx !== current) return;
   status(notice);
-  quickNote.hidden = !ctx.editable || !enabled(ctx.config, "notes") || Boolean(ctx.state.composing);
+  quickNote.hidden = (ctx.route==="home" && ctx.data.mode!=="Calm") || !ctx.editable || !enabled(ctx.config, "notes") || Boolean(ctx.state.composing);
   main.replaceChildren(pages.get(ctx.route)[1](ctx));
   scheduleToday(ctx);
 }
@@ -125,6 +128,12 @@ function render(ctx) {
 // expire without a server event, so check the plan at the next minute boundary.
 function scheduleToday(ctx) {
   clearTimeout(todayTimer);
+  if (ctx.route === "home" && ctx.data.focus && !ctx.config.example) {
+    const end = ctx.data.focus.Work ?? ctx.data.focus.Break;
+    if (end > ctx.data.now) todayTimer = setTimeout(() => {
+      if (ctx.active && !ctx.dirty && !ctx.stale) ctx.refresh();
+    }, Math.min(end - ctx.data.now + 100, 2147483647));
+  }
   if (ctx.route === "today" && !ctx.config.example && !document.hidden && !ctx.stale) {
     todayTimer = setTimeout(refreshToday, 60_100 - Date.now() % 60_000);
   }
@@ -181,6 +190,7 @@ function context(route, config, snapshot) {
     },
     async write(method, params, message, next) {
       if (!ctx.active || !ctx.editable || writing) return;
+      if (route === "home" && ctx.dirty && ["focus.set","tasks.set"].includes(method)) return fail(new Error("Finish adding your task or clear the form first."));
       if (ctx.stale) {
         ctx.stale = false;
         changed(ctx);
@@ -198,7 +208,7 @@ function context(route, config, snapshot) {
         const result = await api(method, params, ctx.revision);
         if (!ctx.active) return;
         ctx.dirty = false;
-        if (method === "plugin.set") {
+        if(route==="home"){await load("home");}else if (method === "plugin.set") {
           await load("settings");
         } else {
           ctx.revision = result.revision;
@@ -283,7 +293,7 @@ function checkRevision() {
     if (!ctx.active || loading || writing || event !== liveRevision ||
         seen !== ctx.revision || revision === ctx.revision) return;
     // A revoked page must close even with unsaved input.
-    if (!enabled(data, ctx.route) || (ctx.route === "knowledge" && !data.graph) ||
+    if (!enabled(data, ctx.route) || (ctx.route === "home" && !enabled(data,ctx.data.plugin)) || (ctx.route === "knowledge" && !data.graph) ||
         data.read_only !== ctx.config.read_only ||
         (!ctx.dirty && !ctx.stale && !ctx.state.closed)) return ctx.refresh();
     navigation(data, ctx.route);
@@ -330,7 +340,9 @@ document.querySelector(".skip").addEventListener("click", event => {
   main.focus();
 });
 main.addEventListener("input", event => {
-  if (current && event.target.type !== "search") current.dirty = true;
+  if (!current || event.target.type === "search" || event.target.name === "mode") return;
+  current.dirty = current.route !== "home" || [...main.querySelectorAll("form input,form textarea")].some(
+    el => ["checkbox","radio"].includes(el.type) ? el.checked : el.value.trim());
 });
 quickNote.addEventListener("click", async () => {
   if (!current || loading || writing || quickNote.hidden) return;
@@ -366,11 +378,118 @@ window.addEventListener("hashchange", () => {
 if (!token) invalidate();
 else load(location.hash.slice(1)).then(() => { if (token) subscribe(); });
 
+
+function home(ctx) {
+  const data = ctx.data;
+  const picker = select("mode", ["Calm", "Pace", "Folio", "Rhythm", "Compass"], data.mode, "Change mode");
+  picker.addEventListener("change", () => {
+    if (ctx.dirty) {
+      picker.value = data.mode;
+      fail(new Error("Finish your changes before switching modes."));
+      return;
+    }
+    const mode = picker.value;
+    picker.value = data.mode;
+    ctx.write("mode.set", {mode});
+  });
+  const headings = {Calm:"Reflection", Pace:"Focus", Folio:"Coursework", Rhythm:"Check in", Compass:"Spending"};
+  const head = box("bar", title(headings[data.mode]), ctx.config.manage_plugins && picker);
+  let content;
+  if (data.unavailable) content = card(p(data.unavailable));
+  else if (data.mode === "Pace" || data.mode === "Folio") content = work(ctx);
+  else if (data.mode === "Rhythm") {
+    const journal = {...ctx, data:data.daybook};
+    content = [checkIn(journal), entries(journal.data, true), actions(el("a",{href:"#daybook"},"Daybook and fasting"))];
+  } else if (data.mode === "Compass") {
+    const f = data.finance;
+    const latest = f.months.at(-1);
+    const list = box("compact");
+    content = [ctx.editable && card(heading("Record an expense"), form(values =>
+      ctx.write("finance.expense", Object.fromEntries(values), "Expense recorded."),
+      input("category","Category",{required:true,maxlength:80}), input("amount","Amount in USD",{required:true,inputmode:"decimal"}), submit("Add expense"))),
+      latest ? card(heading("Spending · " + latest.date),p(dollars(latest.expense),"clock"),
+      small("Income " + dollars(latest.income)),actions(data.categories.map(c =>
+        button((c.name || "Uncategorized") + " · " + dollars(c.value), () => list.replaceChildren(
+          table(["Date","Description","Amount"], f.transactions.filter(v => v.date.startsWith(latest.date) && v.category === c.name),
+            v=>[v.date,v.description,dollars(v.amount)]))))),list)
+      : small("Add your first expense to see spending by category."),
+      el("a",{href:"#finance"},"All months and transactions")];
+  } else {
+    const body = data.daily?.body || "";
+    const header = "# Day " + data.day;
+    const preview = body.split("\n",1)[0].trim() === header ? body.slice(header.length).trimStart() : body;
+    content = [card(heading("Today’s note"), small(day(data.now,data.zone)),
+      preview && p(preview.length > 480 ? "…" + preview.slice(-480) : preview, "prose"),
+      ctx.editable && actions(button(noteDraft ? "Resume note" : data.daily ? "Continue writing" : "Start writing", async () => {
+        history.pushState(null,"","#notes");
+        await load("notes");
+        if (current?.route === "notes") startNote(current,current.data.find(n=>n.path==="Day "+current.config.day+".md"),true);
+      }))),data.previous && card(heading("Look back"), item(data.previous.path.replace(/\.md$/i,""),null,()=>{
+        const visit=crypto.randomUUID();
+        noteVisits.set(visit,data.previous.path);
+        history.pushState({visit,fromHome:true},"","#notes");
+        load("notes");
+      }))];
+  }
+  return box("stack",head,content,actions(el("a",{href:"#settings"},"Privacy and recovery")));
+}
+
+function work(ctx) {
+  const {tasks,mode,focus,focus_task,now,zone,assignments=[]}=ctx.data;
+  const school=mode==="Folio";
+  const active=tasks.find(t=>t.id===focus_task && !t.done);
+  const end=focus?.Work ?? focus?.Break;
+  const timer=(action,id)=>ctx.write("focus.set",{action,id});
+  const completed=end<=now;
+  const label=school?"Add assignment":"Add task";
+  const rows=tasks.filter(task=>!task.done);
+  function taskLabel(task) {
+    if (!school) return p(task.title);
+    const label = task.title.replace(/^School · /,"");
+    if (!task.deadline) return p(label);
+    return box("compact",p(label.replace(" due " + task.deadline, "")),
+      small((task.deadline < ctx.data.day ? "Overdue · " : "Due ") + task.deadline));
+  }
+  return [
+    !school && focus && card(heading(active?.title || (focus.Work?"Focus":"Break")),
+      p(completed?"Session complete":"Until "+time(end,zone),"clock"),
+      ctx.editable && actions(completed && focus.Work && button("Break 5 min",()=>timer("break")),
+        button("End session",()=>timer("stop")))),
+    ctx.editable && card(heading(school?"Assignments":"What needs doing?"),form(values=>
+      ctx.write(school?"school.add":"tasks.add",{title:values.get("title").trim() + (values.get("due") ? " due " + values.get("due") : "")},school?"Assignment added.":"Task added."),
+      input("title",school?"Class and assignment":"Task",{required:true,pattern:".*\\S.*",maxlength:school?270:300}),
+      school ? el("label",{},small("Due date (optional)"),input("due","Due date",{type:"date"})) : small("For a deadline, end with “due "+ctx.data.day+"”."),submit(label))),
+    card(heading(school?"Due next":"Up next"),listing(rows,t=>box("bar",taskLabel(t), ctx.editable && actions(
+      !school && !focus && button("Focus 25 min",()=>timer("start",t.id)),
+      button("Done",()=>ctx.write("tasks.set",{id:t.id,done:true},"Completed.")))),
+      school?"No assignments due.":"No open tasks."),
+      !school && ctx.editable && !focus && !rows.length && button("Focus 25 min",()=>timer("start"))),
+    school && assignments.length>0 && card(heading("Course deadlines"),listing(assignments,a=>item(a.title,a.course+" · "+dateTime(a.due,zone),()=>location.hash="sources"))),
+    el("a",{href:"#tasks"},"All tasks")];
+}
+
+function versions(ctx,note) {
+  if (!ctx.config.owner) return null;
+  const list=box("compact");
+  return box("stack",actions(button("Version history",async()=>{
+    try {
+      const rows=await ctx.read("notes.history",{path:note.path});
+      if(!rows) return;
+      list.replaceChildren(rows.length ? box("stack",rows.map((row,i)=>
+        el("details",{},el("summary",{},"Version "+(i+1)+" · "+dateTime(row.when,ctx.config.zone)),
+          p(row.body,"prose"),ctx.editable && !noteDraft && button("Recover as new note",()=>{
+            noteDraft={original:"",body:row.body,title:""};
+            startNote(ctx);
+          })))):small("No earlier versions saved here."));
+    } catch (error) {ctx.error(error);}
+  })),list);
+}
+
 function settings(ctx) {
   const { config } = ctx;
   const light = document.documentElement.classList.contains("light");
   const names = new Map(config.plugins.map(plugin => [plugin.id, plugin.title]));
-  return box("stack", title("Settings"),
+  return box("stack", title("Settings"),card(heading("Privacy and recovery"),p(config.read_only?"Read-only session.":"Changes save in the host workspace."),small(config.owner?"Up to 10 earlier Markdown edits stay in the workspace. Open a note and choose Version history to recover a copy. Use the native app for encrypted backups.":"This session is limited to the plugins below. Private version history is unavailable.")),
     card(heading("Appearance"), actions(button(light ? "Use dark theme" : "Use light theme", () => {
       document.documentElement.classList.toggle("light", !light);
       try { sessionStorage.setItem("sakina.light", String(!light)); } catch { /* optional */ }
@@ -579,13 +698,13 @@ function notes(ctx) {
   const path = noteVisits.get(history.state?.visit);
   const note = ctx.data.find(row => row.path === path);
   if (note) {
-    const back = history.state?.fromGuide ? "Back to guide" : history.state?.fromAsk ? "Back to answer" : "Back to notes";
+    const back = history.state?.fromHome?"Back to Home":history.state?.fromGuide ? "Back to guide" : history.state?.fromAsk ? "Back to answer" : "Back to notes";
     const name = note.path.replace(/\.md$/i, "");
     const lines = note.body.split(/\r?\n/);
     if (lines[0] === "# " + name || lines[0] === name) lines.shift();
     return box("stack", box("bar", button(back, () => history.back()),
       ctx.editable && !noteDraft && button("Edit note", () => startNote(ctx, note))),
-      title(name), p(lines.join("\n").trimStart(), "prose"));
+      title(name), p(lines.join("\n").trimStart(), "prose"),versions(ctx,note));
 
   }
   const today = ctx.data.find(n => n.path === "Day " + ctx.config.day + ".md");

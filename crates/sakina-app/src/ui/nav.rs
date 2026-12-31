@@ -129,8 +129,10 @@ pub(super) fn close_panel(t: Theme) -> El {
         .on_press(close_settings)
 }
 
+controls::symbol!(HOME, r#"<path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3z"/>"#);
 fn glyph(page: Page) -> &'static Icon {
     match page {
+        Page::Home => &HOME,
         Page::Today => &TODAY,
         Page::Search => &SEARCH,
         Page::Ask => &CHAT,
@@ -460,12 +462,10 @@ impl Tabs {
     pub(super) fn new(pages: &[Item]) -> Self {
         let mut primary = pages.to_vec();
         primary.sort_by_key(|(page, _)| match page {
-            Page::Today => 1,
-            Page::Tasks => 2,
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
-            Page::Knowledge => 4,
-            Page::Ask => 3,
-            Page::Notes => 0,
+            Page::Home => 0,
+            Page::Notes => 1,
+            Page::Today => 2,
+            Page::Tasks => 3,
             _ => 4,
         });
         let more = if primary.len() > 5 {
@@ -675,17 +675,21 @@ mod tests {
     fn tabs_fill_a_missing_graph_slot_and_do_not_hide_a_single_page_behind_more() {
         let mut pages = PAGES.to_vec();
         pages.retain(|(page, _)| {
-            page.key() != "knowledge" && !matches!(page, Page::Sources | Page::Daybook)
+            page.key() != "knowledge"
+                && !matches!(
+                    page,
+                    Page::Sources | Page::Daybook | Page::Finance | Page::Ask
+                )
         });
         let tabs = Tabs::new(&pages);
         assert!(tabs.more.is_empty());
         assert_eq!(
             tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
             [
+                Page::Home,
                 Page::Notes,
                 Page::Today,
                 Page::Tasks,
-                Page::Ask,
                 Page::Settings
             ]
         );

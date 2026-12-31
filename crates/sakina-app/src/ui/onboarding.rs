@@ -135,13 +135,8 @@ pub(crate) fn first_run(s: &mut State) {
             s.onboarding.naming = !s.onboarding.profile.name.is_empty();
         }
         s.input = TextEdit::new(s.onboarding.profile.name.clone());
-    } else if s.onboarding.profile.complete
-        && !s.demo
-        && !s.blocked
-        && s.enabled(Page::Notes)
-        && s.vault_ready()
-    {
-        s.page = Page::Notes;
+    } else if s.onboarding.profile.complete && !s.demo && !s.blocked && s.enabled(Page::Home) {
+        s.page = Page::Home;
     }
 }
 
@@ -177,7 +172,14 @@ pub(super) fn choose(s: &mut State, look: Look) -> Outcome {
             // Just preview. No setup file until the user continues.
             s.measure(Milestone::LookPreview);
         }
-        Page::Settings | Page::Notes => {
+        Page::Home
+            if s.moment.has_draft()
+                || !s.input.text.trim().is_empty()
+                || !s.body.text.trim().is_empty() =>
+        {
+            return Err("Save or clear your entry before switching modes.".into());
+        }
+        Page::Settings | Page::Notes | Page::Home => {
             let mut profile = s.onboarding.profile.clone();
             profile.look = look;
             persist(s, profile)?;
@@ -193,7 +195,7 @@ pub(super) fn toggle_extension(s: &mut State, extension: notes::Extension) -> Ou
         || s.scripted
         || s.blocked
         || s.onboarding.damaged
-        || !matches!(s.page, Page::Notes | Page::Settings)
+        || !matches!(s.page, Page::Notes | Page::Settings | Page::Home)
         || !extension.available(s)
     {
         return Err("This tool is unavailable in this experience.".into());
@@ -392,6 +394,16 @@ fn persist(s: &mut State, next: Profile) -> Outcome {
 }
 
 pub(super) fn begin(s: &mut State, tx: &mut Tx) {
+    if s.onboarding.look() != Look::Still && s.enabled(Page::Home) && !s.demo && !s.scripted {
+        s.notice = if s.raw.is_none() && s.onboarding.original.is_none() {
+            without_ai(s, Page::Home)
+        } else {
+            finish(s, Page::Home)
+        }
+        .err()
+        .unwrap_or_default();
+        return;
+    }
     if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
         s.onboarding.options = true;
         return;
@@ -450,7 +462,7 @@ pub(super) fn setup_options(s: &mut State) -> Outcome {
 }
 
 fn local_start(s: &State) -> Page {
-    [Page::Today, Page::Notes, Page::Tasks]
+    [Page::Home, Page::Today, Page::Notes, Page::Tasks]
         .into_iter()
         .find(|page| s.enabled(*page))
         .unwrap_or(Page::Settings)
@@ -856,6 +868,13 @@ fn ready(s: &State, t: Theme) -> El {
             event.title
         )));
     }
+    if s.enabled(Page::Home) {
+        card = card.child(
+            t.button("welcome-home", format!("Open {}", t.look.label()), |s| {
+                finish(s, Page::Home)
+            }),
+        );
+    }
     if s.enabled(Page::Today) && t.look != Look::Still {
         card = card.child(t.button(
             "welcome-today",
@@ -931,17 +950,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
                 "Finish"
             },
             |s| {
-                let dest = if s.data.ai.route == Route::Paused {
-                    local_start(s)
-                } else if s.onboarding.look() != Look::Still && s.enabled(Page::Today) {
-                    Page::Today
-                } else if s.enabled(Page::Ask) {
-                    Page::Ask
-                } else if s.enabled(Page::Today) {
-                    Page::Today
-                } else {
-                    Page::Settings
-                };
+                let dest = local_start(s);
                 if s.onboarding.profile.step == Step::Name {
                     save(s, Step::Connect, true)?;
                     s.measure(Milestone::Skip);

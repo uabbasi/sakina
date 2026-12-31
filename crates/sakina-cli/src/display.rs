@@ -202,6 +202,113 @@ pub fn render(method: &str, data: &Value) -> String {
     let zone = text(&data["zone"]).parse().unwrap_or(chrono_tz::UTC);
     let mut lines = Vec::new();
     match method {
+        "home" => {
+            let mode = text(&data["mode"]);
+            lines.push(format!("{mode} · {}", text(&data["day"])));
+            if let Some(reason) = data["unavailable"].as_str() {
+                lines.push(reason.to_string());
+            } else {
+                match mode {
+                    "Pace" | "Folio" => {
+                        if mode == "Pace" {
+                            let focus = &data["focus"];
+                            if let Some(end) = focus.get("Work").or_else(|| focus.get("Break")) {
+                                lines.push(format!(
+                                    "{}{} · {} · focus stop",
+                                    if focus.get("Work").is_some() {
+                                        "Focus"
+                                    } else {
+                                        "Break"
+                                    },
+                                    data["tasks"]
+                                        .as_array()
+                                        .and_then(|items| items
+                                            .iter()
+                                            .find(|t| t["id"] == data["focus_task"]))
+                                        .map(|t| format!(" · {}", text(&t["title"])))
+                                        .unwrap_or_default(),
+                                    time(end, zone)
+                                ));
+                            } else {
+                                lines.push("tasks add TITLE · focus start [TASK_ID]".into());
+                            }
+                        } else {
+                            lines.push("assignment \"Class · Work due YYYY-MM-DD\"".into());
+                            for a in rows(&data["assignments"]) {
+                                lines.push(format!(
+                                    "{} · {} · {}",
+                                    text(&a["course"]),
+                                    text(&a["title"]),
+                                    time(&a["due"], zone)
+                                ));
+                            }
+                        }
+                        tasks(&mut lines, &data["tasks"]);
+                    }
+                    "Rhythm" => {
+                        let journal = &data["daybook"];
+                        lines.push(format!(
+                            "daybook entry MOOD [NOTE [ACTIVITY ...]] · {}",
+                            names(&journal["moods"])
+                        ));
+                        for e in rows(&journal["entries"]).iter().take(3) {
+                            lines.push(format!(
+                                "{} · {} · {}",
+                                text(&e["date"]),
+                                text(&e["mood"]),
+                                names(&e["activities"])
+                            ));
+                        }
+                    }
+                    "Compass" => {
+                        lines.push("expense CATEGORY USD · finance".into());
+                        if let Some(m) = rows(&data["finance"]["months"]).last() {
+                            lines.push(format!(
+                                "{} · Income ${} · Spent ${}",
+                                text(&m["date"]),
+                                text(&m["income"]),
+                                text(&m["expense"])
+                            ));
+                        }
+                        for c in rows(&data["categories"]) {
+                            lines.push(format!("{} · ${}", text(&c["name"]), text(&c["value"])));
+                        }
+                    }
+                    _ => {
+                        lines.push("daily TEXT · notes".into());
+                        lines.push(text(&data["daily"]["body"]).into());
+                        if let Some(path) = data["previous"]["path"].as_str() {
+                            lines.push(format!("Look back · {path}"));
+                        }
+                    }
+                }
+            }
+            lines.push("mode calm|pace|folio|rhythm|compass · privacy".into());
+        }
+        "mode.set" => lines.push(format!("Home · {}", text(&data["mode"]))),
+        "privacy" => {
+            plugins(&mut lines, data);
+            lines.push("Up to 10 earlier Markdown edits remain in this workspace. Preview with history PATH. Save a copy with recover PATH VERSION. Use the native app for encrypted backups.".into());
+        }
+        "daily" | "recover" => lines.push(format!("Saved · {}", text(&data["path"]))),
+        "focus.set" => {
+            lines.push("Timer updated. Run home in Pace for the current session.".into())
+        }
+        "finance.expense" => lines.push("Expense recorded.".into()),
+        "school.add" => tasks(&mut lines, data),
+        "notes.history" => {
+            if rows(data).is_empty() {
+                lines.push("No earlier versions saved here.".into())
+            }
+            for (i, v) in rows(data).iter().enumerate() {
+                lines.push(format!(
+                    "Version {} · {}\n{}",
+                    i + 1,
+                    time(&v["when"], zone),
+                    text(&v["body"])
+                ));
+            }
+        }
         "settings" | "plugin.set" => plugins(&mut lines, data),
         "today" | "today.plan" => today(&mut lines, data, zone),
         "tasks" | "tasks.add" | "tasks.set" => tasks(&mut lines, data),

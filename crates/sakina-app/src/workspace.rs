@@ -30,6 +30,10 @@ pub type Outcome<T = ()> = Result<T, String>;
 #[serde(deny_unknown_fields)]
 pub struct Data {
     #[serde(default)]
+    pub focus_task: Option<String>,
+    #[serde(default)]
+    pub focus: Option<sakina_modules::experience::Focus>,
+    #[serde(default)]
     pub quick_key: Option<String>,
     #[serde(default)]
     pub quick_key_off: bool,
@@ -114,6 +118,8 @@ impl Default for Data {
             ai: Default::default(),
             ai_revision: 0,
             chatgpt: None,
+            focus: None,
+            focus_task: None,
             quick_key: None,
             quick_key_off: false,
             voice_hints: 0,
@@ -151,6 +157,7 @@ impl Default for Data {
 
 #[derive(PartialEq, Eq, Copy, Clone, Debug)]
 pub enum Page {
+    Home,
     Welcome,
     Today,
     Tasks,
@@ -168,6 +175,7 @@ pub enum Page {
 impl Page {
     pub fn key(self) -> &'static str {
         match self {
+            Self::Home => "home",
             Self::Welcome => "welcome",
             Self::Today => "today",
             Self::Tasks => "tasks",
@@ -893,6 +901,11 @@ impl State {
         }
     }
     pub fn enabled(&self, page: Page) -> bool {
+        if page == Page::Home {
+            return [Page::Notes, Page::Tasks, Page::Daybook, Page::Finance]
+                .into_iter()
+                .any(|p| self.enabled(p));
+        }
         if page == Page::Search {
             return self.enabled(Page::Notes);
         }

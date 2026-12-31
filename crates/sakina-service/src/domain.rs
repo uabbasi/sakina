@@ -28,13 +28,76 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
             empty(p)?;
             Ok(json!(tasks(w)?))
         }
-        "tasks.add" => {
+        "focus.set" => {
+            use sakina_modules::experience::Focus;
+            let id = p.get("id").and_then(Value::as_str);
+            let focus = match p["action"].as_str() {
+                Some("start") => {
+                    if !w.data["focus"].is_null() {
+                        return Err("End the current timer first.".into());
+                    }
+                    if let Some(id) = id
+                        && !tasks(w)?.iter().any(|v| !v.done && v.id == id)
+                    {
+                        return Err("Choose an open task.".into());
+                    }
+                    Some(Focus::start(w.now))
+                }
+                Some("break")
+                    if w.data["focus"]["Work"]
+                        .as_i64()
+                        .is_some_and(|end| end <= w.now) =>
+                {
+                    Some(Focus::rest(w.now))
+                }
+                Some("stop") => None,
+                _ => {
+                    return Err(
+                        "Choose start, stop or a break after a completed focus session.".into(),
+                    );
+                }
+            };
+            w.data["focus"] = json!(focus);
+            w.data["focus_task"] = if p["action"] == "start" {
+                json!(id)
+            } else {
+                Value::Null
+            };
+            Ok(Value::Null)
+        }
+        "finance.expense" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Expense {
+                category: String,
+                amount: String,
+            }
+            let e: Expense = params(p)?;
+            let mut book: sakina_finance::Finance = field(w, "finance")?;
+            book.record_expense(
+                &local_time(w)?.date_naive().to_string(),
+                &e.category,
+                &e.amount,
+            )?;
+            w.data["finance"]["transactions"]
+                .as_array_mut()
+                .ok_or("Cannot read transactions.")?
+                .push(json!(book.transactions.last()));
+            Ok(Value::Null)
+        }
+        "tasks.add" | "school.add" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct Add {
                 title: String,
             }
-            let add: Add = params(p)?;
+            let mut add: Add = params(p)?;
+            if method == "school.add" {
+                if add.title.trim().is_empty() {
+                    return Err("Enter an assignment.".into());
+                }
+                add.title = format!("{}{}", sakina_modules::experience::SCHOOL, add.title.trim());
+            }
             let text =
                 planner::capture(task_text(w)?, &Uuid::new_v4().to_string(), add.title.trim())
                     .map_err(message)?;

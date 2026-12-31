@@ -117,19 +117,19 @@ components:
 
 ## Overview
 
-Sakina is one personal workspace. Make the first action in Notes feel specific to the experience while keeping the library, search, capture and navigation predictable. Switching experiences preserves content and permissions.
+Sakina is one personal workspace. Give each mode its own Home screen while keeping the library, search, capture and navigation predictable. Switching experiences preserves content and permissions.
 
 | Experience | First action | Visual language | Control radius | Card radius | Heading |
 | --- | --- | --- | --- | --- | --- |
 | Calm | Write in today’s note | Pine and mint, a quiet lake or meadow, medium-weight titles and a lotus | 11 px | 16 px | 19 px, weight 540 |
 | Pace | Start a 25-minute session | Graphite and orange, bold task title, lightning and play symbols | 7 px | 12 px | 20 px, weight 780 |
-| Folio | Capture ideas and questions | Warm paper and blue ink, serif note titles, an open book | 8 px | 12 px | 22 px serif, weight 500 |
+| Folio | Plan assignments and deadlines | Warm paper and blue ink, serif note titles, an open book | 8 px | 12 px | 22 px serif, weight 500 |
 | Rhythm | Check in with Daybook | Plum and rose, soft corners and expressive mood choices | 20 px | 16 px | 19 px, weight 680 |
 | Compass | Review monthly spending | Navy and sky blue, clear month and year, compass needle | 9 px | 12 px | 19 px, weight 620 |
 
 An experience changes its first action, tools, palette, heading type, corner rounding, symbol and landscape. Everything else is shared. Keep names alongside symbols in the experience selector. Each mode has three optional tools. Show only the tools the user has enabled.
 
-This file governs the shared app in `crates/sakina-app`, which draws the same screens on Mac, iPhone, Android and Linux. The web app keeps Calm’s colour roles as variables in `web/style.css`. The original Android Daybook screens keep their own palette and fonts in `StillDesign.kt`.
+This file governs the shared app in `crates/sakina-app`, which draws the same screens on Mac, iPhone, Android and Linux. The web app keeps the five palettes as variables in `web/style.css`. The original Android Daybook screens keep their own palette and fonts in `StillDesign.kt`.
 
 Older screens still carry values outside the lists below. When you change one, move it to the nearest listed value.
 
@@ -235,7 +235,7 @@ Keep normal typing and reading free of recurring animation.
 
 Do:
 
-- Give a screen one obvious thing to do. In Notes it is the experience’s first action.
+- Give a screen one obvious thing to do. On Home, show the selected mode’s main action first. Reserve writing for Calm.
 - Spend an experience’s character on its heading type, accent and symbol. Keep the rest shared.
 - Reach for a helper first and a listed value second. Ask before adding a new value.
 
@@ -254,7 +254,7 @@ Don’t:
 
 ## Privacy
 
-Keep private information on its own page until requested. Mood shortcuts appear only with Daybook and mood tracking enabled and at most five active choices. A tap prepares a check-in for review. Compass opens a blank review template without displaying account balances.
+Keep private information on its own page until requested. Mood shortcuts appear only with Daybook and mood tracking enabled and at most five active choices. A tap prepares a check-in for review. Compass shows spending by category. Balances and holdings are optional. Keep financial records and check-ins out of Markdown.
 
 ## Verification
 

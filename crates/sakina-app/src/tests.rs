@@ -149,6 +149,9 @@ fn daybook_imports_are_visible_and_keep_check_in_drafts_on_navigation() {
         tap(&mut rt, "reflection");
         rt.key(Key::Text("Walk".into()).into());
         rt.frame(0.1);
+        if rt.find("nav-ask").is_none() {
+            tap(&mut rt, "nav-more");
+        }
         tap(&mut rt, "nav-ask");
         assert!(rt.state.input.text.is_empty() && rt.state.body.text.is_empty());
         if rt.find("nav-daybook").is_none() {
@@ -458,7 +461,7 @@ fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
         rt.frame(0.);
         tap(&mut rt, "settings-Pages");
         rt.frame(0.3);
-        assert!(rt.find("plugin-finance").is_none() && rt.find("plugin-daybook").is_some());
+        assert!(rt.find("plugin-finance").is_some() && rt.find("plugin-daybook").is_some());
         tap(&mut rt, "plugin-notes");
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());
@@ -511,7 +514,13 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             rt.frame(0.4);
             let bottom = height - inset.max(34.);
             let mut previous = -40.;
-            for key in ["nav-notes", "nav-today", "nav-tasks", "nav-ask", "nav-more"] {
+            for key in [
+                "nav-home",
+                "nav-notes",
+                "nav-today",
+                "nav-tasks",
+                "nav-more",
+            ] {
                 let (x, y) = rt.find(key).unwrap();
                 assert!(x - previous >= 44. && x <= width - 22., "{key} x={x}");
                 assert!(
@@ -551,7 +560,7 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         }
         tap(&mut rt, "nav-more");
         assert!(rt.find("nav-daybook").is_some());
-        assert!(rt.find("nav-finance").is_none());
+        assert!(rt.find("nav-finance").is_some());
         tap(&mut rt, "nav-settings");
         assert_eq!(rt.state.page, Page::Settings);
         assert!(!rt.state.more_open);

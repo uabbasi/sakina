@@ -122,7 +122,7 @@ function weight(ctx) {
       el("strong", {}, (w.kg * (unit === "kg" ? 1 : poundsPerKg)).toFixed(1) + " " + unit)), "No weights recorded yet."));
 }
 
-function checkIn(ctx) {
+export function checkIn(ctx) {
   const { moods, activities } = ctx.data;
   if (!ctx.editable || !moods.length) return null;
   return card(heading("How are you feeling?"), draft(ctx, "daybook.entry", save => {
@@ -144,7 +144,7 @@ function checkIn(ctx) {
   }));
 }
 
-function entries({entries, zone}, recent = false) {
+export function entries({entries, zone}, recent = false) {
   return card(heading(recent ? "Recent check-ins" : "Check-ins"),
     listing(recent ? entries.slice(0, 3) : entries, entry => box("compact",
       box("bar", el("strong", {}, entry.mood), small(dateTime(entry.at, zone) || entry.date)),

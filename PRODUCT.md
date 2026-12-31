@@ -19,9 +19,7 @@ Two questions remain open.
 
 ## Product Purpose
 
-Sakina’s goal is to let people capture a note in seconds and keep it for years. They can start writing without choosing a title, folder or category. Later they can pick up the thought, connect it to other notes or act on it.
-
-The first test is whether someone can save a useful note before connecting a service. The longer test is whether they can find it again without remembering the exact words, understand its context and open the Markdown file outside Sakina.
+Sakina gives each person a starting point for the work they care about. Only Calm starts with writing. The other four modes start with a task, assignment, check-in or expense. A useful first session should require no account or service connection. On a return visit people should recognize the work they saved.
 
 ## Positioning
 
@@ -44,10 +42,10 @@ People can settle into one preferred experience and switch whenever they choose.
 | Experience | What the person wants to do | Where they start |
 | --- | --- | --- |
 | Calm | Reflect on what matters and live with purpose | Write in today’s note |
-| Pace | Make progress on a task | Start a 25-minute focus session |
-| Folio | Keep track of questions and coursework | Start a study note |
+| Pace | Make progress on a task | Choose a task and start a 25-minute focus session |
+| Folio | Keep track of questions and coursework | Add an assignment and review upcoming deadlines |
 | Rhythm | Notice patterns in habits and mood | Check in with Daybook |
-| Compass | Understand where money went | Start a monthly spending review in a note |
+| Compass | Understand where money went | Record an expense and inspect spending by category |
 
 ## Capabilities and Constraints
 

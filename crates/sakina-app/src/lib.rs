@@ -91,6 +91,31 @@ pub fn start() {
             }),
             ("writing", ui::notes::scene),
             ("library", ui::notes::reader::scene),
+            ("home-still", |s| {
+                s.example();
+                s.onboarding.show_look(ui::look::Look::Still);
+                s.navigate(Page::Home);
+            }),
+            ("home-pace", |s| {
+                s.example();
+                s.onboarding.show_look(ui::look::Look::Pace);
+                s.navigate(Page::Home);
+            }),
+            ("home-folio", |s| {
+                s.example();
+                s.onboarding.show_look(ui::look::Look::Folio);
+                s.navigate(Page::Home);
+            }),
+            ("home-rhythm", |s| {
+                s.example();
+                s.onboarding.show_look(ui::look::Look::Rhythm);
+                s.navigate(Page::Home);
+            }),
+            ("home-compass", |s| {
+                s.example();
+                s.onboarding.show_look(ui::look::Look::Compass);
+                s.navigate(Page::Home);
+            }),
             ("welcome", ui::onboarding::scene),
             ("pace", ui::onboarding::pace),
             ("folio", ui::onboarding::folio),

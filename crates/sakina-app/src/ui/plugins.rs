@@ -77,14 +77,12 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         for plugin in PLUGINS {
-            let deferred = plugin.id == "finance";
-            let supported = !deferred
-                && (plugin.id != "knowledge"
-                    || cfg!(any(
-                        target_os = "macos",
-                        target_os = "linux",
-                        target_os = "ios"
-                    )));
+            let supported = plugin.id != "knowledge"
+                || cfg!(any(
+                    target_os = "macos",
+                    target_os = "linux",
+                    target_os = "ios"
+                ));
             assert_eq!(
                 PAGES
                     .iter()
@@ -92,7 +90,7 @@ mod tests {
                     .count(),
                 usize::from(supported)
             );
-            if supported || deferred {
+            if supported {
                 s.set_plugin(plugin.id, false).unwrap();
             }
         }

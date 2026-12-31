@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+sha2 = "0.10"
 sakina-model = { path = "../sakina-model" }
 sakina-storage = { path = "../sakina-storage" }
 serde = {version = "1", features = ["derive"]}

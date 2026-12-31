@@ -19,6 +19,8 @@ use std::{
 use tempfile::TempDir;
 
 mod domain;
+mod home;
+use sakina_modules::notebook;
 mod knowledge;
 mod sample;
 
@@ -41,6 +43,7 @@ pub(crate) struct Workspace {
 }
 
 struct Snapshot {
+    profile: Option<Vec<u8>>,
     work: Workspace,
     original: Option<Vec<u8>>,
     features: Features,
@@ -239,6 +242,12 @@ impl Service {
             )
         };
         let mut digest = Sha256::new();
+        let profile = if self.allow.is_none() {
+            self.folder.read("welcome.json").map_err(io)?
+        } else {
+            None
+        };
+        hash_field(&mut digest, profile.as_deref().unwrap_or_default());
         hash_field(&mut digest, self.root.path.as_os_str().as_encoded_bytes());
         hash_field(
             &mut digest,
@@ -307,6 +316,7 @@ impl Service {
             zone,
         };
         Ok(Snapshot {
+            profile,
             work,
             original,
             features,
@@ -333,7 +343,7 @@ impl Service {
                 v
             })
             .collect();
-        json!({"version":1,"day":s.work.zone.timestamp_millis_opt(s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
+        json!({"mode":home::mode(s),"owner":self.allow.is_none(),"version":1,"day":s.work.zone.timestamp_millis_opt(s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
     }
 
     fn check_access(&self, s: &Snapshot, plugin: &str) -> Result<()> {
@@ -372,8 +382,8 @@ impl Service {
     fn refreshed_view(&self, plugin: &str, created: Option<String>) -> Result<Value> {
         let mut s = self.snapshot()?;
         self.check_access(&s, plugin)?;
-        if let Some(name) = created
-            && !s.work.notes.iter().any(|n| n.path == name)
+        if let Some(ref name) = created
+            && !s.work.notes.iter().any(|n| &n.path == name)
         {
             return Err("The new note is missing from the list. Check the Notes folder.".into());
         }
@@ -388,7 +398,11 @@ impl Service {
             ),
             _ => domain::run(&mut s.work, plugin, &json!({}))?,
         };
-        Ok(json!({"data":data, "revision":s.revision}))
+        let mut reply = json!({"data":data, "revision":s.revision});
+        if let Some(name) = created {
+            reply["created"] = json!(name);
+        }
+        Ok(reply)
     }
 
     pub fn call(&self, method: &str, params: Value, revision: Option<&str>) -> Result<Value> {
@@ -398,7 +412,11 @@ impl Service {
         }
         let (plugin, write) = match method {
             "settings" => ("", false),
-            "plugin.set" if self.can_manage() => ("", true),
+            "home" if self.allow.is_none() => ("", false),
+            "notes.history" if self.allow.is_none() => ("notes", false),
+            "finance.expense" if self.can_manage() => ("finance", true),
+            "focus.set" | "school.add" if self.can_manage() => ("tasks", true),
+            "mode.set" | "plugin.set" if self.can_manage() => ("", true),
             _ => operation(method)
                 .map(|(p, write)| (p.id, write))
                 .ok_or(DENIED)?,
@@ -415,7 +433,20 @@ impl Service {
             return Err(STALE.into());
         }
         let mut created = None;
-        let data = if method == "settings" {
+        let data = if method == "home" {
+            self.home(&mut s)?
+        } else if method == "mode.set" {
+            self.set_mode(&s, &params)?;
+            Value::Null
+        } else if method == "notes.history" {
+            let path = params["path"].as_str().ok_or("Choose a note.")?;
+            if !s.work.notes.iter().any(|n| n.path == path) {
+                return Err("Note unavailable.".into());
+            }
+            let key = notebook::key(&self.root.path.join("Notes"), "history", path);
+            let versions = notebook::read(&self.folder, &key)?.1;
+            json!(versions)
+        } else if method == "settings" {
             if !params.as_object().unwrap().is_empty() {
                 return Err("Settings takes no parameters.".into());
             }
@@ -453,6 +484,15 @@ impl Service {
                 return Err("Check the note body and size.".into());
             }
             self.check_before_write(&s)?;
+            if edit.body != note.body {
+                notebook::remember(
+                    &self.folder,
+                    &self.root.path.join("Notes"),
+                    &note.path,
+                    &note.body,
+                    s.work.now,
+                )?;
+            }
             self.folder
                 .child("Notes", false)
                 .map_err(io)?
@@ -477,7 +517,7 @@ impl Service {
             if write {
                 self.check_before_write(&s)?;
                 match plugin {
-                    "tasks" => self
+                    "tasks" if method != "focus.set" => self
                         .folder
                         .child("Notes", true)
                         .map_err(io)?
@@ -496,7 +536,7 @@ impl Service {
                             .map_err(io)?;
                         created = Some(format!("{title}.md"));
                     }
-                    "today" | "daybook" => {
+                    "today" | "daybook" | "finance" | "tasks" => {
                         if plugin == "today" && self.snapshot()?.revision != s.revision {
                             return Err(STALE.into());
                         }

@@ -21,20 +21,11 @@ struct Copy {
     original: Option<(String, String)>,
 }
 
-#[derive(Serialize, Deserialize)]
-pub(super) struct Version {
-    when: i64,
-    body: String,
-}
-
+pub(super) use notebook::Version;
+use sakina_modules::notebook;
 fn key(s: &State, kind: &str, path: &str) -> String {
-    let mut hash = Sha256::new();
-    hash.update(s.vault().as_os_str().as_encoded_bytes());
-    hash.update([0]);
-    hash.update(path);
-    format!("notebook-{kind}-{:x}.json", hash.finalize())
+    notebook::key(&s.vault(), kind, path)
 }
-
 pub(crate) fn load(s: &mut State) {
     if !s.vault_ready() || s.demo || s.scripted {
         return;
@@ -219,41 +210,15 @@ pub(in crate::ui) fn resume(s: &mut State) -> Outcome {
     Ok(())
 }
 
-fn read(s: &State, name: &str) -> Outcome<(Option<Vec<u8>>, Vec<Version>)> {
-    let raw = s.storage.read(name).map_err(message)?;
-    let list = raw
-        .as_deref()
-        .map(serde_json::from_slice)
-        .transpose()
-        .map_err(message)?
-        .unwrap_or_default();
-    Ok((raw, list))
-}
-
 pub(crate) fn remember(s: &State, note: &Note) -> Outcome {
-    let name = key(s, "history", &note.path);
-    let (raw, mut list) = read(s, &name)?;
-    if list.first().is_some_and(|v| v.body == note.body) {
-        return Ok(());
-    }
-    list.insert(
-        0,
-        Version {
-            when: chrono::Utc::now().timestamp_millis(),
-            body: note.body.clone(),
-        },
-    );
-    list.truncate(10);
-    let mut bytes = serde_json::to_vec(&list).map_err(message)?;
-    while bytes.len() > 48 * 1024 * 1024 && list.len() > 1 {
-        list.pop();
-        bytes = serde_json::to_vec(&list).map_err(message)?;
-    }
-    s.storage
-        .replace(&name, raw.as_deref(), &bytes)
-        .map_err(message)
+    notebook::remember(
+        s.storage.as_ref(),
+        &s.vault(),
+        &note.path,
+        &note.body,
+        chrono::Utc::now().timestamp_millis(),
+    )
 }
-
 pub(super) fn history(s: &mut State) -> Outcome {
     if !s.notebook.versions.is_empty() {
         s.notebook.versions.clear();
@@ -264,7 +229,7 @@ pub(super) fn history(s: &mut State) -> Outcome {
         .and_then(|i| s.notes.get(i))
         .ok_or("Open a Markdown file for version history.")?
         .path;
-    s.notebook.versions = read(s, &key(s, "history", path))?.1;
+    s.notebook.versions = notebook::read(s.storage.as_ref(), &key(s, "history", path))?.1;
     if s.notebook.versions.is_empty() {
         return Err("No earlier versions saved by Sakina yet.".into());
     }

@@ -11,6 +11,15 @@ Usage
 Workspace
   serve [--port PORT]       Run the local browser app on 127.0.0.1 (default random port)
   serve --allow ID,ID       Limit plugins for this session, include dependencies
+  home                      Open the current mode
+  mode calm|pace|folio|rhythm|compass
+  daily TEXT                Append to today's Markdown note
+  focus start [TASK_ID] | focus stop | focus break
+  assignment TITLE          Add schoolwork, optionally ending in due YYYY-MM-DD
+  expense CATEGORY USD      Record a local expense
+  privacy                   Review access and recovery
+  history PATH              Preview earlier Markdown edits
+  recover PATH VERSION      Save an earlier edit as a new note
   settings                  Show the active source, permissions and plugins
   plugins [list]            List plugins and dependencies
   plugins enable|disable ID Change one plugin

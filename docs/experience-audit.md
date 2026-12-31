@@ -1,4 +1,6 @@
-# Do the five Sakina experiences deliver?
+# Five-mode audit before the Home redesign
+
+This records the previous Notes-based interface. For the new baseline, see [Choose your Home](looks.md). The acceptance tests below are longer-term goals.
 
 December 30, 2026 · Native Rust app · Based on `ba34899` and the local clean-install branch
 

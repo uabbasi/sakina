@@ -213,11 +213,13 @@ fn reload(s: &mut State) -> Outcome {
     s.reload()
 }
 const PAGES: &[(Page, &str)] = &[
+    (Page::Home, "Home"),
     (Page::Notes, "Notes"),
     (Page::Today, "Today"),
     (Page::Tasks, "Tasks"),
     (Page::Ask, "Chat"),
     (Page::Daybook, "Daybook"),
+    (Page::Finance, "Finance"),
     (Page::Sources, "Sources"),
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     (Page::Knowledge, "Knowledge graph"),
@@ -432,6 +434,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         content = content.child(import_review(s, t));
     } else {
         let page = match behind {
+            Page::Home => notes::experience::home(s, t, !compact),
             Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact || nav::content_width(s, width) < 640.),
             Page::Tasks => tasks(s, t),
