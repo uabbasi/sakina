@@ -149,16 +149,16 @@ impl Service {
             }
             "Rhythm" => {
                 let mut journal = domain::run(&mut s.work, "daybook", &json!({}))?;
+                let monday = today
+                    - chrono::Days::new(
+                        chrono::Datelike::weekday(&today)
+                            .num_days_from_monday()
+                            .into(),
+                    );
                 if let Some(entries) = journal["entries"].as_array_mut() {
                     // Home needs the latest mood per day, without the week's private reflections.
                     let mut week = serde_json::Map::new();
-                    let earliest = (today
-                        - chrono::Days::new(
-                            chrono::Datelike::weekday(&today)
-                                .num_days_from_monday()
-                                .into(),
-                        ))
-                    .to_string();
+                    let earliest = monday.to_string();
                     for entry in entries.iter() {
                         let Some(key) = entry["date"].as_str() else {
                             continue;
@@ -178,7 +178,41 @@ impl Service {
                     .and_then(|rows| rows.iter().find(|f| f["end"].is_null()))
                     .cloned()
                     .unwrap_or_default();
-                for field in ["day", "zone", "entries", "activities", "moods", "levels"] {
+                let days: Vec<_> = (0..7)
+                    .map(|i| (monday + chrono::Days::new(i)).to_string())
+                    .collect();
+                out["daybook"]["days"] = json!(days);
+                // Only show recent fasts here. The full journal and weight history stay off Home.
+                let recent: Vec<_> = journal["fasts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(12)
+                    .filter_map(|fast| {
+                        let mut row = fast.clone();
+                        let at = s
+                            .work
+                            .zone
+                            .timestamp_millis_opt(fast["start"].as_i64()?)
+                            .single()?;
+                        row["date"] = json!(at.date_naive().to_string());
+                        row["time"] = json!(at.format("%H:%M").to_string());
+                        Some(row)
+                    })
+                    .collect();
+                out["daybook"]["recent_fasts"] = json!(recent);
+                for field in [
+                    "day",
+                    "zone",
+                    "entries",
+                    "activities",
+                    "moods",
+                    "levels",
+                    "plan",
+                    "plan_minutes",
+                    "icons",
+                    "soft",
+                ] {
                     out["daybook"][field] = journal[field].take();
                 }
             }

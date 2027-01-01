@@ -40,12 +40,11 @@ pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;
 pub(crate) mod notes;
-mod palette;
+use sakina_ui_core::{palette, symbols};
 mod privacy;
 #[cfg(any(target_os = "macos", test))]
 pub(crate) mod quick;
 pub(crate) mod sample;
-mod symbols;
 use look::Look;
 pub(crate) mod network;
 pub(crate) mod onboarding;
@@ -248,8 +247,15 @@ pub(crate) fn has_draft(s: &State) -> bool {
 fn scroll_key(s: &State) -> String {
     page_scroll(s, s.page)
 }
+fn showing_daybook(s: &State, page: Page) -> bool {
+    s.preview.is_none()
+        && (page == Page::Daybook
+            || (page == Page::Home
+                && s.onboarding.look() == Look::Rhythm
+                && s.enabled(Page::Daybook)))
+}
 fn page_scroll(s: &State, page: Page) -> String {
-    if page == Page::Daybook && s.preview.is_none() {
+    if showing_daybook(s, page) {
         daybook::scroll(s)
     } else if page == Page::Notes {
         format!(
@@ -302,11 +308,18 @@ fn edge_back(panel: El, back: fn(&mut State, &mut Tx)) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     TEXT_SCALE.set(cx.system_text_scale().clamp(1., 3.2));
     let look = s.onboarding.look();
-    let t = look.palette(if s.data.match_device {
-        !cx.system_dark()
+    let t = if showing_daybook(s, s.page) {
+        Theme {
+            look,
+            ..Look::Rhythm.palette(true)
+        }
     } else {
-        look.light(s.data.light)
-    });
+        look.palette(if s.data.match_device {
+            !cx.system_dark()
+        } else {
+            look.light(s.data.light)
+        })
+    };
     let (width, height) = cx.window_size();
     let compact = nav::narrow(width)
         || (cfg!(any(target_os = "ios", target_os = "android")) && height < 500.);
@@ -426,7 +439,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else {
             42.
         });
-    let daybook_open = behind == Page::Daybook && s.preview.is_none();
+    let daybook_open = showing_daybook(s, behind);
     if daybook_open {
         content = content.px(0.).pt(0.).pb(4.).gap(0.);
     }
@@ -443,7 +456,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         content = content.child(import_review(s, t));
     } else {
         let page = match behind {
-            Page::Home => notes::experience::home(s, t, !compact),
+            Page::Home => notes::experience::home(s, t, !compact, nav::content_width(s, width)),
             Page::Welcome => unreachable!(),
             Page::Today => today(s, t, compact || nav::content_width(s, width) < 640.),
             Page::Tasks => tasks(s, t),
@@ -483,11 +496,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let content = content.scroll_bar_styled(t.scrollbar());
     let content = if daybook_open {
-        let mut area = col().grow(1.).min_w(0.).min_h(0.).child(content);
-        if let Some(bar) = daybook::navigation(s, t) {
-            area = area.child(bar);
-        }
-        area
+        col()
+            .grow(1.)
+            .min_w(0.)
+            .min_h(0.)
+            .child(content)
+            .child(daybook::navigation(s, t, tabs.is_some()))
     } else {
         content
     };
@@ -529,7 +543,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .child(tabs.menu(s, t))
                     .child(tabs.bar(s, t)),
             );
-        } else {
+        } else if !daybook_open {
             root = root.child(tabs.bar(s, t));
         }
     }

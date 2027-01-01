@@ -36,6 +36,16 @@ final class Smoke: XCTestCase {
             XCTAssertTrue(choice.waitForExistence(timeout: 3))
             choice.tap()
             XCTAssertTrue(choice.waitForNonExistence(timeout: 3))
+            if mode == "Rhythm" {
+                for key in ["journal-today", "journal-entries", "journal-fasts", "journal-trends", "mood-1", "change-plan"] {
+                    XCTAssertTrue(app.buttons[key].waitForExistence(timeout: 3), key)
+                }
+                XCTAssertTrue(app.buttons["start-fast"].isHittable)
+                let home = XCTAttachment(screenshot: app.screenshot())
+                home.name = "Daybook"
+                home.lifetime = .keepAlways
+                add(home)
+            }
         }
     }
 

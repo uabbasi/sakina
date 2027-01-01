@@ -273,7 +273,13 @@ fn side_link(t: Theme, page: Page, label: &'static str, selected: bool, nested: 
         .grow(1.)
         .wrap(),
     )
-    .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
+    .on_press(move |s: &mut State, tx: &mut Tx| {
+        if page == Page::Daybook && t.look == Look::Rhythm {
+            select(s, tx, Page::Home);
+        } else {
+            select(s, tx, page);
+        }
+    })
 }
 
 pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
@@ -331,12 +337,19 @@ pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
                 (Page::Tasks, "All tasks"),
                 (Page::Today, "Day plan"),
             ],
-            Look::Rhythm => &[(Page::Home, "Check in"), (Page::Daybook, "Daybook")],
+            Look::Rhythm => &[(Page::Daybook, "Daybook")],
             Look::Compass => &[(Page::Home, "Monthly plan"), (Page::Finance, "Ledger")],
         };
         for &(page, name) in destinations {
             if s.enabled(page) {
-                links = links.child(side_link(t, page, name, current(s) == page, true));
+                let health = page == Page::Daybook && look == Look::Rhythm;
+                links = links.child(side_link(
+                    t,
+                    page,
+                    name,
+                    current(s) == page || (health && current(s) == Page::Home),
+                    true,
+                ));
             }
         }
     }
@@ -710,7 +723,7 @@ impl Tabs {
     }
 }
 
-fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
+pub(super) fn tab(t: Theme, page: Option<Page>, name: &'static str, active: bool) -> El {
     let ink = if active { t.accent } else { t.quiet };
     controls::pressable(
         col().key(format!("nav-{}", page.map_or("more", Page::key))),

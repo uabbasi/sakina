@@ -96,7 +96,7 @@ fn check_in_stages_activities_and_scale_values_until_valid_save() {
     });
     s.mood = "mood-4".into();
     entry::open(&mut s, None).unwrap();
-    s.daybook.form.activity = TextEdit::new("Swimming");
+    s.daybook.form.search = TextEdit::new("Swimming");
     entry::add(&mut s).unwrap();
     s.daybook
         .form
@@ -273,4 +273,20 @@ fn today_only_offers_visible_goals_and_preserves_them_in_daybook() {
         .goals_hidden_from_today
         .push(s.data.journal.mood.goals[0].uid.clone());
     assert!(today_goals(&s, theme).is_none());
+}
+
+#[test]
+fn every_default_activity_uses_its_daybook_symbol() {
+    let icons = art::icons();
+    assert!(icons.windows(2).all(|pair| pair[0].name < pair[1].name));
+    let journal = sakina_daybook::Journal::fresh();
+    assert!(!journal.mood.activities.is_empty());
+    for activity in journal.mood.activities {
+        assert!(
+            art::activity_icon(&activity.icon).is_some(),
+            "{}",
+            activity.name
+        );
+    }
+    assert!(art::activity_icon("custom-unknown").is_none());
 }

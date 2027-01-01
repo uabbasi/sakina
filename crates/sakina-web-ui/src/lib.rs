@@ -4,15 +4,13 @@
 #![forbid(unsafe_code)]
 
 mod apple;
+mod daybook;
 mod modes;
-#[path = "../../sakina-app/src/ui/palette.rs"]
-mod palette;
-#[path = "../../sakina-app/src/ui/symbols.rs"]
-mod symbols;
 use rune::{
     App, AppHandle, AppSpec, Color, Cx, El, Key, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row,
     text, text_input,
 };
+use sakina_ui_core::{daybook as art, palette, symbols};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -54,6 +52,7 @@ struct State {
     light: Option<bool>,
     mode: usize,
     home: Value,
+    journal: daybook::Draft,
     fields: [TextEdit; 6],
     read_only: bool,
     example: bool,
@@ -203,7 +202,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let light = s
         .light
         .map_or_else(|| !cx.system_dark(), |light| light ^ (mode == "Folio"));
-    let [bg, card, ink, quiet, accent, tint, line] = palette::colors(mode, light).map(Color::srgb);
+    let [bg, card, ink, quiet, accent, tint, line] =
+        palette::colors(mode, s.mode == 3 || light).map(Color::srgb);
     let label = |word: &str| text(word.to_string()).font(TextStyle::new(15., 600.));
     let button = |name: &'static str, primary: bool, action: fn(&mut State, &mut Tx)| {
         el().key(name)
@@ -233,7 +233,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             page = page.child(modes::nav(s, bg, tint, ink, accent, false));
         }
         if s.mode != 0 {
-            page = page.child(modes::view(s, [bg, card, ink, quiet, accent, line]));
+            page = page.child(modes::view(
+                s,
+                [bg, card, ink, quiet, accent, line],
+                cx.window_size().0 >= 820.,
+            ));
             return frame(page);
         }
     }

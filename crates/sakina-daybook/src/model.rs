@@ -29,6 +29,8 @@ pub struct Settings {
     pub check_in_days: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_in_on: Option<bool>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -53,6 +55,7 @@ impl Default for Settings {
             check_in_minute: Default::default(),
             check_in_days: Default::default(),
             check_in_on: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -67,6 +70,8 @@ pub struct Fast {
     pub end_epoch_millis: Option<i64>,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -75,6 +80,8 @@ pub struct Weight {
     pub weight_kg: f64,
     pub recorded_epoch_millis: i64,
     pub created_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +96,8 @@ pub struct Mood {
     pub order: i32,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Mood {
     fn default() -> Self {
@@ -102,6 +111,7 @@ impl Default for Mood {
             order: Default::default(),
             created_epoch_millis: Default::default(),
             updated_epoch_millis: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -116,6 +126,8 @@ pub struct Group {
     pub order: i32,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Group {
     fn default() -> Self {
@@ -127,6 +139,7 @@ impl Default for Group {
             order: Default::default(),
             created_epoch_millis: Default::default(),
             updated_epoch_millis: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -142,6 +155,8 @@ pub struct Activity {
     pub order: i32,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -164,6 +179,8 @@ pub struct Scale {
     pub order: i32,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Scale {
     fn default() -> Self {
@@ -182,6 +199,7 @@ impl Default for Scale {
             order: Default::default(),
             created_epoch_millis: Default::default(),
             updated_epoch_millis: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -203,6 +221,8 @@ pub struct Goal {
     pub order: i32,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Goal {
     fn default() -> Self {
@@ -220,6 +240,7 @@ impl Default for Goal {
             order: Default::default(),
             created_epoch_millis: Default::default(),
             updated_epoch_millis: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -241,6 +262,8 @@ pub struct Entry {
     pub imported_epoch_millis: Option<i64>,
     pub created_epoch_millis: i64,
     pub updated_epoch_millis: i64,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Entry {
     fn default() -> Self {
@@ -258,6 +281,7 @@ impl Default for Entry {
             imported_epoch_millis: Default::default(),
             created_epoch_millis: Default::default(),
             updated_epoch_millis: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -271,6 +295,8 @@ pub struct History {
     pub scales: Vec<Scale>,
     pub goals: Vec<Goal>,
     pub entries: Vec<Entry>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -290,6 +316,8 @@ pub struct Journal {
     pub mood: History,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub deleted: std::collections::BTreeSet<String>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 impl Default for Journal {
     fn default() -> Self {
@@ -304,6 +332,7 @@ impl Default for Journal {
             settings: Default::default(),
             mood: Default::default(),
             deleted: Default::default(),
+            extra: Default::default(),
         }
     }
 }

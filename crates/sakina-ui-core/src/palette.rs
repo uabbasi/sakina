@@ -1,5 +1,5 @@
 //! Shared Rune colors in both native and browser builds.
-pub(super) fn colors(mode: &str, light: bool) -> [u32; 7] {
+pub fn colors(mode: &str, light: bool) -> [u32; 7] {
     match (mode, light) {
         ("Pace", false) => [
             0x141416, 0x222225, 0xfbf9f6, 0xb6b3b1, 0xff915f, 0x46271f, 0x353437,
@@ -17,7 +17,7 @@ pub(super) fn colors(mode: &str, light: bool) -> [u32; 7] {
             0x221925, 0x332437, 0xfff5f7, 0xceb8c9, 0xffb2cc, 0x503047, 0x49354a,
         ],
         ("Rhythm", true) => [
-            0xfff7f8, 0xffffff, 0x402438, 0x755769, 0x90285b, 0xffe3ee, 0xecd9e1,
+            0xffffff, 0xf3f7f9, 0x1c2b35, 0x536776, 0x2d4353, 0xe4edf2, 0xc9d6dd,
         ],
         ("Compass", false) => [
             0x0a1528, 0x112440, 0xf2f6ff, 0xa6bbd5, 0x77ceff, 0x163956, 0x223855,

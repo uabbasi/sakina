@@ -10,6 +10,9 @@ fn pages(t: Theme, rows: Vec<El>, total: usize, page: usize) -> El {
     for card in rows {
         c = c.child(card);
     }
+    if total <= PAGE {
+        return c;
+    }
     let mut controls = row().gap(8.).w_full().scroll_x();
     if page > 0 {
         controls = controls.child(t.button("newer", "Newer", move |s| {
@@ -67,11 +70,14 @@ fn entry_row(s: &State, t: Theme, e: &Entry, i: usize) -> El {
             details.push(format!("{} {}", scale.name, scale.label(*value)));
         }
     }
-    let date = e
-        .date
-        .parse::<chrono::NaiveDate>()
-        .map(|d| d.format("%b %-d, %Y").to_string())
-        .unwrap_or_else(|_| e.date.clone());
+    let date = if e.date == s.day() {
+        "Today".to_string()
+    } else {
+        e.date
+            .parse::<chrono::NaiveDate>()
+            .map(|d| d.format("%b %-d, %Y").to_string())
+            .unwrap_or_else(|_| e.date.clone())
+    };
     let name = mood.map_or("Mood", |m| m.name.as_str());
     let mut copy = col()
         .w(0.)
@@ -119,7 +125,7 @@ fn entry_row(s: &State, t: Theme, e: &Entry, i: usize) -> El {
         .items_start()
         .hover(t.tint);
     if let Some(m) = mood {
-        line = line.child(still::face(t, m.level, 32.));
+        line = line.child(still::face(s, m.level, 32.));
     }
     let entry = e.clone();
     line.child(copy)
@@ -153,6 +159,9 @@ pub(super) fn recent(s: &State, t: Theme) -> El {
 
 pub(super) fn entries(s: &State, t: Theme) -> El {
     let h = &s.data.journal.mood;
+    if h.entries.is_empty() {
+        return t.small("No entries yet. Your first one lands here.");
+    }
     let mut all = h
         .entries
         .iter()
@@ -173,35 +182,45 @@ pub(super) fn entries(s: &State, t: Theme) -> El {
         .enumerate()
         .map(|(i, &e)| entry_row(s, t, e, i))
         .collect();
+    if h.entries.len() == 1 && !s.daybook.favorites && s.daybook.filter.text.is_empty() {
+        return pages(t, rows, all.len(), page);
+    }
     col()
         .w_full()
         .gap(10.)
-        .child(field(
-            t,
-            "journal-filter",
-            "Find a date, note, activity or mood",
-            &s.daybook.filter,
-            false,
-            |s| {
-                s.daybook.page = 0;
-                &mut s.daybook.filter
-            },
-        ))
         .child(
             row()
-                .gap(8.)
                 .w_full()
-                .scroll_x()
-                .child(t.button("add-entry", "New check-in", |s| entry::open(s, None)))
-                .child(t.button(
-                    "favorites",
-                    checked("Favorites", s.daybook.favorites),
-                    |s| {
-                        s.daybook.favorites = !s.daybook.favorites;
+                .gap(6.)
+                .center_y()
+                .flex_wrap()
+                .child(
+                    t.field(
+                        &s.daybook.filter,
+                        "journal-filter",
+                        "Find a date, note, activity or mood",
+                    )
+                    .placeholder("Search entries", t.quiet)
+                    .w(0.)
+                    .min_w(140.)
+                    .grow(1.)
+                    .on_edit(|s: &mut State| {
                         s.daybook.page = 0;
-                        Ok(())
-                    },
-                )),
+                        &mut s.daybook.filter
+                    }),
+                )
+                .child(
+                    t.button(
+                        "favorites",
+                        checked("Favorites", s.daybook.favorites),
+                        |s| {
+                            s.daybook.favorites = !s.daybook.favorites;
+                            s.daybook.page = 0;
+                            Ok(())
+                        },
+                    )
+                    .fill(t.bg),
+                ),
         )
         .child(pages(t, rows, all.len(), page))
 }
@@ -256,13 +275,38 @@ pub(super) fn fasts(s: &State, t: Theme) -> El {
             })
         })
         .collect();
-    col()
-        .gap(10.)
-        .w_full()
-        .child(t.button("log-fast", "Log a finished fast", |s| {
-            records::fast(s, None)
-        }))
-        .child(pages(t, rows, all.len(), page))
+    let mut c = col().gap(12.).w_full();
+    if let Ok(r) = s.data.journal.trends(&s.day(), 30, |ms| s.offset(ms)) {
+        let avg = if r.completed == 0 {
+            "—".into()
+        } else {
+            hours(r.total_seconds / r.completed as i64)
+        };
+        let mut stats = row().w_full().gap(6.).py(10.);
+        for (key, value) in [
+            ("FASTS", r.completed.to_string()),
+            ("STREAK", format!("{}d", r.streak)),
+            ("AVERAGE", avg),
+        ] {
+            stats = stats.child(
+                col()
+                    .w(0.)
+                    .grow(1.)
+                    .gap(5.)
+                    .child(capped(|| still::caption(t, key)))
+                    .child(labelled(value, 20., 500., t.ink)),
+            );
+        }
+        c = c
+            .child(still::caption(t, "LAST 30 DAYS"))
+            .child(el().h(1.).w_full().fill(t.line))
+            .child(stats)
+            .child(el().h(1.).w_full().fill(t.line));
+    }
+    if all.is_empty() {
+        return c.child(t.small("No fasts yet. Your first one lands here."));
+    }
+    c.child(pages(t, rows, all.len(), page))
 }
 
 pub(super) fn weights(s: &State, t: Theme) -> El {
@@ -318,7 +362,6 @@ pub(super) fn weights(s: &State, t: Theme) -> El {
     col()
         .w_full()
         .gap(10.)
-        .child(t.button("log-weight", "Add weigh-in", |s| records::weight(s, None)))
         .child(target)
         .child(pages(t, rows, all.len(), page))
 }
@@ -374,26 +417,24 @@ fn bars(s: &State, t: Theme, range: u32) -> El {
 
 pub(super) fn trends(s: &State, t: Theme) -> El {
     let j = &s.data.journal;
-    let range = s.daybook.days.unwrap_or(30);
+    let range = s.daybook.days.unwrap_or(7);
     let mut period = row().gap(6.).w_full().scroll_x();
-    for (days, name) in [(7, "7 days"), (30, "30 days"), (365, "365 days")] {
-        period = period.child(t.button(
-            format!("days-{days}"),
-            checked(name, days == range),
-            move |s| {
+    for (days, name) in [(7, "Week"), (30, "Month"), (365, "Year")] {
+        period = period.child(
+            t.button(format!("days-{days}"), name, move |s| {
                 s.daybook.days = Some(days);
                 Ok(())
-            },
-        ));
+            })
+            .fill(if days == range { t.tint } else { t.bg }),
+        );
     }
-    let mut c = col().w_full().gap(12.).child(period);
+    let mut c = col().w_full().gap(14.).child(period);
     let Ok(r) = j.trends(&s.day(), range, |ms| s.offset(ms)) else {
         return c.child(t.small("Unable to calculate trends for this period."));
     };
-    c = c.child(t.heading("Fasting")).child(t.body(format!(
-        "{} completed   ·   {} targets reached   ·   Current streak {} days",
-        r.completed, r.reached_target, r.streak
-    )));
+    c = c
+        .child(still::caption(t, "FASTING"))
+        .child(el().h(1.).w_full().fill(t.line));
     if r.completed > 0 {
         c = c
             .child(t.heading(format!(
@@ -402,11 +443,28 @@ pub(super) fn trends(s: &State, t: Theme) -> El {
             )))
             .child(bars(s, t, range))
             .child(t.small(format!(
+                "{} completed   ·   {} targets reached   ·   Current streak {} days",
+                r.completed, r.reached_target, r.streak
+            )))
+            .child(t.small(format!(
                 "Total {}   ·   Longest {}",
                 hours(r.total_seconds),
                 hours(r.longest_seconds)
             )));
+    } else {
+        c = c
+            .child(t.body("No completed fasts in this period."))
+            .child(bars(s, t, range))
+            .child(
+                t.button("trend-fast", "+ Log a past fast", |s| {
+                    records::fast(s, None)
+                })
+                .fill(t.bg),
+            );
     }
+    c = c
+        .child(still::caption(t, "WEIGHT"))
+        .child(el().h(1.).w_full().fill(t.line));
     let weight = |kg| {
         format!(
             "{:.1} {}",
@@ -415,9 +473,7 @@ pub(super) fn trends(s: &State, t: Theme) -> El {
         )
     };
     if let Some(kg) = r.latest_kg {
-        c = c
-            .child(t.heading("Weight"))
-            .child(t.body(format!("Latest   ·   {}", weight(kg))));
+        c = c.child(t.body(format!("Latest   ·   {}", weight(kg))));
         if let Some(change) = r.weight_change_kg {
             c = c.child(t.body(format!("Change   ·   {}", weight(change))));
         }
@@ -430,10 +486,16 @@ pub(super) fn trends(s: &State, t: Theme) -> El {
                 s.display(date, "%F")
             )));
         }
+    } else {
+        c = c.child(t.body("No weights in this period.")).child(
+            t.button("trend-weight", "+ Log weight", |s| records::weight(s, None))
+                .fill(t.bg),
+        );
     }
     if j.settings.mood_enabled {
         c = c
-            .child(t.heading("Mood"))
+            .child(still::caption(t, "MOOD"))
+            .child(el().h(1.).w_full().fill(t.line))
             .child(t.body(format!("{} of {range} days logged", r.logged_days)));
         if r.logged_days < 2 {
             c = c.child(t.small("Not enough information to compare days yet."));
@@ -445,7 +507,7 @@ pub(super) fn trends(s: &State, t: Theme) -> El {
                         .w_full()
                         .center_y()
                         .gap(10.)
-                        .child(still::face(t, m.level, 26.))
+                        .child(still::face(s, m.level, 26.))
                         .child(labelled(&m.name, 15., 500., t.ink).grow(1.))
                         .child(labelled(count.to_string(), 17., 550., t.ink)),
                 );

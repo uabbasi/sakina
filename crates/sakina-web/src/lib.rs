@@ -368,7 +368,8 @@ impl Host {
                 }
                 "apple.notes" | "apple.open" | "apple.edit" | "settings" | "notes"
                 | "notes.create" | "notes.edit" | "home" | "tasks.add" | "tasks.set"
-                | "school.add" | "daybook.entry" | "finance.expense" | "finance.budget" => {}
+                | "school.add" | "daybook.entry" | "daybook.start" | "daybook.stop"
+                | "finance.expense" | "finance.budget" => {}
                 _ => return error(w, 409, "Unavailable in this browser session."),
             }
         }

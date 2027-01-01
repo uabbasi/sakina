@@ -52,7 +52,7 @@ pub(super) fn open(s: &mut State, old: Option<&Entry>) -> Outcome {
 
 pub(super) fn add(s: &mut State) -> Outcome {
     let f = &mut s.daybook.form;
-    let name = f.activity.text.trim();
+    let name = f.search.text.trim();
     if !(1..=40).contains(&name.chars().count())
         || name.contains('|')
         || s.data
@@ -75,7 +75,6 @@ pub(super) fn add(s: &mut State) -> Outcome {
         ..Default::default()
     });
     f.entry.activity_uids.push(uid);
-    f.activity = TextEdit::default();
     f.search = TextEdit::default();
     Ok(())
 }
@@ -151,52 +150,24 @@ pub(super) fn save(s: &mut State, old: Option<&Entry>) -> Outcome {
     Ok(())
 }
 
-fn choices(s: &State, t: Theme) -> El {
+pub(super) fn activity_grid(s: &State, t: Theme, quick: bool) -> El {
     let h = &s.data.journal.mood;
     let f = &s.daybook.form;
-    let mut moods = row().w_full().gap(6.).scroll_x();
-    for (i, m) in h
-        .moods
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| !m.archived || m.uid == f.entry.mood_uid)
-    {
-        let uid = m.uid.clone();
-        moods = moods.child(t.button(
-            format!("entry-mood-{i}"),
-            checked(&m.name, f.entry.mood_uid == uid),
-            move |s| {
-                s.daybook.form.entry.mood_uid = uid.clone();
-                Ok(())
-            },
-        ));
-    }
-    let mut c = col()
-        .w_full()
-        .gap(10.)
-        .child(moods)
-        .child(t.button(
-            "entry-favorite",
-            checked("Favorite", f.entry.favorite),
-            |s| {
-                s.daybook.form.entry.favorite = !s.daybook.form.entry.favorite;
-                Ok(())
-            },
-        ))
-        .child(field(
-            t,
-            "activity-search",
-            "Find an activity",
-            &f.search,
-            false,
-            |s| &mut s.daybook.form.search,
-        ));
-    let search = f.search.text.trim().to_lowercase();
-    let mut choices = row().w_full().gap(6.).scroll_x();
+    let search = if quick {
+        String::new()
+    } else {
+        f.search.text.trim().to_lowercase()
+    };
+    let selected = if quick {
+        &s.activities
+    } else {
+        &f.entry.activity_uids
+    };
+    let columns = if text_scale() > 1.2 { 3 } else { 5 };
     let mut activities = h
         .activities
         .iter()
-        .chain(&f.extra)
+        .chain(f.extra.iter().filter(|_| !quick))
         .enumerate()
         .collect::<Vec<_>>();
     let group = |a: &Activity| h.groups.iter().find(|g| g.uid == a.group_uid);
@@ -213,59 +184,159 @@ fn choices(s: &State, t: Theme) -> El {
         }
         _ => activities.sort_by_key(|(_, a)| (group(a).map_or(0, |g| g.order), a.order)),
     }
-    for (i, a) in activities {
-        let selected = f.entry.activity_uids.contains(&a.uid);
-        let g = group(a);
-        if (!selected && (a.archived || g.is_some_and(|g| g.archived)))
-            || !a.name.to_lowercase().contains(&search)
-        {
-            continue;
-        }
-        let id = a.uid.clone();
-        let label = if let Some(g) = g
-            && settings.show_groups
-        {
-            format!("{} · {}", a.name, g.name)
+    activities.retain(|(_, a)| {
+        (selected.contains(&a.uid) || (!a.archived && !group(a).is_some_and(|g| g.archived)))
+            && a.name.to_lowercase().contains(&search)
+    });
+    if quick {
+        activities.truncate(if s.page == Page::Daybook {
+            columns * 3
         } else {
-            a.name.clone()
-        };
-        choices = choices.child(t.button(
-            format!("entry-activity-{i}"),
-            checked(&label, selected),
-            move |s| {
-                toggle(&mut s.daybook.form.entry.activity_uids, &id);
-                Ok(())
-            },
-        ));
+            columns
+        });
     }
-    c = c
-        .child(choices)
-        .child(field(
-            t,
-            "activity-new",
-            "New activity",
-            &f.activity,
-            false,
-            |s| &mut s.daybook.form.activity,
-        ))
-        .child(t.button("activity-add", "Add activity", add));
-    c
+    let grouped = !quick && settings.show_groups && settings.activity_sort == "yours";
+    let mut grid = col().w_full().gap(12.);
+    for section in activities.chunk_by(|(_, a), (_, b)| !grouped || a.group_uid == b.group_uid) {
+        if grouped {
+            grid = grid.child(still::caption(
+                t,
+                &group(section[0].1)
+                    .map_or("Other", |g| &g.name)
+                    .to_uppercase(),
+            ));
+        }
+        for line in section.chunks(columns) {
+            let mut cells = row().w_full();
+            for &(i, a) in line {
+                let id = a.uid.clone();
+                let on = selected.contains(&id);
+                let color = if on { t.bg } else { t.quiet };
+                let symbol = match art::activity_icon(&a.icon) {
+                    Some(icon) => rune::icon(icon, 21.).color(color),
+                    None => labelled(
+                        a.name.chars().take(1).collect::<String>().to_uppercase(),
+                        16.,
+                        600.,
+                        color,
+                    ),
+                };
+                let key = if quick {
+                    format!("activity-{i}")
+                } else {
+                    format!("entry-activity-{i}")
+                };
+                cells = cells.child(
+                    controls::pressable(col(), checked(&a.name, on))
+                        .key(key)
+                        .w(0.)
+                        .grow(1.)
+                        .items_center()
+                        .gap(5.)
+                        .hover(t.tint)
+                        .focus_ring(2., -2., t.accent)
+                        .child(
+                            el().size(44., 44.)
+                                .radius(22.)
+                                .border(1., if on { t.ink } else { t.line })
+                                .fill(if on { t.ink } else { t.bg })
+                                .center()
+                                .child(symbol),
+                        )
+                        .child(
+                            labelled(&a.name, 12., 500., if on { t.ink } else { t.quiet })
+                                .wrap_anywhere(),
+                        )
+                        .on_press(move |s: &mut State, _: &mut Tx| {
+                            let set = if quick {
+                                &mut s.activities
+                            } else {
+                                &mut s.daybook.form.entry.activity_uids
+                            };
+                            toggle(set, &id);
+                        }),
+                );
+            }
+            for _ in line.len()..columns {
+                cells = cells.child(el().w(0.).grow(1.));
+            }
+            grid = grid.child(cells);
+        }
+    }
+    grid
 }
 
 pub(super) fn editor(s: &State, t: Theme) -> El {
+    let h = &s.data.journal.mood;
     let f = &s.daybook.form;
-    let mut c = t
-        .card()
-        .child(t.heading("Check-in"))
-        .child(field(
+    let mood = h.moods.iter().find(|m| m.uid == f.entry.mood_uid);
+    let mut c = col().w_full().gap(10.);
+    if let Some(m) = mood {
+        c = c.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(10.)
+                .child(still::face(s, m.level, 34.))
+                .child(
+                    t.button("change-mood", format!("{}  ⌄", m.name), |s| {
+                        s.daybook.form.choose_mood = !s.daybook.form.choose_mood;
+                        Ok(())
+                    })
+                    .fill(t.bg),
+                )
+                .child(el().grow(1.))
+                .child(
+                    t.button(
+                        "entry-favorite",
+                        checked("Favorite", f.entry.favorite),
+                        |s| {
+                            s.daybook.form.entry.favorite = !s.daybook.form.entry.favorite;
+                            Ok(())
+                        },
+                    )
+                    .fill(t.bg),
+                ),
+        );
+    }
+    if mood.is_none() || f.choose_mood {
+        c = c.child(still::faces(s, t));
+    }
+    if f.edit_date {
+        c = c.child(field(
             t,
             "entry-date",
             "When (YYYY-MM-DD HH:MM)",
             &f.start,
             false,
             |s| &mut s.daybook.form.start,
-        ))
-        .child(choices(s, t));
+        ));
+    } else {
+        let when = f.start.text.replacen(&s.day(), "Today ·", 1);
+        c = c.child(
+            t.button("entry-when", format!("{when}  ⌄"), |s| {
+                s.daybook.form.edit_date = true;
+                Ok(())
+            })
+            .fill(t.bg),
+        );
+    }
+    c = c.child(
+        t.field(&f.search, "activity-search", "Find or add an activity")
+            .placeholder("Find or add an activity", t.quiet)
+            .on_edit(|s: &mut State| &mut s.daybook.form.search),
+    );
+    let name = f.search.text.trim();
+    if !name.is_empty()
+        && !h
+            .activities
+            .iter()
+            .chain(&f.extra)
+            .any(|a| a.name.to_lowercase() == name.to_lowercase())
+    {
+        c = c.child(t.button("activity-add", format!("+ Add {name}"), add));
+    }
+    c = c.child(activity_grid(s, t, false));
     for (i, scale) in s.data.journal.mood.scales.iter().enumerate() {
         let Some(input) = f.scales.get(&scale.uid) else {
             continue;
@@ -316,13 +387,26 @@ pub(super) fn editor(s: &State, t: Theme) -> El {
             ));
         }
     }
-    c = c.child(field(t, "entry-title", "Title", &f.name, false, |s| {
-        &mut s.daybook.form.name
-    }));
+    if f.show_title || !f.name.text.is_empty() {
+        c = c.child(field(t, "entry-title", "Title", &f.name, false, |s| {
+            &mut s.daybook.form.name
+        }));
+    } else {
+        c = c.child(
+            t.button("show-title", "+ Title", |s| {
+                s.daybook.form.show_title = true;
+                Ok(())
+            })
+            .fill(t.bg),
+        );
+    }
     if f.plain {
-        c.child(field(t, "entry-note", "Note", &f.note, true, |s| {
-            &mut s.daybook.form.note
-        }))
+        c.child(
+            t.text_area(&f.note, "entry-note", "Note")
+                .h(room(90.))
+                .placeholder("A few words, if you like", t.quiet)
+                .on_edit(|s: &mut State| &mut s.daybook.form.note),
+        )
     } else {
         c.child(t.body(&f.note.text))
             .child(t.small("Editing the note text replaces the original formatting."))

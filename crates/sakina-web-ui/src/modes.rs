@@ -82,6 +82,12 @@ pub(super) fn refresh(s: &mut State, change: Option<(&'static str, Value)>) {
                         s.fields[5].clear();
                     }
                     "finance.budget" => s.fields[0].clear(),
+                    "daybook.entry" => {
+                        s.fields[3].clear();
+                        s.journal.mood.clear();
+                        s.journal.activities.clear();
+                    }
+                    "daybook.start" | "daybook.stop" => s.journal.confirm = None,
                     "tasks.set" => {}
                     _ => s.fields[s.mode].clear(),
                 }
@@ -164,8 +170,11 @@ pub(super) fn nav(s: &State, bg: Color, card: Color, ink: Color, accent: Color, 
     bar
 }
 
-pub(super) fn view(s: &State, [bg, card, ink, quiet, accent, line]: [Color; 6]) -> El {
+pub(super) fn view(s: &State, [bg, card, ink, quiet, accent, line]: [Color; 6], wide: bool) -> El {
     let home = &s.home["data"];
+    if s.mode == 3 && !home.is_null() && home["unavailable"].is_null() {
+        return daybook::view(s, wide);
+    }
     let title = MODES[s.mode].1;
     let button = |name: &str, method: &'static str, params: Value| {
         el().role("button")
@@ -301,36 +310,6 @@ pub(super) fn view(s: &State, [bg, card, ink, quiet, accent, line]: [Color; 6]) 
                     page = page.child(label(step, quiet));
                 }
                 page = page.child(rune::rule(1., line).w_full());
-            }
-        }
-        3 => {
-            let journal = &home["daybook"];
-            if !s.read_only {
-                let mut moods = row().w_full().flex_wrap().gap(8.);
-                for name in list(&journal["moods"]).iter().filter_map(Value::as_str) {
-                    moods = moods.child(button(
-                        name,
-                        "daybook.entry",
-                        json!({"mood":name,"note":s.fields[3].text}),
-                    ));
-                }
-                page = page
-                    .child(label("How are you feeling? Choose a mood to save.", ink))
-                    .child(field(3, "Add a reflection (optional)"))
-                    .child(moods);
-            }
-            for entry in list(&journal["entries"]) {
-                page = page.child(rune::rule(1., line).w_full()).child(label(
-                    &format!(
-                        "{}  ·  {}",
-                        entry["date"].as_str().unwrap_or_default(),
-                        entry["mood"].as_str().unwrap_or_default()
-                    ),
-                    ink,
-                ));
-                if let Some(note) = entry["note"].as_str().filter(|s| !s.is_empty()) {
-                    page = page.child(label(note, quiet));
-                }
             }
         }
         4 => {

@@ -202,6 +202,7 @@ impl Journal {
             scales,
             goals,
             entries,
+            extra: journal.mood.extra,
         };
         let s = &mut journal.settings;
         s.custom_fasting_minutes = s.custom_fasting_minutes.clamp(30, 10080);

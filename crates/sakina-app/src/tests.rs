@@ -120,6 +120,45 @@ fn phone_timer_can_start_and_restore_from_disk() {
     );
 }
 #[test]
+fn daybook_activity_grid_and_save_fit_both_phone_layouts() {
+    for (width, height, top, bottom) in [(320., 700., 24., 20.), (393., 852., 59., 34.)] {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.onboarding.show_look(crate::ui::look::Look::Rhythm);
+        s.navigate(Page::Daybook);
+        s.data.journal.settings.mood_enabled = true;
+        let mut rt = Runtime::new(s, view, (width, height), Env::new(true, 2.));
+        rt.set_safe_area([top, 0., bottom, 0.]);
+        rt.frame(0.);
+        let (gear, _) = rt.find("journal-transfer").unwrap();
+        assert!(gear < width - 18.);
+        tap(&mut rt, "journal-entries");
+        rt.frame(0.4);
+        let (_, first) = rt.find("mood-0").unwrap();
+        assert_eq!(rt.find("mood-4").unwrap().1, first);
+        tap(&mut rt, "add-entry");
+        rt.frame(0.4);
+        tap(&mut rt, "entry-mood-1");
+        rt.frame(0.4);
+        let (left, top_row) = rt.find("entry-activity-0").unwrap();
+        let (right, y) = rt.find("entry-activity-4").unwrap();
+        assert!(left >= 22. && right <= width - 22. && right - left >= 4. * 44.);
+        assert_eq!(top_row, y);
+        assert!(rt.find("entry-activity-5").unwrap().1 > top_row);
+        tap(&mut rt, "entry-activity-0");
+        let (_, y) = rt.find("journal-save").unwrap();
+        assert!(y <= height - bottom - 22.);
+        tap(&mut rt, "journal-save");
+        let h = &rt.state.data.journal.mood;
+        assert_eq!(h.entries.len(), 1, "{}", rt.state.notice);
+        assert_eq!(
+            h.entries[0].activity_uids,
+            std::slice::from_ref(&h.activities[0].uid)
+        );
+    }
+}
+
+#[test]
 fn daybook_imports_are_visible_and_keep_check_in_drafts_on_navigation() {
     for width in [320., 1120.] {
         let root = tempdir().unwrap();

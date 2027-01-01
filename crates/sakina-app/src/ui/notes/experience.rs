@@ -135,7 +135,7 @@ pub(in crate::ui) fn tools(s: &State, t: Theme) -> El {
         .child(choices)
 }
 
-pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
+pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool, width: f32) -> El {
     let mut page = col().key("home").w_full().max_w(760.).gap(16.);
     if let Some(path) = &s.notebook.replying {
         return page.child(revisit::reply(s, t, path));
@@ -169,7 +169,9 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
         }
         head = head.child(t.primary("home-note", "New note", new_note));
     }
-    page = page.child(head);
+    if t.look != Look::Rhythm || !s.enabled(Page::Daybook) {
+        page = page.child(head);
+    }
     if notes && t.look == Look::Still && s.library.saved.pending {
         page = page.child(t.action("resume-draft", "Review unsaved note", |s, tx| {
             nav::select(s, tx, Page::Notes);
@@ -277,47 +279,10 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
             Look::Still => page = page.child(t.small("Check your notes folder in Settings.")),
             Look::Pace | Look::Folio => page = page.child(work(s, t, t.look == Look::Folio)),
             Look::Rhythm => {
-                page = page.child(daybook::health(s, t));
-                if let Some(f) = s.data.journal.active_fast() {
-                    let elapsed = f.elapsed_seconds(s.now).max(0);
-                    let goal = f.target_seconds.max(1);
-                    page = page.child(
-                        t.card()
-                            .child(t.heading("Fasting timer"))
-                            .child(t.look.display(
-                                format!("{}h {:02}m", elapsed / 3600, elapsed / 60 % 60),
-                                30.,
-                                t.accent,
-                            ))
-                            .child(controls::meter(
-                                t,
-                                elapsed.min(goal) as usize,
-                                goal as usize,
-                            ))
-                            .child(t.small(format!(
-                                "Target · {}h {:02}m",
-                                goal / 3600,
-                                goal / 60 % 60
-                            ))),
-                    );
+                page = daybook::journal(s, t, !wide || width < 780.);
+                if !daybook::on_today(s) {
+                    return page;
                 }
-                let timer = if s.data.journal.active_fast().is_some() {
-                    "View timer"
-                } else {
-                    "Fasting timer"
-                };
-                page = page.child(
-                    row()
-                        .w_full()
-                        .flex_wrap()
-                        .gap(8.)
-                        .child(t.action("rhythm-check", "Check-in history", |s, tx| {
-                            daybook::open_tab(s, tx, daybook::Tab::Entries)
-                        }))
-                        .child(t.action("rhythm-timer", timer, |s, tx| {
-                            daybook::open_tab(s, tx, daybook::Tab::Today)
-                        })),
-                );
             }
             Look::Compass => {
                 page = page.child(finance::home(

@@ -13,3 +13,4 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sakina-ui-core = { path = "../sakina-ui-core" }

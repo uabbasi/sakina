@@ -32,7 +32,7 @@ pub fn decode(bytes: &[u8]) -> Result<Journal> {
     if clean.skipped > 0 || clean.repaired_links > 0 || clean.journal.settings != journal.settings {
         return Err("Saved journal requires an explicit backup review.".into());
     }
-    if !kept {
+    if !kept || has_unsupported_fields(&journal) {
         return Err("Journal contains unsupported fields. Preserve the original file.".into());
     }
     let mut starts = HashSet::new();
@@ -68,6 +68,20 @@ pub fn decode(bytes: &[u8]) -> Result<Journal> {
         journal.mood.moods = Mood::defaults()
     }
     Ok(journal)
+}
+
+fn has_unsupported_fields(j: &Journal) -> bool {
+    !j.extra.is_empty()
+        || !j.settings.extra.is_empty()
+        || !j.mood.extra.is_empty()
+        || j.sessions.iter().any(|s| !s.extra.is_empty())
+        || j.weights.iter().any(|w| !w.extra.is_empty())
+        || j.mood.moods.iter().any(|m| !m.extra.is_empty())
+        || j.mood.groups.iter().any(|g| !g.extra.is_empty())
+        || j.mood.activities.iter().any(|a| !a.extra.is_empty())
+        || j.mood.scales.iter().any(|s| !s.extra.is_empty())
+        || j.mood.goals.iter().any(|g| !g.extra.is_empty())
+        || j.mood.entries.iter().any(|e| !e.extra.is_empty())
 }
 
 fn preserved(input: &Value, output: &Value) -> bool {

@@ -3427,6 +3427,7 @@ dependencies = [
  "sakina-service",
  "sakina-sources",
  "sakina-storage",
+ "sakina-ui-core",
  "sakina-web",
  "scraper",
  "serde",
@@ -3738,6 +3739,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakina-ui-core"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "rune",
+]
+
+[[package]]
 name = "sakina-web"
 version = "0.1.0"
 dependencies = [
@@ -3755,6 +3764,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "rune",
+ "sakina-ui-core",
  "serde",
  "serde_json",
  "wasm-bindgen",

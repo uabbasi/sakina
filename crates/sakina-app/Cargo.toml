@@ -8,6 +8,7 @@ publish = false
 scraper = { version = "0.24", default-features = false }
 sakina-search = { path = "../sakina-search" }
 sakina-modules = { path = "../sakina-modules" }
+sakina-ui-core = { path = "../sakina-ui-core" }
 sakina-model = { path = "../sakina-model" }
 tempfile = "3"
 sakina-assistant = { path = "../sakina-assistant", features = ["https"] }

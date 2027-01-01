@@ -106,10 +106,24 @@ impl Journal {
     }
     /// Returns the original fast for undo. Ended fasts shorter than ten hours are discarded.
     pub fn end_fast(&mut self, now: i64) -> Result<Fast> {
-        let f = self
-            .active_fast()
+        let mut active = self
+            .sessions
+            .iter()
+            .filter(|s| s.end_epoch_millis.is_none());
+        let f = active
+            .next()
             .ok_or("There is no fast in progress.")?
             .clone();
+        if active.next().is_some()
+            || self
+                .sessions
+                .iter()
+                .filter(|s| s.start_epoch_millis == f.start_epoch_millis)
+                .count()
+                != 1
+        {
+            return Err("Check the overlapping saved fasts first.".into());
+        }
         if now < f.start_epoch_millis {
             return Err("Check the start time.".into());
         }
@@ -182,6 +196,7 @@ impl Journal {
             weight_kg: kg,
             recorded_epoch_millis: recorded,
             created_epoch_millis: now,
+            extra: Default::default(),
         };
         if let Some(old) = replacing {
             let pos = self
@@ -190,6 +205,7 @@ impl Journal {
                 .position(|x| x == old)
                 .ok_or("This weight has changed.")?;
             w.created_epoch_millis = old.created_epoch_millis;
+            w.extra = old.extra.clone();
             if old.recorded_epoch_millis != recorded {
                 // An older backup must not bring back the weigh-in at its old time.
                 self.deleted.insert(format!(

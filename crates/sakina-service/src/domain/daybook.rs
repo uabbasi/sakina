@@ -1,5 +1,4 @@
-//! Daybook owns schedule, date, overlap and weight validation. Write only
-//! the rows changed by that API so unfamiliar native fields survive edits.
+//! Daybook owns schedule, date, overlap, weight and unknown-field preservation.
 use super::*;
 use chrono::{NaiveDate, Offset, TimeZone};
 use sakina_daybook::{self as db, Entry, Goal, Journal, PLANS};
@@ -28,22 +27,7 @@ fn activity(j: &Journal, name: &str) -> Result<String> {
     )
 }
 
-fn append<T: serde::Serialize>(list: &mut Value, record: Option<&T>) -> Result<()> {
-    if list.is_null() {
-        *list = json!([]);
-    }
-    let rows = list.as_array_mut().ok_or("Check the saved Daybook list.")?;
-    rows.push(json!(record.ok_or("Cannot find the new Daybook record.")?));
-    Ok(())
-}
-
-fn check_in(
-    j: &mut Journal,
-    raw: &mut Value,
-    p: &Value,
-    now: i64,
-    local: &DateTime<Tz>,
-) -> Result<()> {
+fn check_in(j: &mut Journal, p: &Value, now: i64, local: &DateTime<Tz>) -> Result<()> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct CheckIn {
@@ -75,11 +59,11 @@ fn check_in(
         entry.note_html = db::note::store(&text.replace('&', "&amp;"));
     }
     j.save_entry(entry, now, offset(local))?;
-    raw["settings"]["moodEnabled"] = json!(true);
-    append(&mut raw["mood"]["entries"], j.mood.entries.last())
+    j.settings.mood_enabled = true;
+    Ok(())
 }
 
-fn goal(j: &mut Journal, raw: &mut Value, p: &Value, now: i64, day: &str) -> Result<()> {
+fn goal(j: &mut Journal, p: &Value, now: i64, day: &str) -> Result<()> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Create {
@@ -107,11 +91,11 @@ fn goal(j: &mut Journal, raw: &mut Value, p: &Value, now: i64, day: &str) -> Res
         return Err("Check the goal name and number of days.".into());
     }
     j.save_goal(g, now)?;
-    raw["settings"]["moodEnabled"] = json!(true);
-    append(&mut raw["mood"]["goals"], j.mood.goals.last())
+    j.settings.mood_enabled = true;
+    Ok(())
 }
 
-fn start(j: &mut Journal, raw: &mut Value, p: &Value, now: i64) -> Result<()> {
+fn start(j: &mut Journal, p: &Value, now: i64) -> Result<()> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Start {
@@ -134,57 +118,19 @@ fn start(j: &mut Journal, raw: &mut Value, p: &Value, now: i64) -> Result<()> {
         .find(|x| x.2 == minutes)
         .map_or("custom", |x| x.0);
     j.choose_plan(plan, minutes, now)?;
-    j.start_fast(now)?;
-    raw["settings"]["defaultPlanId"] = json!(j.settings.default_plan_id);
-    if plan == "custom" {
-        raw["settings"]["customFastingMinutes"] = json!(minutes);
-    }
-    append(&mut raw["sessions"], j.sessions.last())
+    j.start_fast(now)
 }
 
-fn stop(j: &mut Journal, raw: &mut Value, p: &Value, now: i64) -> Result<()> {
+fn stop(j: &mut Journal, p: &Value, now: i64) -> Result<()> {
     empty(p)?;
-    let mut active = j
-        .sessions
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.end_epoch_millis.is_none());
-    let (index, session) = active.next().ok_or("There is no fast in progress.")?;
-    let start = session.start_epoch_millis;
-    if active.next().is_some()
-        || j.sessions
-            .iter()
-            .filter(|s| s.start_epoch_millis == start)
-            .count()
-            != 1
-    {
-        return Err("Check the overlapping saved fasts first.".into());
-    }
     j.end_fast(now)?;
-    // Without its marker, an older backup would bring a discarded fast back.
-    if !j.deleted.is_empty() {
-        raw["deleted"] = json!(j.deleted);
-    }
-    let rows = raw["sessions"]
-        .as_array_mut()
-        .ok_or("Check the saved fasts.")?;
-    let mut changed = rows.remove(index);
-    // The native journal discards fasts shorter than ten hours.
-    if j.sessions.len() > rows.len() {
-        if !changed.is_object() {
-            return Err("Check the saved fast.".into());
-        }
-        changed["endEpochMillis"] = json!(now);
-        changed["updatedEpochMillis"] = json!(now);
-        rows.push(changed);
-    }
     Ok(())
 }
 
 pub(super) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
     let local = local_time(w)?;
     let day = local.date_naive().to_string();
-    let mut raw = w
+    let raw = w
         .data
         .get("journal")
         .cloned()
@@ -199,8 +145,8 @@ pub(super) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
     let mut j = Journal::deserialize(&raw).map_err(|_| "Check the saved Daybook data.")?;
     match method {
         "daybook" => empty(p)?,
-        "daybook.entry" => check_in(&mut j, &mut raw, p, w.now, &local)?,
-        "daybook.goal" => goal(&mut j, &mut raw, p, w.now, &day)?,
+        "daybook.entry" => check_in(&mut j, p, w.now, &local)?,
+        "daybook.goal" => goal(&mut j, p, w.now, &day)?,
         "daybook.weight" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -209,14 +155,13 @@ pub(super) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
             }
             let input: Weight = params(p)?;
             j.save_weight(input.kg, w.now, w.now)?;
-            append(&mut raw["weights"], j.weights.last())?;
         }
-        "daybook.start" => start(&mut j, &mut raw, p, w.now)?,
-        "daybook.stop" => stop(&mut j, &mut raw, p, w.now)?,
+        "daybook.start" => start(&mut j, p, w.now)?,
+        "daybook.stop" => stop(&mut j, p, w.now)?,
         _ => return Err("Unknown Daybook action.".into()),
     }
     if method != "daybook" {
-        w.data["journal"] = raw;
+        w.data["journal"] = serde_json::to_value(&j).map_err(|e| e.to_string())?;
     }
     Ok(view(&j, w, &day))
 }
@@ -261,6 +206,13 @@ fn view(j: &Journal, w: &Workspace, day: &str) -> Value {
         .filter(|a| !a.archived)
         .map(|a| &a.name)
         .collect();
+    let icons: Vec<_> = j
+        .mood
+        .activities
+        .iter()
+        .filter(|a| !a.archived)
+        .map(|a| &a.icon)
+        .collect();
     let activity_name = |id: &str| {
         j.mood
             .activities
@@ -288,6 +240,6 @@ fn view(j: &Journal, w: &Workspace, day: &str) -> Value {
     let mut fasts: Vec<_> = j.sessions.iter().collect();
     fasts.sort_by_key(|f| Reverse(f.start_epoch_millis));
     let fasts:Vec<_>=fasts.into_iter().map(|f|json!({"start":f.start_epoch_millis,"end":f.end_epoch_millis,"target_hours":f.target_seconds as f64/3600.})).collect();
-    json!({"now":w.now,"zone":w.zone.name(),"day":day,"moods":moods,"levels":levels,"plan_minutes":j.settings.plan().2,"activities":activities,"entries":entries,
+    json!({"now":w.now,"zone":w.zone.name(),"day":day,"moods":moods,"levels":levels,"plan_minutes":j.settings.plan().2,"plan":j.settings.plan().1,"icons":icons,"soft":j.settings.mood_palette=="soft","activities":activities,"entries":entries,
         "goals":goals,"weights":weights,"fasts":fasts})
 }

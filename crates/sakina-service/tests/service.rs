@@ -264,6 +264,15 @@ fn home_modes_write_real_records_and_keep_permissions_and_focus_on_reopen() {
         json!({})
     };
     assert_eq!(rhythm["daybook"]["week"], expected);
+    let journal = &rhythm["daybook"];
+    let days = journal["days"].as_array().unwrap();
+    assert_eq!(days.len(), 7);
+    assert_eq!(date(&days[0]).weekday(), chrono::Weekday::Mon);
+    assert!(days.contains(&rhythm["day"]));
+    let activities = journal["activities"].as_array().unwrap();
+    assert!(!activities.is_empty());
+    assert_eq!(journal["icons"].as_array().unwrap().len(), activities.len());
+    assert!(journal["plan_minutes"].as_u64().unwrap() > 0);
     assert!(rhythm["daybook"].get("weights").is_none());
     change(&s, "mode.set", json!({"mode":"Compass"}));
     let before = read(&s, "home");

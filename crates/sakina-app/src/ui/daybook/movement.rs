@@ -172,11 +172,15 @@ fn form(s: &State, t: Theme, draft: &Draft) -> El {
     )
 }
 
-pub(in crate::ui) fn health(s: &State, t: Theme) -> El {
+pub(in crate::ui) fn health(s: &State, t: Theme, quick_start: Option<El>) -> El {
     if let Some(draft) = &s.daybook.movement {
-        return form(s, t, draft);
+        return form(s, t, draft).key("movement-editor").instant_changes();
     }
-    let mut c = col().w_full().gap(12.).child(check_in(s, t));
+    let mut c = col()
+        .key("health-home")
+        .w_full()
+        .gap(12.)
+        .child(check_in(s, t));
     if !s.mood.is_empty() {
         return c;
     }
@@ -204,27 +208,25 @@ pub(in crate::ui) fn health(s: &State, t: Theme) -> El {
             last.minute_of_day % 60
         );
         let id = last.uid.clone();
-        c = c
-            .child(
-                t.action("edit-last-mood", label, move |s, tx| {
-                    let old = s
-                        .data
-                        .journal
-                        .mood
-                        .entries
-                        .iter()
-                        .find(|e| e.uid == id)
-                        .cloned()
-                        .ok_or("Open your check-in history.")?;
-                    open_tab(s, tx, Tab::Entries)?;
-                    if s.page == Page::Daybook {
-                        entry::open(s, Some(&old))?;
-                    }
-                    Ok(())
-                })
-                .fill(t.bg),
-            )
-            .child(week(s, t));
+        c = c.child(
+            t.action("edit-last-mood", label, move |s, tx| {
+                let old = s
+                    .data
+                    .journal
+                    .mood
+                    .entries
+                    .iter()
+                    .find(|e| e.uid == id)
+                    .cloned()
+                    .ok_or("Open your check-in history.")?;
+                open_tab(s, tx, Tab::Entries)?;
+                if s.page == Page::Daybook {
+                    entry::open(s, Some(&old))?;
+                }
+                Ok(())
+            })
+            .fill(t.bg),
+        );
     }
     let mut actions =
         row()
@@ -235,6 +237,9 @@ pub(in crate::ui) fn health(s: &State, t: Theme) -> El {
                 s.daybook.movement = Some(Draft::default());
                 Ok(())
             }));
+    if let Some(start) = quick_start {
+        actions = actions.child(start);
+    }
     if s.data.movements.len() > 1 {
         actions = actions.child(
             t.button(

@@ -124,12 +124,12 @@ Sakina is one personal workspace. Give each mode its own Home screen while keepi
 | Calm | Write in today’s note | Pine and mint, a quiet lake or meadow, medium-weight titles and a lotus | 11 px | 16 px | 19 px, weight 540 |
 | Pace | Start a 25-minute session | Graphite and orange, bold task title, lightning and play symbols | 7 px | 12 px | 20 px, weight 780 |
 | Folio | Plan assignments and deadlines | Warm paper and blue ink, serif note titles, an open book | 8 px | 12 px | 22 px serif, weight 500 |
-| Rhythm | Check in with Daybook | Plum and rose, soft corners and expressive mood choices | 20 px | 16 px | 19 px, weight 680 |
+| Rhythm | Check in with Daybook | White and slate, a misty landscape and expressive mood choices | 20 px | 16 px | 19 px, weight 680 |
 | Compass | Review monthly spending | Navy and sky blue, clear month and year, compass needle | 9 px | 12 px | 19 px, weight 620 |
 
 An experience changes its first action, tools, palette, heading type, corner rounding, symbol and landscape. Everything else is shared. Keep names alongside symbols in the experience selector. Each mode has three optional tools. Show only the tools the user has enabled.
 
-This file governs the shared app in `crates/sakina-app`, which draws the same screens on Mac, iPhone, Android and Linux. The web app keeps the five palettes as variables in `web/style.css`. The original Android Daybook screens keep their own palette and fonts in `StillDesign.kt`.
+This file governs the shared app in `crates/sakina-app`, which draws the same screens on Mac, iPhone, Android and Linux. The web app keeps the five palettes as variables in `web/style.css`. Daybook always opens on white with slate ink, even when the rest of the workspace is dark. Use the original mountain artwork, mood faces and activity icons in the native and Rune web apps. Keep Today, Mood, Log and Trends together at the bottom.
 
 Older screens still carry values outside the lists below. When you change one, move it to the nearest listed value.
 
@@ -148,7 +148,7 @@ Use background for the page, card for grouped actions, ink for content, quiet fo
 | Folio | light | #f8f5ed | #fffdf7 | #202b46 | #56627a | #314c9a | #e2e8f8 | #dcd9cf | #ad2032 |
 | Folio | dark | #191c2b | #24293d | #fff9e7 | #b8bfd4 | #b3c6ff | #303d61 | #393e53 | #ff999b |
 | Rhythm | dark | #221925 | #332437 | #fff5f7 | #ceb8c9 | #ffb2cc | #503047 | #49354a | #ff999b |
-| Rhythm | light | #fff7f8 | #ffffff | #402438 | #755769 | #90285b | #ffe3ee | #ecd9e1 | #ad2032 |
+| Rhythm | light | #ffffff | #f3f7f9 | #1c2b35 | #536776 | #2d4353 | #e4edf2 | #c9d6dd | #ad2032 |
 | Compass | dark | #0a1528 | #112440 | #f2f6ff | #a6bbd5 | #77ceff | #163956 | #223855 | #ff999b |
 | Compass | light | #f2f6fc | #ffffff | #102847 | #48607a | #075896 | #d9edff | #d1deed | #ad2032 |
 

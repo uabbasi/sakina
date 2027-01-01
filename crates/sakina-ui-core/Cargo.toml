@@ -1,0 +1,9 @@
+[package]
+name = "sakina-ui-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["webp"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "af2e602af290ded351091bb03aab8a2fccae90db", default-features = false }

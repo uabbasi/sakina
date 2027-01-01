@@ -81,6 +81,7 @@ impl Journal {
                 target_seconds,
                 created_epoch_millis: now,
                 updated_epoch_millis: now,
+                ..Default::default()
             });
         }
         if import.journal.sessions.is_empty() {

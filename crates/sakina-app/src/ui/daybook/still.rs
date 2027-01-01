@@ -2,33 +2,37 @@
 use super::*;
 use chrono::{Datelike, NaiveDate};
 
-pub(in crate::ui) static MIST: LazyLock<Pixels> = LazyLock::new(|| {
-    landscape(include_bytes!(
-        "../../../../../Daybook/androidApp/src/main/res/drawable-nodpi/mist_mountains.webp"
-    ))
-});
-
-fn caption(t: Theme, label: &str) -> El {
+pub(super) fn caption(t: Theme, label: &str) -> El {
     text(label)
         .font(font(11., 600.).tracking(1.2))
         .color(t.quiet)
 }
 
+controls::symbol!(
+    GEAR,
+    r#"<path d="m10 2-.5 2.6-2 .9-2.3-1.3-2.4 4.1 2 1.7v4l-2 1.7 2.4 4.1 2.3-1.3 2 .9L10 22h4l.5-2.6 2-.9 2.3 1.3 2.4-4.1-2-1.7v-4l2-1.7-2.4-4.1-2.3 1.3-2-.9L14 2Z"/><circle cx="12" cy="12" r="3.5"/>"#
+);
+
 pub(super) fn masthead(s: &State, t: Theme) -> El {
     let mut head = row()
         .w_full()
         .h_full()
-        .px(18.)
+        .px(24.)
         .center_y()
-        .fill(t.bg.alpha(0.70))
-        .child(t.look.display("Daybook", 30., t.ink).w(0.).grow(1.));
+        .fill(t.bg.alpha(0.28))
+        .child(capped(|| {
+            text("daybook")
+                .font(Look::Folio.display_style(32.))
+                .color(t.ink)
+        }))
+        .child(capped(|| labelled(".", 32., 800., Color::srgb(0xd64926))))
+        .child(el().w(0.).grow(1.));
     if !s.demo {
         head = head.child(settings(t));
     }
     col()
         .w_full()
-        .h(room(86.))
-        .radius(t.look.rounding())
+        .h(room(126.))
         .pixels_fit(&MIST, SurfaceFit::Fill)
         .child(head)
 }
@@ -38,25 +42,24 @@ pub(super) fn settings(t: Theme) -> El {
         .size(controls::HEIGHT, controls::HEIGHT)
         .center()
         .radius(t.look.rounding())
-        .fill(t.card)
         .hover(t.tint)
         .help("Daybook settings and imports")
-        .child(nav::settings_icon(Settings::General, t, false))
+        .child(rune::icon(&GEAR, 22.).color(t.ink))
         .on_press(|s: &mut State, tx: &mut Tx| {
             tx.blur();
             let _ = switch(s, Tab::Transfer);
         })
 }
 
-pub(super) fn tabs(s: &State, t: Theme) -> El {
+pub(super) fn tabs(s: &State, t: Theme, modes: bool) -> El {
     let mut bar = row()
+        .max_w(580.)
         .key("daybook-tabs")
         .w_full()
-        .padding(5.)
-        .gap(4.)
+        .min_h(nav::bar_height())
         .fill(t.bg);
     for (key, label, tab) in [
-        ("today", "Timer", Tab::Today),
+        ("today", "Today", Tab::Today),
         ("entries", "Mood", Tab::Entries),
         ("fasts", "Log", Tab::Fasts),
         ("trends", "Trends", Tab::Trends),
@@ -67,67 +70,73 @@ pub(super) fn tabs(s: &State, t: Theme) -> El {
                 (Tab::Weights, Tab::Fasts) | (Tab::Goals, Tab::Entries)
             );
         bar = bar.child(
-            capped(|| {
-                t.action(format!("journal-{key}"), label, move |s, tx| {
-                    tx.blur();
-                    switch(s, tab)
-                })
-            })
+            controls::pressable(
+                col(),
+                if selected {
+                    format!("{label}, selected")
+                } else {
+                    label.into()
+                },
+            )
+            .key(format!("journal-{key}"))
             .w(0.)
             .grow(1.)
-            .px(2.)
-            .fill(if selected { t.tint } else { t.bg }),
+            .min_h(52.)
+            .center()
+            .gap(7.)
+            .hover(t.tint)
+            .focus_ring(2., -2., t.accent)
+            .child(capped(|| {
+                labelled(
+                    label.to_uppercase(),
+                    11.,
+                    if selected { 700. } else { 500. },
+                    if selected { t.ink } else { t.quiet },
+                )
+            }))
+            .child(
+                el().w(38.)
+                    .h(2.)
+                    .fill(if selected { t.accent } else { t.bg }),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                tx.blur();
+                let _ = switch(s, tab);
+            }),
         );
+    }
+    if modes {
+        bar = bar.child(nav::tab(t, None, "Modes", false).h(nav::bar_height()));
     }
     col()
         .w_full()
+        .items_center()
         .child(el().h(1.).w_full().fill(t.line))
         .child(bar)
 }
 
-fn mood_color(t: Theme, level: i32) -> Color {
-    match level {
-        5.. => t.accent,
-        4 => t.accent.mix(t.quiet, 0.5),
-        3 => t.quiet,
-        2 => t.error.mix(t.quiet, 0.5),
-        _ => t.error,
-    }
-}
-
-controls::symbol!(RAD, r#"<path d="M8 9v1m8-1v1M6 13h12a6 5 0 0 1-12 0z"/>"#);
-controls::symbol!(GOOD, r#"<path d="M8 9v1m8-1v1M7 14q5 6 10 0"/>"#);
-controls::symbol!(OKAY, r#"<path d="M8 9v1m8-1v1M8 15h8"/>"#);
-controls::symbol!(BAD, r#"<path d="M8 9v1m8-1v1M7 17q5-5 10 0"/>"#);
-controls::symbol!(AWFUL, r#"<path d="M6 8l3 2m9-2-3 2M6 18q6-9 12 0"/>"#);
-pub(super) fn face(t: Theme, level: i32, size: f32) -> El {
-    let icon = match level {
-        5 => &RAD,
-        4 => &GOOD,
-        3 => &OKAY,
-        2 => &BAD,
-        _ => &AWFUL,
-    };
-    el().size(size, size)
-        .radius(size / 2.)
-        .fill(mood_color(t, level))
-        .center()
-        .child(rune::icon(icon, size * 0.9).color(t.bg))
+pub(super) fn face(s: &State, level: i32, size: f32) -> El {
+    art::face(s.data.journal.settings.mood_palette == "soft", level, size)
 }
 pub(super) fn faces(s: &State, t: Theme) -> El {
+    let editing = matches!(s.daybook.form.original, Record::Entry(_));
     let mut moods: Vec<_> = s
         .data
         .journal
         .mood
         .moods
         .iter()
-        .filter(|m| !m.archived)
+        .filter(|m| !m.archived || (editing && m.uid == s.daybook.form.entry.mood_uid))
         .collect();
     moods.sort_by_key(|m| std::cmp::Reverse(m.level));
     let mut choices = row().w_full().gap(2.).flex_wrap();
     for (i, m) in moods.iter().enumerate() {
         let id = m.uid.clone();
-        let selected = id == s.mood;
+        let selected = if editing {
+            id == s.daybook.form.entry.mood_uid
+        } else {
+            id == s.mood
+        };
         choices = choices.child(
             controls::pressable(
                 col(),
@@ -137,8 +146,12 @@ pub(super) fn faces(s: &State, t: Theme) -> El {
                     m.name.clone()
                 },
             )
-            .key(format!("mood-{i}"))
-            .min_w(if text_scale() > 1.2 { 110. } else { 48. })
+            .key(if editing {
+                format!("entry-mood-{i}")
+            } else {
+                format!("mood-{i}")
+            })
+            .min_w(if text_scale() > 1.2 { 110. } else { 46. })
             .w(0.)
             .grow(1.)
             .items_center()
@@ -146,10 +159,15 @@ pub(super) fn faces(s: &State, t: Theme) -> El {
             .py(5.)
             .radius(6.)
             .hover(t.tint)
-            .border(2., if selected { t.accent } else { t.card })
-            .child(face(t, m.level, 36.))
+            .border(2., if selected { t.accent } else { t.bg })
+            .child(face(s, m.level, 42.))
             .child(labelled(&m.name, 12., 550., t.ink).wrap_anywhere())
             .on_press(move |s: &mut State, tx: &mut Tx| {
+                if editing {
+                    s.daybook.form.entry.mood_uid = id.clone();
+                    s.daybook.form.choose_mood = false;
+                    return;
+                }
                 if s.page == Page::Notes {
                     if let Err(e) = open_tab(s, tx, Tab::Entries) {
                         s.notice = e;
@@ -194,30 +212,37 @@ pub(in crate::ui) fn week(s: &State, t: Theme) -> El {
             .filter(|e| e.date == key)
             .max_by_key(|e| e.minute_of_day)
             .and_then(|e| j.mood.moods.iter().find(|m| m.uid == e.mood_uid));
-        let mut day = col()
-            .w(0.)
-            .grow(1.)
-            .min_h(62.)
-            .gap(3.)
-            .center()
-            .child(capped(|| {
-                labelled(
-                    date.format("%a").to_string(),
-                    12.,
-                    550.,
-                    if date == today { t.accent } else { t.quiet },
-                )
-            }))
-            .child(
-                el().size(16., 16.)
-                    .radius(3.)
-                    .fill(mood.map_or(t.tint, |m| mood_color(t, m.level))),
-            )
-            .child(el().w(16.).h(3.).fill(match fast_days[n as usize] {
-                None => t.card,
-                Some(true) => t.accent,
-                _ => t.quiet,
-            }));
+        let mut day =
+            col()
+                .w(0.)
+                .grow(1.)
+                .min_h(62.)
+                .gap(6.)
+                .center()
+                .child(el().size(12., 12.).radius(6.).border(1., t.line).fill(
+                    mood.map_or(t.bg, |m| {
+                        art::mood_color(j.settings.mood_palette == "soft", m.level)
+                    }),
+                ))
+                .child(capped(|| {
+                    labelled(
+                        date.format("%a")
+                            .to_string()
+                            .chars()
+                            .take(1)
+                            .collect::<String>(),
+                        11.,
+                        600.,
+                        if date == today { t.accent } else { t.quiet },
+                    )
+                }))
+                .child(el().size(10., 10.).radius(2.).border(1., t.line).fill(
+                    match fast_days[n as usize] {
+                        None => t.bg,
+                        Some(true) => t.accent,
+                        _ => t.quiet,
+                    },
+                ));
         if date <= today && j.settings.mood_enabled {
             day = controls::pressable(
                 day,
@@ -267,13 +292,7 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
         format!("{} past goal", hours(elapsed - target))
     };
     let mut phases = row().w_full().gap(4.);
-    for (start, end, title) in [
-        (0, 4, "Food energy"),
-        (4, 12, "Stored glucose"),
-        (12, 18, "Fat switch"),
-        (18, 24, "Fat burning"),
-        (24, 168, "Extended"),
-    ] {
+    for (start, end, title) in art::PHASES {
         let from = start * 3600;
         if from >= target && from > elapsed {
             break;
@@ -303,6 +322,7 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
                 .child(
                     el().w_full()
                         .min_h(34.)
+                        .border(1., t.line)
                         .radius(3.)
                         .fill(fill)
                         .center()
@@ -340,14 +360,18 @@ pub(super) fn tracker(s: &State, t: Theme, compact: bool) -> El {
                 .center_y()
                 .flex_wrap()
                 .child(labelled(
-                    hours(if active.is_some() { elapsed } else { target }),
-                    if compact { 45. } else { 60. },
+                    if active.is_none() && target % 3600 == 0 {
+                        format!("{}h", target / 3600)
+                    } else {
+                        hours(if active.is_some() { elapsed } else { target })
+                    },
+                    if compact { 56. } else { 68. },
                     350.,
                     t.ink,
                 ))
                 .child(labelled(remaining, 14., 450., t.quiet)),
         )
-        .child(phases)
+        .child(phases.pt(10.))
         .child(labelled(
             title,
             25.,

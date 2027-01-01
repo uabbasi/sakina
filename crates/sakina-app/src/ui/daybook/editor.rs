@@ -53,7 +53,9 @@ pub(super) struct Form {
     pub note: TextEdit,
     pub entry: Entry,
     pub plain: bool,
-    pub activity: TextEdit,
+    pub choose_mood: bool,
+    pub edit_date: bool,
+    pub show_title: bool,
     pub search: TextEdit,
     pub extra: Vec<Activity>,
     pub scales: BTreeMap<String, TextEdit>,
@@ -109,15 +111,7 @@ pub(super) fn render(s: &State, t: Theme) -> Option<El> {
             w.as_ref().map(|_| "Delete weigh-in"),
         ),
     };
-    let mut card = card.child(
-        row()
-            .gap(8.)
-            .child(t.button("journal-save", "Save", save))
-            .child(t.button("journal-cancel", "Cancel", |s| {
-                s.daybook.form = Form::default();
-                Ok(())
-            })),
-    );
+    let mut card = card;
     if let Some(action) = remove_label {
         card = if f.confirm {
             card.child(t.body(format!("{action}?"))).child(
@@ -137,6 +131,25 @@ pub(super) fn render(s: &State, t: Theme) -> Option<El> {
         };
     }
     Some(card)
+}
+
+pub(super) fn actions(t: Theme) -> El {
+    row()
+        .w_full()
+        .gap(8.)
+        .padding(10.)
+        .child(
+            t.button("journal-cancel", "Cancel", |s| {
+                s.daybook.form = Form::default();
+                Ok(())
+            })
+            .fill(t.bg),
+        )
+        .child(
+            t.primary("journal-save", "Save", |s, _| save(s))
+                .min_h(48.)
+                .grow(1.),
+        )
 }
 
 pub(super) const STAMP: &str = "%F %H:%M";

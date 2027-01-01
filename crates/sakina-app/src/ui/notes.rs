@@ -3234,9 +3234,10 @@ mod tests {
         s.onboarding.show_look(Look::Rhythm);
         let mut rt = Runtime::new(s, view, (390., 844.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "rhythm-check");
-        assert_eq!(rt.state.page, Page::Daybook);
-        assert!(rt.find("save-entry").is_some() || rt.find("enable-mood").is_some());
+        assert!(rt.find("start-fast").is_some());
+        tap(&mut rt, "mood-1");
+        assert_eq!(rt.state.page, Page::Home);
+        assert!(rt.find("save-entry").is_some());
     }
 
     #[test]
