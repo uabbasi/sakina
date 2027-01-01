@@ -1,4 +1,4 @@
-//! Quick captures stay outside search and AI until the user files them.
+//! Device captures are private unless addressed to the current vault connection.
 use super::*;
 use sakina_storage::Folder;
 
@@ -13,20 +13,82 @@ fn folder(_s: &State) -> Option<std::path::PathBuf> {
     }
 }
 
+fn identity(name: &str) -> Option<(Option<uuid::Uuid>, uuid::Uuid)> {
+    let stem = name.strip_suffix(".md")?;
+    let (route, id) = match stem.split_once('_') {
+        Some((route, id)) => (Some(uuid::Uuid::try_parse(route).ok()?), id),
+        None => (None, stem),
+    };
+    Some((route, uuid::Uuid::try_parse(id).ok()?))
+}
+
+#[cfg(target_os = "ios")]
+fn sync_shortcut(path: &std::path::Path, route: Option<uuid::Uuid>) -> Outcome {
+    // Shortcuts only receives a connection ID. The vault bookmark stays in the app.
+    let group = Folder::open(path.parent().ok_or("Cannot access Shortcuts.")?).map_err(message)?;
+    let key = "quick-note-route";
+    let prior = group.read(key).map_err(message)?;
+    let next = route.map(|id| id.to_string());
+    if prior.as_deref() != next.as_deref().map(str::as_bytes) {
+        if let Some(id) = next {
+            group
+                .replace(key, prior.as_deref(), id.as_bytes())
+                .map_err(message)?;
+        } else if let Some(old) = prior {
+            group.remove_checked(key, &old).map_err(message)?;
+        }
+    }
+    Ok(())
+}
+
+fn deliver(
+    s: &mut State,
+    dir: &Folder,
+    note: &sakina_storage::Document,
+    id: uuid::Uuid,
+) -> Outcome {
+    if dir.read(&note.path).map_err(message)?.as_deref() != Some(note.body.as_bytes()) {
+        return Err("This quick note changed. Reopen Notes to review it.".into());
+    }
+    s.save_inbox(id, note.body.clone(), note.modified)?;
+    dir.remove_checked(&note.path, note.body.as_bytes())
+        .map_err(message)
+}
+
 pub(crate) fn refresh(s: &mut State) {
     s.library.quick.clear();
-    if s.demo || s.blocked || s.scripted || !s.enabled(Page::Notes) {
+    if s.demo || s.blocked || s.scripted {
         return;
     }
     let Some(path) = folder(s) else { return };
-    match Folder::open(&path).and_then(|dir| dir.notes()) {
-        Ok(mut docs) => {
+    #[cfg(target_os = "ios")]
+    if sync_shortcut(&path, s.inbox_route()).is_err() {
+        s.notice =
+            "Couldn’t update Shortcuts. Check Notes for captures saved on this device.".into();
+    }
+    if !s.enabled(Page::Notes) {
+        return;
+    }
+    match Folder::open(&path).and_then(|dir| Ok((dir.notes()?, dir))) {
+        Ok((mut docs, dir)) => {
             docs.retain(|n| {
-                n.path
-                    .strip_suffix(".md")
-                    .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
-                    && !n.body.trim().is_empty()
-                    && n.body.len() <= 65536
+                let Some((route, id)) = identity(&n.path) else {
+                    return false;
+                };
+                if n.body.trim().is_empty() || n.body.len() > 65536 {
+                    return false;
+                }
+                if route.is_some() && route == s.inbox_route() {
+                    match deliver(s, &dir, n, id) {
+                        Ok(()) => return false,
+                        Err(e) => {
+                            s.notice = format!(
+                                "Kept a quick note on this device. Check your vault Inbox. {e}"
+                            )
+                        }
+                    }
+                }
+                true
             });
             docs.sort_by(|a, b| (a.modified, &a.path).cmp(&(b.modified, &b.path)));
             s.library.quick = docs;
@@ -50,15 +112,17 @@ fn preview(body: &str) -> String {
 pub(super) fn view(s: &State, t: Theme) -> El {
     let captures = &s.library.quick;
     let n = captures.len();
+    let connected = s.inbox_route().is_some();
     let folder = s.vault();
     let target = folder
         .file_name()
         .and_then(|p| p.to_str())
         .unwrap_or("Notes");
-    let mut list = col()
-        .w_full()
-        .gap(6.)
-        .child(t.small(format!("Quick notes · {n} in inbox")));
+    let mut list = col().w_full().gap(6.).child(t.small(if connected {
+        format!("On this device · {n} quick notes")
+    } else {
+        format!("Quick notes · {n} in inbox")
+    }));
     for (i, note) in captures.iter().rev().take(5).enumerate() {
         let name = note.path.clone();
         let format = if s.display(note.modified, "%F") == s.day() {
@@ -84,8 +148,18 @@ pub(super) fn view(s: &State, t: Theme) -> El {
                         .min_w(0.)
                         .grow(1.),
                 )
-                .child(t.action(format!("file-quick-{i}"), "Add", move |s, _| file(s, &name))),
+                .child(t.action(
+                    format!("file-quick-{i}"),
+                    if connected { "File" } else { "Add" },
+                    move |s, _| file(s, &name),
+                )),
         );
+    }
+    if connected {
+        return list.child(t.small(format!(
+            "File saves a separate Markdown file in {target}/{}/.",
+            s.inbox_dir()
+        )));
     }
     if n > 5 {
         list = list.child(t.small(format!("and {} more", n - 5)));
@@ -101,6 +175,21 @@ pub(super) fn view(s: &State, t: Theme) -> El {
 }
 
 fn file(s: &mut State, name: &str) -> Outcome {
+    if s.inbox_route().is_some() {
+        let dir = Folder::open(&folder(s).ok_or("The inbox is unavailable.")?).map_err(message)?;
+        let note = s
+            .library
+            .quick
+            .iter()
+            .find(|n| n.path == name)
+            .cloned()
+            .ok_or("Check the inbox again.")?;
+        let (_, id) = identity(name).ok_or("Check the inbox again.")?;
+        deliver(s, &dir, &note, id)?;
+        s.library.quick.retain(|n| n.path != name);
+        s.notice = format!("Saved to {}/.", s.inbox_dir());
+        return Ok(());
+    }
     let i = store(s, name)?;
     open(s, i)
 }
@@ -235,6 +324,202 @@ mod filing_tests {
         let root = tempfile::tempdir().unwrap();
         let s = State::open(root.path()).unwrap();
         (root, s)
+    }
+
+    fn connect(s: &mut State) {
+        if s.markdown_binding().is_none() {
+            crate::ui::plugins::install_fixture(s);
+        }
+        // Reuse the open temp folder so unit tests need no OS document picker.
+        let vault = s.vault();
+        s.update(|d, _| {
+            d.vault = Some(vault.clone());
+            d.primary.insert(sakina_model::Kind::Note, "apple".into());
+            Ok(())
+        })
+        .unwrap();
+        s.switch_notebook(Some(vault), true).unwrap();
+        assert!(!s.data.primary.contains_key(&sakina_model::Kind::Note));
+    }
+
+    #[test]
+    fn obsidian_plugin_pauses_the_mount_and_rejects_stale_writes() {
+        let (root, mut s) = setup();
+        connect(&mut s);
+        let mut other = State::open(root.path()).unwrap();
+        s.write_note("Basil", "Water daily").unwrap();
+        let route = s.inbox_route().unwrap();
+        let folder = folder(&s).unwrap();
+        let file = folder.join(format!("{route}_{}.md", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&file, "Undelivered").unwrap();
+        crate::ui::modules::edit(&mut other, |r| r.enable("test.markdown", false)).unwrap();
+        refresh(&mut s);
+        assert!(file.is_file());
+        assert!(s.save_tasks(String::new()).is_err());
+        assert!(s.write_note("Changed", "No").is_err());
+        crate::ui::modules::refresh(&mut s);
+        assert!(!s.vault_ready() && s.inbox_route().is_none());
+        assert!(s.notes.is_empty());
+        assert!(!s.vault().join("Inbox").exists());
+        assert!(s.vault().join("Basil.md").is_file());
+        let mut reopened = State::open(root.path()).unwrap();
+        assert!(!reopened.vault_ready());
+        assert!(reopened.switch_notebook(Some(s.vault()), true).is_err());
+        let local = capture(&reopened, A, "Private while paused");
+        // The test connection has no saved Apple folder grant.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            crate::ui::modules::edit(&mut reopened, |r| r.enable("test.markdown", true)).unwrap();
+            assert!(reopened.notice.contains("Choose the vault again"));
+            assert!(reopened.inbox_route().is_none());
+            crate::ui::modules::edit(&mut reopened, |r| r.enable("test.markdown", false)).unwrap();
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        {
+            crate::ui::modules::edit(&mut reopened, |r| r.enable("test.markdown", true)).unwrap();
+            assert_eq!(reopened.inbox_route(), Some(route));
+            assert!(reopened.vault_ready() && folder.join(&local).is_file());
+            assert!(!file.is_file());
+            crate::ui::modules::edit(&mut reopened, |r| r.enable("test.markdown", false)).unwrap();
+        }
+        reopened.switch_folder(None).unwrap();
+        reopened.write_note("Local", "Available").unwrap();
+        crate::ui::modules::edit(&mut reopened, |r| r.enable("test.markdown", true)).unwrap();
+        connect(&mut reopened);
+        refresh(&mut reopened);
+        assert!(folder.join(local).is_file());
+        assert!(reopened.inbox_route().is_some());
+    }
+
+    #[test]
+    fn a_new_publisher_can_choose_a_different_capture_folder() {
+        let (_root, mut s) = setup();
+        assert!(s.switch_notebook(Some(s.vault()), true).is_err());
+        let mut plugin = crate::ui::plugins::fixture();
+        plugin.id = "net.community.fieldwork".into();
+        plugin.integration = Some(sakina_modules::Integration::Markdown {
+            inbox: "Field Notes".into(),
+        });
+        let grant = plugin.integration.clone();
+        s.modules
+            .as_mut()
+            .unwrap()
+            .install_reviewed(plugin, &[], grant)
+            .unwrap();
+        connect(&mut s);
+        let path = s
+            .save_inbox(uuid::Uuid::new_v4(), "A robin".into(), A)
+            .unwrap();
+        assert!(path.starts_with("Field Notes/"));
+        assert_eq!(fs::read_to_string(s.vault().join(path)).unwrap(), "A robin");
+        assert!(!s.vault().join("Inbox").exists());
+    }
+
+    #[test]
+    fn vault_inbox_indexes_links_and_edits_the_same_file() {
+        let (_root, mut s) = setup();
+        let private = capture(&s, A, "Keep private");
+        connect(&mut s);
+        let route = s.data.vault_inbox.unwrap();
+        s.write_note("Basil", "Water daily").unwrap();
+        let source = "Garden plan\n\n[[Basil]] #terrace";
+        let folder = folder(&s).unwrap();
+        for _ in 0..2 {
+            fs::write(
+                folder.join(format!("{route}_{}.md", uuid::Uuid::new_v4())),
+                source,
+            )
+            .unwrap();
+        }
+        refresh(&mut s);
+        assert_eq!(s.library.quick.len(), 1);
+        assert_eq!(s.library.quick[0].path, private);
+        assert!(folder.join(&private).exists());
+        assert_eq!(s.notes.len(), 3);
+        assert_eq!(index(&s).find("terrace", 5).len(), 2);
+        let basil = index(&s).resolve("Basil").unwrap();
+        assert_eq!(index(&s).backlinks(&s, basil).len(), 2);
+        let old = s
+            .notes
+            .iter()
+            .find(|n| n.path.starts_with("Inbox/"))
+            .unwrap()
+            .clone();
+        let file = s.vault().join(&old.path);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        s.replace_note(&old, "New #garden".into()).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "New #garden");
+        fs::rename(file, s.vault().join("Filed.md")).unwrap();
+        s.set_notes(s.fresh_notes().unwrap());
+        assert_eq!(index(&s).find("New #garden", 5).len(), 1);
+        assert!(local(&s, &old.path).is_none());
+        assert!(local(&s, "Filed.md").is_some());
+        refresh(&mut s);
+        assert_eq!(s.notes.len(), 3);
+    }
+
+    #[test]
+    fn vault_inbox_keeps_failures_private_across_reconnect_and_allows_manual_filing() {
+        let (_root, mut s) = setup();
+        connect(&mut s);
+        let old = s.data.vault_inbox.unwrap();
+        let name = format!("{old}_{}.md", uuid::Uuid::new_v4());
+        let dir = folder(&s).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&name), "Queued").unwrap();
+        fs::write(s.vault().join("Inbox"), "Not a folder").unwrap();
+        refresh(&mut s);
+        assert!(s.notes.is_empty());
+        assert!(dir.join(&name).exists());
+        assert!(s.notice.contains("Kept a quick note"));
+        s.switch_folder(s.data.vault.clone()).unwrap();
+        assert!(s.inbox_route().is_none());
+        fs::remove_file(s.vault().join("Inbox")).unwrap();
+        s.switch_notebook(s.data.vault.clone(), true).unwrap();
+        assert_ne!(s.data.vault_inbox, Some(old));
+        refresh(&mut s);
+        assert!(!s.vault().join("Inbox").exists());
+        file(&mut s, &name).unwrap();
+        assert_eq!(s.notes[0].body, "Queued");
+        assert!(!dir.join(name).exists());
+    }
+
+    #[test]
+    fn vault_inbox_routes_only_untitled_markdown_and_keeps_named_notes_in_root() {
+        let (_root, mut s) = setup();
+        connect(&mut s);
+        compose(&mut s, "", "Pick lemons").unwrap();
+        assert!(s.switch_folder(None).is_err());
+        save(&mut s).unwrap();
+        let n = &s.notes[s.selected.unwrap()];
+        assert!(n.path.starts_with("Inbox/Pick lemons"));
+        assert_eq!(n.body, "Pick lemons");
+        compose(&mut s, "Recipe", "Lemon tart").unwrap();
+        save(&mut s).unwrap();
+        assert!(s.vault().join("Recipe.md").exists());
+    }
+
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    #[test]
+    fn vault_inbox_files_from_the_reader_and_keeps_the_note_open() {
+        let (_root, mut s) = setup();
+        connect(&mut s);
+        compose(&mut s, "", "Plan for spring").unwrap();
+        save(&mut s).unwrap();
+        let original = s.vault().join(&s.notes[0].path);
+        fs::create_dir(s.vault().join("Garden")).unwrap();
+        let mut rt = rune::Runtime::new(s, crate::view, (320., 640.), rune::Env::new(true, 1.));
+        crate::ui::notes::tests::tap(&mut rt, "file-inbox");
+        rt.key(rune::Key::Text("Garden".into()).into());
+        crate::ui::notes::tests::tap(&mut rt, "file-confirm");
+        let note = &rt.state.notes[rt.state.selected.unwrap()];
+        assert!(note.path.starts_with("Garden/"), "{}", rt.state.notice);
+        assert!(!original.exists());
+        assert_eq!(
+            fs::read_to_string(rt.state.vault().join(&note.path)).unwrap(),
+            "Plan for spring"
+        );
     }
 
     fn day(s: &State, at: i64) -> String {

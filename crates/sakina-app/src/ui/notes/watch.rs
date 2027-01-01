@@ -233,8 +233,8 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let relevant = matches!(
         s.page,
         Page::Notes | Page::Ask | Page::Search | Page::Today | Page::Welcome | Page::Tasks
-    );
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    ) || (s.page == Page::Home && s.inbox_route().is_some());
+    #[cfg(unix)]
     let relevant = relevant || s.page == Page::Knowledge;
     if !s.enabled(Page::Notes)
         || s.blocked

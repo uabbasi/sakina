@@ -83,7 +83,7 @@ pub(in crate::ui) fn remote(raw: &str) -> Option<url::Url> {
     })
 }
 
-fn download(raw: &str) -> Option<Vec<u8>> {
+pub(in crate::ui) fn download(raw: &str, limit: u64) -> Option<Vec<u8>> {
     let url = remote(raw)?;
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
@@ -97,11 +97,7 @@ fn download(raw: &str) -> Option<Vec<u8>> {
     if !res.status().is_success() {
         return None;
     }
-    res.body_mut()
-        .with_config()
-        .limit(8 * 1024 * 1024)
-        .read_to_vec()
-        .ok()
+    res.body_mut().with_config().limit(limit).read_to_vec().ok()
 }
 
 fn active(s: &mut State) -> &mut Cache {
@@ -199,7 +195,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
                 return;
             }
             let data = if name.contains(':') {
-                download(&name)
+                download(&name, 8 * 1024 * 1024)
             } else if let Some(path) = indexed {
                 folder.and_then(|f| f.indexed_attachment(&path).ok())
             } else {

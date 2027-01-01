@@ -37,7 +37,16 @@ impl Source {
 
 fn catalog(s: &State) -> Vec<Source> {
     let mut list = vec![
-        Source::writer(Note, "sakina", "Sakina", notes::create_local),
+        Source::writer(
+            Note,
+            "sakina",
+            if s.data.vault.is_some() {
+                "Markdown folder"
+            } else {
+                "Sakina"
+            },
+            notes::create_local,
+        ),
         Source::writer(Task, "sakina", "Sakina", |s| s.edit_task(None)),
         Source::writer(CalendarEvent, "sakina", "Sakina", calendar::create_local),
     ];
@@ -110,6 +119,16 @@ pub(super) fn save(s: &mut State, kind: Kind) -> Outcome {
 
 pub(super) fn hint(s: &State, kind: Kind) -> Option<String> {
     let id = target(s, kind);
+    if kind == Note && id == "sakina" && s.inbox_route().is_some() && !s.demo {
+        return Some(if s.input.text.trim().is_empty() {
+            format!(
+                "Saves to {}/. Add a title to save at the vault root.",
+                s.inbox_dir()
+            )
+        } else {
+            "Saves at the vault root.".into()
+        });
+    }
     let list = catalog(s);
     let Some(source) = writer(&list, kind, id) else {
         return Some("Save destination unavailable".into());

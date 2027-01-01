@@ -16,6 +16,7 @@ use std::{
 };
 const FILE: &str = "modules.json";
 pub const MAX_BYTES: usize = 16 * 1024;
+pub const MAX_CATALOG: usize = 256 * 1024;
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,6 +33,27 @@ pub struct Manifest {
     pub version: u32,
     pub title: String,
     pub cards: Vec<Card>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<Integration>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Integration {
+    Markdown { inbox: String },
+}
+
+impl Integration {
+    pub fn capability(&self) -> &'static str {
+        match self {
+            Self::Markdown { .. } => "markdown",
+        }
+    }
+    fn valid(&self) -> bool {
+        match self {
+            Self::Markdown { inbox } => sakina_storage::valid_inbox(inbox),
+        }
+    }
 }
 
 // Serde also accepts positional arrays for structs and objects for unit
@@ -72,7 +94,13 @@ impl Manifest {
         Ok(m)
     }
     pub fn validate(&self) -> Result<()> {
-        if self.api != 1 || self.version == 0 {
+        if self.version == 0
+            || !match (self.api, &self.integration) {
+                (1, None) => !self.cards.is_empty(),
+                (2, Some(plugin)) => plugin.valid(),
+                _ => false,
+            }
+        {
             return Err("Unsupported module API or version".into());
         }
         if !self.id.contains('.')
@@ -89,7 +117,7 @@ impl Manifest {
             return Err("Choose a reverse-domain module ID".into());
         }
         if !label(&self.title)
-            || !(1..=8).contains(&self.cards.len())
+            || self.cards.len() > 8
             || self
                 .cards
                 .iter()
@@ -101,6 +129,33 @@ impl Manifest {
         }
         Ok(())
     }
+    pub fn packages(bytes: &[u8]) -> Result<Vec<Self>> {
+        if bytes.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'[') {
+            Self::catalog(bytes)
+        } else {
+            Ok(vec![Self::read(bytes)?])
+        }
+    }
+    pub fn catalog(bytes: &[u8]) -> Result<Vec<Self>> {
+        if bytes.len() > MAX_CATALOG {
+            return Err("Plugin list is too large.".into());
+        }
+        let list: Vec<Self> = decode(bytes)?;
+        let mut ids = BTreeSet::new();
+        if !(1..=64).contains(&list.len()) {
+            return Err("Use a catalog of 1 to 64 plugins.".into());
+        }
+        for m in &list {
+            m.validate()?;
+            if !ids.insert(&m.id)
+                || serde_json::to_vec(m).map_err(|e| e.to_string())?.len() > MAX_BYTES
+            {
+                return Err("Duplicate or oversized plugin.".into());
+            }
+        }
+        Ok(list)
+    }
+
     pub fn reads(&self) -> BTreeSet<Kind> {
         self.cards.iter().map(|c| c.kind).collect()
     }
@@ -154,6 +209,8 @@ pub struct Installation {
     pub manifest: Manifest,
     pub enabled: bool,
     grants: BTreeSet<Kind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    integration_grant: Option<Integration>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -210,9 +267,17 @@ impl Registry {
             if catalog.version != 1 {
                 return Err("Unsupported module catalog".into());
             }
+            let mut capabilities = BTreeSet::new();
             for (id, item) in &catalog.entries {
                 item.manifest.validate()?;
-                if id != &item.manifest.id || item.manifest.reads() != item.grants {
+                if id != &item.manifest.id
+                    || item.manifest.reads() != item.grants
+                    || item.integration_grant != item.manifest.integration
+                    || item
+                        .integration_grant
+                        .as_ref()
+                        .is_some_and(|i| !capabilities.insert(i.capability()))
+                {
                     return Err("Invalid module grants".into());
                 }
             }
@@ -236,6 +301,17 @@ impl Registry {
     pub fn installed(&self) -> impl Iterator<Item = &Installation> {
         self.catalog.entries.values()
     }
+    pub fn active(&self, capability: &str) -> Option<&Manifest> {
+        self.installed()
+            .find(|item| {
+                item.enabled
+                    && item
+                        .integration_grant
+                        .as_ref()
+                        .is_some_and(|i| i.capability() == capability)
+            })
+            .map(|i| &i.manifest)
+    }
     fn save(&mut self, catalog: Catalog) -> Result<()> {
         let bytes = serde_json::to_vec(&catalog).map_err(|e| e.to_string())?;
         self.storage
@@ -246,7 +322,39 @@ impl Registry {
         Ok(())
     }
     pub fn install(&mut self, manifest: Manifest, approved: &[Kind]) -> Result<()> {
+        self.install_reviewed(manifest, approved, None)
+    }
+    pub fn install_reviewed(
+        &mut self,
+        manifest: Manifest,
+        approved: &[Kind],
+        integration_grant: Option<Integration>,
+    ) -> Result<()> {
         manifest.validate()?;
+        if manifest.integration != integration_grant {
+            return Err("Review this integration before installing.".into());
+        }
+        for item in self.installed() {
+            if item.manifest.id == manifest.id {
+                if item.integration_grant != integration_grant {
+                    return Err(
+                        "Remove the old plugin before changing its integration or destination."
+                            .into(),
+                    );
+                }
+            } else if let Some(request) = &integration_grant
+                && item
+                    .integration_grant
+                    .as_ref()
+                    .is_some_and(|i| i.capability() == request.capability())
+            {
+                return Err(format!(
+                    "Remove {} before installing another {} plugin.",
+                    item.manifest.title,
+                    request.capability()
+                ));
+            }
+        }
         let grants: BTreeSet<_> = approved.iter().copied().collect();
         if grants != manifest.reads() {
             return Err("Review every requested count before enabling this version".into());
@@ -265,6 +373,7 @@ impl Registry {
                 manifest,
                 enabled: true,
                 grants,
+                integration_grant,
             },
         );
         self.save(next)

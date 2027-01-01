@@ -36,11 +36,7 @@ pub(super) struct Note {
 }
 impl Note {
     fn read(s: &State, topic: Topic) -> Outcome<(Folder, Self)> {
-        if s.demo
-            || s.blocked
-            || !s.vault_ready()
-            || s.storage.read("workspace.json").map_err(message)? != s.raw
-        {
+        if s.demo || s.blocked || s.current_notes_folder().is_err() {
             return Err(STALE.into());
         }
         let path = s.vault();

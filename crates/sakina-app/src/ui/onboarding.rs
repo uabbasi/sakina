@@ -45,7 +45,7 @@ pub(crate) struct Session {
     profile: Profile,
     pub(super) week_day: u64,
     pub(super) tour_step: usize,
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     pub(super) selected_person: usize,
     pub(super) choosing: bool,
     pub(super) first_note: bool,
@@ -113,7 +113,7 @@ impl Session {
         self.options = false;
         self.choosing = false;
         self.naming = false;
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         {
             self.selected_person = 0;
         }
@@ -163,29 +163,30 @@ pub(crate) fn campus(s: &mut State) {
     demo(s, Look::Folio, false)
 }
 
-pub(super) fn choose(s: &mut State, look: Look) -> Outcome {
+pub(crate) fn choose(s: &mut State, look: Look) -> Outcome {
     if s.demo || s.blocked || s.scripted || s.onboarding.damaged || s.onboarding.look() == look {
         return Ok(());
     }
+    let previous = s.onboarding.look();
+    let home = s.panel.from.unwrap_or(s.page) == Page::Home;
     match s.page {
         Page::Welcome if s.onboarding.profile.step == Step::Name => {
             // Just preview. No setup file until the user continues.
             s.measure(Milestone::LookPreview);
         }
-        Page::Home
-            if s.moment.has_draft()
-                || !s.school.course.text.trim().is_empty()
-                || !s.input.text.trim().is_empty()
-                || !s.body.text.trim().is_empty() =>
-        {
+        _ if home && s.moment.has_draft() => {
             return Err("Save or clear your entry before switching modes.".into());
         }
-        Page::Settings | Page::Notes | Page::Home => {
+        Page::Welcome => return Err("Choose a mode on Welcome.".into()),
+        _ => {
             let mut profile = s.onboarding.profile.clone();
             profile.look = look;
             persist(s, profile)?;
         }
-        _ => return Err("Choose a look in Settings.".into()),
+    }
+    if home {
+        s.swap_home_draft(previous);
+        s.swap_home_draft(look);
     }
     s.onboarding.show_look(look);
     Ok(())
@@ -225,7 +226,7 @@ fn save(s: &mut State, step: Step, complete: bool) -> Outcome {
     s.onboarding.leave();
     s.moment.leave();
     s.pilot.leave();
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     {
         s.knowledge.cancel_edit();
         s.conversations.leave();
@@ -298,7 +299,7 @@ pub(super) fn take_tour(s: &mut State) -> Outcome {
     }
     s.measure(Milestone::SampleOpened);
     s.example();
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     knowledge::start::prepare_tour(s);
     Ok(())
 }
@@ -422,8 +423,9 @@ fn open_editor(s: &mut State, tx: &mut Tx) -> Outcome {
         notes::recovery::resume(s)?;
     } else {
         s.onboarding.profile.name = name(&s.input.text)?;
-        notes::compose(s, "", "")?;
+        notes::jot(s, tx)?;
         s.onboarding.first_note = !s.demo && !s.scripted;
+        return Ok(());
     }
     tx.focus("body", true);
     Ok(())
@@ -454,11 +456,7 @@ pub(super) fn accept_notebook(s: &mut State) -> Outcome {
 }
 
 pub(super) fn setup_options(s: &mut State) -> Outcome {
-    if !s.onboarding.first_note || !notes::blank(s) {
-        return Err("Save your note before opening setup.".into());
-    }
-    notes::recovery::clear(s)?;
-    resume_name(s, s.onboarding.look(), s.onboarding.profile.name.clone());
+    s.onboarding.options = true;
     Ok(())
 }
 
@@ -482,7 +480,7 @@ fn options(s: &State, t: Theme) -> El {
         .child(
             t.button(
                 "welcome-look",
-                format!("Experience   ·   {}", t.look.label()),
+                format!("Mode   ·   {}", t.look.label()),
                 |s| {
                     s.onboarding.choosing = !s.onboarding.choosing;
                     Ok(())
@@ -495,13 +493,13 @@ fn options(s: &State, t: Theme) -> El {
         let description = match t.look {
             Look::Rhythm | Look::Compass => t.look.purpose(),
             Look::Still => {
-                "Calm makes room for reflection in today’s note. The sample follows a neighborhood dinner."
+                "Write and reflect in today’s note. The sample follows a neighborhood dinner."
             }
             Look::Pace => {
-                "Pace pairs tasks with timed focus sessions. The sample follows a product launch."
+                "Work on tasks with an optional timer. The sample follows a product launch."
             }
             Look::Folio => {
-                "Folio pairs class notes with upcoming assignments. The sample follows a biology student."
+                "Plan your own study or keep track of coursework. The sample follows a biology student."
             }
         };
         panel = panel
@@ -553,17 +551,17 @@ fn options(s: &State, t: Theme) -> El {
     panel
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(super) fn reviewing_activity(s: &State) -> bool {
     s.page == Page::Welcome && s.onboarding.profile.step == Step::Conversations
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(super) fn building(s: &State) -> bool {
     s.page == Page::Welcome && s.onboarding.profile.step == Step::Build
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(super) fn build(s: &mut State) -> Outcome {
     if !s.enabled(Page::Knowledge) || s.demo || s.blocked || s.scripted {
         return Err("Open your own workspace to start your graph.".into());
@@ -582,7 +580,7 @@ pub(super) fn build(s: &mut State) -> Outcome {
 }
 
 fn next_stage(s: &State, t: Theme) -> El {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if knowledge::start::available(s) {
         return t
             .button("welcome-build", "Review my day and people", build)
@@ -590,17 +588,6 @@ fn next_stage(s: &State, t: Theme) -> El {
     }
     let _ = s;
     next(t, "welcome-ready", "Continue", Step::Ready).w_full()
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) fn google_options(s: &mut State) {
-    if s.onboarding.damaged {
-        s.navigate(Page::Settings);
-        s.settings = Settings::Connections;
-        return;
-    }
-    s.navigate(Page::Welcome);
-    s.onboarding.profile.step = Step::Google;
 }
 
 #[cfg(target_os = "macos")]
@@ -617,7 +604,7 @@ fn connect(s: &State, t: Theme) -> El {
     let mut body=col().w_full().gap(12.)
         .child(t.heading(title))
         .child(t.small("Start with a calendar or choose just the things you use. You can always come back from Settings."));
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if knowledge::start::available(s) {
         body = body.child(next_stage(s, t));
     }
@@ -670,32 +657,22 @@ fn connect(s: &State, t: Theme) -> El {
             ));
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            let card=t.card().child(t.heading("Google"))
-                .child(t.small("See today’s primary calendar in Today. Choose Gmail or Contacts separately. Google will ask you to sign in and approve access."));
-            let card = if s.google.connected() {
-                card.child(t.small("Google connected"))
-            } else if !google::configured(s) {
-                let card=card.child(t.small("Direct sign-in needs a Google Desktop client in this build. Choose your own in Advanced."));
-                #[cfg(target_os="macos")]
-                let card=card.child(t.small("Already syncing Google events to your Mac? Use Apple Calendar above without a separate Google sign-in."));
-                card
-            } else if !google::quick_available(s) {
-                card.child(
-                    t.small("Review your selected services and sign-in options before continuing."),
-                )
+        if google::available(s) {
+            let mut card = t.card().child(t.heading("Google"));
+            let label = if s.google.connected() {
+                "Manage Google access"
+            } else if google::quick_available(s) {
+                card = card.child(t.small("Read events on calendars you own. Preview today on your primary calendar. This sign-in ends when you quit."))
+                    .child(t.primary("welcome-google", "Sign in with Google", |s, tx| {
+                        go(s, Step::Google)?;
+                        google::quick_connect(s, tx)
+                    }));
+                "Choose Google services"
             } else {
-                card.child(t.action("welcome-google", "Sign in with Google", |s, tx| {
-                    go(s, Step::Google)?;
-                    google::quick_connect(s, tx)
-                }))
+                card = card.child(t.small("Choose which Google services to connect. Start with Calendar or add Contacts, Gmail, Tasks, Drive and Sheets."));
+                "Set up Google"
             };
-            body = body.child(card.child(next(
-                t,
-                "google-options",
-                "Google services and Advanced setup",
-                Step::Google,
-            )));
+            body = body.child(card.child(next(t, "google-options", label, Step::Google)));
         }
         #[cfg(target_os = "ios")]
         {
@@ -724,7 +701,7 @@ fn connect(s: &State, t: Theme) -> El {
             Step::Tasks,
         ));
     }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if knowledge::start::available(s) {
         return body.child(next(t, "welcome-ready", "Continue", Step::Ready));
     }
@@ -751,7 +728,7 @@ fn service(s: &State, t: Theme, step: Step) -> El {
                 col()
             })
             .child(apple::connections(s, t)),
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         Step::Conversations => conversations::view(s, t),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         Step::Google => google::settings(s, t),
@@ -870,32 +847,29 @@ fn ready(s: &State, t: Theme) -> El {
         )));
     }
     if s.enabled(Page::Home) {
-        card = card.child(
-            t.button("welcome-home", format!("Open {}", t.look.label()), |s| {
-                finish(s, Page::Home)
-            }),
-        );
-    }
-    if s.enabled(Page::Today) && t.look != Look::Still {
         card = card.child(t.button(
-            "welcome-today",
-            if t.look == Look::Folio {
-                "Open my planner"
-            } else {
-                "Open Today"
-            },
-            |s| finish(s, Page::Today),
+            "welcome-home",
+            format!(
+                "Open {}",
+                if t.look == Look::Still {
+                    "Today"
+                } else {
+                    t.look.label()
+                }
+            ),
+            |s| finish(s, Page::Home),
         ));
     }
-    if s.enabled(Page::Ask) {
+    if s.enabled(Page::Today) && t.look != Look::Still {
+        card = card.child(t.button("welcome-today", "Open day plan", |s| finish(s, Page::Today)));
+    }
+    if s.enabled(Page::Ask) && (!paused || t.look != Look::Still) {
         if !paused {
             card = card.child(model_choice(s, t));
         }
         card = card.child(t.button("welcome-chat", "Open Chat", |s| finish(s, Page::Ask)));
     }
-    if s.enabled(Page::Today) && t.look == Look::Still {
-        card = card.child(t.button("welcome-today", "Open Today", |s| finish(s, Page::Today)));
-    }
+
     card.child(t.button("welcome-settings", "Open Settings", |s| {
         finish(s, Page::Settings)
     }))
@@ -905,6 +879,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
     let step = s.onboarding.profile.step;
     let mut header = row()
         .w_full()
+        .flex_wrap()
         .min_h(controls::HEIGHT)
         .center_y()
         .justify_between()
@@ -912,7 +887,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             t.look
                 .display("Sakina", 23., t.ink)
                 .key("welcome-title")
-                .w(leading(23., 104.)),
+                .w(leading(23., 78.)),
         );
     #[cfg(target_os = "macos")]
     {
@@ -923,11 +898,12 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         };
     }
     let landing = step == Step::Name && !s.onboarding.options;
-    if step == Step::Name && !landing && s.enabled(Page::Notes) && (s.demo || s.vault_ready()) {
+    if step == Step::Name && !landing {
         header = header.child(
-            t.action("welcome-back", "‹  Notes", |s, tx| {
+            t.action("welcome-back", "Back", |s, tx| {
                 tx.blur();
-                open_editor(s, tx)
+                s.onboarding.options = false;
+                Ok(())
             })
             .fill(t.bg)
             .min_h(controls::HEIGHT),
@@ -942,7 +918,21 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         };
         header = header.child(next(t, "welcome-back", "Back", prev));
     }
-    if !landing && step != Step::Ready && !composing {
+    if landing {
+        header = header.child(
+            t.button("welcome-skip", "Open Notes", |s| {
+                choose(s, Look::Still)?;
+                let dest = local_start(s);
+                if s.raw.is_none() && s.onboarding.original.is_none() {
+                    without_ai(s, dest)
+                } else {
+                    finish(s, dest)
+                }
+            })
+            .fill(t.bg)
+            .px(7.),
+        );
+    } else if step != Step::Ready && !composing {
         let skip = t.button(
             "welcome-skip",
             if step == Step::Name {
@@ -990,7 +980,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             },
         ));
     }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if matches!(step, Step::Apple | Step::Conversations | Step::Google)
         && s.enabled(Page::Knowledge)
         && s.enabled(Page::Sources)
@@ -1023,7 +1013,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         Step::Moment if composing => moment::welcome(s, t),
         Step::Moment if s.enabled(Page::Notes) => {
             let mut moment = moment::welcome(s, t);
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             if knowledge::start::available(s) {
                 moment = moment.child(next_stage(s, t));
             }
@@ -1035,7 +1025,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
             ));
             moment
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         Step::Build if s.enabled(Page::Knowledge) => {
             knowledge::start::page(s, t).child(next(t, "welcome-ready", "Continue", Step::Ready))
         }
@@ -1055,7 +1045,7 @@ pub(super) fn view(s: &State, t: Theme, compact: bool, height: f32) -> El {
         step,
         Step::Name | Step::Moment | Step::Build | Step::Connect | Step::Ready
     ) {
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         if matches!(step, Step::Apple | Step::Conversations | Step::Google)
             && s.enabled(Page::Knowledge)
             && s.enabled(Page::Sources)

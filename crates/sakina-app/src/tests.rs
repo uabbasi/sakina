@@ -28,7 +28,8 @@ fn phone_accepts_then_removes_a_suggestion_without_writing_personal_data() {
 #[test]
 fn typed_task_survives_relaunch_and_can_be_completed() {
     let root = tempdir().unwrap();
-    let s = State::open(root.path()).unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.onboarding.show_look(crate::ui::look::Look::Pace);
     let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(false, 1.));
     rt.frame(0.);
     tap(&mut rt, "nav-tasks");
@@ -126,6 +127,7 @@ fn daybook_imports_are_visible_and_keep_check_in_drafts_on_navigation() {
         s.navigate(Page::Daybook);
         s.data.match_device = false;
         s.data.light = width < 400.;
+        s.onboarding.show_look(crate::ui::look::Look::Rhythm);
         let mut rt = Runtime::new(s, view, (width, 844.), Env::new(false, 1.));
         rt.frame(0.);
         for key in [
@@ -200,13 +202,14 @@ fn portfolio_import_requires_confirmation_and_a_date() {
 #[test]
 fn all_phone_sections_are_reachable_without_gestures() {
     let root = tempdir().unwrap();
-    let s = State::open(root.path()).unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.onboarding.show_look(crate::ui::look::Look::Pace);
     let mut rt = Runtime::new(s, view, (375., 812.), Env::new(false, 2.));
     rt.frame(0.);
     for (key, page) in [
         ("nav-tasks", Page::Tasks),
         ("nav-notes", Page::Notes),
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         ("nav-knowledge", Page::Knowledge),
         ("nav-daybook", Page::Daybook),
         ("nav-ask", Page::Ask),
@@ -451,22 +454,81 @@ fn native_and_service_can_take_turns_with_one_file_workspace() {
     );
 }
 
+#[cfg(not(target_os = "android"))]
+#[test]
+fn native_integrations_have_setup_without_extra_navigation_pages() {
+    let dir = tempdir().unwrap();
+    let mut s = State::open(dir.path()).unwrap();
+    s.navigate(Page::Settings);
+    let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(false, 1.));
+    rt.frame(0.);
+    tap(&mut rt, "settings-Plugins");
+    rt.frame(0.3);
+    assert!(rt.find("setup-0").is_none());
+    assert!(rt.find("browse-plugins").is_some());
+    let path = dir.path().join("catalog.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&[
+            ui::plugins::fixture(),
+            sakina_modules::Manifest::read(include_bytes!(
+                "../../../examples/modules/week-in-review.json"
+            ))
+            .unwrap(),
+        ])
+        .unwrap(),
+    )
+    .unwrap();
+    tap(&mut rt, "pick-module");
+    rt.resolve_file_dialog_handle(Some(rune::FileHandle::from_path(&path)))
+        .unwrap();
+    rt.frame(0.4);
+    tap(&mut rt, "review-plugin-0");
+    assert!(rt.state.markdown_binding().is_none());
+    tap(&mut rt, "allow-module");
+    assert!(rt.find("connect-vault").is_some());
+    assert!(rt.state.data.vault.is_none());
+    tap(&mut rt, "settings-Plugins");
+    tap(&mut rt, "module-0");
+    assert!(rt.find("setup-0").is_none());
+    tap(&mut rt, "settings-Notes");
+    assert!(rt.find("connect-vault").is_none() && rt.find("choose-folder").is_some());
+    tap(&mut rt, "settings-Plugins");
+    tap(&mut rt, "module-0");
+    tap(&mut rt, "setup-0");
+    assert!(rt.find("connect-vault").is_some());
+    tap(&mut rt, "settings-Plugins");
+    tap(&mut rt, "module-0");
+    tap(&mut rt, "remove-module-0");
+    assert!(
+        rt.state
+            .modules
+            .as_ref()
+            .unwrap()
+            .installed()
+            .next()
+            .is_none()
+    );
+}
+
 #[test]
 fn native_settings_toggles_filter_both_navigation_layouts_and_show_conflicts() {
     for viewport in [(1120., 780.), (390., 844.)] {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
         s.navigate(Page::Settings);
+        s.onboarding.show_look(crate::ui::look::Look::Pace);
         let mut rt = Runtime::new(s, view, viewport, Env::new(false, 1.));
         rt.frame(0.);
-        tap(&mut rt, "settings-Pages");
+        tap(&mut rt, "settings-Plugins");
         rt.frame(0.3);
         assert!(rt.find("plugin-finance").is_some() && rt.find("plugin-daybook").is_some());
         tap(&mut rt, "plugin-notes");
         assert!(rt.find("nav-notes").is_none());
         assert!(rt.find("nav-ask").is_none());
         assert!(rt.find("nav-today").is_some());
-        assert!(rt.find("files").is_none() && rt.find("nav-search").is_none());
+        assert!(rt.find("files").is_none() && rt.find("nav-search").is_some());
+        assert!(rt.state.enabled(Page::Tasks));
         if rt.find("nav-more").is_some() {
             tap(&mut rt, "nav-more");
             assert!(rt.find("nav-notes").is_none());
@@ -506,6 +568,7 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
         s.navigate(Page::Notes);
         s.input = rune::TextEdit::new("Trip");
         s.body = rune::TextEdit::new("Bring extra maps");
+        s.onboarding.show_look(crate::ui::look::Look::Pace);
         let mut rt = Runtime::new(s, view, (width, height), Env::new(false, 2.));
         rt.set_safe_area([44., 0., 34., 0.]);
         rt.frame(0.);
@@ -516,9 +579,9 @@ fn phone_tabs_stay_above_the_keyboard_and_more_keeps_the_open_draft() {
             let mut previous = -40.;
             for key in [
                 "nav-home",
-                "nav-notes",
-                "nav-today",
                 "nav-tasks",
+                "nav-today",
+                "nav-notes",
                 "nav-more",
             ] {
                 let (x, y) = rt.find(key).unwrap();
@@ -605,7 +668,7 @@ fn sample_name_and_look_return_to_welcome_without_saving_the_draft() {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 #[test]
 fn today_returns_from_the_graph_preview_to_its_own_scroll_view() {
     let dir = tempdir().unwrap();
@@ -745,24 +808,35 @@ fn task_capture_survives_navigation_and_today_completion_can_be_undone() {
 
 #[test]
 fn editor_only_continues_to_requested_page_after_a_decision() {
-    for (button, saved) in [("create", true), ("discard-note", false)] {
-        let dir = tempdir().unwrap();
-        let s = State::open(dir.path()).unwrap();
-        let mut rt = Runtime::new(s, view, (393., 852.), Env::new(true, 1.));
-        rt.frame(0.);
-        tap(&mut rt, "today-blank");
-        rt.key(Key::Text("A thought".into()).into());
-        rt.frame(0.1);
-        tap(&mut rt, "nav-tasks");
-        assert_eq!(rt.state.page, Page::Notes);
-        assert!(rt.find("page-back").is_none());
-        tap(&mut rt, "keep-writing");
-        assert_eq!(rt.state.body.text, "A thought");
-        assert_eq!(rt.state.page, Page::Notes);
-        tap(&mut rt, "nav-tasks");
-        tap(&mut rt, button);
-        assert_eq!(rt.state.page, Page::Tasks);
-        assert_eq!(!State::open(dir.path()).unwrap().notes.is_empty(), saved);
+    use crate::ui::look::Look;
+    for (width, key, target) in [
+        (393., "nav-tasks", Page::Tasks),
+        (1120., "mode-Compass", Page::Home),
+    ] {
+        for (button, saved) in [("create", true), ("discard-note", false)] {
+            let dir = tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            s.onboarding.show_look(Look::Pace);
+            let mut rt = Runtime::new(s, view, (width, 852.), Env::new(true, 1.));
+            rt.frame(0.);
+            tap(&mut rt, "today-blank");
+            rt.key(Key::Text("A thought".into()).into());
+            rt.frame(0.1);
+            tap(&mut rt, key);
+            assert_eq!(rt.state.page, Page::Notes);
+            assert!(rt.find("page-back").is_none());
+            tap(&mut rt, "keep-writing");
+            assert_eq!(rt.state.onboarding.look(), Look::Pace);
+            assert_eq!(rt.state.body.text, "A thought");
+            assert_eq!(rt.state.page, Page::Notes);
+            tap(&mut rt, key);
+            tap(&mut rt, button);
+            assert_eq!(rt.state.page, target);
+            if target == Page::Home {
+                assert_eq!(rt.state.onboarding.look(), Look::Compass);
+            }
+            assert_eq!(!State::open(dir.path()).unwrap().notes.is_empty(), saved);
+        }
     }
 }
 
@@ -941,4 +1015,60 @@ fn a_blank_note_points_to_the_keyboard_mic_three_times() {
         }
         assert_eq!(rt.find("voice-hint").is_some(), shown);
     }
+}
+
+#[test]
+fn importing_a_bill_requires_a_choice_and_does_not_charge_twice() {
+    use sakina_finance::{Bill, Kind, Money};
+    let root = tempdir().unwrap();
+    let mut s = State::open(root.path()).unwrap();
+    s.navigate(Page::Finance);
+    let month = s.display(s.now, "%Y-%m");
+    let day = s.day();
+    s.update(|d, _| {
+        d.finance.set_budget("120")?;
+        d.finance.bills.push(Bill {
+            month,
+            name: "Internet".into(),
+            amount: Money::parse("20")?,
+        });
+        Ok(())
+    })
+    .unwrap();
+    let csv =
+        format!("Date,Description,Amount,Currency\n{day},Lunch,-77.75,USD\n{day},ISP,-20,USD\n");
+    let kind = FileKind::Finance(Kind::Transactions);
+    s.preview(kind, csv.as_bytes()).unwrap();
+    assert!(s.commit_import().is_err());
+    assert!(s.data.finance.transactions.is_empty());
+    let mut rt = Runtime::new(s, view, (390., 844.), Env::new(true, 1.));
+    rt.frame(0.);
+    tap(&mut rt, "match-0-1");
+    tap(&mut rt, "cancel");
+    assert_eq!(rt.state.data.finance.bills.len(), 1);
+    rt.state.preview(kind, csv.as_bytes()).unwrap();
+    rt.invalidate();
+    rt.frame(0.1);
+    tap(&mut rt, "match-0-1");
+    tap(&mut rt, "confirm");
+    assert_eq!(
+        rt.state.data.finance.transactions.len(),
+        2,
+        "{}",
+        rt.state.notice
+    );
+    assert!(rt.state.data.finance.bills.is_empty());
+    assert_eq!(
+        rt.state
+            .data
+            .finance
+            .spending(day.parse().unwrap())
+            .left
+            .unwrap()
+            .cents(),
+        2225
+    );
+    tap(&mut rt, "undo-release");
+    assert_eq!(rt.state.data.finance.bills.len(), 1);
+    assert_eq!(rt.state.data.finance.transactions.len(), 2);
 }

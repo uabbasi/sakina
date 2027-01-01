@@ -129,31 +129,38 @@ pub(super) fn faces(s: &State, t: Theme) -> El {
         let id = m.uid.clone();
         let selected = id == s.mood;
         choices = choices.child(
-            controls::pressable(col(), &m.name)
-                .key(format!("mood-{i}"))
-                .min_w(48.)
-                .w(0.)
-                .grow(1.)
-                .items_center()
-                .gap(4.)
-                .py(5.)
-                .radius(6.)
-                .hover(t.tint)
-                .border(2., if selected { t.accent } else { t.card })
-                .child(face(t, m.level, 36.))
-                .child(labelled(&m.name, 12., 550., t.ink).wrap_anywhere())
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.page == Page::Notes {
-                        if let Err(e) = open_tab(s, tx, Tab::Entries) {
-                            s.notice = e;
-                            return;
-                        }
-                        if s.page != Page::Daybook {
-                            return;
-                        }
+            controls::pressable(
+                col(),
+                if selected {
+                    format!("{}, selected", m.name)
+                } else {
+                    m.name.clone()
+                },
+            )
+            .key(format!("mood-{i}"))
+            .min_w(if text_scale() > 1.2 { 110. } else { 48. })
+            .w(0.)
+            .grow(1.)
+            .items_center()
+            .gap(4.)
+            .py(5.)
+            .radius(6.)
+            .hover(t.tint)
+            .border(2., if selected { t.accent } else { t.card })
+            .child(face(t, m.level, 36.))
+            .child(labelled(&m.name, 12., 550., t.ink).wrap_anywhere())
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                if s.page == Page::Notes {
+                    if let Err(e) = open_tab(s, tx, Tab::Entries) {
+                        s.notice = e;
+                        return;
                     }
-                    s.mood = id.clone();
-                }),
+                    if s.page != Page::Daybook {
+                        return;
+                    }
+                }
+                s.mood = id.clone();
+            }),
         );
     }
     choices

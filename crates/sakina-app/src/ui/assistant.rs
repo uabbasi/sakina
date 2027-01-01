@@ -648,25 +648,112 @@ pub(super) fn search_only(s: &State) -> bool {
 
 pub(super) fn local_search(s: &State, t: Theme) -> El {
     let typed = !s.input.text.trim().is_empty();
+    let tasks = s.page == Page::Search && s.enabled(Page::Tasks);
+    let hint = "Search this workspace";
     let mut local = col()
         .w_full()
         .max_w(860.)
         .gap(14.)
         .child(t.look.display("Search", 30., t.ink))
         .child(
-            t.input(s, "Find notes, attachments or ideas")
-                .placeholder("Find notes, files or ideas", t.quiet)
+            t.input(s, hint)
+                .placeholder(hint, t.quiet)
                 .on_key_preview(notes::keys)
                 .on_submit(notes::submit),
         );
     if !typed {
-        local = local.child(t.small("Look up a note on this device or check what’s next today."));
+        local = local.child(
+            t.small("Search enabled sources on this device. No query is sent to a provider."),
+        );
     }
     local = thread::local_tools(s, t, local);
     if let Some(answer) = answers::view(s, t) {
         local = local.child(answer);
         if answers::active(s) {
             return local;
+        }
+    }
+    let query = s.input.text.trim().to_lowercase();
+    if typed && tasks {
+        for (n, (i, task)) in s
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.title.to_lowercase().contains(&query))
+            .take(5)
+            .enumerate()
+        {
+            if n == 0 {
+                local = local.child(t.heading("Tasks"));
+            }
+            let id = format!("task:{}", task.id);
+            let status = if task.done { "Done" } else { "To do" };
+            local = local.child(t.action(
+                format!("find-task-{i}"),
+                format!("{status} · {}", task.title),
+                move |s, tx| {
+                    nav::select(s, tx, Page::Tasks);
+                    if s.page == Page::Tasks {
+                        s.navigation.record = Some(id.clone());
+                    }
+                    Ok(())
+                },
+            ));
+        }
+        for (n, (i, q)) in s
+            .data
+            .questions
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| q.prompt().to_lowercase().contains(&query))
+            .take(5)
+            .enumerate()
+        {
+            if n == 0 {
+                local = local.child(t.heading("Learning"));
+            }
+            local = local.child(q.result(s, t, i));
+        }
+    }
+    if typed && s.page == Page::Search {
+        if s.enabled(Page::Daybook)
+            && let Some(row) = daybook::search(s, t, &query)
+        {
+            local = local.child(row);
+        }
+        if s.enabled(Page::Finance)
+            && let Some(row) = finance::search(s, t, &query)
+        {
+            local = local.child(row);
+        }
+        if s.enabled(Page::Sources) {
+            for (index, event) in s
+                .data
+                .events
+                .iter()
+                .filter(|e| e.title.to_lowercase().contains(&query))
+                .take(5)
+                .enumerate()
+            {
+                if index == 0 {
+                    local = local.child(t.heading("Calendar"));
+                }
+                let when = s.display(
+                    event.start,
+                    if event.all_day {
+                        "%b %-d, %Y"
+                    } else {
+                        "%b %-d, %Y · %H:%M"
+                    },
+                );
+                local = local
+                    .child(t.body(&event.title).wrap_anywhere())
+                    .child(t.small(format!("{} · {when}", event.source)));
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                local = google::search(s, t, &query, local);
+            }
         }
     }
     if typed && s.enabled(Page::Notes) {

@@ -43,6 +43,13 @@ fn literals(source: &str) -> Vec<Range<usize>> {
 }
 
 pub(in crate::ui) fn visible(source: &str) -> Cow<'_, str> {
+    without_comments(source, &mut Vec::new())
+}
+
+pub(super) fn without_comments<'a>(
+    source: &'a str,
+    offsets: &mut Vec<(usize, usize)>,
+) -> Cow<'a, str> {
     if !source.contains("%%") && !source.contains("<!--") {
         return source.into();
     }
@@ -80,6 +87,7 @@ pub(in crate::ui) fn visible(source: &str) -> Cow<'_, str> {
         };
         out.push_str(&source[last..i]);
         out.extend(source[i..end].matches('\n').map(|_| '\n'));
+        offsets.push((out.len(), end));
         i = end;
         last = end;
     }
@@ -90,13 +98,14 @@ pub(in crate::ui) fn visible(source: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-pub(super) fn footnotes(source: &str) -> Cow<'_, str> {
+pub(super) fn footnotes<'a>(source: &'a str, offsets: &mut Vec<(usize, usize)>) -> Cow<'a, str> {
     if !source.contains("^[") {
         return source.into();
     }
     let skip = literals(source);
     let mut body = String::new();
     let mut defs = String::new();
+    let mut definitions = Vec::new();
     let mut last = 0;
     for (i, _) in source.match_indices("^[") {
         if i < last
@@ -118,12 +127,19 @@ pub(super) fn footnotes(source: &str) -> Cow<'_, str> {
         body.push_str(&source[last..i]);
         body.push_str(&id);
         defs.push_str(&format!("\n\n{id}: {}", &rest[..j]));
+        definitions.push((defs.len() - j, i + 2));
         last = i + 3 + j;
+        offsets.push((body.len(), last));
     }
     if last == 0 {
         return source.into();
     }
     body.push_str(&source[last..]);
+    offsets.extend(
+        definitions
+            .into_iter()
+            .map(|(at, original)| (at + body.len(), original)),
+    );
     body.push_str(&defs);
     Cow::Owned(body)
 }
@@ -192,7 +208,7 @@ fn reading_extensions_keep_source_lines_and_code_literal() {
     assert_eq!(names, ["#garden/herbs"]);
     assert_eq!(preview("==🔴Read this=="), "Read this");
     assert_eq!(
-        footnotes("a^[hello]"),
+        footnotes("a^[hello]", &mut Vec::new()),
         "a[^sakina-inline-1]\n\n[^sakina-inline-1]: hello"
     );
 }

@@ -6,15 +6,20 @@ pub(super) mod agenda;
 pub(crate) mod attachment;
 #[cfg(test)]
 mod benchmark;
+pub(crate) mod clip;
 pub(in crate::ui) mod desk;
 pub(crate) mod experience;
 pub(super) mod grid;
 #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
 pub(crate) mod inbox;
 pub(super) use experience::Extension;
+mod connections;
+pub(in crate::ui) use connections::reference_offset;
 mod index;
 pub(crate) mod reader;
 pub(crate) mod recovery;
+mod revisit;
+pub(crate) use revisit::return_scene;
 pub(crate) mod watch;
 #[derive(Default)]
 pub(crate) struct Library {
@@ -22,7 +27,6 @@ pub(crate) struct Library {
     watch: watch::Monitor,
     pub(in crate::ui) saved: recovery::Saved,
     tabs: Vec<String>,
-    choosing_experience: bool,
     #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     quick: Vec<sakina_storage::Document>,
 }
@@ -40,6 +44,12 @@ enum Draft {
 #[derive(Default)]
 pub(crate) struct Session {
     pub voice_hint: bool,
+    article: Option<clip::Pending>,
+    checklist: bool,
+    filter: Option<Filter>,
+    tag_search: TextEdit,
+    tag_limit: usize,
+    list_limit: usize,
     pub(super) media: media::Cache,
     pub(super) formulas: markdown::math::Cache,
     grid: Option<grid::Grid>,
@@ -50,8 +60,14 @@ pub(crate) struct Session {
     missing_link: Option<String>,
     link_vault: Option<Box<reader::Book>>,
     confirming_discard: bool,
-    pub(super) leaving_for: Option<Page>,
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    filing: Option<TextEdit>,
+    pub(super) leaving_for: Option<nav::Destination>,
     pub(super) daily: Option<String>,
+    autosave: bool,
+    choosing_line: Option<(String, revisit::Pick)>,
+    replying: Option<String>,
+    show_due: bool,
     rediscover: bool,
     command: TextEdit,
     panel: Option<desk::Panel>,
@@ -63,7 +79,7 @@ pub(crate) struct Session {
     limit: usize,
     cursor: usize,
     section: usize,
-    anchor: Option<usize>,
+    pub(in crate::ui) anchor: Option<usize>,
     forward: Vec<String>,
     switching: Option<String>,
     related: Option<meaning::Search>,
@@ -97,6 +113,18 @@ fn recent_notes(s: &State, today: Option<usize>, limit: usize) -> Vec<usize> {
 }
 
 impl Session {
+    pub(super) fn list_key(&self) -> &'static str {
+        if self.panel.is_some() {
+            return "more";
+        }
+        match self.filter {
+            Some(Filter::Tags) => "tags",
+            Some(Filter::Tag(_)) => "tag",
+            Some(Filter::Bookmarks) => "marks",
+            None => "all",
+        }
+    }
+
     pub(super) fn viewing_file(&self) -> bool {
         self.viewer.is_some()
     }
@@ -109,13 +137,19 @@ impl Session {
         self.panel = None;
         self.versions.clear();
         self.properties = false;
+        #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+        {
+            self.filing = None;
+        }
         self.limit = 0;
         self.related = None;
     }
 
-    fn query<'a>(&'a self, s: &'a State) -> &'a str {
+    pub(crate) fn query<'a>(&'a self, s: &'a State) -> &'a str {
         if matches!(s.page, Page::Ask | Page::Search) {
             s.input.text.trim()
+        } else if self.filter.is_some() {
+            ""
         } else {
             self.query.text.trim()
         }
@@ -123,6 +157,28 @@ impl Session {
 
     fn results(&self, s: &State, limit: usize) -> Vec<usize> {
         let query = self.query(s);
+        if s.page == Page::Notes
+            && let Some(filter) = &self.filter
+        {
+            let rows = &index(s).rows;
+            let mut hits: Vec<_> = s
+                .visible_notes()
+                .enumerate()
+                .filter(|(i, n)| {
+                    is_note(s, *i)
+                        && match filter {
+                            Filter::Tag(tag) => rows[*i].tags.contains(tag),
+                            Filter::Bookmarks => {
+                                *i < s.notes.len() && s.library.saved.marks.contains(&n.path)
+                            }
+                            Filter::Tags => false,
+                        }
+                })
+                .map(|(i, n)| (std::cmp::Reverse(n.modified), i))
+                .collect();
+            hits.sort_unstable();
+            return hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        }
         if query.is_empty() && s.page == Page::Notes {
             let today = daily_index(s, &daily_title(s));
             if self.rediscover {
@@ -187,8 +243,21 @@ impl Session {
         hits
     }
 
-    pub(super) fn editing(&self) -> bool {
+    pub(crate) fn editing(&self) -> bool {
         self.draft.is_some()
+    }
+}
+
+fn origin(s: &State) -> Option<&'static str> {
+    if !s.notebook.trail.is_empty() || s.notebook.filter.is_some() || s.selected.is_none() || s.demo
+    {
+        return None;
+    }
+    match s.navigation.back.last()?.page {
+        Page::Search => Some("Search results"),
+        #[cfg(unix)]
+        Page::Knowledge => Some("Back to graph"),
+        _ => None,
     }
 }
 
@@ -198,7 +267,11 @@ fn history(s: &State, t: Theme) -> El {
         (
             "back",
             if s.notebook.trail.is_empty() {
-                "All notes"
+                match s.notebook.filter {
+                    Some(Filter::Bookmarks) => "Bookmarks",
+                    Some(_) => "Tags",
+                    None => origin(s).unwrap_or("All notes"),
+                }
             } else {
                 "Back"
             },
@@ -216,7 +289,7 @@ fn history(s: &State, t: Theme) -> El {
                 t.icon_button(key, label, &nav::NEXT, t.accent).on_press(go)
             } else {
                 back_button(t, key, label, move |s, tx| {
-                    go(s, tx);
+                    go_back(s, tx);
                     Ok(())
                 })
             });
@@ -253,6 +326,7 @@ pub(super) fn can_go_back(s: &State) -> bool {
             || s.map.is_some()
             || s.notebook.viewer.is_some()
             || s.notebook.panel.is_some()
+            || s.notebook.filter.is_some()
             || s.selected.is_some())
 }
 
@@ -268,14 +342,28 @@ pub(super) fn go_back(s: &mut State, tx: &mut Tx) {
         s.notebook.leaving_for = None;
     } else if s.notebook.editing() {
         s.notice = request_close(s).err().unwrap_or_default();
+    } else if s.notebook.choosing_line.is_some() {
+        s.notebook.choosing_line = None;
     } else if s.map.is_some() {
         s.map = None;
     } else if s.notebook.viewer.is_some() {
         attachment::close(s);
     } else if s.notebook.panel.is_some() {
         s.notebook.panel = None;
+        return;
+    } else if s.selected.is_none() && s.notebook.filter.is_some() {
+        s.notebook.filter =
+            matches!(s.notebook.filter, Some(Filter::Tag(_))).then_some(Filter::Tags);
+        s.notebook.forward.clear();
+        return;
     } else {
+        if origin(s).is_some() && nav::revisit(s, tx, false) {
+            return;
+        }
         travel(s, false);
+        if s.selected.is_none() {
+            return;
+        }
     }
     tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
@@ -356,6 +444,9 @@ pub(super) fn toolbar(s: &State, t: Theme) -> Option<El> {
     {
         return None;
     }
+    if t.look == Look::Still && matches!(s.page, Page::Home | Page::Notes) {
+        return (s.page == Page::Notes && s.notebook.panel.is_none()).then(|| history(s, t));
+    }
     let hint = if cfg!(target_os = "macos") {
         "Quick switch notes (⌘O)"
     } else {
@@ -392,8 +483,26 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     if s.navigation.guide.is_some() && s.page == Page::Today {
         return guide::key(s, ev, tx);
     }
+    if ev.is_command('k')
+        && !ev.mods.shift
+        && !ev.mods.alt
+        && s.enabled(Page::Search)
+        && !s.blocked
+        && s.preview.is_none()
+        && s.panel.from.is_none()
+        && !s.more_open
+        && s.map.is_none()
+        && !matches!(s.page, Page::Welcome | Page::Settings | Page::Sources)
+        && !has_draft(s)
+    {
+        nav::search(s, tx);
+        return true;
+    }
     // Keyboard Escape and Android's committed Back gesture share this path.
     if ev.key == rune::Key::Escape && ev.mods == rune::Mods::NONE {
+        if std::mem::take(&mut s.more_open) {
+            return true;
+        }
         if can_go_back(s) {
             go_back(s, tx);
             return true;
@@ -428,6 +537,10 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     }
     if (ev.is_command('[') || ev.is_command(']')) && s.notebook.viewer.is_none() {
         let forward = ev.is_command(']');
+        if !forward && s.onboarding.look() == Look::Still && can_go_back(s) {
+            go_back(s, tx);
+            return true;
+        }
         let within_note = if forward {
             !s.notebook.forward.is_empty()
         } else {
@@ -477,9 +590,8 @@ pub(crate) fn shortcut(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool 
     if !ev.is_command('e') || s.selected.is_none() {
         return false;
     }
-    let result = edit(s);
+    let result = edit_from_reader(s, tx);
     if result.is_ok() {
-        tx.focus("body", true);
         tx.scroll_to_instant(scroll_key(s), 0., 0.);
     }
     s.notice = result.err().unwrap_or_default();
@@ -497,6 +609,7 @@ fn switch(s: &mut State) {
         s.notebook.switching = path;
     }
     s.notebook.clear_search();
+    s.notebook.filter = None;
     s.notebook.query = TextEdit::default();
 }
 fn travel(s: &mut State, forward: bool) {
@@ -529,6 +642,9 @@ fn travel(s: &mut State, forward: bool) {
     s.notebook.anchor = None;
     s.notebook.switching = None;
     s.selected = target.and_then(|p| s.visible_notes().position(|n| n.path == p));
+    if s.selected.is_none() {
+        s.notebook.limit = s.notebook.list_limit;
+    }
     desk::track(s);
 }
 
@@ -553,9 +669,13 @@ pub(super) fn open(s: &mut State, i: usize) -> Outcome {
         }
         s.notebook.trail.push(path);
     }
+    if s.selected.is_none() {
+        s.notebook.list_limit = s.notebook.limit;
+    }
     s.notebook.forward.clear();
     s.notebook.clear_search();
     s.selected = Some(i);
+    s.notebook.choosing_line = None;
     desk::track(s);
     Ok(())
 }
@@ -563,6 +683,9 @@ pub(super) fn open(s: &mut State, i: usize) -> Outcome {
 pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
     s.notebook.voice_hint = false;
     recovery::available(s)?;
+    if s.data.vault_inbox.is_some() && !s.vault_plugin_enabled() {
+        return Err("Vault paused. Turn on your Markdown plugin in Settings → Plugins or choose another folder in Settings → Notes.".into());
+    }
     if !s.enabled(Page::Notes) || (!s.demo && !s.vault_ready()) {
         return Err("Choose a notes folder first.".into());
     }
@@ -575,7 +698,71 @@ pub(super) fn compose(s: &mut State, title: &str, body: &str) -> Outcome {
     s.input = TextEdit::new(title);
     s.body = TextEdit::new(body);
     s.notebook.new_target = destinations::primary(s, sakina_model::Kind::Note).map(str::to_owned);
+    s.notebook.checklist = title.is_empty() && body == "- [ ] ";
     s.notebook.draft = Some(Draft::New);
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn copy_to_notebook(s: &mut State, note: &Note) -> Outcome {
+    recovery::available(s)?;
+    let name = sakina_storage::capture_title(
+        title(&note.path),
+        s.notes.iter().map(|n| n.path.as_str()),
+        "Copied note",
+    );
+    s.create_document(&name, note.body.clone())?;
+    let index = local(s, &format!("{name}.md")).ok_or("Copy saved. Refresh Notes to open it.")?;
+    open(s, index)?;
+    edit(s)
+}
+
+fn can_edit_text(s: &State, i: usize) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(i) = i.checked_sub(s.notes.len()) {
+        return s.apple.item(i).is_some_and(|item| item.kind == "Notes");
+    }
+    i < s.notes.len()
+}
+
+pub(super) fn edit_at(s: &mut State, tx: &mut Tx, at: usize) {
+    if s.library.reader.is_some()
+        && let Err(err) = reader::Reader::open_active(s, tx)
+    {
+        s.notice = err;
+        return;
+    }
+    if s.notebook.editing() || s.page != Page::Notes {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if apple::mac::selected(s).is_some_and(|item| item.kind == "Notes" && item.html.is_none()) {
+        s.notice = apple::mac::open_original(s, tx).err().unwrap_or_default();
+        return;
+    }
+    match edit_from_reader(s, tx) {
+        Ok(()) => {
+            s.body.set_caret(at);
+            s.notice.clear();
+        }
+        Err(err) => s.notice = err,
+    }
+}
+
+// Only direct edits of today's local file share Continue's save behavior.
+// Recovered drafts, version restores and provider edits still need approval.
+fn edit_from_reader(s: &mut State, tx: &mut Tx) -> Outcome {
+    edit(s)?;
+    tx.focus("body", true);
+    if !s.demo
+        && !s.scripted
+        && s.selected.is_some_and(|i| i < s.notes.len())
+        && let Some(Draft::Edit(note)) = &s.notebook.draft
+        && note.path == format!("{}.md", daily_title(s))
+    {
+        s.notebook.daily = day_label(title(&note.path));
+        s.notebook.autosave = true;
+    }
     Ok(())
 }
 
@@ -620,8 +807,9 @@ fn edit(s: &mut State) -> Outcome {
 
 pub(crate) fn blank(s: &State) -> bool {
     matches!(s.notebook.draft, Some(Draft::New))
-        && s.input.text.is_empty()
-        && s.body.text.is_empty()
+        && (s.input.text.is_empty() || s.notebook.daily.is_some())
+        && (s.body.text.is_empty()
+            || (s.notebook.checklist && s.input.text.is_empty() && s.body.text == "- [ ] "))
 }
 
 pub(super) fn finish(s: &mut State) -> Outcome {
@@ -634,11 +822,13 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.notebook.confirming_discard = false;
     let destination = s.notebook.leaving_for.take();
     s.notebook.daily = None;
+    s.notebook.autosave = false;
     s.markdown_editor.reset();
     s.body = TextEdit::default();
     s.input = TextEdit::default();
     s.notebook.grid = None;
     s.notebook.draft = None;
+    s.notebook.article = None;
     #[cfg(target_os = "macos")]
     {
         s.notebook.apple_original = None;
@@ -646,7 +836,9 @@ pub(super) fn finish(s: &mut State) -> Outcome {
     s.notebook.new_target = None;
     s.notebook.missing_link = None;
     s.notebook.link_vault = None;
-    if let Some(page) = destination {
+    if let Some(nav::Destination::Mode(look)) = destination {
+        s.open_mode(look)?;
+    } else if let Some(nav::Destination::Page(page)) = destination {
         if page == Page::Today {
             s.onboarding.tour_step = 1;
         }
@@ -675,6 +867,17 @@ fn unique_title(s: &State, date: String) -> String {
 
 fn save(s: &mut State) -> Outcome {
     grid::sync(s);
+    if s.notebook.autosave
+        && (matches!(s.notebook.draft, Some(Draft::New)) || !s.body.text.trim().is_empty())
+    {
+        recovery::flush(s)?;
+        if !s.body.text.trim().is_empty()
+            && !matches!(&s.notebook.draft, Some(Draft::Edit(note)) if unchanged(s, note))
+        {
+            return Err("Couldn’t save today’s note. Keep this window open and retry.".into());
+        }
+        return finish(s);
+    }
     #[cfg(target_os = "macos")]
     if s.notebook.apple_original.is_some() {
         if matches!(&s.notebook.draft,Some(Draft::Edit(n)) if n.body==s.body.text) {
@@ -710,33 +913,100 @@ fn save(s: &mut State) -> Outcome {
 
 pub(super) fn create_local(s: &mut State) -> Outcome {
     let destination = s.notebook.leaving_for;
-    let title = if s.input.text.trim().is_empty() {
+    let quick = s.input.text.trim().is_empty();
+    let path = if quick && s.inbox_route().is_some() && !s.demo {
+        let path = s.save_inbox(uuid::Uuid::new_v4(), s.body.text.clone(), s.now)?;
+        s.measure(crate::study::Event::FirstUse);
+        s.navigate(Page::Notes);
+        path
+    } else if quick {
         let title = sakina_storage::capture_title(
             &s.body.text,
             s.notes.iter().map(|n| n.path.as_str()),
             &s.display(s.now, "Note %Y-%m-%d %H%M"),
         );
         s.create_document(&title, s.body.text.clone())?;
-        title
+        format!("{title}.md")
     } else {
         let title = s.input.text.trim().to_owned();
         s.create_note()?;
-        title
+        format!("{title}.md")
     };
-    let path = format!("{title}.md");
     s.notebook.leaving_for = destination;
     s.selected = local(s, &path);
     desk::track(s);
     finish(s)?;
     if !s.demo && s.page == Page::Notes {
         s.notice = format!(
-            "Saved to {}",
+            "Saved to {}{}",
             s.vault()
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("your folder")
+                .unwrap_or("your folder"),
+            path.rsplit_once('/')
+                .map_or_else(String::new, |(parent, _)| format!("/{parent}"))
         );
     }
+    Ok(())
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+fn file_capture(s: &State, t: Theme) -> El {
+    let Some(field) = &s.notebook.filing else {
+        return row().child(t.action(
+            "file-inbox",
+            format!("Move out of {}…", s.inbox_dir()),
+            |s, tx| {
+                s.notebook.filing = Some(TextEdit::default());
+                tx.focus("file-folder", true);
+                Ok(())
+            },
+        ));
+    };
+    t.card()
+        .child(t.heading(format!("Move out of {}",s.inbox_dir())))
+        .child(t.small("Enter an existing folder or leave blank for the vault root. Links using the old path won’t update."))
+        .child(t.field(field, "file-folder", "Folder, e.g. Projects/Garden")
+            .on_edit(|s: &mut State| s.notebook.filing.as_mut().unwrap()))
+        .child(row().flex_wrap().gap(8.)
+            .child(t.button("file-confirm", if field.text.trim().is_empty() {"Move to vault root"} else {"Move to folder"}, move_capture))
+            .child(t.button("file-cancel", "Cancel", |s| {
+                s.notebook.filing = None;
+                Ok(())
+            }).fill(t.bg)))
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+fn move_capture(s: &mut State) -> Outcome {
+    let i = s.selected.ok_or("Open a note first.")?;
+    let note = s.notes.get(i).ok_or("Open a note first.")?;
+    let dest = s
+        .notebook
+        .filing
+        .as_ref()
+        .ok_or("Choose a folder.")?
+        .text
+        .trim();
+    let moved = s
+        .current_notes_folder()?
+        .file_inbox(s.inbox_dir(), &note.path, &note.body, dest)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                "That folder already has a note with this name.".to_string()
+            }
+            std::io::ErrorKind::NotFound => "Choose an existing folder in this vault.".to_string(),
+            std::io::ErrorKind::InvalidInput => {
+                "Use a folder path inside the vault, outside the capture folder and hidden folders."
+                    .to_string()
+            }
+            _ => message(e),
+        })?;
+    s.notes[i].path = moved;
+    s.note_index.take();
+    s.notebook.clear_search();
+    watch::invalidate(s);
+    desk::track(s);
+    s.notice = format!("Moved out of {}.", s.inbox_dir());
     Ok(())
 }
 
@@ -752,7 +1022,7 @@ fn toggle(s: &mut State, line: usize) -> Outcome {
 
 fn follow(s: &mut State, target: &str) -> Outcome {
     let (target, fragment) = target.split_once('#').unwrap_or((target, ""));
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if s.demo && s.enabled(Page::Knowledge) && sample::is_person(target) {
         return knowledge::start::sample_entity(s, target);
     }
@@ -884,6 +1154,22 @@ fn day_label(title: &str) -> Option<String> {
     let day = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
     (date == day.to_string()).then(|| day.format("%A, %B %-d").to_string())
 }
+
+fn daily_name(s: &State, path: &str) -> Option<String> {
+    let date = path.strip_prefix("Day ")?.strip_suffix(".md")?;
+    short_date(s, date)
+}
+
+fn short_date(s: &State, date: &str) -> Option<String> {
+    let day = chrono::NaiveDate::parse_from_str(date, "%F").ok()?;
+    let fmt = if date.starts_with(&s.display(s.now, "%Y")) {
+        "%a, %b %-d"
+    } else {
+        "%b %-d, %Y"
+    };
+    Some(day.format(fmt).to_string())
+}
+
 fn daily_editor(s: &mut State) {
     s.notebook.daily = day_label(&s.input.text);
     let caret = if s.body.text == DAILY_TEMPLATE {
@@ -919,7 +1205,7 @@ pub(crate) fn jot(s: &mut State, tx: &mut Tx) -> Outcome {
     let title = daily_title(s);
     if let Some(i) = daily_index(s, &title) {
         open(s, i)?;
-        edit(s)?;
+        edit_from_reader(s, tx)?;
         if !s.body.text.is_empty() && !s.body.text.ends_with('\n') {
             s.body.text.push('\n');
         }
@@ -927,8 +1213,40 @@ pub(crate) fn jot(s: &mut State, tx: &mut Tx) -> Outcome {
     } else {
         compose(s, &title, "")?;
         daily_editor(s);
+        s.notebook.autosave = s.notebook.new_target.is_none() && !s.demo && !s.scripted;
+        tx.focus("body", true);
     }
-    tx.focus("body", true);
+    Ok(())
+}
+
+// Continuing a note positions the caret on a fresh line. Opening it alone
+// must not touch the file or create a recovery draft.
+fn unchanged(s: &State, note: &Note) -> bool {
+    s.body.text == note.body
+        || (s.notebook.autosave
+            && !note.body.ends_with('\n')
+            && s.body.text.strip_suffix('\n') == Some(note.body.as_str()))
+}
+
+fn autosave(s: &mut State) -> Outcome {
+    onboarding::accept_notebook(s)?;
+    let body = s.body.text.clone();
+    let i = match s.notebook.draft.as_ref().ok_or("Open a draft first.")? {
+        Draft::New => {
+            let title = s.input.text.clone();
+            s.write_markdown(&title, &body)?;
+            local(s, &format!("{title}.md"))
+                .filter(|&i| s.notes[i].body == body)
+                .ok_or("The saved note changed. Check your folder before trying again.")?
+        }
+        Draft::Edit(note) => {
+            let old = note.clone();
+            s.replace_note(&old, body)?;
+            local(s, &old.path).ok_or("Reopen the saved note.")?
+        }
+    };
+    s.selected = Some(i);
+    s.notebook.draft = Some(Draft::Edit(s.notes[i].clone()));
     Ok(())
 }
 
@@ -1032,7 +1350,11 @@ pub(super) fn show_tag(s: &mut State, tag: &str, tx: &mut Tx) {
     }
     s.selected = None;
     s.notebook.clear_search();
-    s.notebook.query = TextEdit::new(tag);
+    if s.onboarding.look() == Look::Still {
+        filter_by(s, tx, Filter::Tag(tag.to_lowercase()));
+    } else {
+        s.notebook.query = TextEdit::new(tag);
+    }
     tx.scroll_to_instant(scroll_key(s), 0., 0.);
 }
 
@@ -1050,7 +1372,7 @@ pub(crate) fn focus_due(s: &State, current: i64, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn focus_status(s: &State, t: Theme) -> Option<El> {
-    if s.demo {
+    if s.demo || (s.page == Page::Home && t.look == Look::Pace) {
         return None;
     }
     let focus = s.data.focus?;
@@ -1059,11 +1381,10 @@ pub(super) fn focus_status(s: &State, t: Theme) -> Option<El> {
         Focus::Break(_) => "Break",
     };
     let minutes = (focus.end() - chrono::Utc::now().timestamp_millis() + 59_999) / 60_000;
-    let label = if minutes > 0 {
-        format!("{name} · {minutes} min")
-    } else {
-        format!("{name} complete")
-    };
+    if minutes <= 0 {
+        return None;
+    }
+    let label = format!("{name} · {minutes} min");
     Some(
         labelled(label, 13., 520., t.accent)
             .shrink()
@@ -1084,6 +1405,7 @@ fn pace(s: &State, t: Theme) -> El {
             Some(&PLAY),
             |s, _| {
                 s.update(|d, now| {
+                    d.paused_ms = None;
                     d.focus_task = None;
                     d.focus = Some(Focus::start(now));
                     Ok(())
@@ -1095,6 +1417,7 @@ fn pace(s: &State, t: Theme) -> El {
     let stop = |label| {
         t.button("focus-stop", label, |s| {
             s.update(|d, _| {
+                d.paused_ms = None;
                 d.focus_task = None;
                 d.focus = None;
                 Ok(())
@@ -1102,6 +1425,21 @@ fn pace(s: &State, t: Theme) -> El {
         })
     };
     let line = row().w_full().center_y().gap(8.).py(7.).flex_wrap();
+    if s.data.focus.is_none() && s.data.paused_ms.is_some() {
+        return line
+            .child(t.primary("focus-resume", "Resume", |s, _| {
+                s.update(|d, now| {
+                    let remaining = d
+                        .paused_ms
+                        .take()
+                        .ok_or("This timer changed.")?
+                        .clamp(1, 25 * 60_000);
+                    d.focus = Some(Focus::Work(now + remaining));
+                    Ok(())
+                })
+            }))
+            .child(stop("End session").fill(t.card));
+    }
     let Some(focus) = s.data.focus else {
         return line
             .child(t.heading("Focus session").w(0.).grow(1.))
@@ -1112,6 +1450,7 @@ fn pace(s: &State, t: Theme) -> El {
             .child(t.small("Focus complete").w(0.).grow(1.))
             .child(t.button("focus-break", "Break 5 min", |s| {
                 s.update(|d, now| {
+                    d.paused_ms = None;
                     d.focus_task = None;
                     d.focus = Some(Focus::rest(now));
                     Ok(())
@@ -1133,26 +1472,61 @@ fn pace(s: &State, t: Theme) -> El {
                     .w(0.)
                     .grow(1.),
             )
-            .child(stop("End early"))
+            .child(if t.look == Look::Pace && matches!(focus, Focus::Work(_)) {
+                row()
+                    .gap(6.)
+                    .flex_wrap()
+                    .child(t.button("focus-pause", "Pause", |s| {
+                        s.update(|d, now| {
+                            let Some(Focus::Work(end)) = d.focus else {
+                                return Err("No active session.".into());
+                            };
+                            if end <= now {
+                                return Err("Focus complete.".into());
+                            }
+                            d.paused_ms = Some(end - now);
+                            d.focus = None;
+                            Ok(())
+                        })
+                    }))
+                    .child(stop("End").fill(t.card))
+            } else {
+                stop("End early")
+            })
         }
     }
 }
 
 fn daily_row(s: &State, t: Theme, wide: bool) -> El {
-    let exists = daily_index(s, &daily_title(s)).is_some();
+    let current = daily_index(s, &daily_title(s)).and_then(|i| s.visible_notes().nth(i));
+    let exists = current.is_some();
     let label = if exists { "Continue" } else { "Start writing" };
     let [ink, shade] = look::plate_colors();
     let height = if wide { 58. } else { 96. };
     let radius = t.look.rounding();
     let date = s.display(s.now, if wide { "%A, %B %-d" } else { "%a, %b %-d" });
-    let words = col()
+    let mut words = col()
         .gap(2.)
         .child(
             t.look
                 .display("Today’s note", if wide { 21. } else { 18. }, ink),
         )
         .child(labelled(date, 13., 450., ink).wrap());
-    t.button_row("jot", &format!("{label} in today’s note"))
+    let mut action = format!("{label} in today’s note");
+    if let Some((_, line)) = current.and_then(|note| revisit::lines(note).last()) {
+        let text = markdown::visible(line);
+        let mut preview: String = text.chars().take(76).collect();
+        if preview.len() < text.len() {
+            preview.push('…');
+        }
+        action.push_str(&format!(". {preview}"));
+        words = words.child(
+            labelled(preview, 15., 450., ink)
+                .wrap_anywhere()
+                .key("daily-line"),
+        );
+    }
+    t.button_row("jot", &action)
         .w_full()
         .min_h(height)
         .radius(radius)
@@ -1206,7 +1580,123 @@ controls::symbol!(
 );
 controls::symbol!(DOWN, r#"<path d="m6 9 6 6 6-6"/>"#);
 
+enum Filter {
+    Tags,
+    Tag(String),
+    Bookmarks,
+}
+
+fn show_tags(s: &mut State, tx: &mut Tx) -> Outcome {
+    if s.onboarding.look() != Look::Still {
+        return reader::show_tags(s, tx);
+    }
+    filter_by(s, tx, Filter::Tags);
+    Ok(())
+}
+
+fn filter_by(s: &mut State, tx: &mut Tx, filter: Filter) {
+    tx.blur();
+    s.selected = None;
+    s.notebook.trail.clear();
+    s.notebook.forward.clear();
+    s.notebook.panel = None;
+    s.notebook.filter = Some(filter);
+    s.notebook.tag_search = TextEdit::default();
+    s.notebook.tag_limit = 40;
+}
+
+fn ranked_tags(s: &State) -> Vec<(&str, usize, i64)> {
+    let mut tags = std::collections::BTreeMap::<&str, (usize, i64)>::new();
+    let query = s
+        .notebook
+        .tag_search
+        .text
+        .trim()
+        .trim_start_matches('#')
+        .to_lowercase();
+    for (i, (row, n)) in index(s).rows.iter().zip(s.visible_notes()).enumerate() {
+        if !is_note(s, i) {
+            continue;
+        }
+        for tag in &row.tags {
+            if !query.is_empty() && !tag.to_lowercase().contains(&query) {
+                continue;
+            }
+            let entry = tags.entry(tag).or_default();
+            entry.0 += 1;
+            entry.1 = entry.1.max(n.modified);
+        }
+    }
+    let mut tags: Vec<_> = tags
+        .into_iter()
+        .map(|(tag, (count, modified))| (tag, count, modified))
+        .collect();
+    tags.sort_by_key(|&(_, count, modified)| std::cmp::Reverse((count, modified)));
+    tags
+}
+
+fn filtered(s: &State, t: Theme, filter: &Filter) -> El {
+    let (back, label) = match filter {
+        Filter::Tags => ("All notes", "Tags"),
+        Filter::Tag(tag) => ("Tags", tag.as_str()),
+        Filter::Bookmarks => ("All notes", "Bookmarks"),
+    };
+    let mut page = col()
+        .w_full()
+        .gap(8.)
+        .child(row().child(back_button(t, "filter-back", back, |s, tx| {
+            go_back(s, tx);
+            Ok(())
+        })))
+        .child(t.heading(label).wrap_anywhere());
+    if !matches!(filter, Filter::Tags) {
+        return results(s, t, page);
+    }
+    let tags = ranked_tags(s);
+    page = page.child(
+        t.field(&s.notebook.tag_search, "tag-search", "Filter tags")
+            .placeholder("Filter tags", t.quiet)
+            .fill(t.card)
+            .on_edit(|s: &mut State| &mut s.notebook.tag_search),
+    );
+    if tags.is_empty() {
+        return page.child(t.body(if s.notebook.tag_search.text.trim().is_empty() {
+            "Add a tag like #ideas to a note to find it here."
+        } else {
+            "No matching tags."
+        }));
+    }
+    for (i, &(tag, count, _)) in tags.iter().take(s.notebook.tag_limit).enumerate() {
+        let name = tag.to_owned();
+        let hint = if count == 1 {
+            "1 note".into()
+        } else {
+            format!("{count} notes")
+        };
+        page = page.child(desk::link(
+            t,
+            format!("tag-{i}"),
+            tag,
+            &hint,
+            move |s, _| {
+                s.notebook.filter = Some(Filter::Tag(name.clone()));
+                Ok(())
+            },
+        ));
+    }
+    if tags.len() > s.notebook.tag_limit {
+        page = page.child(t.button("more-tags", "Show more tags", |s| {
+            s.notebook.tag_limit += 40;
+            Ok(())
+        }));
+    }
+    page
+}
+
 fn library(s: &State, t: Theme, width: f32) -> El {
+    if let Some(filter) = &s.notebook.filter {
+        return filtered(s, t, filter);
+    }
     // Large text needs the narrow layout sooner.
     let width = width / text_scale();
     let wide = width >= 620.;
@@ -1244,45 +1734,23 @@ fn library(s: &State, t: Theme, width: f32) -> El {
                 .on_press(|_: &mut State, tx: &mut Tx| tx.focus("notes-search", true)),
         )
         .child(search.w(0.).grow(1.).px(0.).border(0., t.card));
-    let mut head = row()
+    let head = row()
         .w_full()
         .gap(if wide { 14. } else { 6. })
         .center_y()
         .child(
-            text("Notes")
+            text("All notes")
                 .font(t.look.display_style(27.))
                 .color(t.ink)
                 .role("heading")
                 .level(1),
         );
     let mut page = col().key("notes-library").w_full().gap(4.);
-    if !s.demo {
-        let label = t.look.label();
-        let hint = format!("Change experience, {label}");
-        let picker = t
-            .button_row("choose-experience", &hint)
-            .help(&hint)
-            .min_h(controls::HEIGHT)
-            .center_y()
-            .gap(5.)
-            .px(5.)
-            .radius(t.control_radius())
-            .hover(t.tint)
-            .press(t.line)
-            .child(rune::icon(t.look.glyph(), 17.).color(t.accent))
-            .child(labelled(label, 14., 560., t.accent))
-            .child(rune::icon(&DOWN, 14.).color(t.accent));
-        head = head.child(picker.on_press(|s: &mut State, tx: &mut Tx| {
-            tx.blur();
-            s.navigate(Page::Home);
-            s.library.choosing_experience = true;
-        }));
-    }
     let new = t
         .primary("new-note", "New note", new_note)
         .px(if wide { 15. } else { 11. });
     if wide {
-        head = head.child(search.w(0.).grow(1.));
+        let head = head.child(search.w(0.).grow(1.));
         page = page.child(head.child(new));
     } else {
         page = page
@@ -1294,12 +1762,17 @@ fn library(s: &State, t: Theme, width: f32) -> El {
         .center_y()
         .gap(if wide { 8. } else { 1. })
         .flex_wrap()
-        .child(t.tool("list-note", "Checklist", &nav::TASKS, |s, tx| {
-            compose(s, "", "- [ ] ")?;
-            tx.focus("body", true);
-            Ok(())
-        }))
-        .child(t.tool("tags", "Tags", &TAG, reader::show_tags));
+        .child(t.tool(
+            "list-note",
+            if wide { "New checklist" } else { "+ Checklist" },
+            &nav::TASKS,
+            |s, tx| {
+                compose(s, "", "- [ ] ")?;
+                tx.focus("body", true);
+                Ok(())
+            },
+        ))
+        .child(t.tool("tags", "Tags", &TAG, show_tags));
     let bookmarks = |s: &mut State, tx: &mut Tx| desk::show(s, tx, desk::Panel::Bookmarks);
     tools = tools.child(if width < 336. {
         t.icon_button("bookmarks", "Bookmarks", &BOOKMARK, t.quiet)
@@ -1314,8 +1787,16 @@ fn library(s: &State, t: Theme, width: f32) -> El {
     if !wide {
         tools = tools.child(el().grow(1.));
     }
-    let commands = |s: &mut State, tx: &mut Tx| {
-        desk::show(s, tx, desk::Panel::Commands);
+    let commands = move |s: &mut State, tx: &mut Tx| {
+        desk::show(
+            s,
+            tx,
+            if t.look == Look::Still {
+                desk::Panel::More
+            } else {
+                desk::Panel::Commands
+            },
+        );
     };
     tools = tools.child(if wide {
         t.tool("commands", "More", &nav::MORE, move |s, tx| {
@@ -1327,7 +1808,7 @@ fn library(s: &State, t: Theme, width: f32) -> El {
             .size(controls::HEIGHT, controls::HEIGHT)
             .on_press(commands)
     });
-    let page = page.child(tools);
+    let page = page.child(reader::inbox_link(tools, s, t));
     #[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
     let page = if !s.library.quick.is_empty() && s.notebook.query.text.is_empty() {
         page.child(inbox::view(s, t))
@@ -1336,8 +1817,6 @@ fn library(s: &State, t: Theme, width: f32) -> El {
     };
     let page = if s.demo && s.notebook.query.text.is_empty() {
         page.child(sample::guide(s, t))
-    } else if s.notebook.query.text.is_empty() && !s.notebook.rediscover {
-        page.child(daily_row(s, t, wide))
     } else {
         page
     };
@@ -1412,8 +1891,31 @@ pub(super) fn submit(s: &mut State, tx: &mut Tx) {
     }
 }
 
-fn result_row(s: &State, t: Theme, note: &Note) -> El {
-    let name = title(&note.path);
+#[cfg(target_os = "macos")]
+controls::symbol!(
+    APPLE_NOTE,
+    r#"<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M7 13h10M7 17h6"/>"#
+);
+
+fn result_row(s: &State, t: Theme, note: &Note, _i: usize) -> El {
+    let folder = note.path.rsplit('/').nth(1);
+    let file = title(&note.path);
+    #[cfg(target_os = "macos")]
+    let apple = _i
+        .checked_sub(s.notes.len())
+        .and_then(|i| s.apple.item(i))
+        .filter(|item| item.kind == "Notes");
+    let date = daily_name(s, &note.path)
+        .map(|day| format!("Daily note · {day}"))
+        .or_else(|| {
+            let (day, kind) = file.strip_prefix("Journal ")?.split_once(" - ")?;
+            if folder.is_some() || !matches!(kind, "Focus" | "Check-in") {
+                return None;
+            }
+            let day = short_date(s, day)?;
+            Some(format!("{kind} · {day}"))
+        });
+    let name = date.as_deref().unwrap_or(file);
     let label = t
         .look
         .display(name, if t.look == Look::Folio { 18. } else { 16. }, t.ink);
@@ -1425,28 +1927,57 @@ fn result_row(s: &State, t: Theme, note: &Note) -> El {
     } else {
         heading.child(label.w(0.).grow(1.).truncate())
     };
-    let folder = note.path.rsplit('/').nth(1);
     let mut about = folder.map(str::to_owned).into_iter().collect::<Vec<_>>();
+    #[cfg(target_os = "macos")]
+    if apple.is_some() {
+        heading = heading.child(rune::icon(&APPLE_NOTE, 16.).color(t.quiet).a11y_hidden());
+    }
     if note.modified > 0 {
-        let fmt = if s.display(note.modified, "%F") == s.day() {
+        let edited = s.display(note.modified, "%F");
+        let today = edited == s.day();
+        let fmt = if today {
             "%-I:%M %p"
-        } else if s.display(note.modified, "%Y") == s.display(s.now, "%Y") {
+        } else if edited.starts_with(&s.display(s.now, "%Y")) {
             "%b %-d"
         } else {
             "%b %-d, %Y"
         };
         let when = s.display(note.modified, fmt);
-        heading = heading.child(labelled(&when, 13., 420., t.quiet));
-        about.push(when);
+        let description = format!("Edited {when}");
+        if date.is_none() || today {
+            heading = heading.child(labelled(&when, 12., 500., t.quiet));
+        } else if !file.contains(&edited) {
+            heading = heading.child(labelled(&description, 12., 500., t.quiet));
+        }
+        about.push(description);
     }
-    let mut item = controls::pressable(col().w_full().min_h(controls::HEIGHT).py(7.).gap(3.), name)
-        .description(about.join(", "))
-        .focus_ring(2., -2., t.accent)
-        .help(&note.path)
-        .hover(t.tint)
-        .press(t.line)
-        .child(heading);
-    let teaser = markdown::preview(&note.body);
+    let mut item = controls::pressable(
+        col()
+            .w_full()
+            .center()
+            .min_h(controls::HEIGHT)
+            .py(8.)
+            .gap(3.),
+        name,
+    )
+    .description(about.join(", "))
+    .focus_ring(2., -2., t.accent)
+    .help(&note.path)
+    .hover(t.tint)
+    .press(t.line)
+    .child(heading);
+    #[cfg(target_os = "macos")]
+    let file = apple.map_or(file, |item| item.title.as_str());
+    let teaser = markdown::note_preview(&note.body, file);
+    #[cfg(target_os = "macos")]
+    let folder = match apple {
+        Some(item) => item
+            .files
+            .first()
+            .filter(|_| teaser.is_empty())
+            .map(|(_, name)| name.as_str()),
+        None => folder,
+    };
     let preview = [
         folder,
         (!teaser.is_empty() && teaser != name).then_some(&teaser),
@@ -1456,7 +1987,7 @@ fn result_row(s: &State, t: Theme, note: &Note) -> El {
     .collect::<Vec<_>>()
     .join("  ·  ");
     if !preview.is_empty() {
-        let preview = labelled(preview, 14., 420., t.quiet).w_full();
+        let preview = labelled(preview, 13., 450., t.quiet).w_full();
         item = item.child(if large {
             preview.max_lines(2)
         } else {
@@ -1482,6 +2013,20 @@ pub(super) fn sources_changed(s: &mut State) {
     s.library
         .tabs
         .retain(|path| s.notes.iter().any(|n| &n.path == path));
+}
+
+fn recent_group(s: &State, modified: i64) -> &'static str {
+    let local = |ms| {
+        chrono::DateTime::from_timestamp_millis(ms).map(|dt| dt.with_timezone(&s.zone).date_naive())
+    };
+    match (local(s.now), local(modified)) {
+        (Some(today), Some(day)) if modified > 0 => match (today - day).num_days() {
+            0 => "Today",
+            1..=7 => "Previous 7 days",
+            _ => "Earlier",
+        },
+        _ => "Undated",
+    }
 }
 
 pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
@@ -1512,8 +2057,27 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
             return page;
         }
     }
-    let browsing = query.is_empty() && s.page == Page::Notes;
+    let filtered = s.page == Page::Notes && s.notebook.filter.is_some();
+    let browsing = query.is_empty() && s.page == Page::Notes && !filtered;
     let older = browsing && s.notebook.rediscover;
+    let daily = daily_title(s);
+    let mut entries = hits
+        .iter()
+        .take(limit)
+        .enumerate()
+        .map(|(pos, &i)| {
+            let note = s.visible_notes().nth(i).unwrap();
+            let section = if !browsing || older {
+                ""
+            } else if pos == 0 && title(&note.path) == daily {
+                "Today"
+            } else {
+                recent_group(s, note.modified)
+            };
+            (pos, i, note, section)
+        })
+        .peekable();
+    let mut section = entries.peek().map_or("Recent notes", |entry| entry.3);
     if browsing {
         page = page.child(
             row()
@@ -1522,10 +2086,12 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
                 .center_y()
                 .justify_between()
                 .child(
-                    t.small(if older {
+                    t.heading(if older {
                         "Six months or older"
-                    } else {
+                    } else if matches!(section, "Earlier" | "Undated") {
                         "Recent notes"
+                    } else {
+                        section
                     })
                     .w(0.)
                     .grow(1.),
@@ -1552,6 +2118,15 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
         );
     }
     if hits.is_empty() {
+        if filtered {
+            return page.child(
+                t.body(if matches!(s.notebook.filter, Some(Filter::Bookmarks)) {
+                    "No bookmarks yet. Open a Markdown note and choose Bookmark to keep it here."
+                } else {
+                    "No notes have this tag anymore."
+                }),
+            );
+        }
         if older {
             return page.child(t.small(
                 "Up to five notes will appear here once they’ve gone six months without an edit.",
@@ -1566,37 +2141,48 @@ pub(super) fn results(s: &State, t: Theme, mut page: El) -> El {
             "No notes match this search."
         }));
     }
-    let mut list = col().w_full();
-    if !browsing {
-        list = list.child(t.small(if query.is_empty() {
+    if !browsing && !filtered {
+        page = page.child(t.small(if s.page == Page::Search {
+            "Notes and files"
+        } else if query.is_empty() {
             "Recent notes"
         } else {
             "Search results"
         }));
     }
-    for (pos, &i) in hits.iter().take(limit).enumerate() {
-        let note = s.visible_notes().nth(i).unwrap();
-        let item = result_row(s, t, note)
+    let rows = || col().w_full().fill(t.card).radius(t.control_radius());
+    let mut list = rows();
+    for (pos, i, note, next) in entries {
+        if section != next {
+            section = next;
+            page = page.child(list).child(t.heading(section).py(8.));
+            list = rows();
+        } else if pos > 0 {
+            list = list.child(
+                el().w_full()
+                    .px(12.)
+                    .child(el().w_full().h(1.).fill(t.line)),
+            );
+        }
+        let item = result_row(s, t, note, i)
             .key(if matches!(s.page, Page::Ask | Page::Search) {
                 format!("source-{pos}")
             } else {
                 format!("note-{i}")
             })
-            .px(8.)
-            .radius(7.)
+            .px(12.)
+            .radius(t.control_radius())
             .fill(
                 if pos + file_count == s.notebook.cursor && (!query.is_empty() || pos != 0) {
                     t.tint
                 } else {
-                    t.bg
+                    t.card
                 },
             );
-        list = list
-            .child(item.on_press(move |s: &mut State, tx: &mut Tx| {
-                tx.blur();
-                s.notice = open(s, i).err().unwrap_or_default();
-            }))
-            .child(el().w_full().h(1.).fill(t.line));
+        list = list.child(item.on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.blur();
+            s.notice = open(s, i).err().unwrap_or_default();
+        }));
     }
     page = page.child(list);
     if hits.len() > limit {
@@ -1754,8 +2340,10 @@ fn map(s: &State, t: Theme, width: f32, selected: usize, note: &Note) -> El {
 }
 
 pub(super) fn request_close(s: &mut State) -> Outcome {
-    if blank(s) || matches!(&s.notebook.draft, Some(Draft::Edit(note)) if note.body == s.body.text)
-    {
+    if s.notebook.autosave && !s.body.text.trim().is_empty() {
+        return save(s);
+    }
+    if blank(s) || matches!(&s.notebook.draft, Some(Draft::Edit(note)) if unchanged(s, note)) {
         return finish(s);
     }
     s.notebook.confirming_discard = true;
@@ -1810,24 +2398,35 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
     } else {
         bar = bar.child(el().grow(1.));
     }
-    if !s.notebook.confirming_discard && !blank(s) {
+    let auto =
+        s.notebook.autosave && (matches!(draft, Draft::New) || !s.body.text.trim().is_empty());
+    if auto {
+        if matches!(draft, Draft::Edit(note) if unchanged(s, note)) {
+            bar = bar.child(labelled("Saved", 13., 500., t.quiet).key("daily-saved"));
+        }
+    } else if !s.notebook.confirming_discard && !blank(s) {
         bar = bar.child(
             t.button("request-discard", "Discard…", request_close)
                 .px(8.)
                 .fill(t.bg),
         );
     }
-    bar =
-        bar.child(
-            t.primary("create", "Save", |s, _| save(s))
-                .px(if compact { 12. } else { 20. }),
-        );
+    bar = bar.child(
+        t.primary("create", if auto { "Done" } else { "Save" }, |s, _| save(s))
+            .px(if compact { 12. } else { 20. }),
+    );
     let mut page = col()
         .key("notes-write")
         .instant_changes()
         .w_full()
         .items_center()
         .child(bar.pb(if narrow { 0. } else { 7. }));
+    if !focused
+        && !s.notebook.confirming_discard
+        && let Some(action) = clip::offer(s, t)
+    {
+        page = page.child(action);
+    }
     if narrow && !focused {
         page = page.child(field.toolbar(t, &s.markdown_editor, compact).pb(4.));
     }
@@ -1851,7 +2450,7 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
         let question = if let Some(dest) = s.notebook.leaving_for {
             format!(
                 "Save or discard your changes before going to {}?",
-                nav::page_name(dest)
+                dest.label()
             )
         } else {
             "Discard unsaved changes?".to_owned()
@@ -1889,35 +2488,35 @@ fn editor(s: &State, t: Theme, draft: &Draft, width: f32, height: f32) -> El {
             );
         }
     } else {
+        let size = if compact { 26. } else { 31. };
         match draft {
+            _ if s.notebook.daily.is_some() => {
+                paper = paper.child(
+                    t.look
+                        .display(s.notebook.daily.as_deref().unwrap(), size, t.ink)
+                        .wrap(),
+                );
+            }
             Draft::New => {
-                let size = if compact { 26. } else { 31. };
-                if let Some(date) = &s.notebook.daily {
-                    paper = paper
-                        .child(labelled("Daily note", 14., 600., t.accent))
-                        .child(t.look.display(date, size, t.ink));
-                } else {
-                    if s.notebook.voice_hint {
-                        paper = paper.child(
-                            t.small("Tap 🎤 on the keyboard to speak.")
-                                .key("voice-hint"),
-                        );
-                    }
-                    if s.notebook.new_target.is_none() {
-                        paper =
-                            paper.child(t.small("Without a title, the first line names the file."));
-                    }
+                if s.notebook.voice_hint {
                     paper = paper.child(
-                        t.line_input(&s.input, t.look.display_style(size))
-                            .key("input")
-                            .label("Note title, optional")
-                            .placeholder("Title (optional)", t.quiet)
-                            .w_full()
-                            .h(leading(size, size * 1.45))
-                            .on_edit(|s: &mut State| &mut s.input)
-                            .on_submit(|_: &mut State, tx| tx.focus("body", true)),
+                        t.small("Tap 🎤 on the keyboard to speak.")
+                            .key("voice-hint"),
                     );
                 }
+                if s.notebook.new_target.is_none() {
+                    paper = paper.child(t.small("Without a title, the first line names the file."));
+                }
+                paper = paper.child(
+                    t.line_input(&s.input, t.look.display_style(size))
+                        .key("input")
+                        .label("Note title, optional")
+                        .placeholder("Title (optional)", t.quiet)
+                        .w_full()
+                        .h(leading(size, size * 1.45))
+                        .on_edit(|s: &mut State| &mut s.input)
+                        .on_submit(|_: &mut State, tx| tx.focus("body", true)),
+                );
             }
             Draft::Edit(old) => {
                 let label = old.path.as_str();
@@ -2002,11 +2601,13 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     }
     // A phone keeps Back, Edit and one menu above the note. The menu holds the rest.
     let phone = nav::narrow(width) || cfg!(any(target_os = "ios", target_os = "android"));
-    if if phone {
-        s.notebook.panel.is_none() && s.selected.is_some() && s.library.tabs.len() > 1
-    } else {
-        s.selected.is_some() || s.notebook.panel.is_some()
-    } {
+    if t.look != Look::Still
+        && if phone {
+            s.notebook.panel.is_none() && s.selected.is_some() && s.library.tabs.len() > 1
+        } else {
+            s.selected.is_some() || s.notebook.panel.is_some()
+        }
+    {
         page = page.child(desk::nav(s, t, phone));
     }
     if let Some(panel) = s.notebook.panel {
@@ -2025,7 +2626,23 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     let show_bookmark = original.is_none();
     #[cfg(not(target_os = "macos"))]
     let show_bookmark = true;
-    if show_bookmark && !phone {
+    if show_bookmark && phone && t.look == Look::Still {
+        let saved = s.library.saved.marks.contains(&note.path);
+        bar = bar.child(
+            t.icon_button(
+                "bookmark",
+                if saved { "Remove bookmark" } else { "Bookmark" },
+                &BOOKMARK,
+                if saved { t.accent } else { t.quiet },
+            )
+            .fill(if saved { t.tint } else { t.bg })
+            .on_press(|s: &mut State| {
+                if let Err(e) = recovery::bookmark(s) {
+                    s.notice = e;
+                }
+            }),
+        );
+    } else if show_bookmark && !phone {
         bar = bar.child(
             t.button(
                 "bookmark",
@@ -2041,36 +2658,87 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
     }
     #[cfg(target_os = "macos")]
     if original.is_some_and(|item| item.html.is_some()) {
-        bar = bar.child(t.button("edit-note", "Edit", edit));
+        bar = bar.child(t.action("edit-note", "Edit", edit_from_reader));
     }
     #[cfg(target_os = "macos")]
     if original.is_some_and(|v| v.kind == "Notes") {
-        bar = bar.child(apple::mac::open_original(t));
+        bar = bar.child(
+            t.action(
+                "apple-original",
+                "Open in Apple Notes  ↗",
+                apple::mac::open_original,
+            )
+            .fill(t.bg),
+        );
     }
-    if !phone {
+    if !phone && t.look != Look::Still {
         bar = bar.child(network::button(t));
     }
     let writable = s.selected.is_some_and(|i| i < s.notes.len());
     if writable {
         bar = bar.child(
-            t.button("edit-note", "Edit", edit)
+            t.action("edit-note", "Edit", edit_from_reader)
                 .px(if phone { 13. } else { 8. }),
         );
         if !phone {
             bar = bar.child(t.button("versions", "History", recovery::history).px(7.));
         }
     }
-    if phone {
+    if writable && !s.demo && !s.scripted && t.look == Look::Still {
+        bar = bar.child(
+            t.button("revisit", "Revisit", revisit::choose)
+                .fill(t.bg)
+                .px(7.),
+        );
+    }
+    if phone || t.look == Look::Still {
         bar = bar.child(
             t.icon_button("commands", "More actions", &nav::MORE, t.quiet)
                 .size(controls::HEIGHT, controls::HEIGHT)
-                .on_press(|s: &mut State, tx: &mut Tx| desk::show(s, tx, desk::Panel::Commands)),
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    desk::show(
+                        s,
+                        tx,
+                        if t.look == Look::Still {
+                            desk::Panel::More
+                        } else {
+                            desk::Panel::Commands
+                        },
+                    )
+                }),
         );
     }
     page = page
         .key("notes-read")
         .child(bar.flex_wrap())
         .child(recovery::versions(s, t));
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    if writable
+        && s.inbox_route().is_some()
+        && note
+            .path
+            .strip_prefix(&format!("{}/", s.inbox_dir()))
+            .is_some_and(|p| !p.contains('/'))
+    {
+        page = page.child(file_capture(s, t));
+    }
+    #[cfg(target_os = "android")]
+    if !writable && s.vault_ready() {
+        let path = note.path.clone();
+        page = page.child(t.small("Phone folder · A copy keeps the Markdown on this phone. Attachments stay in the original folder."))
+            .child(t.action("copy-phone-note", "Save an editable copy", move |s, tx| {
+                let source = s.selected.and_then(|i| i.checked_sub(s.notes.len()))
+                    .and_then(|i| s.android_folder.notes().get(i))
+                    .filter(|n| n.path == path)
+                    .ok_or("Reopen the note from your phone folder.")?.clone();
+                copy_to_notebook(s, &source)?;
+                tx.focus("body", true);
+                Ok(())
+            }));
+    }
+    if writable && let Some(panel) = revisit::reader(s, t, note) {
+        page = page.child(panel.key("revisit-panel"));
+    }
     if let Some((folder, _)) = note.path.rsplit_once('/')
         && (show_bookmark || folder != "Apple Notes")
     {
@@ -2093,20 +2761,15 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
         page = page.child(metadata(s, t, &row.properties));
     }
     if s.notebook.anchor.is_none()
-        && let Some(date) = note
-            .path
-            .strip_prefix("Day ")
-            .and_then(|p| p.strip_suffix(".md"))
-        && let Ok(day) = chrono::NaiveDate::parse_from_str(date, "%F")
-        && let Some(body) = note.body[start..].strip_prefix(&format!("# Day {date}\n"))
+        && let Some(day) = daily_name(s, &note.path)
+        && (!markdown::has_title(&note.body[start..])
+            || note.body[start..].starts_with(&format!("# {}\n", title(&note.path))))
     {
-        start = note.body.len() - body.len();
-        page = page.child(
-            t.look
-                .display(day.format("%A, %B %-d, %Y").to_string(), 30., t.ink)
-                .role("heading")
-                .level(1),
-        );
+        let heading = format!("# {}\n", title(&note.path));
+        if let Some(body) = note.body[start..].strip_prefix(&heading) {
+            start = note.body.len() - body.len();
+        }
+        page = page.child(t.look.display(day, 30., t.ink).role("heading").level(1));
     } else if !markdown::has_title(&note.body[row.start..])
         && note.body[row.start..].trim_start().lines().next() != Some(title(&note.path))
     {
@@ -2118,7 +2781,17 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 .wrap_anywhere(),
         );
     }
-    if note.body.len() > 128 * 1024 {
+    let interactive = can_edit_text(s, s.selected.unwrap());
+    if writable && note.body[start..].trim().is_empty() {
+        page = page.child(
+            t.body("Start writing…")
+                .color(t.quiet)
+                .w_full()
+                .min_h(56.)
+                .key("empty-note-body")
+                .on_press(move |s: &mut State, tx: &mut Tx| edit_at(s, tx, start)),
+        );
+    } else if note.body.len() > 128 * 1024 {
         let base = row.start;
         let sections = row
             .sections
@@ -2138,9 +2811,10 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
         if sections.len() > 1 {
             page = page.child(section_bar(t, pos, sections.len(), "top"));
         }
+        let edit_start = interactive.then_some(range.start);
         let source = &note.body[range];
         page = page.child(if sections[pos].plain {
-            t.body(source).selectable(true).wrap_anywhere()
+            markdown::plain_text(t, source, edit_start)
         } else {
             markdown::document(
                 t,
@@ -2154,6 +2828,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                     toggle: writable.then_some(toggle),
                     follow: Some(follow),
                     line_offset: offset,
+                    edit_start,
                 },
             )
         });
@@ -2173,6 +2848,7 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 toggle: writable.then_some(toggle),
                 follow: Some(follow),
                 line_offset: note.body[..start].matches('\n').count(),
+                edit_start: interactive.then_some(start),
             },
         ));
     }
@@ -2181,6 +2857,12 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
         && !item.files.is_empty()
     {
         page = page.child(apple::mac::attachments(t, item, &s.notebook.media));
+    }
+    if writable {
+        page = revisit::reflections(page, s, t, note);
+    }
+    if t.look == Look::Still {
+        return connections::show(page, s, t, s.selected.unwrap());
     }
     let incoming = index(s).backlinks(s, s.selected.unwrap());
     if !incoming.is_empty() {
@@ -2191,7 +2873,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32, height: f32) -> El {
                 desk::link(
                     t,
                     format!("backlink-{i}"),
-                    path.trim_end_matches(".md"),
+                    daily_name(s, path)
+                        .as_deref()
+                        .unwrap_or_else(|| path.trim_end_matches(".md")),
                     "",
                     move |s, _| jump(s, i),
                 )
@@ -2222,6 +2906,185 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.02);
+    }
+
+    #[test]
+    fn phone_copy_keeps_markdown_and_never_replaces_a_same_named_note() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.create_document("Plans", "Original".into()).unwrap();
+        let external = Note {
+            path: "Phone folder/Plans.md".into(),
+            body: "---\ntags: [trip]\n---\n[[Train]]".into(),
+            modified: 0,
+        };
+        copy_to_notebook(&mut s, &external).unwrap();
+        assert_eq!(s.body.text, external.body);
+        s.body.replace_text_recorded("Changed my copy");
+        save(&mut s).unwrap();
+        let saved = State::open(dir.path()).unwrap();
+        assert_eq!(saved.notes.len(), 2);
+        assert_eq!(
+            saved.notes[local(&saved, "Plans.md").unwrap()].body,
+            "Original"
+        );
+        assert!(saved.notes.iter().any(|n| n.body == "Changed my copy"));
+    }
+
+    #[test]
+    fn press_in_formatted_text_types_at_that_character_and_saves_the_original() {
+        for width in [390., 1120.] {
+            let dir = tempdir().unwrap();
+            let mut s = State::open(dir.path()).unwrap();
+            let src =
+                "---\ntags: [travel]\n---\n# Plan^[trip]\n\n- **Café** ==with== %%hidden%%Zoë\n";
+            s.write_markdown("Plan", src).unwrap();
+            open(&mut s, 0).unwrap();
+            let mut rt = Runtime::new(s, view, (width, 840.), Env::new(true, 1.));
+            rt.frame(0.1);
+            let (left, y) = rt.find("note-text-2").unwrap();
+            let x = (-400..400)
+                .map(|dx| left + dx as f32)
+                .find(|&x| rt.text_offset_at("note-text-2", x, y) == Some("Café with Z".len()))
+                .unwrap();
+            if width < 500. {
+                rt.touch(1, rune::TouchPhase::Started, x, y, 0.);
+                rt.touch(1, rune::TouchPhase::Ended, x, y, 0.08);
+            } else {
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+            }
+            rt.frame(0.05);
+            assert!(rt.state.body.focused);
+            assert_eq!(rt.state.body.focus, src.find("oë").unwrap());
+            rt.key(Key::Text("!".into()).into());
+            rt.frame(0.05);
+            tap(&mut rt, "create");
+            assert_eq!(
+                std::fs::read_to_string(rt.state.vault().join("Plan.md")).unwrap(),
+                src.replace("Zoë", "Z!oë")
+            );
+        }
+    }
+
+    #[test]
+    fn calm_back_restores_the_list_position() {
+        let root = tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.set_notes(
+            (0..55)
+                .map(|i| Note {
+                    path: format!("Book {i}.md"),
+                    body: "Read".into(),
+                    modified: i,
+                })
+                .collect(),
+        );
+        s.navigate(Page::Notes);
+        let mut rt = Runtime::new(s, view, (390., 700.), Env::new(true, 1.));
+        rt.frame(0.);
+        let key = scroll_key(&rt.state);
+        rt.update(|s, tx| tx.scroll_to_instant(scroll_key(s), 0., 600.));
+        rt.frame(0.1);
+        let start = rt.scroll_offset_f64(&key).unwrap().1;
+        assert!(start > 500.);
+        rt.update(|s, _| open(s, 40).unwrap());
+        rt.frame(0.1);
+        tap(&mut rt, "back");
+        let end = rt.scroll_offset_f64(&key).unwrap().1;
+        assert!((end - start).abs() < 1., "was {start}, got {end}");
+    }
+
+    #[test]
+    fn calm_filters_stay_in_notes_and_back_keeps_the_filter() {
+        for width in [390., 1120.] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.write_note("First", "Test #garden #garden #apricot")
+                .unwrap();
+            s.write_note("Second", "Test #garden #gardenia").unwrap();
+            s.navigate(Page::Home);
+            let mut rt = Runtime::new(s, view, (width, 820.), Env::new(true, 1.));
+            rt.on_key = Some(shortcut);
+            rt.frame(0.);
+            assert!(rt.find("home-privacy").is_none());
+            tap(&mut rt, "all-notes");
+            tap(&mut rt, "tags");
+            let tags = ranked_tags(&rt.state);
+            assert_eq!((tags[0].0, tags[0].1), ("#garden", 2));
+            assert!(rt.state.library.reader.is_none());
+            tap(&mut rt, "tag-0");
+            assert_eq!(rt.state.notebook.results(&rt.state, 10).len(), 2);
+            tap(&mut rt, "note-0");
+            tap(&mut rt, "bookmark");
+            tap(&mut rt, "back");
+            assert!(rt.find("note-0").is_some());
+            tap(&mut rt, "filter-back");
+            assert!(rt.find("tag-search").is_some());
+            rt.key(Key::Escape.into());
+            rt.frame(0.05);
+            tap(&mut rt, "bookmarks");
+            assert!(rt.find("note-0").is_some() && rt.find("note-1").is_none());
+            tap(&mut rt, "filter-back");
+            tap(&mut rt, "list-note");
+            tap(&mut rt, "cancel-note");
+            assert!(!rt.state.notebook.editing() && rt.state.notes.len() == 2);
+            tap(&mut rt, "list-note");
+            rt.key(Key::Text("Buy seeds".into()).into());
+            rt.frame(0.1);
+            tap(&mut rt, "cancel-note");
+            assert!(rt.find("keep-writing").is_some());
+        }
+    }
+
+    #[test]
+    fn library_preview_edits_the_displayed_note_without_replacing_a_draft() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let source = "---\ntags: [trip]\n---\nWalk home";
+        s.write_markdown("Plan", source).unwrap();
+        s.navigate(Page::Today);
+        let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
+        tap(&mut rt, "quick-switch");
+        tap(&mut rt, "note-text-1");
+        assert!(rt.state.body.focused && !files_open(&rt.state));
+        assert_eq!(rt.state.body.focus, source.len());
+        rt.key(Key::Text(" now".into()).into());
+        rt.frame(0.05);
+        rt.update(reader::show);
+        rt.frame(0.1);
+        assert!(files_open(&rt.state) && rt.find("note-text-1").is_none());
+        assert_eq!(rt.state.body.text, format!("{source} now"));
+    }
+
+    #[test]
+    fn reading_links_checkboxes_and_drag_selection_do_not_start_edits() {
+        let dir = tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.write_note("Next", "Another note").unwrap();
+        s.write_note("Plan", "- [ ] Pick up the keys for [[Next]]")
+            .unwrap();
+        let plan = local(&s, "Plan.md").unwrap();
+        open(&mut s, plan).unwrap();
+        let mut rt = Runtime::new(s, view, (900., 740.), Env::new(true, 1.));
+        rt.frame(0.1);
+        let (middle, y) = rt.find("note-text-2").unwrap();
+        let x = (-400..400)
+            .map(|dx| middle + dx as f32)
+            .find(|&x| rt.text_offset_at("note-text-2", x, y) == Some(1))
+            .unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 78., y);
+        rt.pointer_up(x + 78., y);
+        rt.frame(0.05);
+        assert!(rt.text_selection().is_some());
+        assert!(!rt.state.notebook.editing());
+        tap(&mut rt, "md-task-2");
+        assert!(rt.state.notes[plan].body.contains("[x]"));
+        assert!(!rt.state.notebook.editing());
+        tap(&mut rt, "md-link-0");
+        assert_eq!(rt.state.selected, local(&rt.state, "Next.md"));
+        assert!(!rt.state.notebook.editing());
     }
 
     #[test]
@@ -2309,25 +3172,27 @@ mod tests {
         s.write_note("Shared", "Keep this").unwrap();
         let mut rt = Runtime::new(s, view, (390., 844.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "change-mode");
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "toggle-Gratitude");
-        assert!(rt.find("tool-Gratitude").is_some());
+        assert!(Extension::Gratitude.shown(&rt.state));
         tap(&mut rt, "look-Folio");
         assert!(rt.find("toggle-Gratitude").is_none());
         assert!(onboarding::toggle_extension(&mut rt.state, Extension::Gratitude).is_err());
+        assert!(rt.find("toggle-Timer").is_none());
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "toggle-Timer");
-        tap(&mut rt, "change-mode");
+        assert!(!Extension::Timer.shown(&rt.state));
+        tap(&mut rt, "toggle-Timer");
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "focus-start");
         let end = rt.state.data.focus.unwrap().end();
-        tap(&mut rt, "change-mode");
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "look-Pace");
         assert_eq!(rt.state.data.focus.unwrap().end(), end);
-        tap(&mut rt, "change-mode");
         tap(&mut rt, "focus-stop");
-        tap(&mut rt, "change-mode");
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "look-Calm");
         assert!(rt.find("focus-start").is_none());
-        tap(&mut rt, "change-mode");
         tap(&mut rt, "tool-Gratitude");
         assert!(
             rt.state.body.text.contains("grateful"),
@@ -2353,12 +3218,12 @@ mod tests {
         s.navigate(Page::Home);
         let mut rt = Runtime::new(s, view, (320., 740.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "change-mode");
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "look-Rhythm");
         assert!(rt.find("toggle-Trends").is_none());
         assert!(!rt.state.enabled(Page::Daybook));
+        tap(&mut rt, "nav-more");
         tap(&mut rt, "look-Compass");
-        tap(&mut rt, "change-mode");
         assert!(rt.find("expense-add").is_some());
         assert!(rt.find("jot").is_none());
         tap(&mut rt, "open-finance");
@@ -2416,6 +3281,7 @@ mod tests {
             assert!(rt.state.data.focus.is_none());
             rt.state.onboarding.show_look(Look::Folio);
             rt.invalidate();
+            tap(&mut rt, "new-assignment");
             rt.state.input = TextEdit::new("Biology due 2026-12-31");
             tap(&mut rt, "home-add");
             assert_eq!(rt.state.tasks[0].title, "School · Biology due 2026-12-31");
@@ -2427,7 +3293,7 @@ mod tests {
     fn jot_opens_a_single_daily_note_and_preserves_existing_text() {
         let dir = tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
-        s.navigate(Page::Notes);
+        s.navigate(Page::Home);
         let path = s.vault().join(format!("{}.md", daily_title(&s)));
         let mut rt = Runtime::new(s, view, (360., 720.), Env::new(true, 1.));
         rt.frame(0.);
@@ -2437,6 +3303,8 @@ mod tests {
         rt.frame(0.05);
         tap(&mut rt, "create");
         tap(&mut rt, "back");
+        assert!(rt.find("jot").is_none());
+        tap(&mut rt, "nav-home");
         tap(&mut rt, "jot");
         rt.key(Key::Text("After lunch".into()).into());
         rt.frame(0.06);
@@ -2447,6 +3315,15 @@ mod tests {
                 .unwrap()
                 .contains("Before lunch\nAfter lunch")
         );
+        tap(&mut rt, "edit-note");
+        assert!(rt.find("daily-saved").is_some());
+        assert!(rt.find("request-discard").is_none());
+        assert!(rt.state.body.focused);
+        rt.key(Key::Text(" today".into()).into());
+        rt.frame(0.05);
+        tap(&mut rt, "cancel-note");
+        assert!(!rt.state.notebook.editing());
+        assert_eq!(rt.state.notes[0].body, "Before lunch\nAfter lunch today");
     }
 
     #[test]
@@ -2484,6 +3361,7 @@ mod tests {
             let dir = tempdir().unwrap();
             let mut s = State::open(dir.path()).unwrap();
             s.navigate(Page::Tasks);
+            s.onboarding.show_look(crate::ui::look::Look::Pace);
             let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
             rt.on_key = Some(shortcut);
             rt.frame(0.);
@@ -2511,8 +3389,11 @@ mod tests {
             );
             tap(&mut rt, "page-back");
             assert_eq!(rt.state.page, Page::Tasks);
+            if size.0 >= 760. {
+                tap(&mut rt, "mode-Calm");
+            }
             tap(&mut rt, "nav-notes");
-            for key in ["jot", "rediscover"] {
+            for key in ["new-note", "rediscover"] {
                 let (x, y) = rt.find(key).unwrap();
                 assert!(
                     x >= 22. && x <= size.0 - 22. && y < size.1 - 56.,
@@ -2719,7 +3600,7 @@ mod tests {
         rt.invalidate();
         rt.frame(0.3);
         let title =
-            |e: &rune::ElementInfo| e.role == "heading" && e.text.as_deref() == Some("Notes");
+            |e: &rune::ElementInfo| e.role == "heading" && e.text.as_deref() == Some("All notes");
         assert!(rt.elements().iter().any(title));
         rt.state.notice = "Could not save.".into();
         rt.invalidate();
@@ -2771,7 +3652,7 @@ mod tests {
             compose(&mut s, "Draft", "Keep this until I confirm").unwrap();
             recovery::flush(&mut s).unwrap();
             let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
-            tap(&mut rt, "nav-today");
+            tap(&mut rt, "nav-home");
             assert_eq!(rt.state.page, Page::Notes);
             tap(&mut rt, "keep-writing");
             assert_eq!(rt.state.body.text, "Keep this until I confirm");
@@ -2855,6 +3736,7 @@ mod tests {
             let mut s = State::open(root.path()).unwrap();
             s.write_note("Garden", "Herbs").unwrap();
             s.navigate(Page::Today);
+            s.onboarding.show_look(crate::ui::look::Look::Pace);
             let mut rt = Runtime::new(s, view, (width, 780.), Env::new(true, 1.));
             rt.frame(0.);
             let mut left = if cfg!(target_os = "macos") { 64. } else { -12. };
@@ -2863,7 +3745,7 @@ mod tests {
                 assert!(x >= left + 36. && x < width && y < 32., "{key} at {x}, {y}");
                 left = x;
             }
-            assert_eq!(rt.find("nav-daybook").is_some(), width >= 760.);
+            assert_eq!(rt.find("mode-Rhythm").is_some(), width >= 760.);
             tap(&mut rt, "files");
             assert!(files_open(&rt.state));
             tap(&mut rt, "reader-item-0");
@@ -2906,7 +3788,8 @@ mod tests {
         open(&mut s, start).unwrap();
         let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "open-map");
+        tap(&mut rt, "commands");
+        tap(&mut rt, "map");
         tap(&mut rt, "neighbor-0");
         assert_eq!(rt.state.selected, local(&rt.state, "Bird.md"));
         tap(&mut rt, "map-back");
@@ -2992,7 +3875,10 @@ mod tests {
         assert!(rt.take_url_requests().is_empty());
         rt.invalidate();
         tap(&mut rt, "md-link-1");
-        assert_eq!(rt.state.notebook.query.text, "#field/birds");
+        assert!(
+            matches!(&rt.state.notebook.filter, Some(Filter::Tag(tag)) if tag == "#field/birds")
+        );
+        assert_eq!(rt.state.notebook.results(&rt.state, 10), vec![0]);
         assert!(rt.state.selected.is_none());
     }
 
@@ -3375,7 +4261,8 @@ mod tests {
     #[test]
     fn daily_note_reopens_and_conflicts_retain_the_draft_and_the_file() {
         let root = tempdir().unwrap();
-        let s = State::open(root.path()).unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.onboarding.show_look(crate::ui::look::Look::Pace);
         let mut rt = Runtime::new(s, view, (1120., 780.), Env::new(true, 1.));
         rt.frame(0.);
         tap(&mut rt, "today-note");

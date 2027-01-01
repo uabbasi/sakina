@@ -2,15 +2,15 @@
 
 Open the **Rune preview** on [iPhone](../platforms/ios/README.md) or Mac. [Start with familiar people on iPhone](apple-activity.md). From a source checkout, run `scripts/rune-mac.sh` and open the app at the printed path. The preview has its own app identity. The older installer, the browser and the CLI do not launch this setup.
 
-Choose [a starting mode](looks.md) on Welcome. Only Calm begins with writing. In Calm, choose **Write a note** and write a few lines. A title is optional. For an untitled Markdown note, Sakina uses the first line for the filename and keeps the text exactly as you typed it. Choose a title yourself if that line is sensitive. The checkbox button turns a line into a task. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
+Choose [a starting mode](looks.md) on Welcome. Choose **Notes · Write in today’s note** to start on today’s page. **Open Today** takes you to your writing space. The daily page saves as you type in your Markdown folder. For a separate file choose **New note**. A title is optional. For an untitled Markdown note, Sakina uses the first line for the filename and keeps the text exactly as you typed it. Choose a title yourself if that line is sensitive. The checkbox button turns a line into a task. After you save the note, find that item in **Tasks → From notes**. A fresh workspace starts locally with no account or language model. Returning to Welcome preserves existing model settings.
 
-To try Sakina without saving a note, choose **Write a note → Setup options → Explore a sample notebook** before you start writing. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
+To try Sakina without saving a note, choose **Setup options → Explore a sample notebook** before you start writing. You can also [follow the walkthrough](walkthrough.md) or choose **Take a tour** in Today or Settings on iPhone, Mac and Linux. On a phone, **More** opens the remaining pages. **Exit tour** returns you to your own workspace or setup.
 
-The tour opens a fictional notebook. Use **Next** and **Back** above the page to move through five steps. Open a note or PDF to explore, then use **Return to tour** or close the PDF. **Finish tour** returns you to your workspace or setup. Try **Settings → Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Calm, investigate missing signups in Pace or trace a greenhouse food web in Folio. Follow a link in **Notes → Map** or explore the project in **Knowledge graph** on Mac, iOS or Linux. Tour changes disappear when you leave.
+The tour opens a fictional notebook. Use **Next** and **Back** above the page to move through five steps. Open a note or PDF to explore, then use **Return to tour** or close the PDF. **Finish tour** returns you to your workspace or setup. Try **Settings → Sources** for an event, a message, a plan and a [public-domain reading](../crates/sakina-app/assets/tour/README.md) with each tour. Compare lentil soups in Notes, investigate missing signups in Tasks or trace a greenhouse food web in Learning. Follow a link in **More → Show links to this note** or explore the project in **More → Explore connections** on Mac, iOS or Linux. Tour changes disappear when you leave.
 
 ## Keep a notebook
 
-After setup, Sakina opens on **Home**. Select **Notes** for the shared library. Choose **New note** for a standalone file, or use **Today’s note** to collect several thoughts in one place. In the desktop app, press **⌘N** on Mac or **Ctrl+N** on other platforms. In the browser, save with **⌘Enter** or **Ctrl+Enter** before closing the tab. Browser drafts only last for that tab session.
+In Notes mode, Sakina opens on **Today** after setup. Select **All notes** for the shared library. Choose **New note** for a standalone file, or use **Today’s note** to collect several thoughts in one place. In the desktop app, press **⌘N** on Mac or **Ctrl+N** on other platforms. In the browser, save with **⌘Enter** or **Ctrl+Enter** before closing the tab. Browser drafts only last for that tab session.
 
 Use **Rediscover** to revisit up to five notes last changed at least six months ago. The selection rotates daily. Use **Back to recent** to return to the newest notes.
 
@@ -20,13 +20,13 @@ A successful local save does not confirm sync to another device. Use your shared
 
 ## Preview your notes
 
-On Mac, click the **folder icon** beside the sidebar button, then **Open Obsidian vault**. Choose the folder containing your Markdown files. The same picker is available from Today and Settings → Notes. Search by title, folder, text, alias or #tag. Use **Entire vault** to widen a search without retyping it.
+On Mac, click the **folder icon** beside the sidebar button, then **Preview vault without editing**. Choose the folder containing your Markdown files. The same picker is available from Today and Settings → Notes. Search by title, folder, text, alias or #tag. Use **Entire vault** to widen a search without retyping it.
 
 The preview is read-only. The footer shows how many notes are indexed. Click the excluded count or **Coverage** to include extra Markdown from Archive, Archives, Wiki or Templates for this preview. Private and hidden folders stay excluded. Close and reopen the preview to pick up external changes. Your working folder stays the same.
 
-To edit the originals, select a note and choose **Enable editing…** in the footer (**Edit…** on narrow screens). Check the folder path and choose **Use as working notebook**. Save or review any existing draft first. The selected note opens for editing if it belongs to the writable folder. **Save** updates the original file. Sakina remembers this folder for new notes and tasks. To cancel, choose **Keep read-only**. To change the working folder later, use **Settings → Notes**.
+To edit the originals, select a note and choose **Enable editing…** in the footer (**Edit…** on narrow screens). Check the folder path. With the Obsidian plugin installed, choose **Use vault and Inbox** to save each quick capture in its own Markdown file, or **Use as Markdown folder** to keep filing quick captures manually. Save or review any existing draft first. The selected note opens for editing if it belongs to the writable folder. **Save** updates the original file. Sakina remembers this folder for new notes and tasks. To cancel, choose **Keep read-only**. To change the working folder later, use **Settings → Notes**.
 
-Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose writable folder** is a separate action that changes where Sakina saves notes and tasks.
+Pass `--vault "/absolute/path/to/folder"` at launch to set the preview picker's starting directory. You still choose the folder. **Choose Markdown folder** is a separate action that changes where Sakina saves notes and tasks.
 
 ## Where new items go
 
@@ -63,7 +63,7 @@ Sakina checks connected sources when you return to the app. Use **Refresh Apple*
 
 ## Setup options
 
-After **Get started**, open **Setup options** while the editor is empty. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and browse files without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
+On Welcome, open **Setup options**. Choose **Personal assistant → Use without AI** to open Today immediately. The same choice is in Settings. Search runs on your device and you can [write, link, and check off notes](notes.md), plan tasks and browse files without an account. This choice survives a restart. Choose **Turn on device AI** in Settings to change it later.
 
 1. Open **Experience** to [choose a starting point](looks.md). Try a fictional day in Calm, a launch in Pace or a campus week in Folio. You can choose **Personal assistant**, type a name, then press Return or choose **Save and continue**. You can also choose **Set up connections** or **Skip setup**. Sakina saves the experience, tool choices, assistant name and progress locally in `welcome.json`. To switch later use **Settings → General → Change experience**.
 2. Start with one calendar. Add contacts, reminders, notes or mail only if useful. You can return through **Settings → Manage connections**. Use **Revisit welcome** to rename your assistant.
@@ -72,9 +72,9 @@ After **Get started**, open **Setup options** while the editor is empty. Choose 
 
 ## Make your first day
 
-From Welcome, choose **Get started → Setup options → Set up connections**. You can start either way.
+From Welcome, choose **Setup options → Set up connections**. You can start either way.
 
-- **See who keeps coming up.** Connect a calendar. On iPhone or Mac, choose **Check 30 days of Apple Calendar**. With a Google connection on Mac or Linux, choose **Find people with Google**. You can include Gmail Sent by allowing Gmail metadata in Advanced. Tap a name to compare invitations and outgoing messages over time. You can [review how the suggestions work](personal-knowledge-graph/README.md#people-you-see-often).
+- **See who keeps coming up.** Connect a calendar. On iPhone or Mac, choose **Check 30 days of Apple Calendar**. With a Google connection on Mac or Linux, choose **Find people with Google**. You can include Gmail Sent by allowing Gmail metadata under **Change services**. Tap a name to compare invitations and outgoing messages over time. You can [review how the suggestions work](personal-knowledge-graph/README.md#people-you-see-often).
 - **Mail and Messages** lets you [bring in a sender list, choose email files or check Mac activity](apple-activity.md).
 - **Start with a local note.** Write a plan, a feeling or someone on your mind, then choose **Save to Notes**. Today brings it back with **How did it go?**. Your focus and check-in are separate, editable Markdown notes. Tomorrow you can reuse the previous focus or begin again.
 
@@ -108,11 +108,19 @@ Signing in leaves your privacy settings unchanged. You can keep answers on your 
 
 The quick action remembers the all-calendars choice. On iPhone, to limit reads, open **Calendars, Contacts and Reminders → Choose one calendar** before connecting. Pick it again after restarting. This avoids saving its identifier. You can disconnect in Sakina and change permissions in device settings.
 
-**Google on Mac and Linux.** This preview has no Sakina-owned Google registration. On Mac the simplest path is to use an already synced calendar above. For direct sign-in, open **Google services and Advanced setup**, choose **Choose desktop client JSON** and select the file from your Google Cloud project. A Desktop OAuth client is required. Enable Google Calendar API, People API or Gmail API for the services you choose. Test projects may require adding your account as a test user.
+**Google on Mac and Linux.** Choose **Google** in the sidebar or **Settings → Google**. During setup, choose **Set up Google**.
 
-Choose **Continue with Google** and approve in the system browser. Calendar is the default. Sakina requests read access to events on calendars you own and previews today on your primary calendar. You can see the preview in Today before saving. Use the calendar review to save a local copy for planning. Refresh the preview and save again to update that copy.
+If your Google events already appear in Apple Calendar on your Mac, choose **Use Apple Calendar only** and allow Calendar access. This reads all calendars on the Mac, including events from a year before and after today. It does not request Notes, Reminders, Contacts or a separate Google sign-in. Manage this connection in **Settings → Apple**.
 
-Google sign-in ends when you quit unless you opt into **Keep me signed in on this Mac**. This stores the refresh grant, selected client and allowed services in Keychain for this workspace. Disconnect locally to clear sign-in and previews, or choose to revoke access at Google. Revocation can affect other apps using that Google project. Copies you saved in Notes, your graph or your calendar remain. Turn off Sources to stop using connections in Sakina. This does not revoke permissions.
+For direct Google access, the default app uses your own [Desktop OAuth client](https://developers.google.com/workspace/guides/create-credentials). Google requires account consent for private data. An API key alone cannot do this.
+
+1. If you already use the Google Workspace CLI, look for **Use Google Workspace CLI file**. Sakina checks the standard `~/.config/gws/client_secret.json` location. To look for a download, choose **Search a folder…** and select Downloads. Sakina lists matching Google client filenames in that folder only. Choose the one you want, or use **Choose Google JSON file** for a renamed file. Sakina reads and validates only your selection. It never reuses a CLI login. If you share a Google project, use **Disconnect on this device** to avoid [revoking access for other clients](https://developers.google.com/identity/protocols/oauth2/native-app#tokenrevoke).
+2. If you need a file, open **How do I get this file?**. Use one project throughout. [Enable Calendar](https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com) or enable the services you want in the [API library](https://console.cloud.google.com/apis/library). For all six services enable Calendar, People (Contacts), Gmail, Tasks, Drive and Sheets APIs. Set up [branding](https://console.cloud.google.com/auth/branding) and [audience](https://console.cloud.google.com/auth/audience). For personal testing choose External and add your account as a test user. Under [Clients](https://console.cloud.google.com/auth/clients) create a **Desktop app**, download the JSON file and select it in Sakina. Keep the file outside your notes and version control.
+3. Keep Calendar alone, choose **Select six services**, or use **Change services** to select individual permissions. Review each switch and choose **Done choosing services**. Fitbit is a separate choice. [See what each preview includes](product/connections.md#what-you-can-search). If Google reports a disabled service, enable that API in the same project and retry the read.
+
+Choose **Continue with Google** and approve in the system browser. Calendar is the default. Sakina requests read access to events on calendars you own and previews today on your primary calendar. You can see the preview in Today before saving. Expand **Google Calendar** and choose **Save today’s schedule** to save a local copy for planning. Refresh the preview and save again to update that copy.
+
+Google sign-in ends when you quit unless you opt into **Keep me signed in on this Mac**. This stores the refresh grant, selected client and allowed services in Keychain for this workspace. If an external Google project is still in Testing, [Google expires this grant after seven days](https://developers.google.com/identity/protocols/oauth2#expiration). Disconnect the expired session and sign in again. Under **Manage access**, disconnect locally to clear sign-in and previews, or choose to revoke access at Google. Revocation can affect other apps using that Google project. Copies you saved in Notes, your graph or your calendar remain. Turn off Sources to stop using connections in Sakina. This does not revoke permissions.
 
 **Android.** Use **Read today’s calendar** for visible calendars syncing to the phone. The connection lasts for this session. On iPhone and Android, add a Google account in device settings to make its calendars available. Direct Google OAuth is desktop only.
 
@@ -121,11 +129,13 @@ Google sign-in ends when you quit unless you opt into **Keep me signed in on thi
 ## Bring a few things with you
 
 - Apple asks separately for [Contacts](https://developer.apple.com/documentation/contacts/accessing-the-contact-store) and Reminders. Search for a person and review the card, or on iPhone choose one list to see incomplete reminders.
-- Turn on Google Contacts to preview names, email addresses and organizations in pages of 20. Gmail is separate. The preview reads sender and subject for up to three inbox messages. These choices request access to contact lists and mail metadata beyond the displayed sample. Disconnect and sign in again to change services.
+- Turn on Google Contacts to preview names, email addresses and organizations in pages of 20. **Load more contacts** keeps earlier results until you refresh or disconnect. Gmail is separate. The preview reads sender and subject for up to three inbox messages. These choices request access to contact lists and mail metadata beyond the displayed sample. Disconnect and sign in again to change services.
 - On iPhone, Mac or Linux, you can export a contact as a [Markdown note](personal-knowledge-graph/README.md) in a separate folder. Preview a contact's name alone, or confirm a specific relationship to the listed organization. Review the proposed Markdown before saving. Sakina does not infer a job from a contact card, save the address or provider ID, or merge people by name.
 - **Bring in notes or mail** previews a text or Markdown export from Apple Notes or Google Docs (up to 256 KiB), or just the From, Subject and Date headers of one original `.eml` message (headers up to 64 KiB). Review the destination and title before saving. These are one-time imports. No mailbox or Notes library is synced.
 
-## Enable the packaged Google shortcut for a release
+## Configure the optional managed Google sign-in
+
+The default Mac build leaves out the registration even if a developer has set a client file in their shell. Reserve the preconfigured sign-in for the planned paid edition. Both paths use the same consent, preview and disconnect controls. Packaging a Desktop client does not enforce a subscription.
 
 Register a dedicated [Desktop client](https://developers.google.com/identity/protocols/oauth2/native-app), configure the consent screen and enable the relevant APIs. Keep the downloaded file outside Git. Build on an Apple silicon Mac with the following environment.
 

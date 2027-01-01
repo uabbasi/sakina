@@ -62,9 +62,19 @@ pub(in crate::ui) fn note_links<'a>(
     source: &'a str,
     origin: &'a str,
 ) -> impl Iterator<Item = String> + 'a {
+    note_link_positions(source, origin).map(|(target, _)| target)
+}
+
+pub(in crate::ui) fn note_link_positions(
+    source: &str,
+    origin: &str,
+) -> impl Iterator<Item = (String, usize)> + use<> {
     let mut images = 0;
-    parser(&visible(source))
-        .filter_map(move |event| {
+    let mut comments = vec![];
+    let clean = extensions::without_comments(source, &mut comments);
+    parser(&clean)
+        .into_offset_iter()
+        .filter_map(move |(event, range)| {
             match event {
                 Event::Start(Tag::Image { .. }) => images += 1,
                 Event::End(TagEnd::Image) => images -= 1,
@@ -77,8 +87,18 @@ pub(in crate::ui) fn note_links<'a>(
                     if let Some(at) = target.find('#') {
                         target.truncate(at);
                     }
-                    return (!target.is_empty() && !sakina_storage::is_attachment(&target))
-                        .then_some(target);
+                    return (!target.is_empty() && !sakina_storage::is_attachment(&target)).then(
+                        || {
+                            let pos = comments
+                                .iter()
+                                .rev()
+                                .find(|(at, _)| *at <= range.start)
+                                .map_or(range.start, |(at, original)| {
+                                    original + (range.start - at)
+                                });
+                            (target, pos)
+                        },
+                    );
                 }
                 _ => {}
             }

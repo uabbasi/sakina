@@ -730,10 +730,7 @@ fn selection(s: &State) -> Option<&Quote> {
 
 pub(super) static TIDELAND: LazyLock<Pixels> =
     LazyLock::new(|| landscape(include_bytes!("../../art/tideland.jpg")));
-controls::symbol!(
-    BOOK,
-    r#"<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>"#
-);
+pub(super) use super::symbols::BOOK;
 fn reading(s: &State, t: Theme, controls: bool) -> El {
     let mut c = quotes::card(s, t);
     let module = s.data.sources.module.as_ref();

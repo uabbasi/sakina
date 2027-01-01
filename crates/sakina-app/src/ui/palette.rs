@@ -1,0 +1,35 @@
+//! Shared Rune colors in both native and browser builds.
+pub(super) fn colors(mode: &str, light: bool) -> [u32; 7] {
+    match (mode, light) {
+        ("Pace", false) => [
+            0x141416, 0x222225, 0xfbf9f6, 0xb6b3b1, 0xff915f, 0x46271f, 0x353437,
+        ],
+        ("Pace", true) => [
+            0xf7f6f4, 0xffffff, 0x211d1b, 0x655e59, 0x9e3307, 0xffe6d8, 0xe4dcd6,
+        ],
+        ("Folio", true) => [
+            0xf8f5ed, 0xfffdf7, 0x202b46, 0x56627a, 0x314c9a, 0xe2e8f8, 0xdcd9cf,
+        ],
+        ("Folio", false) => [
+            0x191c2b, 0x24293d, 0xfff9e7, 0xb8bfd4, 0xb3c6ff, 0x303d61, 0x393e53,
+        ],
+        ("Rhythm", false) => [
+            0x221925, 0x332437, 0xfff5f7, 0xceb8c9, 0xffb2cc, 0x503047, 0x49354a,
+        ],
+        ("Rhythm", true) => [
+            0xfff7f8, 0xffffff, 0x402438, 0x755769, 0x90285b, 0xffe3ee, 0xecd9e1,
+        ],
+        ("Compass", false) => [
+            0x0a1528, 0x112440, 0xf2f6ff, 0xa6bbd5, 0x77ceff, 0x163956, 0x223855,
+        ],
+        ("Compass", true) => [
+            0xf2f6fc, 0xffffff, 0x102847, 0x48607a, 0x075896, 0xd9edff, 0xd1deed,
+        ],
+        (_, false) => [
+            0x0e191b, 0x18272a, 0xf3f6f1, 0xa2b8b7, 0x98e2c9, 0x203f3b, 0x293d40,
+        ],
+        (_, true) => [
+            0xf5f8f5, 0xffffff, 0x152d28, 0x496660, 0x09634e, 0xd9eee6, 0xd4e1dc,
+        ],
+    }
+}

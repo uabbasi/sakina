@@ -267,7 +267,7 @@ pub(super) fn story(look: Look) -> Story {
     }
 }
 const PEOPLE: [&str; 4] = ["Mira Chen", "Theo Banks", "Leila Noor", "Ren Silva"];
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(super) fn is_person(name: &str) -> bool {
     name == "Nadia Rahman" || PEOPLE.contains(&name)
 }
@@ -363,7 +363,7 @@ pub(crate) fn populate(s: &mut State) {
             });
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    #[cfg(not(unix))]
     for (i, name) in PEOPLE.iter().enumerate() {
         s.notes.push(sakina_planner::Note {
             path: format!("People/{name}.md"),
@@ -401,7 +401,7 @@ pub(super) fn guide(s: &State, t: Theme) -> El {
         )))
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(super) fn show_project(s: &mut State) -> Outcome {
     knowledge::start::sample_entity(s, story(s.onboarding.look()).project)?;
     s.onboarding.tour_step = 4;
@@ -436,7 +436,7 @@ pub(super) fn sources(s: &State, t: Theme) -> El {
                     notes::desk::open_path(s, "Inbox/From Nadia.md")
                 })),
         );
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     let page = page.child(t.button(
         "tour-network",
         format!("Explore {}", story.project),
@@ -450,7 +450,7 @@ pub(super) fn sources(s: &State, t: Theme) -> El {
         }))
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(super) fn graph_files(temp: &tempfile::TempDir, story: &Story) -> Outcome {
     let root = sakina_storage::Folder::open(temp.path()).map_err(message)?;
     let write = |folder: &str, title: &str, body: String| -> Outcome {
@@ -570,7 +570,7 @@ pub(super) fn checklist(s: &State, t: Theme) -> El {
             t.body(hint)
         })
         .child(notes::tour(s, t));
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     let sheet = sheet
         .child(rune::rule(1., t.line).w_full())
         .child(familiar::highlights(s, &familiar::example_people(s), t));
@@ -587,18 +587,18 @@ fn go(s: &mut State, tx: &mut Tx, step: usize) -> Outcome {
         1 | 2 => {
             s.navigate(Page::Today);
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         3 => knowledge::start::sample_person(s)?,
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         4 if s.onboarding.tour_step == 5 && s.knowledge.attached() => {
             s.navigate(Page::Knowledge);
             s.map = Some(network::Map::Whole);
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         4 => show_project(s)?,
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        #[cfg(not(unix))]
         3 => notes::desk::open_path(s, "Nadia Rahman.md")?,
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        #[cfg(not(unix))]
         4 => s.navigate(Page::Tasks),
         5 => s.navigate(Page::Sources),
         _ => return nav::exit_sample(s),
@@ -608,7 +608,7 @@ fn go(s: &mut State, tx: &mut Tx, step: usize) -> Outcome {
     Ok(())
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(crate) fn tour_graph(s: &mut State) {
     onboarding::campus(s);
     s.notice = show_project(s).err().unwrap_or_default();
@@ -626,11 +626,11 @@ pub(super) fn navigation(s: &State, t: Theme, compact: bool) -> Option<El> {
     let step = s.onboarding.tour_step.max(1);
     let guided = match s.page {
         Page::Today => step <= 2,
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         Page::Knowledge => (step == 3 || step == 4) && s.knowledge.attached(),
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        #[cfg(not(unix))]
         Page::Notes => step == 3,
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        #[cfg(not(unix))]
         Page::Tasks => step == 4,
         Page::Sources => step == 5,
         _ => false,
@@ -652,15 +652,7 @@ pub(super) fn navigation(s: &State, t: Theme, compact: bool) -> Option<El> {
             ),
         );
     }
-    let fourth = if cfg!(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "linux"
-    )) {
-        "Graph"
-    } else {
-        "Tasks"
-    };
+    let fourth = if cfg!(unix) { "Graph" } else { "Tasks" };
     let names = ["Today", "Checklist", "Linked note", fourth, "Sources"];
     let mut bar = row()
         .w_full()

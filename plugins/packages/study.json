@@ -1,0 +1,16 @@
+{
+  "api": 1,
+  "id": "io.github.uabbasi.study",
+  "version": 1,
+  "title": "Study overview",
+  "cards": [
+    {
+      "kind": "assignment",
+      "label": "Assignments"
+    },
+    {
+      "kind": "task",
+      "label": "Tasks in this notebook"
+    }
+  ]
+}

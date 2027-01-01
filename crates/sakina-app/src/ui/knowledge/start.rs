@@ -29,7 +29,8 @@ pub(super) struct Selection {
 }
 
 fn enabled(s: &State) -> bool {
-    !s.demo
+    !cfg!(target_os = "android")
+        && !s.demo
         && !s.scripted
         && !s.blocked
         && s.enabled(Page::Knowledge)
@@ -111,6 +112,7 @@ fn candidates(s: &State, fresh: bool) -> Vec<Row> {
         });
     }
     if s.enabled(Page::Sources) {
+        #[cfg(not(target_os = "android"))]
         if s.data.rhythm.calendar {
             let day = s.day();
             #[cfg(any(target_os = "macos", target_os = "ios"))]

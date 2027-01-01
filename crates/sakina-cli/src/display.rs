@@ -204,26 +204,49 @@ pub fn render(method: &str, data: &Value) -> String {
     match method {
         "home" => {
             let mode = text(&data["mode"]);
-            lines.push(format!("{mode} · {}", text(&data["day"])));
+            lines.push(format!(
+                "{} · {}",
+                sakina_service::mode_label(mode),
+                text(&data["day"])
+            ));
             if let Some(reason) = data["unavailable"].as_str() {
                 lines.push(reason.to_string());
             } else {
                 match mode {
                     "Pace" | "Folio" => {
                         let active = rows(&data["tasks"]).iter().find(|t| {
-                            !data["focus"].is_null()
+                            (!data["focus"].is_null() || data["paused_ms"].is_i64())
                                 && t["id"] == data["focus_task"]
                                 && t["done"] != true
                         });
-                        if mode == "Pace" {
+                        if mode == "Pace" || data["paused_ms"].is_i64() || !data["focus"].is_null()
+                        {
                             let focus = &data["focus"];
-                            if let Some(end) = focus.get("Work").or_else(|| focus.get("Break")) {
+                            if let Some(left) = data["paused_ms"].as_i64() {
+                                lines.push(format!(
+                                    "Paused · {}{} min left · focus resume or focus stop",
+                                    active
+                                        .map(|t| format!("{} · ", text(&t["title"])))
+                                        .unwrap_or_default(),
+                                    (left.clamp(1, 25 * 60_000) + 59_999) / 60_000
+                                ));
+                            } else if let Some(end) =
+                                focus.get("Work").or_else(|| focus.get("Break"))
+                            {
                                 let left = (end.as_i64().unwrap_or_default()
                                     - data["now"].as_i64().unwrap_or_default()
                                     + 59_999)
                                     / 60_000;
                                 let status = if left > 0 {
-                                    format!("{left} min left · until {}", time(end, zone))
+                                    format!(
+                                        "{left} min left · until {}{}",
+                                        time(end, zone),
+                                        if focus.get("Work").is_some() {
+                                            " · focus pause"
+                                        } else {
+                                            ""
+                                        }
+                                    )
                                 } else if focus.get("Work").is_some() {
                                     "Complete · focus break".into()
                                 } else {
@@ -247,8 +270,12 @@ pub fn render(method: &str, data: &Value) -> String {
                             } else {
                                 lines.push("tasks add TITLE · focus start [TASK_ID]".into());
                             }
-                        } else {
-                            lines.push("assignment \"Class · Work due YYYY-MM-DD\"".into());
+                        }
+                        if let Some(step) = active.and_then(|t| t["next_step"].as_str()) {
+                            lines.push(step.to_owned());
+                        }
+                        if mode == "Folio" {
+                            lines.push("assignment \"Practice Spanish greetings\"".into());
                             for a in rows(&data["assignments"]) {
                                 lines.push(format!(
                                     "{} · {} · {}",
@@ -269,6 +296,9 @@ pub fn render(method: &str, data: &Value) -> String {
                                 title
                             };
                             lines.push(format!("[ ] {title}  ·  {}", text(&task["id"])));
+                            if let Some(step) = task["next_step"].as_str() {
+                                lines.push(step.to_owned());
+                            }
                         }
                     }
                     "Rhythm" => {
@@ -319,6 +349,9 @@ pub fn render(method: &str, data: &Value) -> String {
                             text(&m["income"]),
                             text(&m["expense"])
                         ));
+                        if let Some(amount) = m["reserved"].as_str().filter(|n| *n != "0") {
+                            lines.push(format!("USD {amount} reserved for bills"));
+                        }
                         lines.push("budget USD|off · expense CATEGORY USD · finance".into());
                         for c in rows(&data["categories"]) {
                             lines.push(format!("{} · ${}", text(&c["name"]), text(&c["value"])));
@@ -338,16 +371,19 @@ pub fn render(method: &str, data: &Value) -> String {
                     }
                 }
             }
-            lines.push("mode calm|pace|folio|rhythm|compass · privacy".into());
+            lines.push("mode notes|tasks|learning|health|money · privacy".into());
         }
-        "mode.set" => lines.push(format!("Home · {}", text(&data["mode"]))),
+        "mode.set" => lines.push(format!(
+            "Home · {}",
+            sakina_service::mode_label(text(&data["mode"]))
+        )),
         "privacy" => {
             plugins(&mut lines, data);
             lines.push("Up to 10 earlier Markdown edits remain in this workspace. Preview with history PATH. Save a copy with recover PATH VERSION. Use the native app for encrypted backups.".into());
         }
         "daily" | "recover" => lines.push(format!("Saved · {}", text(&data["path"]))),
         "focus.set" => {
-            lines.push("Timer updated. Run home in Pace for the current session.".into())
+            lines.push("Timer updated. Run home in Tasks for the current session.".into())
         }
         "finance.budget" => lines.push("Monthly budget updated.".into()),
         "finance.expense" => lines.push("Expense recorded.".into()),

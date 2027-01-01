@@ -19,19 +19,19 @@ pub(crate) mod chatgpt;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod coach;
 mod controls;
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(crate) mod conversations;
 pub(crate) mod daybook;
 mod destinations;
 #[cfg(any(target_os = "android", test))]
 mod drive;
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(crate) mod familiar;
 pub(crate) mod finance;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod google;
 pub(crate) mod guide;
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 pub(crate) mod knowledge;
 pub(crate) mod look;
 pub(crate) mod markdown;
@@ -40,10 +40,12 @@ pub(crate) mod modules;
 pub(crate) mod moment;
 mod nav;
 pub(crate) mod notes;
+mod palette;
 mod privacy;
 #[cfg(any(target_os = "macos", test))]
 pub(crate) mod quick;
 pub(crate) mod sample;
+mod symbols;
 use look::Look;
 pub(crate) mod network;
 pub(crate) mod onboarding;
@@ -52,7 +54,7 @@ pub(crate) mod paired;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod phone;
 pub(crate) mod pilot;
-mod plugins;
+pub(crate) mod plugins;
 pub(crate) mod sources;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 pub(crate) mod timer;
@@ -215,18 +217,18 @@ fn reload(s: &mut State) -> Outcome {
 const PAGES: &[(Page, &str)] = &[
     (Page::Home, "Home"),
     (Page::Notes, "Notes"),
-    (Page::Today, "Today"),
+    (Page::Today, "Day plan"),
     (Page::Tasks, "Tasks"),
     (Page::Ask, "Chat"),
     (Page::Daybook, "Daybook"),
     (Page::Finance, "Finance"),
     (Page::Sources, "Sources"),
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     (Page::Knowledge, "Knowledge graph"),
     (Page::Settings, "Settings"),
 ];
 pub(crate) fn invalidate_graph(_s: &mut State) {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if let Some(index) = _s.note_index.get() {
         index.graph.lock().unwrap().take();
     }
@@ -238,7 +240,7 @@ pub(crate) fn has_draft(s: &State) -> bool {
         || s.moment.has_draft();
     #[cfg(target_os = "macos")]
     let writing = writing || apple::mac::editing(s);
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     let writing = writing || (page == Page::Knowledge && s.knowledge.writing_note());
     writing
 }
@@ -250,7 +252,12 @@ fn page_scroll(s: &State, page: Page) -> String {
     if page == Page::Daybook && s.preview.is_none() {
         daybook::scroll(s)
     } else if page == Page::Notes {
-        format!("scroll-notes-{:?}-{}", s.selected, s.notebook.editing())
+        format!(
+            "scroll-notes-{:?}-{}-{}",
+            s.selected,
+            s.notebook.editing(),
+            s.notebook.list_key()
+        )
     } else if page == Page::Today && s.onboarding.tour_step == 2 && s.panel.from.is_none() {
         "scroll-sample-people".to_owned()
     } else {
@@ -335,7 +342,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.page == Page::Welcome {
         return root.child(onboarding::view(s, t, compact, cx.window_size().1));
     }
-    if notes::can_go_back(s) {
+    if compact && s.more_open {
+        root = edge_back(root, |s, _| s.more_open = false);
+    } else if notes::can_go_back(s) {
         root = edge_back(root, notes::go_back);
     } else if s.page == Page::Today
         && s.library.reader.is_none()
@@ -381,7 +390,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let header = if focused {
         el().h(if cfg!(target_os = "macos") { 26. } else { 0. })
     } else {
-        nav::header(s, t, compact)
+        nav::header(s, t, compact, width)
     };
     #[cfg(target_os = "macos")]
     let header = header.pl(82.);
@@ -465,7 +474,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             Page::Daybook => daybook::journal(s, t, compact || nav::content_width(s, width) < 780.),
             Page::Finance => finance::overview(s, t),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             Page::Knowledge => knowledge::page(s, t, cx.window_size().0),
             Page::Sources if s.demo && s.panel.from.is_none() => sample::sources(s, t),
             Page::Settings | Page::Sources => settings(s, t),
@@ -511,7 +520,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .size(width, height)
                     .key("more-overlay")
                     .modal(false, |s: &mut State| s.more_open = false)
-                    .label("More")
+                    .label("Modes")
                     .fill(t.bg)
                     .pt(top + if cfg!(target_os = "macos") { 38. } else { 2. })
                     .pb(bottom.max(cx.keyboard_inset()).max(4.))
@@ -947,7 +956,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
             );
         }
         let can_write = !s.moment.has_draft() && s.enabled(Page::Notes) && s.vault_ready();
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         let export =
             (!s.moment.has_draft() && !s.onboarding.damaged() && knowledge::start::available(s))
                 .then(|| {
@@ -956,7 +965,7 @@ fn today(s: &State, t: Theme, compact: bool) -> El {
                         .px(0.)
                         .help("Export today to Markdown")
                 });
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+        #[cfg(not(unix))]
         let export: Option<El> = None;
         if can_write || export.is_some() {
             let mut notes = t.day_card().key("today-notes");
@@ -1074,6 +1083,16 @@ fn today_tasks(s: &State, t: Theme, open: usize, tasks: &TaskList) -> El {
     for i in ordered_tasks(s, &tasks.items).into_iter().take(5) {
         list = list.child(task_row(t, tasks, i));
     }
+    list = with_undo(list, s, t);
+    if !s.tasks_unavailable && !s.tasks.is_empty() {
+        list = list
+            .child(el().grow(1.))
+            .child(t.card_footer().child(add()));
+    }
+    list
+}
+
+fn with_undo(mut list: El, s: &State, t: Theme) -> El {
     if let Some(id) = &s.navigation.completed
         && let Some((i, task)) = s
             .tasks
@@ -1103,14 +1122,8 @@ fn today_tasks(s: &State, t: Theme, open: usize, tasks: &TaskList) -> El {
                 })),
         );
     }
-    if !s.tasks_unavailable && !s.tasks.is_empty() {
-        list = list
-            .child(el().grow(1.))
-            .child(t.card_footer().child(add()));
-    }
     list
 }
-
 fn task_date(s: &State, task: &sakina_planner::Task) -> Option<chrono::NaiveDate> {
     if let Some(ms) = task.due {
         return Some(
@@ -1230,14 +1243,13 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
     } else {
         "Mark complete"
     };
-    let line = row()
-        .w_full()
-        .min_h(controls::HEIGHT)
-        .py(6.)
-        .center_y()
-        .gap(12.)
+    let line = row().w_full().center_y().gap(4.);
+    let check = row()
+        .w(controls::HEIGHT)
+        .h(controls::HEIGHT)
+        .center()
         .child(markdown::checkmark(t, done));
-    let mut info = col().w(0.).min_w(0.).grow(1.).gap(3.).child(name);
+    let mut info = col().w(0.).min_w(0.).grow(1.).gap(3.).py(6.).child(name);
     if let Some(date) = &due
         && !done
     {
@@ -1260,8 +1272,8 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
         {
             let item = item.clone();
             info = info.child(t.small(format!("Reminders · {}", item.detail)));
-            return controls::pressable(
-                line.child(info).key(format!("reminder-{i}")),
+            let toggle = controls::pressable(
+                check.key(format!("reminder-{i}")),
                 format!("{action} in Reminders · {title}{deadline}"),
             )
             .radius(7.)
@@ -1272,6 +1284,7 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
                     .unwrap_or_default();
                 tx.wake_after(std::time::Duration::from_millis(100));
             });
+            return line.child(toggle).child(info);
         }
         return info
             .w_full()
@@ -1279,8 +1292,8 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
             .child(t.small("Edit in Apple Reminders"))
             .py(7.);
     }
-    controls::pressable(
-        line.child(info).key(format!("toggle-{i}")),
+    let toggle = controls::pressable(
+        check.key(format!("toggle-{i}")),
         format!("{action} · {title}{deadline}"),
     )
     .radius(7.)
@@ -1291,12 +1304,13 @@ fn task_row(t: Theme, list: &TaskList, i: usize) -> El {
             "Tasks changed. Review the list again.".into()
         } else {
             let result = s.edit_task(Some(i));
-            if result.is_ok() && s.page == Page::Today {
+            if result.is_ok() && matches!(s.page, Page::Today | Page::Home) {
                 s.navigation.completed = Some(displayed.id.clone());
             }
             result.err().unwrap_or_default()
         };
-    })
+    });
+    line.child(toggle).child(info)
 }
 fn capture_task(s: &mut State) -> Outcome {
     destinations::save(s, sakina_model::Kind::Task)
@@ -1320,12 +1334,10 @@ fn tasks(s: &State, t: Theme) -> El {
             .card()
             .max_w(620.)
             .key("task-detail")
-            .child(
-                row().child(t.action("back-to-graph", "‹ Back to graph", |s, tx| {
-                    nav::revisit(s, tx, false);
-                    Ok(())
-                })),
-            )
+            .child(row().child(t.action("back-to-graph", "‹ Back", |s, tx| {
+                nav::revisit(s, tx, false);
+                Ok(())
+            })))
             .child(t.heading("Task"));
         let mut found = s
             .tasks
@@ -1454,6 +1466,39 @@ fn tasks(s: &State, t: Theme) -> El {
     }
     page
 }
+#[cfg(not(target_os = "android"))]
+fn choose_notebook(t: Theme, key: &'static str, label: &'static str, inbox: bool) -> El {
+    t.action(key, label, move |s, tx| {
+        let ticket = uuid::Uuid::new_v4();
+        let page = s.page;
+        s.onboarding.selection = Some(ticket);
+        tx.open_folder(
+            FileDialogOptions::default(),
+            move |s: &mut State, result, _| {
+                if s.page != page
+                    || s.onboarding.selection != Some(ticket)
+                    || s.demo
+                    || s.blocked
+                    || s.scripted
+                {
+                    return;
+                }
+                s.onboarding.selection = None;
+                match result {
+                    Ok(Some(path)) => {
+                        if let Err(e) = s.switch_notebook(Some(path), inbox) {
+                            s.notice = e;
+                        }
+                    }
+                    Err(e) => s.notice = message(e),
+                    _ => {}
+                }
+            },
+        );
+        Ok(())
+    })
+}
+
 fn notes_folder(s: &State, t: Theme) -> El {
     #[cfg(target_os = "android")]
     let folder = android::folder_settings(s, t);
@@ -1466,38 +1511,18 @@ fn notes_folder(s: &State, t: Theme) -> El {
                 Some(path) => path.display().to_string().replace("/", "/\u{200b}"),
                 None => "App folder · Notes".into(),
             }))
-            .child(t.small("Sakina reads Markdown here and writes new notes and Sakina Tasks.md."))
-            .child(
-                t.action("choose-folder", "Choose writable folder", |s, tx| {
-                    let ticket = uuid::Uuid::new_v4();
-                    let page = s.page;
-                    s.onboarding.selection = Some(ticket);
-                    tx.open_folder(
-                        FileDialogOptions::default(),
-                        move |s: &mut State, result, _| {
-                            if s.page != page
-                                || s.onboarding.selection != Some(ticket)
-                                || s.demo
-                                || s.blocked
-                                || s.scripted
-                            {
-                                return;
-                            }
-                            s.onboarding.selection = None;
-                            match result {
-                                Ok(Some(path)) => {
-                                    if let Err(e) = s.switch_folder(Some(path)) {
-                                        s.notice = e;
-                                    }
-                                }
-                                Err(e) => s.notice = message(e),
-                                _ => {}
-                            }
-                        },
-                    );
-                    Ok(())
-                }),
-            );
+            .child(t.small(
+                "Search and edit Markdown in place. New notes and Sakina Tasks.md use this folder.",
+            ))
+            .child(choose_notebook(
+                t,
+                "choose-folder",
+                "Choose Markdown folder",
+                false,
+            ));
+        if s.data.vault_inbox.is_some() && !s.vault_plugin_enabled() {
+            folder = folder.child(t.small("Vault paused. Turn on Notes and your Markdown plugin in Settings → Plugins to resume, or choose another folder."));
+        }
         if s.data.vault.is_some() {
             folder = folder.child(t.button("default-folder", "Use app folder", |s| {
                 s.switch_folder(None)
@@ -1510,18 +1535,70 @@ fn notes_folder(s: &State, t: Theme) -> El {
 
 fn import_review(s: &State, t: Theme) -> El {
     let p = s.preview.as_ref().unwrap();
-    t.card()
+    let mut card = t
+        .card()
         .child(t.heading("Review import"))
-        .child(t.body(p.summary()))
-        .child(
-            row()
-                .gap(8.)
-                .child(t.button("confirm", "Save import", State::commit_import))
-                .child(t.button("cancel", "Cancel", |s| {
-                    s.preview = None;
-                    Ok(())
-                })),
-        )
+        .child(t.body(p.summary()));
+    if let Preview::Finance(sakina_finance::Import::Transactions(rows), review) = p {
+        use crate::transfer::Payment;
+        if !s.data.finance.transactions.is_empty() {
+            card=card.child(t.small(format!("This replaces all {} existing transactions, including manual expenses. Export your current ledger first if you need a copy.",s.data.finance.transactions.len())));
+        }
+        for (i, item) in review.iter().enumerate() {
+            card = card
+                .child(t.heading(format!(
+                    "{} · {} reserved",
+                    item.bill.name, item.bill.amount
+                )))
+                .child(
+                    t.small("Which charge paid this bill? Matching removes only the reservation."),
+                );
+            let option = |key: String, label: String, value: Payment| {
+                let selected = item.payment == value;
+                t.button(
+                    key,
+                    if selected {
+                        format!("✓ {label}")
+                    } else {
+                        label
+                    },
+                    move |s| {
+                        let Some(Preview::Finance(_, items)) = &mut s.preview else {
+                            return Err("Reopen the statement.".into());
+                        };
+                        if let Some(item) = items.get_mut(i) {
+                            item.payment = value;
+                        }
+                        s.notice.clear();
+                        Ok(())
+                    },
+                )
+                .fill(if selected { t.tint } else { t.bg })
+            };
+            for &j in &item.candidates {
+                let row = &rows[j];
+                card = card.child(option(
+                    format!("match-{i}-{j}"),
+                    format!("{} · {} · {}", row.date, row.description, row.account),
+                    Payment::Paid(j),
+                ));
+            }
+            card = card.child(option(
+                format!("still-due-{i}"),
+                "Still due · keep reserved".into(),
+                Payment::StillDue,
+            ));
+        }
+    }
+    card.child(
+        row()
+            .gap(8.)
+            .child(t.button("confirm", "Save import", State::commit_import))
+            .child(t.button("cancel", "Cancel", |s| {
+                s.preview = None;
+                Ok(())
+            })),
+    )
 }
 
 #[derive(Default)]
@@ -1545,6 +1622,8 @@ pub(crate) enum Settings {
     Day,
     #[cfg(target_os = "macos")]
     Apple,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    Google,
     Sources,
     Connections,
     Pages,
@@ -1611,14 +1690,20 @@ fn sections(s: &State) -> impl Iterator<Item = (Settings, &'static str)> + '_ {
         (Day, "Today"),
         #[cfg(target_os = "macos")]
         (Apple, "Apple"),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        (Google, "Google"),
         (Sources, "Sources"),
         (Connections, "Connections"),
-        (Pages, "Pages"),
+        (Pages, "Plugins"),
         (Privacy, "Privacy"),
         (Data, "Data"),
     ]
     .into_iter()
     .filter(move |&(section, _)| {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if section == Google {
+            return google::available(s);
+        }
         !((s.demo && !matches!(section, General | Day | Sources))
             || (section == Sources && !s.enabled(Page::Sources)))
     })
@@ -1629,6 +1714,7 @@ fn close_settings(s: &mut State, tx: &mut Tx) {
     tx.blur();
     tx.instant();
     s.module_draft = None;
+    s.plugin_browser = Default::default();
     s.source_draft = None;
     s.preview = None;
     s.backup.leave_settings();
@@ -1716,6 +1802,7 @@ fn settings_panel(s: &State, t: Theme, compact: bool) -> El {
                 }
                 s.source_draft = None;
                 s.module_draft = None;
+                s.plugin_browser = Default::default();
                 s.panel.feed = TextEdit::default();
                 s.panel.school = TextEdit::default();
                 s.backup.clear_file();
@@ -1837,6 +1924,10 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
             ))
             .child(t.small("Join lines within paragraphs unless they end in two spaces."))
             .child(notes::reader::settings(s, t));
+        #[cfg(not(target_os = "android"))]
+        if !s.demo && !s.scripted {
+            c = plugins::notebook_settings(c, s, t);
+        }
     }
     if editing && !matches!(active, General | Day) && !(s.demo && active == Sources) {
         return c.child(t.body("Save your draft to change these settings."));
@@ -1873,7 +1964,7 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                     if s.onboarding.choosing {
                         "Done"
                     } else {
-                        "Change experience"
+                        "Change mode"
                     },
                     |s| {
                         s.onboarding.choosing = !s.onboarding.choosing;
@@ -1882,7 +1973,7 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                 ));
             }
 
-            let mut look = t.card().child(t.heading("Experience")).child(
+            let mut look = t.card().child(t.heading("Mode")).child(
                 row()
                     .w_full()
                     .center_y()
@@ -1905,6 +1996,26 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
                     .child(notes::experience::tools(s, t));
             }
             c = c.child(look);
+            #[cfg(target_os = "macos")]
+            {
+                let mut browser=t.card().child(t.heading("Browser")).child(t.small("Open this workspace, including connected Apple Notes, in a trusted browser on this Mac. You can quit Sakina after the tab opens."));
+                let mut buttons = row().flex_wrap().gap(8.);
+                if s.browser.is_some() {
+                    browser = browser.child(t.body("Browser access is on."));
+                    buttons = buttons.child(t.button(
+                        "browser-stop",
+                        "Stop browser access",
+                        crate::browser::stop,
+                    ));
+                } else {
+                    buttons = buttons.child(t.action(
+                        "browser-open",
+                        "Open in browser",
+                        crate::browser::open,
+                    ));
+                }
+                c = c.child(browser.child(buttons));
+            }
             if s.demo {
                 let story = sample::story(t.look);
                 c=c.child(t.heading(story.owner)).child(t.body(story.role))
@@ -1933,24 +2044,37 @@ fn settings_body(s: &State, t: Theme, mut c: El, active: Settings) -> El {
         }
         Pages => {
             c = c
-                .child(plugins::settings(s, t))
-                .child(modules::settings(s, t));
+                .child(modules::settings(s, t))
+                .child(plugins::settings(s, t));
         }
         #[cfg(target_os = "macos")]
         Apple => c = c.child(apple::setup(s, t)),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Google => c = c.child(google::settings(s, t)),
         Connections => {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
-                c = c.child(apple::settings(s, t)).child(timer::settings(s, t));
+                c = c.child(apple::settings(s, t));
             }
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             {
-                c = c
-                    .child(google::settings(s, t))
-                    .child(phone::settings(s, t))
-                    .child(coach::settings(s, t));
+                if google::available(s) {
+                    c = c.child(row().child(t.action(
+                        "google-connections",
+                        "Open Google settings ›",
+                        google::open_settings,
+                    )));
+                }
             }
-            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "ios"))]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                c = c.child(timer::settings(s, t));
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                c = c.child(phone::settings(s, t)).child(coach::settings(s, t));
+            }
+            #[cfg(unix)]
             {
                 c = c.child(knowledge::contact_entry(s, t));
             }

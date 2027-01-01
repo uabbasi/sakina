@@ -31,7 +31,28 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
         "focus.set" => {
             use sakina_modules::experience::Focus;
             let id = p.get("id").and_then(Value::as_str);
+            let paused = w.data["paused_ms"].as_i64();
             let focus = match p["action"].as_str() {
+                Some("pause") => {
+                    let end = w.data["focus"]["Work"]
+                        .as_i64()
+                        .filter(|end| *end > w.now)
+                        .ok_or("Start a focus session before pausing.")?;
+                    w.data["paused_ms"] = json!(end - w.now);
+                    w.data["focus"] = Value::Null;
+                    return Ok(Value::Null);
+                }
+                Some("resume") if w.data["focus"].is_null() => {
+                    let left = paused
+                        .ok_or("There is no paused session.")?
+                        .clamp(1, 25 * 60_000);
+                    w.data["focus"] = json!(Focus::Work(w.now + left));
+                    w.data["paused_ms"] = Value::Null;
+                    return Ok(Value::Null);
+                }
+                Some("start") if paused.is_some() => {
+                    return Err("Resume or end the paused session first.".into());
+                }
                 Some("start") => {
                     if !w.data["focus"].is_null() {
                         return Err("End the current timer first.".into());
@@ -53,11 +74,13 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
                 Some("stop") => None,
                 _ => {
                     return Err(
-                        "Choose start, stop or a break after a completed focus session.".into(),
+                        "Start, pause, resume or end a session. Take a break after completing one."
+                            .into(),
                     );
                 }
             };
             w.data["focus"] = json!(focus);
+            w.data["paused_ms"] = Value::Null;
             w.data["focus_task"] = if p["action"] == "start" {
                 json!(id)
             } else {
@@ -106,7 +129,7 @@ pub(crate) fn run(w: &mut Workspace, method: &str, p: &Value) -> Result<Value> {
             let mut add: Add = params(p)?;
             if method == "school.add" {
                 if add.title.trim().is_empty() {
-                    return Err("Enter an assignment.".into());
+                    return Err("Enter a study task.".into());
                 }
                 add.title = format!("{}{}", sakina_modules::experience::SCHOOL, add.title.trim());
             }

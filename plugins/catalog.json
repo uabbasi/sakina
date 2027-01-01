@@ -1,0 +1,29 @@
+[
+  {
+    "api": 2,
+    "id": "io.github.uabbasi.obsidian",
+    "version": 1,
+    "title": "Obsidian",
+    "integration": {
+      "kind": "markdown",
+      "inbox": "Inbox"
+    },
+    "cards": []
+  },
+  {
+    "api": 1,
+    "id": "io.github.uabbasi.study",
+    "version": 1,
+    "title": "Study overview",
+    "cards": [
+      {
+        "kind": "assignment",
+        "label": "Assignments"
+      },
+      {
+        "kind": "task",
+        "label": "Tasks in this notebook"
+      }
+    ]
+  }
+]

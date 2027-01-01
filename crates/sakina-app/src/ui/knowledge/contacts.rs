@@ -30,7 +30,9 @@ pub(super) fn starters(s: &State) -> impl Iterator<Item = (String, sakina_graph:
 }
 
 fn cards(s: &State) -> Vec<Card> {
-    let mut records = vec![];
+    let records = vec![];
+    #[cfg(not(target_os = "android"))]
+    let mut records = records;
     if !available(s) {
         return records;
     }

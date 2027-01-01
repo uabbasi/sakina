@@ -418,11 +418,15 @@ pub(super) fn folder(s: &State, t: Theme) -> El {
     }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(error) = &s.backup.remembered.issue {
-        return c.child(t.body(error)).child(t.button(
-            "folder-forget",
-            "Forget saved folder",
-            remembered::forget,
+        c = c.child(t.body(error)).child(t.action(
+            "folder-retry",
+            "Retry folder access",
+            remembered::retry,
         ));
+        if s.backup.remembered.grant.is_some() {
+            c = c.child(t.button("folder-forget", "Forget saved folder", remembered::forget));
+        }
+        return c;
     }
     if let Some(selection) = &s.backup.selection {
         let disclosure = "Save your journal, settings and goals now, daily and after edits while the app runs. This replaces today’s readable JSON copy for this installation. Synced folders can share these files with a provider.";

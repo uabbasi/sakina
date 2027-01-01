@@ -125,7 +125,9 @@ mod planning;
 pub use planning::{parse_deadline, plan};
 
 mod markdown;
-pub use markdown::{capture, complete, merge_tasks, parse_tasks, tasks_markdown};
+pub use markdown::{
+    capture, complete, merge_tasks, parse_tasks, plan_task, tasks_markdown, work_plans,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {

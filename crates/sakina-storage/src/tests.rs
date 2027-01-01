@@ -393,3 +393,70 @@ fn preview_counts_optional_notes_without_expanding_normal_authority() {
     assert_eq!(folder.preview([true; 3]).unwrap().notes.len(), 5);
     assert_eq!(folder.notes().unwrap().len(), 1);
 }
+
+#[test]
+fn inbox_preserves_markdown_and_wont_overwrite_on_retry() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    let id = Uuid::new_v4();
+    let md = "# ../Trip: plans\n\n[[Packing]] #weekend\n";
+    let path = dir.save_inbox("Inbox", id, md).unwrap();
+    assert!(path.starts_with("Inbox/Trip plans - "));
+    assert_eq!(dir.save_inbox("Inbox", id, md).unwrap(), path);
+    assert_ne!(dir.save_inbox("Inbox", Uuid::new_v4(), md).unwrap(), path);
+    let docs = dir.notes().unwrap();
+    assert_eq!(docs.len(), 2);
+    assert!(docs.iter().all(|n| n.body == md));
+    dir.edit_note(&path, md, "Filed externally").unwrap();
+    assert!(dir.save_inbox("Inbox", id, md).is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(path)).unwrap(),
+        "Filed externally"
+    );
+    assert!(dir.save_inbox("Inbox", id, &"x".repeat(LIMIT + 1)).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn inbox_never_follows_a_link_out_of_the_vault() {
+    let root = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), root.path().join("Inbox")).unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    assert!(dir.save_inbox("Inbox", Uuid::new_v4(), "Private").is_err());
+    assert_eq!(elsewhere.path().read_dir().unwrap().count(), 0);
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux"))]
+#[test]
+fn file_inbox_moves_only_unchanged_notes_to_safe_existing_folders() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = Folder::open(root.path()).unwrap();
+    let path = dir.save_inbox("Inbox", Uuid::new_v4(), "Plan").unwrap();
+    let name = path.strip_prefix("Inbox/").unwrap();
+    for folder in [
+        "..",
+        "../outside",
+        "Missing",
+        "Trash",
+        ".obsidian",
+        "/tmp",
+        "Inbox",
+    ] {
+        assert!(dir.file_inbox("Inbox", &path, "Plan", folder).is_err());
+    }
+    assert!(dir.file_inbox("Inbox", &path, "Stale", "").is_err());
+    dir.create_export(name, b"Different").unwrap();
+    assert!(dir.file_inbox("Inbox", &path, "Plan", "").is_err());
+    assert_eq!(dir.read(name).unwrap().unwrap(), b"Different");
+    std::fs::create_dir_all(root.path().join("Study/Garden")).unwrap();
+    let filed = dir
+        .file_inbox("Inbox", &path, "Plan", "Study/Garden")
+        .unwrap();
+    assert_eq!(filed, format!("Study/Garden/{name}"));
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(filed)).unwrap(),
+        "Plan"
+    );
+    assert!(!root.path().join(path).exists());
+}

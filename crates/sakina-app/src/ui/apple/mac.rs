@@ -44,6 +44,26 @@ pub(super) struct Link {
     error: Option<String>,
 }
 
+fn read_library(prompt: bool) -> Outcome<NoteRead> {
+    let read = sakina_apple::library_notes(prompt)?;
+    let warning = (read.skipped + read.limited > 0).then(|| format!(
+        "Skipped {} notes. {} have incomplete attachment or sharing details. Let Notes finish syncing, then retry (code {}).",
+        read.skipped, read.limited, read.code
+    ));
+    if read.rows.is_empty()
+        && let Some(error) = warning
+    {
+        return Err(error);
+    }
+    Ok((
+        read.rows.into_iter().map(super::rich::read).collect(),
+        warning,
+    ))
+}
+
+mod browser;
+pub(crate) use browser::browser_notes;
+
 type NoteRead = (Vec<(Item, String)>, Option<String>);
 impl Session {
     pub(crate) fn visible(&self) -> impl Iterator<Item = &Note> {
@@ -104,12 +124,17 @@ fn replace(
             *count += 1;
             path = format!("{base} ({count}).md");
         }
+        let modified = if item.kind == "Notes" {
+            item.modified.unwrap_or_default()
+        } else {
+            0
+        };
         s.apple.link.entries.push((
             item,
             Note {
                 path,
                 body,
-                modified: 0,
+                modified,
             },
         ));
     }
@@ -710,15 +735,7 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx, check_calendar: bool) -> bool {
     } else if std::mem::take(&mut s.apple.link.pending.notes) {
         let (send, recv) = mpsc::channel();
         match std::thread::Builder::new().spawn(move || {
-            let result = sakina_apple::library_notes(prompt).and_then(|read| {
-                let warning = (read.skipped + read.limited > 0).then(||format!(
-                    "Skipped {} notes. {} have incomplete attachment or sharing details. Let Notes finish syncing, then retry (code {}).",
-                    read.skipped, read.limited, read.code));
-                if read.rows.is_empty() && let Some(error) = warning {
-                    return Err(error);
-                }
-                Ok((read.rows.into_iter().map(super::rich::read).collect(), warning))
-            });
+            let result = read_library(prompt);
             let _ = send.send(result);
         }) {
             Ok(_) => s.apple.link.worker = Some(recv),
@@ -1243,12 +1260,9 @@ fn show_note(s: &mut State, tx: &mut Tx, item: Item) -> Outcome {
     Ok(())
 }
 
-pub(in crate::ui) fn open_original(t: Theme) -> El {
-    t.action("apple-original", "Open in Apple Notes  ↗", |s, tx| {
-        let item = selected(s).ok_or("Reopen the note.")?.clone();
-        show_note(s, tx, item)
-    })
-    .fill(t.bg)
+pub(in crate::ui) fn open_original(s: &mut State, tx: &mut Tx) -> Outcome {
+    let item = selected(s).ok_or("Reopen the note.")?.clone();
+    show_note(s, tx, item)
 }
 pub(in crate::ui) fn form(s: &State, t: Theme) -> Option<El> {
     let (item, _, _) = s.apple.link.draft.as_ref()?;
@@ -1326,7 +1340,7 @@ pub(in crate::ui) fn fields(s: &State, t: Theme, item: &Item) -> El {
     if item.kind == "Notes" {
         if item.html.is_none() {
             page = page.child(
-                t.small("Edit this note in Apple Notes to keep all formatting and attachments."),
+                t.small("Click the text to edit in Apple Notes. This keeps the original formatting and attachments."),
             );
         }
     } else if item.writable {
@@ -1773,11 +1787,13 @@ mod tests {
         assert!(notes::index(s).resolve("Apple Calendar/Meet.md").is_err());
         rt.invalidate();
         rt.frame(0.2);
-        let (x, y) = rt.find("edit-note").unwrap();
+        assert!(rt.find("edit-note").is_some());
+        let (x, y) = rt.find("note-text-1").unwrap();
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.1);
         let s = &mut rt.state;
+        assert!(s.body.focused);
         assert_eq!(s.notebook.apple_original.as_ref().unwrap().id, "b");
         assert_eq!(s.body.text, "Mira Patel");
         s.body = TextEdit::new("changed");
@@ -1807,6 +1823,70 @@ mod tests {
         assert_eq!(s.notes[0].body, "Mira Patel #garden");
         assert!(notes::index(s).resolve("Apple Notes/Garden.md").is_err());
     }
+    #[test]
+    fn apple_notes_mix_with_local_notes_by_edit_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        s.navigate(Page::Notes);
+        s.set_notes(vec![Note {
+            path: "Local.md".into(),
+            body: "Outline".into(),
+            modified: s.now - 60_000,
+        }]);
+        let rows = [("Archive", None), ("Garden", Some(s.now))]
+            .into_iter()
+            .map(|(name, modified)| {
+                super::super::rich::read(sakina_apple::vault::NativeNote {
+                    id: name.into(),
+                    title: name.into(),
+                    html: format!("<div><b>{name}</b></div><div>Pick up seeds.</div>"),
+                    modified,
+                    ..Default::default()
+                })
+            });
+        replace(&mut s, |_| false, rows);
+        let mut rt = rune::Runtime::new(s, view, (393., 852.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        let top = |key| rt.find(key).unwrap().1;
+        assert!(top("note-2") < top("note-0") && top("note-0") < top("note-1"));
+        let elements = rt.elements();
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Pick up seeds."))
+        );
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Undated"))
+        );
+    }
+
+    #[test]
+    fn protected_note_press_requests_original_without_starting_a_local_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let row = super::super::rich::read(sakina_apple::vault::NativeNote {
+            id: "native".into(),
+            title: "Plan".into(),
+            html: "<div>Keep the attachment</div>".into(),
+            files: vec![("file".into(), "plan.pdf".into())],
+            ..Default::default()
+        });
+        replace(&mut s, |_| false, std::iter::once(row));
+        notes::open(&mut s, 0).unwrap();
+        s.scripted = true; // The native opener refuses scripted requests before contacting Notes.
+        let mut rt = rune::Runtime::new(s, view, (1120., 780.), rune::Env::new(true, 1.));
+        rt.frame(0.1);
+        assert!(rt.find("edit-note").is_none());
+        let (x, y) = rt.find("note-text-1").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        assert_eq!(rt.state.notice, "Finish the current request first.");
+        assert!(!rt.state.notebook.editing());
+    }
+
     #[test]
     fn table_uses_the_same_grid_and_write_destination() {
         use rune::{Env, Runtime};

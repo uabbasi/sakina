@@ -14,7 +14,7 @@ use extensions::{color, tags};
 mod links;
 pub(super) mod math;
 use links::destination;
-pub(super) use links::{heading_offset, note_links};
+pub(super) use links::{heading_offset, note_link_positions, note_links};
 
 pub(super) fn parser(source: &str) -> Parser<'_> {
     Parser::new_ext(
@@ -315,8 +315,13 @@ fn callout(raw: &str) -> Option<(String, usize)> {
 }
 
 pub(super) fn preview(source: &str) -> String {
+    note_preview(source, "")
+}
+
+pub(super) fn note_preview(source: &str, title: &str) -> String {
     let source = visible(&source[..source.floor_char_boundary(8192)]);
     let mut out = String::new();
+    let mut fallback = String::new();
     let mut skip = 0;
     let mut literal = false;
     let mut callout_end = 0;
@@ -374,6 +379,17 @@ pub(super) fn preview(source: &str) -> String {
             | Event::HardBreak
                 if !out.trim().is_empty() =>
             {
+                if !title.is_empty() && out.trim() == title {
+                    out.clear();
+                    continue;
+                }
+                if !title.is_empty() && only_tags(&out) {
+                    if fallback.is_empty() {
+                        fallback = std::mem::take(&mut out);
+                    }
+                    out.clear();
+                    continue;
+                }
                 break;
             }
             _ => (),
@@ -382,7 +398,9 @@ pub(super) fn preview(source: &str) -> String {
             break;
         }
     }
-    let mut chars = out.trim().chars();
+    let line = if out.trim().is_empty() { fallback } else { out };
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = line.chars();
     let mut snippet: String = chars.by_ref().take(94).collect();
     if chars.next().is_some() {
         snippet.push('…');
@@ -501,6 +519,7 @@ pub(super) struct Actions<'a> {
     pub max_width: f32,
     pub origin: &'a str,
     pub line_offset: usize,
+    pub edit_start: Option<usize>,
     pub toggle: Option<Toggle>,
     pub follow: Option<Follow>,
 }
@@ -543,6 +562,7 @@ impl Target {
 #[derive(Default)]
 struct Block {
     words: String,
+    offsets: Vec<(usize, usize)>,
     spans: Vec<Span>,
     strikes: Vec<TextDecoration>,
     links: Vec<(Range<usize>, Target)>,
@@ -572,16 +592,18 @@ struct Inline {
     link: Option<(usize, String)>,
 }
 
+fn only_tags(line: &str) -> bool {
+    line.split_whitespace()
+        .all(|word| tags(word).next() == Some(0..word.len()))
+}
+
 // A leading line of Obsidian tags is still part of the note, not its title.
 pub(super) fn has_title(source: &str) -> bool {
     for line in source.lines().map(str::trim).filter(|s| !s.is_empty()) {
         if line.starts_with("# ") {
             return true;
         }
-        if !line
-            .split_whitespace()
-            .all(|word| tags(word).next() == Some(0..word.len()))
-        {
+        if !only_tags(line) {
             return false;
         }
     }
@@ -623,6 +645,43 @@ fn dated_entry(words: &str) -> Option<(chrono::NaiveDate, &str, &str)> {
         kind,
         title,
     ))
+}
+
+pub(super) fn plain_text(t: Theme, source: &str, start: Option<usize>) -> El {
+    let text = t.body(source).selectable(true).wrap_anywhere();
+    match start {
+        Some(base) => editable(text, 1, vec![(0, base)]),
+        None => text,
+    }
+}
+
+// Resolve the tap against the rendered text before replacing it with the editor.
+fn editable(content: El, block: usize, offsets: Vec<(usize, usize)>) -> El {
+    let key = format!("note-text-{block}");
+    // Links consume their own press. Only plain text passes it to the parent.
+    col()
+        .w_full()
+        .child(content.key(key.clone()))
+        .on_press(move |_: &mut State, tx: &mut Tx| {
+            let Some(point) = tx.press_point() else {
+                return;
+            };
+            let offsets = offsets.clone();
+            tx.text_offset_at(
+                key.clone(),
+                point.window_x,
+                point.window_y,
+                move |s: &mut State, hit, tx| {
+                    if let Some(hit) = hit
+                        && let Some(&(shown, source)) =
+                            offsets.iter().rev().find(|(at, _)| *at <= hit)
+                    {
+                        notes::edit_at(s, tx, source + (hit - shown));
+                    }
+                },
+            );
+        })
+        .role("group")
 }
 
 impl Block {
@@ -752,7 +811,7 @@ impl Block {
         }
     }
 
-    fn view(mut self, t: Theme, actions: Actions<'_>, link_index: &mut usize) -> El {
+    fn view(mut self, t: Theme, actions: Actions<'_>, link_index: &mut usize, block: usize) -> El {
         let when = if self.task.is_some() || self.bullet.is_some() {
             notes::agenda::schedule(&self.words).and_then(|(title, when)| {
                 let end = title.len();
@@ -788,6 +847,9 @@ impl Block {
             && let Some((date, kind, title)) = dated_entry(&self.words)
         {
             entry = Some(format!("{}   ·   {kind}", date.format("%b %-d, %Y")));
+            if let Some((_, source)) = self.offsets.first_mut() {
+                *source += self.words.len() - title.len();
+            }
             self.words = title.to_owned();
         }
         let filename = entry.is_some() && self.words.to_ascii_lowercase().ends_with(".md");
@@ -838,17 +900,6 @@ impl Block {
         for (range, pixels) in self.images {
             content = content.inline_image(range, pixels);
         }
-        if !self.pending.is_empty() {
-            content = content
-                .key(format!("media-{}-{}", *link_index, self.pending[0]))
-                .on_visible(move |s: &mut State, visible, tx| {
-                    if visible {
-                        for name in &self.pending {
-                            notes::media::request(s, name, tx, false);
-                        }
-                    }
-                });
-        }
         let follow = actions.follow;
         if (follow.is_some() || actions.workspace.is_some()) && !self.links.is_empty() {
             let first = *link_index;
@@ -870,6 +921,20 @@ impl Block {
                         return;
                     };
                     target.open(s, tx, follow);
+                });
+        }
+        if !self.offsets.is_empty() {
+            content = editable(content, block, self.offsets);
+        }
+        if !self.pending.is_empty() {
+            content = content
+                .key(format!("media-{}-{}", *link_index, self.pending[0]))
+                .on_visible(move |s: &mut State, visible, tx| {
+                    if visible {
+                        for name in &self.pending {
+                            notes::media::request(s, name, tx, false);
+                        }
+                    }
                 });
         }
         if self.code {
@@ -1021,18 +1086,40 @@ fn checkbox(t: Theme, line: usize, done: bool, toggle: Option<Toggle>, words: &s
         if let Err(message) = toggle(s, line) {
             s.notice = message;
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         if s.page == Page::Knowledge {
             _tx.scroll_to_instant("scroll-Knowledge", 0., 0.);
         }
     })
 }
 
+// A comment can disappear in the middle of a single text run.
+fn remap(offsets: &mut Vec<(usize, usize)>, len: usize, changes: &[(usize, usize)]) {
+    if changes.is_empty() {
+        return;
+    }
+    let mut mapped = Vec::new();
+    for (i, &(at, start)) in offsets.iter().enumerate() {
+        let end = start + offsets.get(i + 1).map_or(len, |p| p.0) - at;
+        let split = changes.partition_point(|&(pos, _)| pos <= start);
+        let original = changes[..split]
+            .last()
+            .map_or(start, |&(pos, src)| src + (start - pos));
+        mapped.push((at, original));
+        for &(pos, src) in changes[split..].iter().take_while(|p| p.0 < end) {
+            mapped.push((at + (pos - start), src));
+        }
+    }
+    *offsets = mapped;
+}
+
 /// Keep the tree flat for nested lists and quotes. Very large or adversarial
 /// input still has a selectable plain source view, with no partial rendering.
 pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
-    let clean = visible(source);
-    let rich = extensions::footnotes(&clean);
+    let mut comments = Vec::new();
+    let mut references = Vec::new();
+    let clean = extensions::without_comments(source, &mut comments);
+    let rich = extensions::footnotes(&clean, &mut references);
     let source = rich.as_ref();
     let plain = || t.body(source).wrap_anywhere().selectable(true);
     if source.len() > 256 * 1024 {
@@ -1133,7 +1220,14 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     };
                     column += 1;
                 }
-                let node = std::mem::take(&mut block).view(t, actions, &mut links);
+                if let Some(base) = actions.edit_start {
+                    remap(&mut block.offsets, block.words.len(), &references);
+                    remap(&mut block.offsets, block.words.len(), &comments);
+                    for (_, offset) in &mut block.offsets {
+                        *offset += base;
+                    }
+                }
+                let node = std::mem::take(&mut block).view(t, actions, &mut links, blocks);
                 if let Some(cells) = &mut table {
                     cells.push(
                         col()
@@ -1150,6 +1244,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 block = Block::default();
             }
         }
+        let before = block.words.len();
         match event {
             Event::Start(Tag::Heading { level, .. }) => block.heading = level as usize,
             Event::Start(Tag::BlockQuote(kind)) => {
@@ -1538,6 +1633,10 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     value
                 };
                 let mut cursor = 0;
+                let start_byte = range.start + source[range.clone()].find(value).unwrap_or(0);
+                if actions.edit_start.is_some() {
+                    block.offsets.push((before, start_byte));
+                }
                 for r in highlights(
                     value,
                     range.start > 0 && source.as_bytes()[range.start - 1] == b'\\',
@@ -1550,12 +1649,18 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     );
                     let start = block.words.len();
                     let (n, tint) = color(&value[r.start + 2..r.end - 2]);
+                    if actions.edit_start.is_some() {
+                        block.offsets.push((start, start_byte + r.start + 2 + n));
+                    }
                     block.prose(&value[r.start + 2 + n..r.end - 2], &inline, t, false);
                     block.spans.push(
                         Span::new(start, block.words.len())
                             .bg(tint.unwrap_or(t.accent).alpha(0.31), 2.),
                     );
                     cursor = r.end;
+                    if actions.edit_start.is_some() && cursor < value.len() {
+                        block.offsets.push((block.words.len(), start_byte + cursor));
+                    }
                 }
                 block.prose(
                     &value[cursor..],
@@ -1563,6 +1668,7 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                     t,
                     source[..range.start].ends_with('\\'),
                 );
+                continue;
             }
             Event::Text(value) | Event::Html(value) => block.push(&value, &inline, false, t),
             Event::SoftBreak if actions.workspace.is_some_and(|s| s.data.strict_breaks) => {
@@ -1576,6 +1682,12 @@ pub(super) fn document(t: Theme, source: &str, actions: Actions<'_>) -> El {
                 page = page.child(el().w_full().h(1.).fill(t.line));
             }
             _ => (),
+        }
+        if actions.edit_start.is_some() && block.words.len() > before {
+            let skip = source[range.clone()]
+                .find(&block.words[before..])
+                .unwrap_or(0);
+            block.offsets.push((before, range.start + skip));
         }
     }
     page

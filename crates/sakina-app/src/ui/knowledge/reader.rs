@@ -446,6 +446,7 @@ pub(super) fn article(g: &Session, t: Theme, note: &Note, prose: &str) -> El {
             max_width: 0.,
             origin: &note.path,
             line_offset: offset.unwrap_or(0),
+            edit_start: None,
             toggle: offset.map(|_| toggle_task as _),
             follow: Some(follow_link),
         },

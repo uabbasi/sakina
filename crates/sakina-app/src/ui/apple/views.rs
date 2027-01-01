@@ -81,6 +81,25 @@ pub(super) fn list_name(list: &ReminderList) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(in crate::ui) fn calendar_shortcut(s: &State, t: Theme) -> El {
+    let area = col()
+        .w_full()
+        .gap(8.)
+        .pt(10.)
+        .child(t.heading("Already using Apple Calendar?"));
+    if let Some(status) = calendar_status(s) {
+        return area.child(t.small(format!(
+            "Apple Calendar · {status}. Synced Google events are included."
+        )));
+    }
+    if s.apple.loading(Service::Calendar) {
+        return area.child(t.small("Reading Apple Calendar…"));
+    }
+    area.child(t.small("If you see your Google events there, skip the file. Allow access to all Mac calendars, including a year of past and upcoming events. Disconnect in Settings → Apple."))
+        .child(t.action("google-mac-calendar", "Use Apple Calendar only", connect))
+}
+
 pub(in crate::ui) fn calendar_status(s: &State) -> Option<String> {
     let day = s.apple.day.as_ref()?;
     if day.day != s.day() {
@@ -240,7 +259,7 @@ fn reminders(s: &State, t: Theme) -> El {
             .child(t.small(if s.enabled(Page::Tasks) {
                 "Shown in Tasks until you quit. After editing in Reminders, refresh here."
             } else {
-                "Turn on Tasks in Settings → Pages to see these reminders there."
+                "Turn on Tasks in Settings → Plugins to see these reminders there."
             }))
             .child(
                 row()

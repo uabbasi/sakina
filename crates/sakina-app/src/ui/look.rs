@@ -12,16 +12,7 @@ pub(crate) enum Look {
     Compass,
 }
 
-controls::symbol!(
-    LOTUS,
-    r#"<path d="M12 19c-6-5-4-11 0-16 4 5 6 11 0 16Zm-4-8C6 9 4 9 2 9c0 5 3 11 10 11s10-6 10-11c-2 0-4 0-6 2"/>"#
-);
-controls::symbol!(BOLT, r#"<path d="M13.5 2 4 14h7l-1 8 10-13h-7.5z"/>"#);
-controls::symbol!(PULSE, r#"<path d="M2 12h4l3-8 5 16 3-8h5"/>"#);
-controls::symbol!(
-    COMPASS,
-    r#"<circle cx="12" cy="12" r="9.5"/><path d="m17 7-3 7-7 3 3-7zM10 10l4 4"/>"#
-);
+use super::symbols::{BOLT, COMPASS, LOTUS, PULSE};
 
 static PACE: LazyLock<Pixels> = LazyLock::new(|| landscape(include_bytes!("../../art/pace.jpg")));
 static FOLIO: LazyLock<Pixels> = LazyLock::new(|| landscape(include_bytes!("../../art/folio.jpg")));
@@ -32,6 +23,13 @@ pub(super) fn plate_colors() -> [Color; 2] {
 }
 
 impl Look {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Still,
+        Self::Pace,
+        Self::Folio,
+        Self::Rhythm,
+        Self::Compass,
+    ];
     pub(super) fn primary(self) -> Page {
         match self {
             Self::Still => Page::Notes,
@@ -51,39 +49,8 @@ impl Look {
     }
 
     pub(super) fn palette(self, light: bool) -> Theme {
-        let [bg, card, ink, quiet, accent, tint, line] = match (self, light) {
-            (Self::Still, false) => [
-                0x0e191b, 0x18272a, 0xf3f6f1, 0xa2b8b7, 0x98e2c9, 0x203f3b, 0x293d40,
-            ],
-            (Self::Still, true) => [
-                0xf5f8f5, 0xffffff, 0x152d28, 0x496660, 0x09634e, 0xd9eee6, 0xd4e1dc,
-            ],
-            (Self::Pace, false) => [
-                0x141416, 0x222225, 0xfbf9f6, 0xb6b3b1, 0xff915f, 0x46271f, 0x353437,
-            ],
-            (Self::Pace, true) => [
-                0xf7f6f4, 0xffffff, 0x211d1b, 0x655e59, 0x9e3307, 0xffe6d8, 0xe4dcd6,
-            ],
-            (Self::Folio, true) => [
-                0xf8f5ed, 0xfffdf7, 0x202b46, 0x56627a, 0x314c9a, 0xe2e8f8, 0xdcd9cf,
-            ],
-            (Self::Folio, false) => [
-                0x191c2b, 0x24293d, 0xfff9e7, 0xb8bfd4, 0xb3c6ff, 0x303d61, 0x393e53,
-            ],
-            (Self::Rhythm, false) => [
-                0x221925, 0x332437, 0xfff5f7, 0xceb8c9, 0xffb2cc, 0x503047, 0x49354a,
-            ],
-            (Self::Rhythm, true) => [
-                0xfff7f8, 0xffffff, 0x402438, 0x755769, 0x90285b, 0xffe3ee, 0xecd9e1,
-            ],
-            (Self::Compass, false) => [
-                0x0a1528, 0x112440, 0xf2f6ff, 0xa6bbd5, 0x77ceff, 0x163956, 0x223855,
-            ],
-            (Self::Compass, true) => [
-                0xf2f6fc, 0xffffff, 0x102847, 0x48607a, 0x075896, 0xd9edff, 0xd1deed,
-            ],
-        }
-        .map(Color::srgb);
+        let [bg, card, ink, quiet, accent, tint, line] =
+            palette::colors(self.theme_name(), light).map(Color::srgb);
         Theme {
             light,
             look: self,
@@ -98,7 +65,7 @@ impl Look {
         }
     }
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn theme_name(self) -> &'static str {
         match self {
             Self::Still => "Calm",
             Self::Pace => "Pace",
@@ -108,11 +75,15 @@ impl Look {
         }
     }
 
+    pub(super) fn label(self) -> &'static str {
+        sakina_modules::experience::mode_label(self.theme_name())
+    }
+
     pub(super) fn purpose(self) -> &'static str {
         match self {
             Self::Still => "Reflect in today’s note",
             Self::Pace => "Focus for 25 minutes, then take a break",
-            Self::Folio => "Plan homework and track deadlines",
+            Self::Folio => "Remember what you learn and track deadlines",
             Self::Rhythm => "Check in with how you feel",
             Self::Compass => "Review spending and plan ahead",
         }
@@ -190,13 +161,7 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
             .border(1., t.line)
     };
     bar = bar.flex_wrap();
-    for look in [
-        Look::Still,
-        Look::Pace,
-        Look::Folio,
-        Look::Rhythm,
-        Look::Compass,
-    ] {
+    for look in Look::ALL {
         let active = t.look == look;
         let ink = if active { t.accent } else { t.quiet };
         let label = look.label();
@@ -210,7 +175,7 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
                     .min_h(controls::HEIGHT)
                     .gap(7.)
                     .center()
-                    .key(format!("look-{label}")),
+                    .key(format!("look-{}", look.theme_name())),
                 if active {
                     format!("{label}, selected")
                 } else {
@@ -233,9 +198,18 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
             .press(t.accent.alpha(0.2))
             .child(swatch)
             .child(labelled(label, 15., if active { 690. } else { 510. }, ink))
-            .on_press(move |s: &mut State, _: &mut Tx| {
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                if s.more_open {
+                    nav::switch_mode(s, tx, look);
+                    return;
+                }
                 if let Err(e) = onboarding::choose(s, look) {
-                    s.notice = e
+                    s.notice = e;
+                    return;
+                }
+                tx.blur();
+                if s.panel.from == Some(Page::Home) && s.onboarding.choosing {
+                    close_settings(s, tx);
                 }
             }),
         );
@@ -244,148 +218,111 @@ pub(super) fn looks(t: Theme, welcome: bool) -> El {
 }
 
 pub(super) fn welcome(s: &State, t: Theme, compact: bool, height: f32) -> El {
-    let look = t.look;
-    let title = match look {
-        Look::Still => "Room to\nbreathe.",
-        Look::Rhythm => "How are you\ntoday?",
-        Look::Compass => "Plan with\npurpose.",
-        Look::Pace => "MAKE A\nMOVE.",
-        Look::Folio => "The week ahead.",
-    };
-    let art_h = if compact {
-        (height * 0.36).clamp(184., 395.)
-    } else {
-        (height * 0.68).clamp(415., 560.)
-    };
-    let paper = look == Look::Folio;
-    let shade = if paper {
-        Color::srgb(0xfff5dc)
-    } else {
-        Color::srgb(0x0d1320)
-    };
+    let short = height < 710.;
     let art = col()
         .key("welcome-art")
-        .pixels_fit(look.plate(), SurfaceFit::Fill)
-        .surface_anchor(rune::Align::Center, rune::Align::Start)
-        .radius(look.rounding() * 1.32)
-        .h(art_h)
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .linear_gradient(
-                    std::f32::consts::PI,
-                    [
-                        (0., shade.alpha(0.86)),
-                        (0.5, shade.alpha(0.58)),
-                        (1., shade.alpha(0.08)),
-                    ],
-                )
-                .radius(look.rounding() * 1.32)
-                .padding(if compact { 22. } else { 30. })
-                .child(look.display(
-                    title,
-                    if paper {
-                        (art_h * 0.11).clamp(31., 39.)
-                    } else {
-                        (art_h * 0.115).clamp(34., 53.)
-                    },
-                    Color::srgb(if paper { 0x23376e } else { 0xfffcf7 }),
-                )),
-        );
-    let gap = if compact && height < 710. {
-        12.
-    } else if compact {
-        19.
-    } else {
-        24.
-    };
-    let (action, heading_text, description) = match look {
-        Look::Still => (
+        .pixels_fit(t.look.plate(), SurfaceFit::Fill)
+        .surface_anchor(rune::Align::Center, rune::Align::Center)
+        .radius(t.look.rounding())
+        .h(if compact {
+            if short {
+                72.
+            } else {
+                (height * 0.18).min(180.)
+            }
+        } else {
+            (height * 0.65).clamp(390., 540.)
+        });
+    let mut choices = col().w_full().gap(if short { 4. } else { 8. });
+    for (look, action) in [
+        (
+            Look::Still,
             if s.library.saved.pending {
                 "Resume draft"
             } else {
-                "Write a note"
+                "Write in today’s note"
             },
-            "A notebook that\ngrows with you.",
-            "Write now. Find it later with search, tags and links.",
         ),
-        Look::Pace => (
-            "Open Pace",
-            "One task at a time.",
-            "Choose a task and start a 25-minute focus session.",
-        ),
-        Look::Folio => (
-            "Open Folio",
-            "Your school week.",
-            "Add assignments and see what’s due next.",
-        ),
-        Look::Rhythm => (
-            "Open Rhythm",
-            "Check in with yourself.",
-            "Track moods and activities. Look back at your week.",
-        ),
-        Look::Compass => (
-            "Open Compass",
-            "Where did it go?",
-            "Record expenses and explore spending by category.",
-        ),
-    };
-    let primary = t
-        .button_row("welcome-start", action)
-        .center()
-        .gap(12.)
-        .w_full()
-        .min_h(52.)
-        .radius(look.rounding())
-        .fill(t.accent)
-        .hover(t.ink.alpha(0.12))
-        .press(t.ink.alpha(0.22))
-        .child(capped(|| labelled(action, 17., 650., t.bg)))
-        .child(capped(|| labelled("→", 21., 580., t.bg)))
-        .on_press(onboarding::begin);
-    let center = rune::Align::Center;
-    let heading = look.display(heading_text, if compact { 25. } else { 34. }, t.ink);
-    let detail = text(description)
-        .font(if compact {
-            font(16., 450.).lh(leading(16., 22.))
+        (Look::Pace, "Get a task done"),
+        (Look::Folio, "Practice a question"),
+        (Look::Rhythm, "Check in or log movement"),
+        (Look::Compass, "Track spending"),
+    ] {
+        let key = if look == Look::Still {
+            "welcome-start".into()
         } else {
-            font(18., 450.).lh(leading(18., 26.))
-        })
-        .color(t.quiet)
-        .w_full()
-        .wrap()
-        .align(center);
+            format!("look-{}", look.theme_name())
+        };
+        let accent = look.palette(t.light).accent;
+        let label = format!("{} · {action}", look.label());
+        let words = if compact && text_scale() > 1.25 {
+            col().gap(2.)
+        } else {
+            row().center_y().gap(6.).flex_wrap()
+        }
+        .w(0.)
+        .grow(1.)
+        .child(labelled(look.label(), 16., 630., t.ink).wrap().min_w(76.))
+        .child(labelled(action, 14., 460., t.quiet).wrap());
+        choices = choices.child(
+            t.button_row(key, &label)
+                .w_full()
+                .center_y()
+                .min_h(if short { controls::HEIGHT } else { 58. })
+                .px(14.)
+                .py(8.)
+                .gap(12.)
+                .radius(t.control_radius())
+                .fill(if look == Look::Still { t.tint } else { t.card })
+                .hover(t.line)
+                .press(t.tint)
+                .child(rune::icon(look.glyph(), 21.).color(accent))
+                .child(words)
+                .child(rune::icon(&nav::NEXT, 16.).color(t.quiet))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    if let Err(e) = onboarding::choose(s, look) {
+                        s.notice = e;
+                        return;
+                    }
+                    onboarding::begin(s, tx);
+                }),
+        );
+    }
     let panel = col()
         .w_full()
-        .gap(gap)
+        .gap(if short { 10. } else { 16. })
         .child(
-            col()
-                .w_full()
-                .gap(12.)
-                .child(heading.align(center))
-                .child(detail),
+            t.look
+                .display(
+                    "Where would you like to start?",
+                    if compact { 24. } else { 30. },
+                    t.ink,
+                )
+                .wrap(),
         )
+        .child(choices)
+        .child(t.small("Your notes stay with you when you switch modes."))
         .child(
-            col()
-                .w_full()
-                .gap(12.)
-                .child(primary)
-                .child(looks(t, true))
-                .child(
-                    t.small("Start on this device. No account required.")
-                        .align(center),
-                ),
+            t.button(
+                "welcome-options",
+                "Setup options",
+                onboarding::setup_options,
+            )
+            .fill(t.bg),
         );
     if compact {
-        col().w_full().gap(gap).child(art.w_full()).child(panel)
+        col()
+            .w_full()
+            .gap(if short { 12. } else { 20. })
+            .child(art.w_full())
+            .child(panel)
     } else {
         row()
             .w_full()
-            .gap(44.)
+            .gap(36.)
             .center_y()
-            .child(art.w(0.).grow(1.32))
-            .child(panel.w(0.).min_w(318.).grow(1.))
+            .child(art.w(0.).grow(1.))
+            .child(panel.w(0.).min_w(344.).grow(1.))
     }
 }
 
@@ -407,7 +344,7 @@ pub(crate) fn sample(s: &mut State, look: Look) {
     if !s.demo {
         return;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    #[cfg(not(unix))]
     s.notes.push(sakina_planner::Note {
         path: "Nadia Rahman.md".into(),
         body: format!("# Nadia Rahman\n\n{}", sample_tip(look)),
@@ -654,7 +591,7 @@ fn design_file_lists_the_shipped_palettes() {
             let t = look.palette(light);
             let row = format!(
                 "| {} | {} |",
-                look.label(),
+                look.theme_name(),
                 if light { "light" } else { "dark" }
             );
             let line = doc

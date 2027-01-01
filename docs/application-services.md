@@ -1,20 +1,50 @@
 # Sakina on the web and in a terminal
 
-Sakina runs on your computer. The web app and CLI use the same workspace, permission checks and Rust code. The native apps use the same file formats, plugin choices and domain libraries. No account or network service is required.
+## Rune in the browser
+
+In the packaged Mac app, choose **Settings → General → Open in browser**. Sakina opens your default browser on this Mac. You can quit the desktop app once the tab is open. While that app is running, **Stop browser access** ends its session. Closing the tab or suspending it for three minutes lets the local helper shut down. A disconnected tab may still display data. Save your work first.
+
+Rune WebAssembly draws the interface and handles the cursor, selection and typing in the browser. A separate Rust process reads and writes the same local files as the native app. The tab starts in the saved mode and uses the workspace appearance setting. Switching tabs within Sakina leaves the saved default alone.
+
+| Mode | Browser preview |
+|---|---|
+| Notes | Search across local Markdown and connected Apple Notes, filter by source, create local notes and edit supported originals |
+| Tasks | Add, complete and reopen tasks |
+| Learning | Add and complete study tasks, see saved upcoming assignments |
+| Health | Record a mood and optional reflection, see recent check-ins |
+| Money | Record expenses by category and set a monthly budget |
+
+Choose **Refresh** for changes from another client. Writes check the workspace revision. If a note changed elsewhere, refresh with the draft open and choose **Save a copy** to keep both. Drafts are local to each client and do not survive closing or reloading the tab. A tab in the sample tour gets disposable sample data.
+
+Opening or refreshing Notes loads the local notebook. On the signed Mac build, Sakina also reads Apple Notes in the background if you already connected it. Local files remain available during the read. Locked and deleted notes are excluded. Supported edits go back to the original. Use **Open in Apple Notes** for complex formatting, shared notes or attachments. If the Mac cannot read Notes, open Apple Notes and choose **Retry Notes**. Manage the connection in Sakina’s Mac settings.
+
+Use the native app for external vaults, other provider connections, rich editing and device actions. No account tokens go to the tab. Only use trusted browsers and build products. The host listens on this computer only and checks a private session key stored in the tab for reloads. Anyone with the link and local access can use the session. The server also checks enabled plugins and read-only grants.
+
+### Run from source
+
+Install Bun and run `rustup target add wasm32-unknown-unknown`. The build installs wasm-bindgen CLI 0.2.130 under the build directory if missing. Press Ctrl+C to stop a CLI server started with `--workspace` or `--example`.
+
+- `scripts/rune-web.sh --mac` uses the signed build installed in `~/Applications` and opens the Mac workspace without a desktop window. Requires jq. Close the tab to let the server expire. Rebuild and install the Mac package to try source changes.
+- `scripts/rune-web.sh --workspace /absolute/path` prints a private link. Add `--read-only` to disable writes, or `--allow notes` to grant only Notes.
+- `scripts/rune-web.sh --example` uses temporary sample data.
+
+## Standalone CLI and its file server
+
+The remaining sections describe the CLI and the HTML client served by `sakina serve` without `--rune-dir`. Both clients use the same Rust service.
 
 For the proposed invite-only hosted version, see the [GCP launch plan](gcp-launch.md).
 
 ## Home and recovery
 
-Start with `sakina --workspace DIR home` or open Home in the browser. Choose a primary activity with `sakina --workspace DIR mode calm` (or `pace`, `folio`, `rhythm`, `compass`). The native app, local web app and CLI remember the choice in the same workspace. Separate devices keep their own preferences and records.
+Start with `sakina --workspace DIR home` or open Home in the browser. Choose a primary activity with `sakina --workspace DIR mode notes` (or `tasks`, `learning`, `health`, `money`). The native app, local web app and CLI remember the choice in the same workspace. Separate devices keep their own preferences and records.
 
 | Mode | Commands after `sakina --workspace DIR` |
 | --- | --- |
-| Calm | `daily "What mattered today"` appends to today’s Markdown note |
-| Pace | `tasks add "Book train"`, `focus start TASK_ID`, `focus stop`, `tasks done TASK_ID` |
-| Folio | `assignment "Biology · Lab report due 2027-01-08"` saves coursework in Tasks |
-| Rhythm | `daybook entry good "A quiet evening" reading` saves a mood and activity |
-| Compass | `budget 1200` sets the monthly limit in USD. `expense Groceries 42.75` records an expense. `home` shows the remaining budget, `finance` shows the ledger and `budget off` removes the limit. |
+| Notes | `daily "What mattered today"` appends to today’s Markdown note |
+| Tasks | `tasks add "Book train"`, `focus start TASK_ID`, `focus pause`, `focus resume`, `focus stop`, `tasks done TASK_ID` |
+| Learning | `assignment "Practice Spanish greetings"` saves a study task. Append `due 2027-01-08` for a deadline. |
+| Health | `daybook entry good "A quiet evening" reading` saves a mood and activity |
+| Money | `budget 1200` sets the monthly limit in USD. `expense Groceries 42.75` records an expense. `home` shows the remaining budget, `finance` shows the ledger and `budget off` removes the limit. |
 
 Open **Privacy and recovery** or run `privacy` to review access. Plugin changes affect the whole workspace. Restricted web sessions open an allowed page and cannot load Home, switch modes or read private history. Read-only sessions cannot change data.
 
@@ -38,7 +68,7 @@ Note answers quote the matching text and show its line and file edit date when a
 
 The `ask` service returns the original passage array unless the caller requests `"grounded": true`. CLI `ask` requests the structured answer with `summary`, `scope` and `sources`.
 
-## Try the web app
+## Try the standalone file server
 
 From the Sakina repository, run
 

@@ -22,6 +22,7 @@ pub struct ContactPage {
 }
 
 pub struct Row {
+    pub timestamp: Option<i64>,
     pub title: String,
     pub detail: String,
     pub link: Option<String>,
@@ -29,6 +30,7 @@ pub struct Row {
 
 #[derive(Debug)]
 pub struct Event {
+    pub link: Option<String>,
     pub id: String,
     pub title: String,
     pub start: i64,
@@ -55,6 +57,7 @@ fn endpoint(base: &str, query: &[(&str, &str)]) -> Url {
 }
 fn allowed_endpoint(source: Source, url: &Url) -> bool {
     let (host, path) = match source {
+        Source::Tasks => ("tasks.googleapis.com", "/tasks/v1/users/@me/lists"),
         Source::Contacts => ("people.googleapis.com", "/v1/people/me/connections"),
         Source::Gmail => ("gmail.googleapis.com", "/gmail/v1/users/me/messages"),
         Source::Drive => ("www.googleapis.com", "/drive/v3/files"),
@@ -74,6 +77,14 @@ fn allowed_endpoint(source: Source, url: &Url) -> bool {
         && url.port().is_none()
         && url.host_str() == Some(host)
         && match source {
+            Source::Tasks => {
+                url.path() == path
+                    || url
+                        .path()
+                        .strip_prefix("/tasks/v1/lists/")
+                        .and_then(|v| v.strip_suffix("/tasks"))
+                        .is_some_and(identifier)
+            }
             Source::Gmail => {
                 url.path() == path
                     || url.path() == "/gmail/v1/users/me/profile"
@@ -151,6 +162,9 @@ impl Reader<'_> {
     }
     pub fn inbox(&self) -> Result<Vec<Row>> {
         inbox(|url| self.request(Source::Gmail, url, None))
+    }
+    pub fn tasks(&self) -> Result<Vec<Row>> {
+        tasks(|url| self.request(Source::Tasks, url, None))
     }
     pub fn files(&self) -> Result<Vec<Row>> {
         files(|url| self.request(Source::Drive, url, None))
@@ -278,6 +292,75 @@ fn contacts(
     })
 }
 
+fn google_link(raw: &str, host: &str) -> bool {
+    Url::parse(raw).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some(host)
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+    })
+}
+
+fn tasks(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
+    #[derive(Deserialize)]
+    struct Page<T> {
+        items: Option<Vec<T>>,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        id: String,
+        title: String,
+    }
+    #[derive(Deserialize)]
+    struct Task {
+        title: String,
+        due: Option<String>,
+        #[serde(rename = "webViewLink")]
+        link: Option<String>,
+    }
+    let lists: Page<List> = decode(&get(&endpoint(
+        "https://tasks.googleapis.com/tasks/v1/users/@me/lists",
+        &[("maxResults", "10"), ("fields", "items(id,title)")],
+    ))?)?;
+    let mut rows = Vec::new();
+    for list in lists.items.unwrap_or_default().into_iter().take(10) {
+        if !identifier(&list.id) {
+            return Err(BAD.into());
+        }
+        let url = endpoint(
+            &format!(
+                "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks",
+                list.id
+            ),
+            &[
+                ("maxResults", "20"),
+                ("showCompleted", "false"),
+                ("showHidden", "false"),
+                ("showDeleted", "false"),
+                ("fields", "items(title,due,webViewLink)"),
+            ],
+        );
+        let page: Page<Task> = decode(&get(&url)?)?;
+        for task in page.items.unwrap_or_default().into_iter().take(20) {
+            let mut detail = clean(&list.title, "Google Tasks");
+            let due = task.due.and_then(|d| DateTime::parse_from_rfc3339(&d).ok());
+            if let Some(day) = due {
+                detail.push_str(&format!(" · Due {}", day.format("%b %-d, %Y")));
+            }
+            let link = task.link.filter(|raw| google_link(raw, "tasks.google.com"));
+            rows.push(Row {
+                timestamp: due.map(|day| day.timestamp_millis()),
+                title: clean(&task.title, "Untitled task"),
+                detail,
+                link,
+            });
+        }
+    }
+    rows.sort_by_key(|row| row.timestamp.unwrap_or(i64::MAX));
+    Ok(rows)
+}
+
 fn inbox(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
     #[derive(Deserialize)]
     struct Listing {
@@ -290,6 +373,8 @@ fn inbox(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
     }
     #[derive(Deserialize)]
     struct Response {
+        #[serde(rename = "internalDate")]
+        received: Option<String>,
         payload: Payload,
     }
     #[derive(Deserialize)]
@@ -323,7 +408,7 @@ fn inbox(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
                 ("format", "metadata"),
                 ("metadataHeaders", "Subject"),
                 ("metadataHeaders", "From"),
-                ("fields", "payload(headers)"),
+                ("fields", "internalDate,payload(headers)"),
             ],
         );
         let item: Response = decode(&get(&url)?)?;
@@ -338,9 +423,10 @@ fn inbox(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
             )
         };
         out.push(Row {
+            timestamp: item.received.as_deref().and_then(|ms| ms.parse().ok()),
             title: field("Subject", "(No subject)"),
             detail: field("From", "Gmail inbox"),
-            link: None,
+            link: Some(format!("https://mail.google.com/mail/#inbox/{}", m.id)),
         });
     }
     Ok(out)
@@ -359,6 +445,8 @@ fn files(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
         id: String,
         #[serde(default)]
         name: String,
+        #[serde(default, rename = "mimeType")]
+        mime: String,
         #[serde(default, rename = "modifiedTime")]
         modified: String,
     }
@@ -378,7 +466,10 @@ fn files(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
                 ("spaces", "drive"),
                 ("supportsAllDrives", "true"),
                 ("includeItemsFromAllDrives", "true"),
-                ("fields", "nextPageToken,files(id,name,modifiedTime)"),
+                (
+                    "fields",
+                    "nextPageToken,files(id,name,mimeType,modifiedTime)",
+                ),
             ],
         );
         if let Some(t) = &page {
@@ -386,11 +477,36 @@ fn files(mut get: impl FnMut(&Url) -> Result<Vec<u8>>) -> Result<Vec<Row>> {
         }
         let data: Listing = decode(&get(&url)?)?;
         for f in data.files.into_iter().take(5 - rows.len()) {
-            let link =
-                identifier(&f.id).then(|| format!("https://drive.google.com/file/d/{}/view", f.id));
+            let link = identifier(&f.id).then(|| {
+                let id = f.id;
+                match f.mime.as_str() {
+                    "application/vnd.google-apps.spreadsheet" => {
+                        format!("https://docs.google.com/spreadsheets/d/{id}/edit")
+                    }
+                    "application/vnd.google-apps.document" => {
+                        format!("https://docs.google.com/document/d/{id}/edit")
+                    }
+                    "application/vnd.google-apps.presentation" => {
+                        format!("https://docs.google.com/presentation/d/{id}/edit")
+                    }
+                    _ => format!("https://drive.google.com/file/d/{id}/view"),
+                }
+            });
             rows.push(Row {
                 title: clean(&f.name, "Drive file"),
-                detail: f.modified,
+                timestamp: DateTime::parse_from_rfc3339(&f.modified)
+                    .ok()
+                    .map(|dt| dt.timestamp_millis()),
+                detail: match f.mime.as_str() {
+                    "application/vnd.google-apps.spreadsheet" => "Google Sheets",
+                    "application/vnd.google-apps.document" => "Google Docs",
+                    "application/vnd.google-apps.presentation" => "Google Slides",
+                    "application/pdf" => "PDF",
+                    mime if mime.starts_with("image/") => "Image",
+                    mime if mime.starts_with("video/") => "Video",
+                    _ => "Drive file",
+                }
+                .into(),
                 link,
             });
         }
@@ -443,6 +559,8 @@ fn calendar(
     #[derive(Deserialize)]
     struct Entry {
         id: String,
+        #[serde(rename = "htmlLink")]
+        link: Option<String>,
         summary: Option<String>,
         start: Option<TimeValue>,
         end: Option<TimeValue>,
@@ -472,7 +590,7 @@ fn calendar(
             ("maxAttendees", "1"),
             (
                 "fields",
-                "nextPageToken,items(id,summary,start,end,endTimeUnspecified,status,transparency,attendees(self,responseStatus))",
+                "nextPageToken,items(id,htmlLink,summary,start,end,endTimeUnspecified,status,transparency,attendees(self,responseStatus))",
             ),
         ],
     );
@@ -501,6 +619,11 @@ fn calendar(
                 continue;
             }
             out.push(Event {
+                link: item.link.filter(|raw| {
+                    google_link(raw, "calendar.google.com")
+                        || (google_link(raw, "www.google.com")
+                            && raw.starts_with("https://www.google.com/calendar/"))
+                }),
                 id: item.id,
                 title: clean(
                     item.summary.as_deref().unwrap_or_default(),
@@ -537,13 +660,14 @@ mod tests {
         let day = NaiveDate::from_ymd_opt(2026, 3, 8).unwrap();
         let result=calendar(day,chrono_tz::America::Los_Angeles,|u|{
             count+=1;
-            if count==1{return Ok(br#"{"items":[{"id":"1","start":{"date":"2026-03-08"},"end":{"date":"2026-03-09"}},{"id":"2","status":"cancelled"},{"id":"3","attendees":[{"self":true,"responseStatus":"declined"}]}],"nextPageToken":"n"}"#.to_vec());}
+            if count==1{return Ok(br#"{"items":[{"id":"1","htmlLink":"https://calendar.google.com/calendar/event?eid=1","start":{"date":"2026-03-08"},"end":{"date":"2026-03-09"}},{"id":"2","status":"cancelled"},{"id":"3","attendees":[{"self":true,"responseStatus":"declined"}]}],"nextPageToken":"n"}"#.to_vec());}
             assert!(u.query().unwrap().contains("pageToken=n"));
-            Ok(br#"{"items":[{"id":"4","start":{"dateTime":"2026-03-08T08:00:00-07:00"},"transparency":"transparent"}]}"#.to_vec())
+            Ok(br#"{"items":[{"id":"4","htmlLink":"https://malicious.example/","start":{"dateTime":"2026-03-08T08:00:00-07:00"},"transparency":"transparent"}]}"#.to_vec())
         }).unwrap();
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].end.unwrap() - result[0].start, 23 * 3600000);
         assert!(!result[1].busy);
+        assert!(result[0].link.is_some() && result[1].link.is_none());
         assert!(
             calendar(day, chrono_tz::UTC, |_| Ok(
                 br#"{"nextPageToken":"x"}"#.to_vec()
@@ -598,10 +722,49 @@ mod tests {
             count+=1;
             if count==1{return Ok(br#"{"messages":[{"id":"ok"},{"id":"../bad"}]}"#.to_vec());}
             assert!(u.query().unwrap().contains("format=metadata"));
-            Ok(br#"{"payload":{"headers":[{"name":"Subject","value":"Exam"},{"name":"From","value":"Teacher"}]}}"#.to_vec())
+            Ok(br#"{"internalDate":"123456","payload":{"headers":[{"name":"Subject","value":"Exam"},{"name":"From","value":"Teacher"}]}}"#.to_vec())
         }).unwrap();
         assert_eq!(rows[0].title, "Exam");
+        assert_eq!(rows[0].timestamp, Some(123456));
+        assert_eq!(
+            rows[0].link.as_deref(),
+            Some("https://mail.google.com/mail/#inbox/ok")
+        );
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn drive_opens_native_files_from_metadata_and_skips_invalid_links() {
+        let rows = files(|url| {
+            assert!(allowed_endpoint(Source::Drive, url));
+            assert!(url.as_str().contains("mimeType"));
+            Ok(br#"{"files":[{"id":"sheet_1","name":"Budget","mimeType":"application/vnd.google-apps.spreadsheet"},{"id":"../bad","name":"Other"}]}"#.to_vec())
+        }).unwrap();
+        assert_eq!(
+            rows[0].link.as_deref(),
+            Some("https://docs.google.com/spreadsheets/d/sheet_1/edit")
+        );
+        assert!(rows[1].link.is_none());
+    }
+
+    #[test]
+    fn open_tasks_are_scoped_to_lists_and_keep_only_google_links() {
+        let rows=tasks(|url|{
+            assert!(allowed_endpoint(Source::Tasks,url));
+            assert!(!allowed_endpoint(Source::Drive,url));
+            if url.path().ends_with("/@me/lists"){return Ok(br#"{"items":[{"id":"first","title":"Home"},{"id":"second","title":"School"}]}"#.to_vec());}
+            assert!(url.query().unwrap().contains("showCompleted=false"));
+            if url.path().contains("first"){return Ok(br#"{"items":[{"title":"Walk","webViewLink":"https://tasks.google.com/task/abc"}]}"#.to_vec());}
+            Ok(br#"{"items":[{"title":"Essay","due":"2026-11-23T00:00:00Z","webViewLink":"https://example.org/bad"}]}"#.to_vec())
+        }).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[1].link.as_deref(),
+            Some("https://tasks.google.com/task/abc")
+        );
+        assert_eq!(rows[0].detail, "School · Due Nov 23, 2026");
+        assert!(rows[0].link.is_none());
+        assert!(tasks(|_| Ok(br#"{"items":[{"id":"../bad","title":"Home"}]}"#.to_vec())).is_err());
     }
 
     #[test]

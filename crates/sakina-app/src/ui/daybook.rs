@@ -5,6 +5,9 @@ mod editor;
 mod entry;
 mod goals;
 mod history;
+mod movement;
+pub(crate) use movement::Movement;
+pub(super) use movement::health;
 mod still;
 pub(super) use still::{MIST, week};
 
@@ -14,7 +17,7 @@ pub(crate) use editor::Session;
 pub(super) use editor::Tab;
 pub(super) fn open_tab(s: &mut State, tx: &mut Tx, tab: Tab) -> Outcome {
     if !s.enabled(Page::Daybook) {
-        return Err("Daybook is off in Settings → Pages.".into());
+        return Err("Daybook is off in Settings → Plugins.".into());
     }
     nav::select(s, tx, Page::Daybook);
     if s.page == Page::Daybook {
@@ -27,6 +30,31 @@ pub(super) fn open_tab(s: &mut State, tx: &mut Tx, tab: Tab) -> Outcome {
     }
     Ok(())
 }
+pub(super) fn search(s: &State, t: Theme, query: &str) -> Option<El> {
+    let mood = &s.data.journal.mood;
+    if !s.data.journal.settings.mood_enabled
+        || !mood
+            .entries
+            .iter()
+            .any(|entry| history::matches_term(s, entry, query))
+    {
+        return None;
+    }
+    Some(
+        t.action("find-checkins", "View matching check-ins", |s, tx| {
+            let query = s.input.text.clone();
+            open_tab(s, tx, Tab::Entries)?;
+            if s.page == Page::Daybook {
+                s.daybook.favorites = false;
+                s.daybook.page = 0;
+                s.daybook.filter = TextEdit::new(query);
+                tx.scroll_into_view("journal-filter");
+            }
+            Ok(())
+        }),
+    )
+}
+
 use editor::*;
 
 fn hours(seconds: i64) -> String {

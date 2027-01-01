@@ -20,6 +20,7 @@ use tempfile::TempDir;
 
 mod domain;
 mod home;
+pub use sakina_modules::experience::mode_label;
 use sakina_modules::notebook;
 mod knowledge;
 mod sample;
@@ -54,7 +55,10 @@ struct Snapshot {
     revision: String,
 }
 
+type AppleNotes = fn(&Folder, &str, &Value) -> Result<Value>;
+
 pub struct Service {
+    apple_notes: Option<AppleNotes>,
     folder: Folder,
     graph: Option<Location>,
     root: Location,
@@ -62,6 +66,7 @@ pub struct Service {
     allow: Option<BTreeSet<String>>,
     sample: Option<TempDir>,
     lock: Mutex<()>,
+    apple_lock: Mutex<()>,
 }
 
 struct Location {
@@ -134,8 +139,20 @@ impl Service {
             read_only,
             allow: None,
             sample: None,
+            apple_notes: None,
             lock: Mutex::new(()),
+            apple_lock: Mutex::new(()),
         })
+    }
+
+    /// Only the signed Mac host supplies this capability. Workspace files and
+    /// browser requests cannot enable a provider in the CLI or a sample.
+    pub fn with_apple_notes(mut self, provider: AppleNotes) -> Self {
+        self.apple_notes = Some(provider);
+        self
+    }
+    fn apple_enabled(&self) -> bool {
+        self.apple_notes.is_some() && self.sample.is_none() && self.allow.is_none()
     }
 
     /// Limit a session to a subset of installed plugins. The caller cannot widen a prior grant.
@@ -343,7 +360,12 @@ impl Service {
                 v
             })
             .collect();
-        json!({"mode":home::mode(s),"owner":self.allow.is_none(),"version":1,"day":s.work.zone.timestamp_millis_opt(s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
+        let light = if s.work.data["match_device"] == true || s.work.data["light"].is_null() {
+            None
+        } else {
+            s.work.data["light"].as_bool()
+        };
+        json!({"mode":home::mode(s),"light":light,"apple_notes":self.apple_enabled() && self.enabled(&s.features,"notes"),"owner":self.allow.is_none(),"version":1,"day":s.work.zone.timestamp_millis_opt(s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
     }
 
     fn check_access(&self, s: &Snapshot, plugin: &str) -> Result<()> {
@@ -406,10 +428,26 @@ impl Service {
     }
 
     pub fn call(&self, method: &str, params: Value, revision: Option<&str>) -> Result<Value> {
-        let _guard = self.lock.lock().map_err(|_| "Workspace busy.")?;
         if !params.is_object() {
             return Err("Expected named parameters.".into());
         }
+        if matches!(method, "apple.notes" | "apple.open" | "apple.edit") {
+            if !self.apple_enabled() || (method != "apple.notes" && self.read_only) {
+                return Err(DENIED.into());
+            }
+            // Do not block local saves while Apple Notes loads.
+            let _apple = self
+                .apple_lock
+                .try_lock()
+                .map_err(|_| "Apple Notes is busy. Try again shortly.")?;
+            self.root.check()?;
+            check_backend(&self.root.path)?;
+            if !self.enabled(&Features::load(&self.folder)?, "notes") {
+                return Err(DENIED.into());
+            }
+            return self.apple_notes.ok_or(DENIED)?(&self.folder, method, &params);
+        }
+        let _guard = self.lock.lock().map_err(|_| "Workspace busy.")?;
         let (plugin, write) = match method {
             "settings" => ("", false),
             "home" if self.allow.is_none() => ("", false),
@@ -434,7 +472,7 @@ impl Service {
         }
         let mut created = None;
         let data = if method == "home" {
-            self.home(&mut s)?
+            self.home(&mut s, &params)?
         } else if method == "mode.set" {
             self.set_mode(&s, &params)?;
             Value::Null
@@ -460,6 +498,9 @@ impl Service {
             }
             let edit: Toggle = serde_json::from_value(params)
                 .map_err(|_| "Choose a plugin and whether to enable it.")?;
+            if !PLUGINS.iter().any(|p| p.id == edit.id) {
+                return Err(DENIED.into());
+            }
             s.features.set(&self.folder, &edit.id, edit.enabled)?;
             Value::Null
         } else if method == "notes.edit" {

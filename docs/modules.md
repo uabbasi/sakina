@@ -2,11 +2,27 @@
 
 For a native integration that reads personal context or calls a model, follow the [model routing rules](model-routing.md#how-native-integrations-preserve-privacy). Installing a module does not grant access to a model.
 
-Use a local module to add cards to Today. Use a compiled adapter to bring a new data source into Sakina. Use a storage provider to change where application documents live. These are separate extension points. For the meaning of a record, see the [personal information model](ontology.md).
+## What ships with Sakina
+
+| Where it belongs | Decision rule | Examples |
+| --- | --- | --- |
+| Core | A first session, safe access to saved work or recovery depends on it. Works offline without setup. | Capture, Markdown files, editing, search, links, permissions and recovery |
+| Built-in connection | A common source needs app-managed credentials or device permissions. Ship the controls with the app and wait for the person to connect. | Google on macOS and Linux under **Settings → Connections**, Apple on supported devices |
+| Downloadable plugin | An author can add a workflow with existing permissions and operations, and the user can remove it without losing records. | Obsidian routes quick notes to `Inbox/`. Study overview adds assignment and task counts. |
+
+Keep privileged operations in reviewed app code. A new service that needs credentials requires a reviewed adapter before a plugin can build on its data. Installing a package can never grant account access. A broken plugin list must leave built-in connections available.
+
+Built-in pages can use the internal feature registry for visibility and dependencies. They ship with Sakina. For the meaning of a record, see the [personal information model](ontology.md).
 
 The lifecycle draws on Home Assistant's [integration manifests](https://developers.home-assistant.io/docs/creating_integration_manifest/) and [configuration entries](https://developers.home-assistant.io/docs/config_entries_index/). A module declares its capabilities. The host owns setup, grants, enablement and rendering. Each Sakina workspace keeps its own installation state.
 
-## Add a built-in plugin
+## Publish a downloadable plugin
+
+See the [publisher guide](../plugins/README.md), [schema](../plugins/plugin.schema.json) and [sample catalog](../plugins/catalog.json). Install a package through **Settings → Plugins → From link…** or **Choose plugin file**. Downloads happen on request. The native app validates the JSON and asks for approval before installation. Publisher names are self-reported.
+
+API 2 lets authors combine a Markdown capture folder with optional Today counts. The host owns the folder picker and file operations. A new destination requires fresh setup. Keep device permissions separate from package approval. The web and CLI cannot directly grant these capabilities. API 1 card packs still work.
+
+## Add a built-in page plugin
 
 Use a card pack for a declarative set of counts. To contribute a new page or operation, submit a reviewed Rust change with tests. Sakina compiles built-in plugins into the app. Dropping a manifest into a folder cannot install executable code or create an API method.
 
@@ -30,7 +46,7 @@ cargo run --locked -p sakina-modules --example validate -- examples/modules/week
 cargo run --locked -p sakina-app
 ```
 
-4. In a test workspace, open **Settings → Local modules → Choose module JSON**. Review the ID, version and every count. Select **Allow counts and install**. The built-in **Review example module** uses the same parser. Check Today, restart, disable and re-enable the module. The fictional day has no installation authority.
+4. In a test workspace, open **Settings → Plugins → Choose plugin file**. Review the ID, version and every count. Select **Install plugin**. Check Today, restart, disable and re-enable the module. The fictional day has no installation authority.
 5. Publish the JSON with a short description of each count, version history, supported API and a synthetic example. To update, retain the ID and increase the version. Every new version requires fresh approval of exactly its requested kinds. The registry rejects a downgrade or a repeated version. To roll back a faulty card pack, disable it and publish the previous contents with a higher version.
 
 ### Counts available in API 1
@@ -50,7 +66,7 @@ cargo run --locked -p sakina-app
 
 Counts apply to the selected workspace and follow a change of vault. Do not label an all-time count as weekly or an inventory as remaining work. Task counts refresh on focus and the minute tick. An unreadable task file or missing coverage appears as unknown. A covered empty source returns zero. Saving an empty Google Calendar snapshot records zero events even before you confirm availability for scheduling. Counts can be sensitive on a shared screen.
 
-The manifest cannot execute code, fetch a URL, select a file, write a record, receive credentials or read text. Sakina builds an in-memory index of the requested kinds, checks grants and renders the values itself. Disabling an installation stops its cards and requests. Its saved configuration remains available until you select **Remove module and grants**. Removing it leaves the source records untouched. A damaged catalog disables module access independently of the journal. API 1 supports one installation per ID per workspace.
+The manifest cannot execute code, fetch a URL, select a file, write a record, receive credentials or read text. Sakina builds an in-memory index of the requested kinds, checks grants and renders the values itself. Disabling an installation stops its cards and requests. Its saved configuration remains available until you select **Remove plugin**. Removing it leaves the source records untouched. A damaged catalog disables module access independently of the journal. API 1 supports one installation per ID per workspace.
 
 ## Contribute a trusted source adapter
 
@@ -70,6 +86,7 @@ Implement [Storage](../crates/sakina-storage/src/lib.rs) for one namespace per w
 - `replace(key, expected, new)` compares exact prior bytes. `None` means create only. A mismatch must leave the existing value intact. Serialize competing writers and publish each complete document atomically. Never silently retry with an updated expectation.
 - The transaction boundary is one key. There is no multi-key transaction. For a multi-file import, stage immutable copies in a new folder, verify them, then publish one workspace pointer. Preserve the original data. File locks coordinate cooperating writers. External editors may still race a filesystem rename.
 - Implement `Vault` separately to provide task reads, conditional task saves, note enumeration and create-only note writes. Match the folder provider’s exclusions and bounds. A notes folder selection conveys no permission to read the app store or share a vault with a phone. Keep OS folder access and staging in the host.
+- The Obsidian integration uses the writable folder provider. A provider can implement `Vault::save_inbox` for one Markdown file per capture. Verify the exact bytes before acknowledging a save and reject conflicts on retry. The optional `file_inbox` moves a checked note without overwriting another file. The default implementations report unsupported operations.
 - Implement `VaultProvider` to supply the default notes collection. Give `location` a distinct, stable path for consent checks and have `open_default` reopen that collection. The host injects this provider separately through [State::with_providers](../crates/sakina-app/src/workspace.rs). External folder grants and reviewed imports always open their own folder. The host retains the provider when a user returns from an example or disconnects a folder. A file-based import requires an empty local directory.
 - Run `cargo test --locked -p sakina-storage --all-features` and the app tests with the provider injected. Exercise two independently opened handles, an interrupted write, stale expectations, missing versus empty values, corruption and restart. Describe durability, permissions and recovery in the provider documentation.
 

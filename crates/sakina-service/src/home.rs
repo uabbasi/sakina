@@ -19,8 +19,8 @@ impl Service {
         let name = p["mode"].as_str().ok_or("Choose a mode.")?;
         let name = MODES
             .into_iter()
-            .find(|m| m.eq_ignore_ascii_case(name))
-            .ok_or("Choose Calm, Pace, Folio, Rhythm or Compass.")?;
+            .find(|m| m.eq_ignore_ascii_case(name) || mode_label(m).eq_ignore_ascii_case(name))
+            .ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
         let mut profile = match &s.profile {
             Some(bytes) => serde_json::from_slice(bytes)
                 .map_err(|_| "Check welcome.json before switching modes.")?,
@@ -39,8 +39,15 @@ impl Service {
             .map_err(io)
     }
 
-    pub(super) fn home(&self, s: &mut Snapshot) -> Result<Value> {
-        let mode = mode(s);
+    pub(super) fn home(&self, s: &mut Snapshot, params: &Value) -> Result<Value> {
+        // A tab can browse another mode without changing the workspace default.
+        let mode = match params.get("mode") {
+            None => mode(s),
+            Some(value) => MODES
+                .into_iter()
+                .find(|m| value == *m)
+                .ok_or("Unknown mode.")?,
+        };
         let today = s
             .work
             .zone
@@ -90,11 +97,29 @@ impl Service {
                         assignments.sort_by_key(|a| a["due"].as_i64());
                         out["assignments"] = sources["assignments"].take();
                     }
-                } else {
-                    out["focus"] = s.work.data["focus"].clone();
-                    out["focus_task"] = s.work.data["focus_task"].clone();
                 }
+                out["focus"] = s.work.data["focus"].clone();
+                out["paused_ms"] = s.work.data["paused_ms"].clone();
+                out["focus_task"] = s.work.data["focus_task"].clone();
+                let plans: std::collections::HashMap<_, _> = sakina_planner::work_plans(
+                    std::str::from_utf8(s.work.tasks.as_deref().unwrap_or_default())
+                        .unwrap_or_default(),
+                )
+                .map(|(id, day, step)| {
+                    (
+                        id,
+                        if day.is_empty() {
+                            format!("Next · {step}")
+                        } else {
+                            format!("Work on {day} · {step}")
+                        },
+                    )
+                })
+                .collect();
                 for task in tasks.iter_mut() {
+                    if let Some(step) = task["id"].as_str().and_then(|id| plans.get(id)) {
+                        task["next_step"] = json!(step);
+                    }
                     if let Some((_, due)) =
                         sakina_planner::parse_deadline(task["title"].as_str().unwrap_or_default())
                     {

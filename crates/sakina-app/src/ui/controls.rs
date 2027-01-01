@@ -24,21 +24,7 @@ pub(super) fn meter(t: Theme, done: usize, total: usize) -> El {
 
 use rune::{Align, Icon, icon, text_input};
 
-macro_rules! symbol {
-    ($name:ident, $body:literal) => {
-        pub(super) static $name: rune::Icon = rune::Icon {
-            name: concat!("sakina-", stringify!($name)),
-            view: 24.,
-            body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#,
-                $body,
-                "</g>"
-            ),
-        };
-    };
-}
-
-pub(super) use symbol;
+pub(super) use super::symbols::symbol;
 
 // Android asks for 48 points, Apple for 44.
 pub(super) const HEIGHT: f32 = if cfg!(target_os = "android") {
@@ -299,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn dragging_over_a_task_copies_its_title_without_completing_it() {
+    fn only_the_checkbox_completes_a_task_not_clicking_or_selecting_its_title() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = State::open(dir.path()).unwrap();
         s.input = TextEdit::new("Visit the garden");
@@ -312,12 +298,18 @@ mod tests {
         );
         rt.frame(0.);
         let [x, y, w, h] = rt.presented("toggle-0").unwrap().0;
+        assert!(w >= 44. && h >= 44.);
         let y = y + h / 2.;
-        rt.pointer_down(x + 34., y);
+        let title = x + w + 5.;
+        rt.pointer_down(title + 20., y);
+        rt.pointer_up(title + 20., y);
         rt.frame(0.02);
-        rt.pointer_move(x + w - 10., y);
+        assert!(!rt.state.tasks[0].done);
+        rt.pointer_down(title, y);
         rt.frame(0.02);
-        rt.pointer_up(x + w - 10., y);
+        rt.pointer_move(350., y);
+        rt.frame(0.02);
+        rt.pointer_up(350., y);
         rt.frame(0.02);
         assert_eq!(rt.selected_text().as_deref(), Some("Visit the garden"));
         assert!(!rt.state.tasks[0].done);

@@ -20,9 +20,21 @@ pub struct JournalReview {
     import: daybook::Import,
     changes: daybook::Summary,
 }
+#[derive(Clone, Copy, PartialEq)]
+pub enum Payment {
+    Unreviewed,
+    StillDue,
+    Paid(usize),
+}
+
+pub struct BillReview {
+    pub bill: finance::Bill,
+    pub candidates: Vec<usize>,
+    pub payment: Payment,
+}
 pub enum Preview {
     Journal(Box<JournalReview>),
-    Finance(finance::Import),
+    Finance(finance::Import, Vec<BillReview>),
     Tasks {
         original: Option<Vec<u8>>,
         text: String,
@@ -41,7 +53,7 @@ impl Preview {
 
     pub fn summary(&self) -> String {
         match self {
-            Self::Finance(i) => i.summary(),
+            Self::Finance(i, _) => i.summary(),
             Self::Journal(i) => {
                 let p = &i.changes;
                 let mut rows = vec![];
@@ -142,14 +154,37 @@ impl State {
                     .read_zero_csv(bytes, self.now, &self.zone)?,
             ),
             FileKind::Journal => Preview::journal(self, Journal::read_backup(bytes)?),
-            FileKind::Finance(k) => Preview::Finance(finance::Import::parse(
-                k,
-                bytes,
-                match self.body.text.trim() {
-                    "" => None,
-                    date => Some(date),
-                },
-            )?),
+            FileKind::Finance(k) => {
+                let import = finance::Import::parse(
+                    k,
+                    bytes,
+                    match self.body.text.trim() {
+                        "" => None,
+                        date => Some(date),
+                    },
+                )?;
+                let mut review = Vec::new();
+                if let finance::Import::Transactions(rows) = &import {
+                    for bill in &self.data.finance.bills {
+                        let candidates: Vec<_> = rows
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, row)| {
+                                row.date.starts_with(&bill.month) && row.expense() == bill.amount
+                            })
+                            .map(|(i, _)| i)
+                            .collect();
+                        if !candidates.is_empty() {
+                            review.push(BillReview {
+                                bill: bill.clone(),
+                                candidates,
+                                payment: Payment::Unreviewed,
+                            });
+                        }
+                    }
+                }
+                Preview::Finance(import, review)
+            }
             FileKind::Tasks => {
                 let (text, count) = sakina_planner::merge_tasks(
                     std::str::from_utf8(self.task_bytes.as_deref().unwrap_or_default())
@@ -170,6 +205,24 @@ impl State {
         Ok(())
     }
     pub fn commit_import(&mut self) -> Outcome {
+        let mut paid = Vec::new();
+        if let Some(Preview::Finance(_, review)) = &self.preview {
+            let mut matched = std::collections::HashSet::new();
+            for item in review {
+                match item.payment {
+                    Payment::Unreviewed => {
+                        return Err("Check each reserved bill before saving.".into());
+                    }
+                    Payment::StillDue => {}
+                    Payment::Paid(i) => {
+                        if !item.candidates.contains(&i) || !matched.insert(i) {
+                            return Err("Choose a different payment for each bill.".into());
+                        }
+                        paid.push(item.bill.clone());
+                    }
+                }
+            }
+        }
         match self.preview.take().ok_or("Choose a file first.")? {
             Preview::Tasks { original, text, .. } => {
                 if self.task_bytes != original {
@@ -184,10 +237,22 @@ impl State {
                 d.journal = review.import.apply(&d.journal, review.at);
                 Ok(())
             })?,
-            Preview::Finance(i) => self.update(|d, _| {
-                d.finance.apply(i);
-                Ok(())
-            })?,
+            Preview::Finance(i, _) => {
+                self.update(|d, _| {
+                    for bill in &paid {
+                        let index = d
+                            .finance
+                            .bills
+                            .iter()
+                            .position(|b| b == bill)
+                            .ok_or("Bills changed. Review the statement again.")?;
+                        d.finance.bills.remove(index);
+                    }
+                    d.finance.apply(i);
+                    Ok(())
+                })?;
+                self.finance_view.imported(paid);
+            }
         }
         self.notice = "Import saved on this device.".into();
         Ok(())

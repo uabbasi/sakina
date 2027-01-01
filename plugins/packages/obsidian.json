@@ -1,0 +1,11 @@
+{
+  "api": 2,
+  "id": "io.github.uabbasi.obsidian",
+  "version": 1,
+  "title": "Obsidian",
+  "integration": {
+    "kind": "markdown",
+    "inbox": "Inbox"
+  },
+  "cards": []
+}

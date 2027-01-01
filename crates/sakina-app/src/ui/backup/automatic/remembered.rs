@@ -13,7 +13,7 @@ pub(in crate::ui::backup) struct Status {
     checked: bool,
     opening: Option<mpsc::Receiver<Outcome<Opened>>>,
     pub(super) issue: Option<String>,
-    grant: Option<String>,
+    pub(super) grant: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -197,10 +197,23 @@ pub(super) fn resume(s: &mut State, tx: &mut Tx) -> bool {
         return false;
     };
     if let Err(e) = result {
-        s.notice = "Daily folder backup stopped. Check Settings.".into();
+        if s.page != Page::Welcome && s.notice.is_empty() {
+            s.notice = if s.backup.remembered.grant.is_some() {
+                "Daily folder backup stopped. Check Settings."
+            } else {
+                "Couldn’t check folder backup access. Retry in Settings."
+            }
+            .into();
+        }
         s.backup.remembered.issue = Some(e);
     }
     s.backup.remembered.grant.is_some() || s.backup.remembered.issue.is_some()
+}
+
+pub(super) fn retry(s: &mut State, tx: &mut Tx) -> Outcome {
+    s.backup.remembered = Status::default();
+    resume(s, tx);
+    Ok(())
 }
 
 fn identity_of(bytes: &[u8]) -> String {

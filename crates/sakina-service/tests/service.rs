@@ -251,10 +251,19 @@ fn home_modes_write_real_records_and_keep_permissions_and_focus_on_reopen() {
     );
     assert_eq!(home(&s)["daybook"]["entries"][0]["mood"], "good");
     let rhythm = home(&s);
-    assert_eq!(
-        rhythm["daybook"]["week"],
-        json!({(rhythm["day"].as_str().unwrap()):"good"})
-    );
+    // Before 03:00 Daybook can assign the first check-in to yesterday.
+    // At the start of Monday that entry belongs to the previous week.
+    use chrono::{Datelike, NaiveDate};
+    let date = |v: &Value| v.as_str().unwrap().parse::<NaiveDate>().unwrap();
+    let recorded = date(&rhythm["daybook"]["entries"][0]["date"]);
+    let today = date(&rhythm["day"]);
+    assert!(recorded == today || Some(recorded) == today.pred_opt());
+    let expected = if recorded.iso_week() == today.iso_week() {
+        json!({(recorded.to_string()):"good"})
+    } else {
+        json!({})
+    };
+    assert_eq!(rhythm["daybook"]["week"], expected);
     assert!(rhythm["daybook"].get("weights").is_none());
     change(&s, "mode.set", json!({"mode":"Compass"}));
     let before = read(&s, "home");
@@ -318,4 +327,89 @@ fn history_and_home_respect_scope_and_disabled_pages() {
     let home = read(&s, "home");
     assert!(home["data"]["unavailable"].is_string());
     assert!(home["data"]["daily"].is_null());
+}
+
+#[test]
+fn service_cannot_enable_native_folder_or_account_integrations() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    let settings = read(&s, "settings");
+    for id in ["google", "obsidian"] {
+        assert!(s.call(id, json!({}), None).is_err());
+        assert!(
+            s.call(
+                "plugin.set",
+                json!({"id":id, "enabled":true}),
+                settings["revision"].as_str()
+            )
+            .is_err()
+        );
+    }
+    assert!(!root.path().join("features.json").exists());
+}
+
+#[test]
+fn paused_focus_keeps_task_and_cannot_be_overwritten_by_start() {
+    let root = tempdir().unwrap();
+    let s = Service::open(root.path(), None, false).unwrap();
+    change(&s, "mode.set", json!({"mode":"pace"}));
+    change(&s, "tasks.add", json!({"title":"Pond report"}));
+    let id = read(&s, "home")["data"]["tasks"][0]["id"].clone();
+    change(&s, "focus.set", json!({"action":"start","id":id}));
+    change(&s, "focus.set", json!({"action":"pause"}));
+    drop(s);
+    let s = Service::open(root.path(), None, false).unwrap();
+    let paused = read(&s, "home");
+    assert_eq!(paused["data"]["focus_task"], id);
+    assert!(paused["data"]["focus"].is_null());
+    let remaining = paused["data"]["paused_ms"].as_i64().unwrap();
+    assert!((1..=1_500_000).contains(&remaining));
+    assert!(
+        s.call(
+            "focus.set",
+            json!({"action":"start"}),
+            paused["revision"].as_str()
+        )
+        .is_err()
+    );
+    change(&s, "mode.set", json!({"mode":"learning"}));
+    assert_eq!(read(&s, "home")["data"]["paused_ms"], remaining);
+    change(&s, "focus.set", json!({"action":"resume"}));
+    let working = read(&s, "home")["data"].clone();
+    assert_eq!(working["focus_task"], id);
+    assert!(working["paused_ms"].is_null());
+    assert!(
+        working["focus"]["Work"].as_i64().unwrap() - working["now"].as_i64().unwrap() <= remaining
+    );
+    change(&s, "focus.set", json!({"action":"pause"}));
+    change(&s, "focus.set", json!({"action":"stop"}));
+    assert!(read(&s, "home")["data"]["paused_ms"].is_null());
+}
+
+#[test]
+fn only_an_unrestricted_mac_workspace_can_use_apple_notes() {
+    let root = tempdir().unwrap();
+    let host = |read_only| {
+        Service::open(root.path(), None, read_only)
+            .unwrap()
+            .with_apple_notes(|_, method, _| Ok(json!(method)))
+    };
+    let readonly = host(true);
+    assert_eq!(read(&readonly, "apple.notes"), "apple.notes");
+    for method in ["apple.edit", "apple.open"] {
+        assert!(readonly.call(method, json!({}), None).is_err());
+    }
+    assert_eq!(read(&host(false), "apple.edit"), "apple.edit");
+    for service in [
+        Service::open(root.path(), None, false).unwrap(),
+        host(false).restrict(&["notes"]).unwrap(),
+        Service::example(false)
+            .unwrap()
+            .with_apple_notes(|_, _, _| panic!("sample contacted Notes")),
+    ] {
+        assert_eq!(read(&service, "settings")["data"]["apple_notes"], false);
+        for method in ["apple.notes", "apple.edit", "apple.open"] {
+            assert!(service.call(method, json!({}), None).is_err());
+        }
+    }
 }

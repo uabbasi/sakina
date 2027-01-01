@@ -15,6 +15,9 @@ stage=$(mktemp -d "$out/build.XXXXXXXX")
 app="$stage/Sakina Rune.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$stage/Sakina.iconset"
 cp "${CARGO_TARGET_DIR:-target}/debug/sakina-app" "$app/Contents/MacOS/Sakina"
+scripts/rune-web.sh
+mkdir -p "$app/Contents/Resources/RuneWeb"
+cp "${CARGO_TARGET_DIR:-target}/rune-web/"{client.js,sakina_bg.wasm} "$app/Contents/Resources/RuneWeb/"
 for side in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=""
@@ -35,6 +38,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.70</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Use the microphone when you choose Dictate in Quick note.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Turn speech into text on this Mac for your quick note.</string>
 <key>NSContactsUsageDescription</key><string>Search names and organizations and show connections in your graph. Save organization changes when you choose. You can also look up individual cards and match email addresses or numbers.</string>
 <key>NSAppleEventsUsageDescription</key><string>Search unlocked notes, preview attachments and save edits you make in Sakina. A separate Mail request checks dates, senders and direct recipients in Sent Mail.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Search events from the past and next year, connect people and places, plan your day and save event title changes you make.</string>
@@ -43,7 +48,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-if [[ -n ${SAKINA_GOOGLE_CLIENT_FILE:-} ]]; then
+# Default releases never package a developer's personal client from the environment.
+if [[ ${SAKINA_REQUIRE_GOOGLE_CLIENT:-0} = 1 ]]; then
     cargo run --quiet --locked -p sakina-tools --bin embed-google-client -- "$SAKINA_GOOGLE_CLIENT_FILE" "$app/Contents/Resources/SakinaGoogleClient.json"
 else
     echo "Google sign-in requires a personal Desktop client in this build." >&2
@@ -61,6 +67,9 @@ scripts/rune-widget.sh mac "$app"
 # Mail's compose access group does not cover reading the Sent mailbox.
 rights="$stage/Sakina.entitlements"
 cp platforms/mac/Sakina.entitlements "$rights"
+# Only the Desktop client definition. Never request the gws token store or its directory.
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.files.home-relative-path.read-only: string /.config/gws/client_secret.json' "$rights"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.device.audio-input bool true' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.automation.apple-events bool true' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events array' "$rights"
 /usr/libexec/PlistBuddy -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.apple.mail' "$rights"

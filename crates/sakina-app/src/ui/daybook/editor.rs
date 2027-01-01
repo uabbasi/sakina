@@ -18,6 +18,8 @@ pub(in crate::ui) enum Tab {
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(super) movement: Option<movement::Draft>,
+    pub(super) show_movements: bool,
     pub(super) tab: Tab,
     pub(super) reflection: TextEdit,
     pub(super) plan_open: bool,

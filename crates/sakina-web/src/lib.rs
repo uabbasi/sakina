@@ -1,5 +1,4 @@
-//! Local, owner-operated browser host. No listener is started by the native
-//! app and no browser request can select a path, bind address or plugin grant.
+//! Local, owner-operated browser hosts. Workspace operations stay in Rust.
 #![forbid(unsafe_code)]
 use sakina_service::{Result, Service};
 use serde::Deserialize;
@@ -41,17 +40,48 @@ struct Host {
     token: String,
     streams: AtomicUsize,
     service: Service,
+    rune: Option<Rune>,
+    heartbeat: Option<std::sync::mpsc::SyncSender<()>>,
 }
-pub fn serve(service: Service, port: u16, json_mode: bool) -> Result<()> {
+struct Rune {
+    js: Vec<u8>,
+    wasm: Vec<u8>,
+}
+
+pub fn serve(
+    service: Service,
+    port: u16,
+    json_mode: bool,
+    rune_dir: Option<&std::path::Path>,
+) -> Result<()> {
+    // Only load the two build products. Never resolve request paths against a workspace.
+    let rune = if let Some(dir) = rune_dir {
+        let read = |name: &str| {
+            std::fs::read(dir.join(name))
+                .map_err(|_| format!("Missing {name}. Run scripts/rune-web.sh first."))
+        };
+        let bundle = Rune {
+            js: read("client.js")?,
+            wasm: read("sakina_bg.wasm")?,
+        };
+        Some(bundle)
+    } else {
+        None
+    };
     service.revision()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .map_err(|e| format!("Cannot start local server. {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
+    // A Mac-launched helper can outlive the window, but not an abandoned tab.
+    let desktop = rune.is_some() && std::env::var_os("SAKINA_DESKTOP_SESSION").is_some();
+    let (heartbeat, ticks) = std::sync::mpsc::sync_channel(1);
     let host = Arc::new(Host {
+        heartbeat: desktop.then_some(heartbeat),
         address: address.to_string(),
         token: Uuid::new_v4().simple().to_string(),
         service,
         streams: AtomicUsize::new(0),
+        rune,
     });
     let stopping = Arc::new(AtomicBool::new(false));
     let shutdown = stopping.clone();
@@ -61,6 +91,22 @@ pub fn serve(service: Service, port: u16, json_mode: bool) -> Result<()> {
         let _ = TcpStream::connect(address);
     })
     .map_err(|e| format!("Cannot listen for shutdown. {e}"))?;
+    if desktop {
+        let stop = stopping.clone();
+        thread::spawn(move || {
+            while ticks.recv_timeout(Duration::from_secs(180)).is_ok() {}
+            stop.store(true, Ordering::Release);
+            let _ = TcpStream::connect(address);
+        });
+        let stop = stopping.clone();
+        thread::spawn(move || {
+            // A byte means Stop. EOF means the native app quit.
+            if io::stdin().read_exact(&mut [0]).is_ok() {
+                stop.store(true, Ordering::Release);
+                let _ = TcpStream::connect(address);
+            }
+        });
+    }
     let url = format!("http://{}/#token={}", host.address, host.token);
     if json_mode {
         println!("{}", json!({"url":url,"version":1}));
@@ -182,6 +228,16 @@ fn header<'a>(r: &'a Request, key: &str) -> Option<&'a str> {
     }
 }
 fn send(w: &mut TcpStream, status: u16, mime: &str, body: &[u8]) -> io::Result<()> {
+    send_with_policy(w, status, mime, body, CSP)
+}
+
+fn send_with_policy(
+    w: &mut TcpStream,
+    status: u16,
+    mime: &str,
+    body: &[u8],
+    policy: &str,
+) -> io::Result<()> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -195,12 +251,13 @@ fn send(w: &mut TcpStream, status: u16, mime: &str, body: &[u8]) -> io::Result<(
     };
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
-         Connection: close\r\nCache-Control: no-store\r\nContent-Security-Policy: {CSP}\r\n\
+         Connection: close\r\nCache-Control: no-store\r\nContent-Security-Policy: {policy}\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
          Cross-Origin-Resource-Policy: same-origin\r\nX-Frame-Options: DENY\r\n\r\n",
         body.len()
     );
-    w.write_all(&[head.as_bytes(), body].concat())
+    w.write_all(head.as_bytes())?;
+    w.write_all(body)
 }
 fn reply(w: &mut TcpStream, status: u16, body: Value) -> io::Result<()> {
     let mime = "application/json; charset=utf-8";
@@ -211,19 +268,70 @@ fn error(w: &mut TcpStream, status: u16, message: &str) -> io::Result<bool> {
     reply(w, status, json!({"error":message})).map(|()| false)
 }
 
+fn local(r: &Request, address: &str) -> bool {
+    header(r, "Host") == Some(address)
+        && header(r, "Origin").is_none_or(|v| v == format!("http://{address}"))
+        && header(r, "Sec-Fetch-Site").is_none_or(|s| matches!(s, "same-origin" | "none"))
+}
+
+type Body = std::result::Result<Vec<u8>, (u16, &'static str)>;
+fn json_body(r: Request, w: &mut TcpStream) -> io::Result<Body> {
+    if !header(&r, "Content-Type").is_some_and(|v| {
+        v.split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .eq_ignore_ascii_case("application/json")
+    }) {
+        return Ok(Err((415, "Send a JSON request.")));
+    }
+    let length = header(&r, "Content-Length").and_then(|v| v.parse::<usize>().ok());
+    let Some(length) = length.filter(|&n| n <= LIMIT && header(&r, "Transfer-Encoding").is_none())
+    else {
+        return Ok(Err((413, "Use a request of at most one MiB.")));
+    };
+    let mut bytes = r.body;
+    let deadline = Instant::now() + PATIENCE;
+    while bytes.len() < length {
+        receive(w, deadline, &mut bytes)?;
+    }
+    bytes.truncate(length);
+
+    Ok(Ok(bytes))
+}
+
 impl Host {
     /// Answer one request. True leaves the connection to `events`.
     fn handle(&self, r: Request, w: &mut TcpStream) -> io::Result<bool> {
-        if header(&r, "Host") != Some(self.address.as_str())
-            || header(&r, "Origin").is_some_and(|v| v != format!("http://{}", self.address))
-            || header(&r, "Sec-Fetch-Site").is_some_and(|s| !matches!(s, "same-origin" | "none"))
-        {
+        if !local(&r, &self.address) {
             return error(w, 403, "Use the link printed by this server.");
         }
-        if r.method == "GET"
-            && let Some((mime, content)) = asset(&r.path)
-        {
-            return send(w, 200, mime, content).map(|()| false);
+        if r.method == "GET" && r.path != "/events" {
+            if let Some(site) = &self.rune {
+                match r.path.as_str() {
+                    "/" => {
+                        let policy = CSP.replace(
+                            "script-src 'self'",
+                            "script-src 'self' 'wasm-unsafe-eval'; style-src-elem 'unsafe-inline'",
+                        );
+                        send_with_policy(
+                            w,
+                            200,
+                            "text/html; charset=utf-8",
+                            include_bytes!("../../sakina-web-ui/index.html"),
+                            &policy,
+                        )?;
+                    }
+                    "/favicon.ico" => send(w, 200, "image/x-icon", &[])?,
+                    "/client.js" => send(w, 200, "text/javascript", &site.js)?,
+                    "/sakina_bg.wasm" => send(w, 200, "application/wasm", &site.wasm)?,
+                    _ => return error(w, 404, "Unknown request."),
+                }
+                return Ok(false);
+            }
+            if let Some((mime, content)) = asset(&r.path) {
+                return send(w, 200, mime, content).map(|()| false);
+            }
         }
         if !matches!(
             (r.method.as_str(), r.path.as_str()),
@@ -242,30 +350,28 @@ impl Host {
             }
             return Ok(true);
         }
-        if !header(&r, "Content-Type").is_some_and(|v| {
-            v.split(';')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .eq_ignore_ascii_case("application/json")
-        }) {
-            return error(w, 415, "Send a JSON request.");
-        }
-        let length = header(&r, "Content-Length").and_then(|v| v.parse::<usize>().ok());
-        let Some(length) =
-            length.filter(|&n| n <= LIMIT && header(&r, "Transfer-Encoding").is_none())
-        else {
-            return error(w, 413, "Use a request of at most one MiB.");
+        let bytes = match json_body(r, w)? {
+            Ok(bytes) => bytes,
+            Err((status, msg)) => return error(w, status, msg),
         };
-        let mut bytes = r.body;
-        let deadline = Instant::now() + PATIENCE;
-        while bytes.len() < length {
-            receive(w, deadline, &mut bytes)?;
-        }
-        bytes.truncate(length);
         let Ok(cmd) = serde_json::from_slice::<Command>(&bytes) else {
             return error(w, 400, "Check the request format.");
         };
+        if self.rune.is_some() {
+            if let Some(tx) = &self.heartbeat {
+                let _ = tx.try_send(());
+            }
+            match cmd.method.as_str() {
+                "ping" => {
+                    return reply(w, 200, json!({"desktop":self.heartbeat.is_some()}))
+                        .map(|_| false);
+                }
+                "apple.notes" | "apple.open" | "apple.edit" | "settings" | "notes"
+                | "notes.create" | "notes.edit" | "home" | "tasks.add" | "tasks.set"
+                | "school.add" | "daybook.entry" | "finance.expense" | "finance.budget" => {}
+                _ => return error(w, 409, "Unavailable in this browser session."),
+            }
+        }
         match self
             .service
             .call(&cmd.method, cmd.params, cmd.revision.as_deref())

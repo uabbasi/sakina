@@ -5,6 +5,7 @@ use super::*;
 pub(super) enum Panel {
     Bookmarks,
     Commands,
+    More,
 }
 
 fn current(s: &State) -> Option<&str> {
@@ -39,6 +40,10 @@ fn close(s: &mut State, path: &str) {
 }
 
 pub(super) fn show(s: &mut State, tx: &mut Tx, p: Panel) {
+    if p == Panel::Bookmarks && s.onboarding.look() == Look::Still {
+        filter_by(s, tx, Filter::Bookmarks);
+        return;
+    }
     s.notebook.panel = (s.notebook.panel != Some(p)).then_some(p);
     s.notebook.limit = 0;
     s.notebook.command = TextEdit::default();
@@ -170,6 +175,44 @@ pub(super) fn panel(s: &State, t: Theme, p: Panel) -> El {
             .px(4.),
         ),
     );
+    if p == Panel::More {
+        if s.selected.is_some() {
+            page = page.child(t.action("map", "Show links to this note", |s, tx| {
+                run(s, tx, "Open map")
+            }));
+            if s.selected.is_some_and(|i| i < s.notes.len()) {
+                page = page.child(t.action("more-versions", "Version history", |s, tx| {
+                    run(s, tx, "Version history")
+                }));
+            }
+        } else {
+            page = page
+                .child(t.action("browse-files", "Browse files", |s, tx| {
+                    run(s, tx, "Browse files")
+                }))
+                .child(t.action("refresh-notes", "Refresh notes", |s, tx| {
+                    run(s, tx, "Refresh notes")
+                }));
+        }
+        #[cfg(unix)]
+        if s.enabled(Page::Knowledge) {
+            page = page.child(
+                t.action("explore-connections", "Explore connections", |s, tx| {
+                    s.notebook.panel = None;
+                    nav::select(s, tx, Page::Knowledge);
+                    Ok(())
+                }),
+            );
+        }
+        if s.enabled(Page::Ask) && s.data.ai.route != sakina_assistant::Route::Paused {
+            page = page.child(t.action("notes-chat", "Open Chat", |s, tx| {
+                s.notebook.panel = None;
+                nav::select(s, tx, Page::Ask);
+                Ok(())
+            }));
+        }
+        return page;
+    }
     if p == Panel::Commands {
         let actions = commands(s);
         page = page.child(
@@ -226,11 +269,13 @@ fn commands(s: &State) -> Vec<&'static str> {
         if s.selected.is_some_and(|i| i < s.notes.len()) {
             items.push("Edit note");
         }
-        items.push(if s.library.saved.marks.iter().any(|p| p == path) {
-            "Remove bookmark"
-        } else {
-            "Bookmark note"
-        });
+        if s.selected.is_some_and(|i| i < s.notes.len()) {
+            items.push(if s.library.saved.marks.iter().any(|p| p == path) {
+                "Remove bookmark"
+            } else {
+                "Bookmark note"
+            });
+        }
         items.push("Open map");
         if s.selected.is_some_and(|i| i < s.notes.len()) {
             items.push("Version history");
@@ -266,7 +311,7 @@ fn run(s: &mut State, tx: &mut Tx, name: &str) -> Outcome {
         "Daily note" => daily(s, tx)?,
         "Browse files" => reader::show(s, tx),
         "Show bookmarks" => show(s, tx, Panel::Bookmarks),
-        "Browse tags" => reader::show_tags(s, tx)?,
+        "Browse tags" => show_tags(s, tx)?,
         "Refresh notes" => {
             if !s.demo {
                 s.set_notes(s.fresh_notes()?);

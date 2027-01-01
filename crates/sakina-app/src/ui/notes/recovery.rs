@@ -9,6 +9,7 @@ pub(in crate::ui) struct Saved {
     pub(in crate::ui) pending: bool,
     pub(super) pending_path: Option<String>,
     pub(super) marks: Vec<String>,
+    pub(super) revisits: Vec<revisit::Entry>,
     draft: Option<Vec<u8>>,
     revision: Option<(u64, u64)>,
     due: Option<Instant>,
@@ -53,6 +54,10 @@ pub(crate) fn load(s: &mut State) {
     {
         saved.marks = list;
     }
+    match revisit::read(s) {
+        Ok((_, entries)) => saved.revisits = entries,
+        Err(e) => s.notice = e,
+    }
     s.library.saved = saved;
 }
 
@@ -91,7 +96,7 @@ pub(super) fn bookmark(s: &mut State) -> Outcome {
     Ok(())
 }
 
-pub(super) fn available(s: &State) -> Outcome {
+pub(crate) fn available(s: &State) -> Outcome {
     if s.library.saved.pending {
         Err("Open Notes to review the recovered draft first.".into())
     } else {
@@ -134,9 +139,9 @@ pub(crate) fn flush(s: &mut State) -> Outcome {
         return Ok(());
     };
     let original = match draft {
-        Draft::New if s.input.text.is_empty() && s.body.text.is_empty() => return clear(s),
+        Draft::New if blank(s) => return clear(s),
         Draft::New => None,
-        Draft::Edit(note) if s.body.text == note.body => return clear(s),
+        Draft::Edit(note) if unchanged(s, note) => return clear(s),
         Draft::Edit(note) => Some((
             note.path.clone(),
             format!("{:x}", Sha256::digest(note.body.as_bytes())),
@@ -147,7 +152,21 @@ pub(crate) fn flush(s: &mut State) -> Outcome {
         body: s.body.text.clone(),
         original,
     };
-    write(s, serde_json::to_vec(&copy).map_err(message)?)
+    write(s, serde_json::to_vec(&copy).map_err(message)?)?;
+    if s.notebook.autosave
+        && !s.notebook.confirming_discard
+        && !s.body.text.trim().is_empty()
+        && (matches!(s.notebook.draft, Some(Draft::Edit(_)))
+            || day_label(&s.input.text) == s.notebook.daily)
+    {
+        if let Err(error) = autosave(s) {
+            s.notebook.autosave = false;
+            s.notebook.daily = None;
+            return Err(format!("Draft kept on this device. {error}"));
+        }
+        clear(s)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
@@ -162,14 +181,18 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         saved.due = Some(Instant::now() + Duration::from_millis(650));
     }
     if let Some(due) = saved.due {
-        if let Some(wait) = due.checked_duration_since(Instant::now()) {
+        let now = Instant::now();
+        if due > now {
+            let wait = due - now;
             tx.wake_after(wait);
         } else {
             saved.due = None;
-            if let Err(e) = flush(s) {
+            let result = flush(s);
+            s.library.saved.revision = Some(revision);
+            if let Err(e) = result {
                 s.notice = e;
-                return true;
             }
+            return true;
         }
     }
     false
@@ -273,6 +296,23 @@ pub(super) fn versions(s: &State, t: Theme) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn idle_daily_editor_saves_once_and_stops_polling() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = State::open(dir.path()).unwrap();
+        let mut tx = Tx::default();
+        jot(&mut s, &mut tx).unwrap();
+        s.body = TextEdit::new("Keep this sentence.");
+        assert!(!poll(&mut s, &mut tx));
+        assert!(s.notes.is_empty());
+        s.library.saved.due = Some(Instant::now());
+        assert!(poll(&mut s, &mut tx));
+        assert_eq!(s.notes[0].body, "Keep this sentence.");
+        assert!(!poll(&mut s, &mut tx));
+        assert!(s.library.saved.due.is_none());
+        assert!(!State::open(dir.path()).unwrap().library.saved.pending);
+    }
+
     #[test]
     fn recover_after_restart_and_protect_conflicting_versions() {
         let dir = tempfile::tempdir().unwrap();

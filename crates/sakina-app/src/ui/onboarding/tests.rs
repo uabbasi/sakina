@@ -28,10 +28,11 @@ fn web_cli_and_native_resume_the_same_work() {
             .call(method, p, Some(&service.revision().unwrap()))
             .unwrap()
     };
-    edit("mode.set", json!({"mode":"Folio"}));
+    edit("mode.set", json!({"mode":"learning"}));
     let mut rt = start(dir.path(), 375.);
     assert_eq!(rt.state.page, Page::Home);
     assert_eq!(rt.state.onboarding.look(), Look::Folio);
+    tap(&mut rt, "new-assignment");
     tap(&mut rt, "due-1");
     assert!(rt.state.body.text.parse::<chrono::NaiveDate>().is_ok());
     tap(&mut rt, "due-1");
@@ -97,14 +98,13 @@ fn web_cli_and_native_resume_the_same_work() {
 fn each_other_mode_starts_on_its_own_work_and_reopens_there() {
     for (mode, control) in [
         (Look::Pace, "home-add"),
-        (Look::Folio, "assignment-date"),
-        (Look::Rhythm, "enable-mood"),
+        (Look::Folio, "question"),
+        (Look::Rhythm, "mood-1"),
         (Look::Compass, "expense-amount"),
     ] {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), 360.);
-        tap(&mut rt, &format!("look-{}", mode.label()));
-        tap(&mut rt, "welcome-start");
+        tap(&mut rt, &format!("look-{}", mode.theme_name()));
         for view in [&rt, &start(dir.path(), 360.)] {
             assert_eq!(view.state.page, Page::Home);
             assert_eq!(view.state.onboarding.look(), mode);
@@ -144,11 +144,9 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
         rt.frame(0.);
         for key in [
             "welcome-example",
-            "welcome-options",
             "welcome-write",
             "first-title",
             "welcome-name",
-            "welcome-skip",
             "welcome-without-ai",
             "welcome-next",
             "pilot-about",
@@ -165,15 +163,34 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
         };
         #[cfg(target_os = "macos")]
         assert!(element("welcome-title").rect[0] >= MAC_TITLE_INSET);
-        assert!(element("welcome-art").rect[3] >= height * 0.35);
+        for key in [
+            "welcome-start",
+            "look-Pace",
+            "look-Folio",
+            "look-Rhythm",
+            "look-Compass",
+        ] {
+            let [x, y, w, h] = element(key).rect;
+            assert!(
+                x >= 0. && x + w <= width && y >= top && y + h <= height - bottom && h >= 44.,
+                "{key} at {x},{y} {w}×{h} on {width}×{height}"
+            );
+        }
+        assert_eq!(
+            element("look-Folio").label.as_deref(),
+            Some("Learning · Practice a question")
+        );
         let control = element("welcome-start");
-        assert_eq!(control.label.as_deref(), Some("Write a note"));
+        assert_eq!(
+            control.label.as_deref(),
+            Some("Notes · Write in today’s note")
+        );
         assert_eq!(
             elements
                 .iter()
                 .filter(|e| e.focusable && !e.exiting)
                 .count(),
-            6
+            7
         );
         let [x, y, w, h] = control.rect;
         assert!(control.focusable && !control.disabled);
@@ -182,16 +199,30 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
             "{:?} on {width} by {height}",
             control.rect
         );
+        rt.set_system_text_scale(1.5);
+        rt.frame(0.1);
+        let home = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("welcome-skip"))
+            .unwrap();
+        assert!(
+            home.rect[0] >= 0. && home.rect[0] + home.rect[2] <= width,
+            "{:?}",
+            home.rect
+        );
         tap(&mut rt, "welcome-start");
         assert!(rt.state.body.focused);
         assert!(rt.find("welcome-example").is_none());
+        assert!(rt.find("welcome-options").is_none());
+        let mut rt = start(dir.path(), width);
         tap(&mut rt, "welcome-options");
         assert!(rt.find("pilot-about").is_some());
         assert!(rt.find("look-Calm").is_none());
         assert!(rt.find("welcome-without-ai").is_none());
         tap(&mut rt, "welcome-look");
         for look in [Look::Pace, Look::Folio, Look::Still] {
-            tap(&mut rt, &format!("look-{}", look.label()));
+            tap(&mut rt, &format!("look-{}", look.theme_name()));
             assert_eq!(rt.state.onboarding.look(), look);
         }
         assert!(!dir.path().join(KEY).exists());
@@ -203,16 +234,30 @@ fn one_action_opens_the_real_editor_before_optional_setup() {
 }
 
 #[test]
-fn sidebar_preserves_typing_and_pins_appearance_and_settings_below_navigation() {
+fn sidebar_preserves_typing_and_pins_settings_below_modes() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 1120.);
     tap(&mut rt, "welcome-start");
     let (toggle, _) = rt.find("toggle-sidebar").unwrap();
     assert!(toggle < rt.find("files").unwrap().0);
-    assert!(rt.find("nav-finance").is_some() && rt.find("nav-daybook").is_some());
+    for key in [
+        "nav-finance",
+        "nav-daybook",
+        "nav-tasks",
+        "nav-today",
+        "nav-knowledge",
+        "nav-ask",
+    ] {
+        assert!(rt.find(key).is_none());
+    }
     let footer = rt.find("nav-settings").unwrap().1;
-    assert!(footer > rt.find("nav-tasks").unwrap().1 + 200.);
-    assert_eq!(footer, rt.find("nav-theme").unwrap().1);
+    assert!(footer > rt.find("nav-notes").unwrap().1 + 200.);
+    let mut previous = 0.;
+    for mode in ["Calm", "Pace", "Folio", "Rhythm", "Compass"] {
+        let y = rt.find(&format!("mode-{mode}")).unwrap().1;
+        assert!(y > previous && y < footer);
+        previous = y;
+    }
     rt.key(Key::Text("First".into()).into());
     rt.frame(0.1);
     tap(&mut rt, "toggle-sidebar");
@@ -221,15 +266,16 @@ fn sidebar_preserves_typing_and_pins_appearance_and_settings_below_navigation() 
     rt.frame(0.1);
     tap(&mut rt, "toggle-sidebar");
     assert!(rt.find("nav-notes").is_some());
-    tap(&mut rt, "nav-theme");
+    tap(&mut rt, "nav-settings");
     assert!(rt.find("settings-panel").is_some());
     tap(&mut rt, "settings-close");
     assert_eq!(rt.state.page, Page::Notes);
     assert_eq!(rt.state.body.text, "First draft");
     tap(&mut rt, "create");
-    tap(&mut rt, "nav-theme");
-    assert_eq!(rt.state.page, Page::Settings);
-    tap(&mut rt, "look-Folio");
+    tap(&mut rt, "mode-Folio");
+    assert_eq!(rt.state.page, Page::Home);
+    assert!(rt.find("nav-notes").is_none());
+    assert!(rt.find("nav-tasks").is_some());
     assert_eq!(
         State::open(dir.path()).unwrap().onboarding.look(),
         Look::Folio
@@ -244,7 +290,8 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         tap(&mut rt, "welcome-start");
         assert_eq!(rt.state.page, Page::Notes);
         assert!(rt.find("notes-write").is_some());
-        assert!(rt.state.input.text.is_empty() && rt.state.body.text.is_empty());
+        assert_eq!(rt.state.input.text, format!("Day {}", rt.state.day()));
+        assert!(rt.state.body.text.is_empty());
         assert!(rt.state.body.focused);
         assert!(assistant::search_only(&rt.state));
         assert!(rt.state.notes.is_empty());
@@ -253,11 +300,13 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         assert!(rt.find("welcome-options").is_none());
         assert!(take_tour(&mut rt.state).is_err());
         assert!(!dir.path().join(KEY).exists());
-        let path = "Return the library books.md";
+        let path = format!("Day {}.md", rt.state.day());
         tap(&mut rt, "create");
         assert_eq!(rt.state.notes.len(), 1, "{}", rt.state.notice);
         assert_eq!(rt.state.notes[0].path, path);
         assert_eq!(rt.state.data.ai.route, Route::Paused);
+        rt.update(|s, _| choose(s, Look::Pace).unwrap());
+        rt.frame(0.1);
         if rt.find("nav-tasks").is_none() {
             tap(&mut rt, "nav-more");
         }
@@ -269,6 +318,73 @@ fn first_note_opens_a_local_draft_and_feeds_tasks() {
         assert_eq!(next.state.page, Page::Home);
         assert_eq!(next.state.data.ai.route, Route::Paused);
     }
+}
+
+#[test]
+fn skip_starts_on_notes_home_without_making_a_file() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "welcome-skip");
+    assert_eq!(rt.state.page, Page::Home);
+    assert!(rt.find("jot").is_some() && rt.find("home-note").is_some());
+    assert!(rt.find("quick-note").is_none());
+    assert!(rt.state.notes.is_empty());
+    assert_eq!(start(dir.path(), 360.).state.page, Page::Home);
+}
+
+#[test]
+fn first_sentence_survives_backgrounding_and_continue_keeps_the_same_file() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "welcome-start");
+    let path = rt.state.vault().join(format!("Day {}.md", rt.state.day()));
+    notes::recovery::flush(&mut rt.state).unwrap();
+    assert!(!path.exists());
+    rt.key(Key::Text("Ask Maya about the garden".into()).into());
+    rt.frame(0.05);
+    notes::recovery::flush(&mut rt.state).unwrap();
+    rt.invalidate();
+    rt.frame(0.06);
+    assert!(rt.find("daily-saved").is_some());
+    assert!(rt.state.body.focused);
+    rt.key(Key::Text(".".into()).into());
+    rt.frame(0.07);
+    tap(&mut rt, "cancel-note");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "Ask Maya about the garden."
+    );
+    let mut rt = start(dir.path(), 360.);
+    assert!(rt.find("daily-line").is_some());
+    tap(&mut rt, "jot");
+    notes::recovery::flush(&mut rt.state).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "Ask Maya about the garden."
+    );
+    rt.key(Key::Text("Bring seeds.".into()).into());
+    rt.frame(0.05);
+    tap(&mut rt, "create");
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "Ask Maya about the garden.\nBring seeds."
+    );
+    assert_eq!(rt.state.notes.len(), 1);
+}
+
+#[test]
+fn conflicting_daily_note_keeps_the_draft_private() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "welcome-start");
+    let path = rt.state.vault().join(format!("Day {}.md", rt.state.day()));
+    rt.key(Key::Text("Mine".into()).into());
+    rt.frame(0.05);
+    std::fs::write(&path, "Other device").unwrap();
+    assert!(notes::recovery::flush(&mut rt.state).is_err());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "Other device");
+    assert_eq!(rt.state.body.text, "Mine");
+    assert!(State::open(dir.path()).unwrap().library.saved.pending);
 }
 
 #[test]
@@ -298,11 +414,11 @@ fn empty_canvas_is_optional_and_leaving_text_requires_a_choice() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 1120.);
     tap(&mut rt, "welcome-start");
-    tap(&mut rt, "nav-today");
-    assert_eq!(rt.state.page, Page::Today);
+    tap(&mut rt, "nav-home");
+    assert_eq!(rt.state.page, Page::Home);
     assert_eq!(rt.state.data.ai.route, Route::Paused);
     assert!(rt.state.notes.is_empty());
-    tap(&mut rt, "today-blank");
+    tap(&mut rt, "home-note");
     rt.key(Key::Text("Keep this".into()).into());
     rt.frame(0.05);
     tap(&mut rt, "cancel-note");
@@ -323,10 +439,10 @@ fn empty_canvas_is_optional_and_leaving_text_requires_a_choice() {
 fn opening_the_tour_cannot_discard_an_unsaved_thought() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 393.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-skip");
-    tap(&mut rt, "nav-today");
+    rt.update(|s, _| s.navigate(Page::Today));
+    rt.frame(0.1);
     assert!(rt.find("example").is_some());
     tap(&mut rt, "moment-start");
     tap(&mut rt, "moment-input");
@@ -344,7 +460,6 @@ fn opening_the_tour_cannot_discard_an_unsaved_thought() {
 fn settings_also_opens_the_tour_without_changing_the_profile() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 360.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-skip");
     let profile = std::fs::read(dir.path().join(KEY)).unwrap();
@@ -368,7 +483,6 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
         let mut rt = start(dir.path(), width);
         assert_eq!(rt.state.page, Page::Welcome);
         assert!(!dir.path().join(KEY).exists());
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-name");
         rt.frame(0.02);
@@ -406,7 +520,6 @@ fn welcome_is_optional_and_can_be_revisited_at_both_sizes() {
 fn no_provider_or_name_required_and_sample_is_isolated() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 393.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-example");
     assert!(rt.state.demo);
@@ -453,7 +566,6 @@ fn bad_names_and_stale_writes_never_replace_the_profile() {
     a.state.input = TextEdit::new("Sun");
     finish(&mut a.state, Page::Today).unwrap();
     b.state.input = TextEdit::new("Old");
-    tap(&mut b, "welcome-start");
     tap(&mut b, "welcome-options");
     tap(&mut b, "welcome-skip");
     assert_eq!(b.state.page, Page::Welcome);
@@ -472,17 +584,17 @@ fn bad_names_and_stale_writes_never_replace_the_profile() {
 fn google_review_can_bypass_a_damaged_welcome_profile() {
     let dir = tempdir().unwrap();
     std::fs::write(dir.path().join(KEY), "{").unwrap();
-    let mut rt = start(dir.path(), 393.);
-    google_options(&mut rt.state);
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "nav-google");
+    assert!(rt.find("google-setup").is_some());
     assert_eq!(rt.state.page, Page::Settings);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
-fn advanced_google_setup_is_available_without_a_client_or_network() {
+fn personal_google_setup_is_available_without_a_client_or_network() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 1120.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     tap(&mut rt, "google-options");
@@ -490,10 +602,72 @@ fn advanced_google_setup_is_available_without_a_client_or_network() {
     if !google::configured(&rt.state) {
         assert!(rt.find("google-client").is_some());
         assert!(rt.find("google-sign-in").is_none());
+        #[cfg(target_os = "macos")]
+        assert!(rt.find("google-mac-calendar").is_some());
+        tap(&mut rt, "google-guide");
+        tap(&mut rt, "google-console");
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com"]
+        );
+        tap(&mut rt, "google-guide");
     }
     tap(&mut rt, "welcome-back");
     assert_eq!(rt.state.onboarding.profile.step, Step::Connect);
     assert!(!rt.state.google.connected());
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn personal_google_file_requires_review_and_only_requests_selected_services() {
+    for width in [393., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        tap(&mut rt, "welcome-options");
+        tap(&mut rt, "welcome-next");
+        tap(&mut rt, "google-options");
+        let file = dir.path().join("client.json");
+        let choose = |rt: &mut Runtime<State>, json: &[u8]| {
+            std::fs::write(&file, json).unwrap();
+            tap(rt, "google-client");
+            rt.resolve_file_dialog_handle(Some(rune::FileHandle::from_path(&file)))
+                .unwrap();
+            rt.frame(0.02);
+            assert!(rt.take_url_requests().is_empty());
+        };
+        choose(
+            &mut rt,
+            br#"{"web":{"client_id":"wrong.apps.googleusercontent.com"}}"#,
+        );
+        assert!(!google::configured(&rt.state));
+        assert!(rt.find("google-sign-in").is_none());
+        choose(&mut rt, br#"{"installed":{"client_id":"own.apps.googleusercontent.com","client_secret":"private-fixture"}}"#);
+        assert!(google::configured(&rt.state));
+        assert!(rt.find("select-Gmail").is_none());
+        if width > 400. {
+            tap(&mut rt, "google-advanced");
+            assert!(rt.take_url_requests().is_empty());
+            tap(&mut rt, "select-Calendar");
+            assert!(rt.find("google-sign-in").is_none());
+            tap(&mut rt, "select-Contacts");
+            tap(&mut rt, "google-advanced");
+        }
+        tap(&mut rt, "google-sign-in");
+        let links = rt.take_url_requests();
+        assert_eq!(links.len(), 1);
+        let url = &links[0];
+        assert!(url.starts_with("https://accounts.google.com/"));
+        assert!(
+            url.contains("own.apps.googleusercontent.com") && url.contains("access_type=online")
+        );
+        assert_eq!(url.contains("calendar.events.owned.readonly"), width < 400.);
+        assert_eq!(url.contains("contacts.readonly"), width > 400.);
+        assert!(
+            !url.contains("private-fixture") && !url.contains("gmail") && !url.contains("drive")
+        );
+        tap(&mut rt, "cancel-google");
+        assert!(!rt.state.google.connected());
+    }
 }
 
 #[cfg(feature = "sqlite")]
@@ -526,8 +700,9 @@ fn model_choice_survives_relaunch_and_never_replaces_the_name() {
     assert!(rt.find("chatgpt-connect").is_some());
     tap(&mut rt, "welcome-ai-pause");
     assert_eq!(rt.state.data.ai.route, sakina_assistant::Route::Paused);
-    tap(&mut rt, "welcome-chat");
-    assert_eq!(rt.state.page, Page::Ask);
+    assert!(rt.find("welcome-chat").is_none());
+    tap(&mut rt, "welcome-home");
+    assert_eq!(rt.state.page, Page::Home);
     let reopened = State::open(dir.path()).unwrap();
     assert_eq!(reopened.onboarding.name(), "Ember");
     assert_eq!(reopened.data.ai.route, sakina_assistant::Route::Paused);
@@ -557,7 +732,6 @@ fn configured_shortcut_requests_calendar_once_in_the_browser() {
     }
 
     let mut rt = start(dir.path(), 1120.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     assert!(rt.take_url_requests().is_empty());
@@ -646,7 +820,6 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
             serde_json::from_str::<serde_json::Value>(&json).unwrap()
         };
         assert!(rt.find("pilot").is_none());
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         assert!(rt.find("pilot-review").is_none());
         tap(&mut rt, "pilot-about");
@@ -668,7 +841,6 @@ fn skip_is_distinct_from_finish_and_resuming_does_not_reset_the_step() {
 fn a_draft_stays_in_setup_until_saved_or_explicitly_discarded() {
     let app = tempdir().unwrap();
     let mut rt = start(app.path(), 393.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-next");
     tap(&mut rt, "welcome-moment");
@@ -690,7 +862,6 @@ fn preview_each_look_then_explore_a_sample_before_committing_a_preference() {
         let mut rt = start(dir.path(), width);
         assert!(rt.find("welcome-moment").is_none());
         assert_eq!(rt.state.onboarding.look(), Look::Still);
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-look");
         tap(&mut rt, "look-Pace");
@@ -762,7 +933,6 @@ fn return_names_the_assistant_and_advances_once() {
     for width in [360., 1120.] {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), width);
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-name");
         rt.frame(0.02);
@@ -781,7 +951,6 @@ fn return_names_the_assistant_and_advances_once() {
 fn return_keeps_an_invalid_name_editable_and_allows_a_retry() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 393.);
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-name");
     rt.frame(0.02);
@@ -805,7 +974,6 @@ fn without_ai_starts_home_and_searches_personal_notes_after_relaunch() {
     for width in [360., 1120.] {
         let dir = tempdir().unwrap();
         let mut rt = start(dir.path(), width);
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-look");
         tap(&mut rt, "look-Folio");
@@ -823,10 +991,15 @@ fn without_ai_starts_home_and_searches_personal_notes_after_relaunch() {
         assert_eq!(rt.state.onboarding.look(), Look::Folio);
         assert!(rt.state.onboarding.profile.name.is_empty());
         assert_eq!(rt.state.data.ai.route, Route::Paused);
-        if rt.find("nav-ask").is_none() {
-            tap(&mut rt, "nav-more");
-        }
-        tap(&mut rt, "nav-ask");
+        assert!(
+            !plugins::pages(&rt.state)
+                .iter()
+                .any(|item| item.0 == Page::Ask)
+        );
+        // A previously opened Chat page should still honor the pause on return.
+        rt.state.navigate(Page::Ask);
+        rt.invalidate();
+        rt.frame(0.1);
         assert_eq!(rt.state.page, Page::Ask);
         tap(&mut rt, "chat-ai-settings");
         assert!(rt.find("welcome-ai-device").is_some());
@@ -898,7 +1071,6 @@ fn without_ai_cannot_bypass_a_stale_workspace_revision() {
     let mut rt = start(dir.path(), 393.);
     let mut other = State::open(dir.path()).unwrap();
     assistant::route(&mut other, sakina_assistant::Route::LocalFirst).unwrap();
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-name");
     tap(&mut rt, "welcome-without-ai");
@@ -916,7 +1088,6 @@ fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
     let dir = tempdir().unwrap();
     let mut rt = start(dir.path(), 1120.);
     rt.state.set_plugin("today", false).unwrap();
-    tap(&mut rt, "welcome-start");
     tap(&mut rt, "welcome-options");
     tap(&mut rt, "welcome-name");
     tap(&mut rt, "welcome-without-ai");
@@ -930,4 +1101,322 @@ fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
     assert_eq!(rt.state.page, Page::Home);
     assert_eq!(rt.state.data.ai.route, Route::Paused);
     assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
+fn focus_pause_survives_restart_and_completion_has_undo() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "look-Pace");
+    rt.state.input = TextEdit::new("Label the photos");
+    tap(&mut rt, "start-task");
+    let id = rt.state.tasks[0].id.clone();
+    assert_eq!(rt.state.data.focus_task.as_ref(), Some(&id));
+    tap(&mut rt, "focus-pause");
+    let left = rt.state.data.paused_ms.unwrap();
+    assert!(left > 0 && rt.state.data.focus.is_none());
+    tap(&mut rt, "plan-task-0");
+    tap(&mut rt, "next-step");
+    rt.key(Key::Text("Start with Friday".into()).into());
+    rt.frame(0.05);
+    tap(&mut rt, "work-day");
+    rt.key(Key::Text("2027-01-04".into()).into());
+    rt.frame(0.05);
+    tap(&mut rt, "save-step");
+    drop(rt);
+    let mut rt = start(dir.path(), 360.);
+    let file = std::str::from_utf8(rt.state.task_bytes.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        sakina_planner::work_plans(file).next(),
+        Some((id.as_str(), "2027-01-04", "Start with Friday"))
+    );
+    let home = sakina_service::Service::open(dir.path(), None, false)
+        .unwrap()
+        .call("home", serde_json::json!({}), None)
+        .unwrap();
+    assert_eq!(
+        home["data"]["tasks"][0]["next_step"],
+        "Work on 2027-01-04 · Start with Friday"
+    );
+    assert_eq!(home["data"]["paused_ms"], left);
+    tap(&mut rt, "focus-resume");
+    assert_eq!(rt.state.data.focus.unwrap().end() - rt.state.now, left);
+    tap(&mut rt, "toggle-0");
+    assert!(rt.state.tasks[0].done && rt.state.data.focus.is_none());
+    tap(&mut rt, "undo-complete");
+    assert!(!rt.state.tasks[0].done);
+}
+
+#[test]
+fn learning_hides_answer_until_reveal_and_schedules_after_restart() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "look-Folio");
+    tap(&mut rt, "question");
+    rt.key(Key::Text("Shade in Spanish?".into()).into());
+    rt.frame(0.02);
+    tap(&mut rt, "answer");
+    rt.key(Key::Text("sombra".into()).into());
+    rt.frame(0.02);
+    tap(&mut rt, "try-question");
+    assert_eq!(rt.state.data.questions.len(), 1);
+    drop(rt);
+    let mut rt = start(dir.path(), 360.);
+    assert!(rt.find("answer").is_none() && rt.find("remembered").is_none());
+    tap(&mut rt, "show-answer");
+    tap(&mut rt, "missed");
+    assert!(rt.find("show-answer").is_none());
+    tap(&mut rt, "undo-rating");
+    tap(&mut rt, "show-answer");
+    tap(&mut rt, "missed");
+    assert!(rt.find("show-answer").is_none());
+    let mut rt = start(dir.path(), 360.);
+    assert!(rt.find("show-answer").is_none());
+    rt.state.now += 86400000;
+    rt.invalidate();
+    rt.frame(0.1);
+    tap(&mut rt, "show-answer");
+    tap(&mut rt, "remembered");
+    assert!(rt.find("show-answer").is_none());
+}
+
+#[test]
+fn health_records_a_walk_without_inventing_a_mood_and_reopens_for_edits() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "look-Rhythm");
+    tap(&mut rt, "log-movement");
+    tap(&mut rt, "movement-Walk");
+    tap(&mut rt, "save-movement");
+    assert!(rt.state.data.movements.is_empty());
+    tap(&mut rt, "movement-minutes");
+    rt.key(Key::Text("20".into()).into());
+    rt.frame(0.04);
+    tap(&mut rt, "save-movement");
+    drop(rt);
+    let mut rt = start(dir.path(), 360.);
+    assert_eq!(rt.state.data.movements[0].minutes, 20);
+    assert_eq!(rt.state.data.movements[0].day, rt.state.day());
+    assert!(rt.state.data.journal.mood.entries.is_empty());
+    tap(&mut rt, "edit-movement-0");
+    tap(&mut rt, "save-movement");
+    assert_eq!(rt.state.data.movements.len(), 1);
+    tap(&mut rt, "edit-movement-0");
+    tap(&mut rt, "remove-movement");
+    tap(&mut rt, "keep-movement");
+    assert_eq!(rt.state.data.movements.len(), 1);
+    tap(&mut rt, "remove-movement");
+    tap(&mut rt, "confirm-remove-movement");
+    assert!(rt.state.data.movements.is_empty());
+    rt.frame(0.35);
+    tap(&mut rt, "mood-1");
+    assert!(
+        !rt.state.mood.is_empty(),
+        "mood tap failed, {:?}",
+        rt.find("mood-1")
+    );
+    tap(&mut rt, "save-entry");
+    assert_eq!(rt.state.data.journal.mood.entries.len(), 1);
+    tap(&mut rt, "edit-last-mood");
+    assert_eq!(rt.state.page, Page::Daybook);
+}
+
+#[test]
+fn money_records_once_and_payment_replaces_its_reservation() {
+    fn enter(rt: &mut Runtime<State>, key: &str, value: &str) {
+        tap(rt, key);
+        rt.key(Key::Text(value.into()).into());
+        rt.frame(0.05);
+    }
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "look-Compass");
+    assert!(rt.find("monthly-spending").is_none());
+    enter(&mut rt, "expense-amount", "12.50");
+    tap(&mut rt, "expense-add");
+    assert_eq!(rt.state.data.finance.transactions[0].amount.cents(), -1250);
+    tap(&mut rt, "undo-expense");
+    assert!(rt.state.data.finance.transactions.is_empty());
+    enter(&mut rt, "expense-amount", "77.75");
+    tap(&mut rt, "expense-add");
+    tap(&mut rt, "expense-add");
+    assert_eq!(rt.state.data.finance.transactions.len(), 1);
+    tap(&mut rt, "budget-edit");
+    enter(&mut rt, "budget-input", "120");
+    tap(&mut rt, "save-budget");
+    tap(&mut rt, "add-bill");
+    assert!(
+        rt.find("bill-name").is_some(),
+        "notice {} budget {:?} form {:?}",
+        rt.state.notice,
+        rt.state.data.finance.monthly_budget,
+        rt.find("add-bill")
+    );
+    enter(&mut rt, "bill-name", "Internet");
+    enter(&mut rt, "bill-amount", "20");
+    tap(&mut rt, "reserve");
+    drop(rt);
+    let mut rt = start(dir.path(), 360.);
+    let service = sakina_service::Service::open(dir.path(), None, false).unwrap();
+    let home = service.call("home", serde_json::json!({}), None).unwrap();
+    assert_eq!(home["data"]["finance"]["spending"]["reserved"], "20");
+    assert_eq!(home["data"]["finance"]["spending"]["left"], "22.25");
+    let available = |s: &State| {
+        let m = s.data.finance.spending(s.day().parse().unwrap());
+        m.left.unwrap().cents()
+    };
+    assert_eq!(available(&rt.state), 2225);
+    tap(&mut rt, "pay-0");
+    assert_eq!(rt.state.data.finance.transactions.len(), 2);
+    assert!(rt.state.data.finance.bills.is_empty());
+    assert_eq!(available(&rt.state), 2225);
+    tap(&mut rt, "undo-expense");
+    assert_eq!(rt.state.data.finance.transactions.len(), 1);
+    assert_eq!(rt.state.data.finance.bills.len(), 1);
+    assert_eq!(available(&rt.state), 2225);
+}
+
+#[test]
+fn home_drafts_survive_back_and_do_not_cross_modes() {
+    for width in [360., 1120.] {
+        let dir = tempdir().unwrap();
+        let mut rt = start(dir.path(), width);
+        tap(&mut rt, "look-Pace");
+        let change = |rt: &mut Runtime<State>, mode: &str| {
+            if width > 760. {
+                tap(rt, &mode.replace("look-", "mode-"));
+            } else {
+                tap(rt, "nav-more");
+                tap(rt, mode);
+            }
+            assert_eq!(rt.state.page, Page::Home);
+        };
+        let write = |rt: &mut Runtime<State>, text: &str| {
+            tap(rt, "input");
+            rt.key(Key::Text(text.into()).into());
+            rt.frame(0.1);
+            tap(rt, "nav-search");
+            assert_eq!(rt.state.page, Page::Search);
+            assert!(rt.state.input.text.is_empty());
+            tap(rt, "page-back");
+            assert_eq!(rt.state.input.text, text);
+        };
+        write(&mut rt, "Call Maya");
+        change(&mut rt, "look-Folio");
+        tap(&mut rt, "new-assignment");
+        assert!(rt.state.input.text.is_empty());
+        tap(&mut rt, "due-1");
+        let date = rt.state.body.text.clone();
+        assert!(!date.is_empty());
+        write(&mut rt, "Pond report");
+        assert_eq!(rt.state.body.text, date);
+        change(&mut rt, "look-Pace");
+        assert_eq!(rt.state.input.text, "Call Maya");
+        assert!(rt.state.body.text.is_empty());
+        tap(&mut rt, "home-add");
+        change(&mut rt, "look-Folio");
+        assert_eq!(rt.state.input.text, "Pond report");
+        assert_eq!(rt.state.body.text, date);
+        change(&mut rt, "look-Pace");
+        assert!(rt.state.input.text.is_empty());
+        assert_eq!(rt.state.tasks.len(), 1);
+        tap(&mut rt, "nav-search");
+        rt.key(Key::Text("maya".into()).into());
+        rt.frame(0.05);
+        tap(&mut rt, "find-task-0");
+        assert!(rt.find("task-detail").is_some());
+        tap(&mut rt, "back-to-graph");
+        assert_eq!(rt.state.page, Page::Search);
+        assert_eq!(rt.state.input.text, "maya");
+    }
+}
+
+#[test]
+fn desktop_history_restores_mode_and_destination_together() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "look-Pace");
+    tap(&mut rt, "nav-tasks");
+    tap(&mut rt, "mode-Rhythm");
+    assert_eq!(rt.state.page, Page::Home);
+    assert!(rt.find("nav-tasks").is_none());
+    assert!(rt.find("nav-daybook").is_some());
+    tap(&mut rt, "page-back");
+    assert_eq!(rt.state.onboarding.look(), Look::Pace);
+    assert_eq!(rt.state.page, Page::Tasks);
+    tap(&mut rt, "page-forward");
+    assert_eq!(rt.state.onboarding.look(), Look::Rhythm);
+    assert_eq!(rt.state.page, Page::Home);
+    tap(&mut rt, "mode-Compass");
+    tap(&mut rt, "nav-finance");
+    assert_eq!(rt.state.page, Page::Finance);
+    tap(&mut rt, "mode-Compass");
+    assert_eq!(rt.state.page, Page::Home);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn google_sidebar_opens_the_six_service_review_without_starting_sign_in() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 1120.);
+    tap(&mut rt, "welcome-start");
+    tap(&mut rt, "nav-google");
+    assert_eq!(rt.state.page, Page::Settings);
+    tap(&mut rt, "google-everyday");
+    for service in ["Calendar", "Contacts", "Gmail", "Tasks", "Drive", "Tiller"] {
+        assert!(rt.find(&format!("select-{service}")).is_some(), "{service}");
+    }
+    assert!(rt.take_url_requests().is_empty());
+    assert!(!rt.state.google.connected());
+    tap(&mut rt, "google-advanced");
+    let file = dir.path().join("client.json");
+    std::fs::write(
+        &file,
+        br#"{"installed":{"client_id":"six.apps.googleusercontent.com"}}"#,
+    )
+    .unwrap();
+    tap(&mut rt, "google-client");
+    rt.resolve_file_dialog_handle(Some(rune::FileHandle::from_path(&file)))
+        .unwrap();
+    rt.frame(0.02);
+    assert!(rt.take_url_requests().is_empty());
+    tap(&mut rt, "google-sign-in");
+    let links = rt.take_url_requests();
+    assert_eq!(links.len(), 1);
+    for scope in [
+        "calendar.events.owned.readonly",
+        "contacts.readonly",
+        "gmail.metadata",
+        "tasks.readonly",
+        "drive.metadata.readonly",
+        "spreadsheets.readonly",
+    ] {
+        assert!(links[0].contains(scope), "{scope}");
+    }
+    assert!(!links[0].contains("googlehealth"));
+    tap(&mut rt, "cancel-google");
+}
+
+#[test]
+fn compact_mode_picker_leaves_an_empty_editor_and_reopens_each_home() {
+    let dir = tempdir().unwrap();
+    let mut rt = start(dir.path(), 360.);
+    tap(&mut rt, "welcome-start");
+    for look in [
+        Look::Pace,
+        Look::Folio,
+        Look::Rhythm,
+        Look::Compass,
+        Look::Still,
+    ] {
+        tap(&mut rt, "nav-more");
+        for choice in Look::ALL {
+            assert!(rt.find(&format!("look-{}", choice.theme_name())).is_some());
+        }
+        tap(&mut rt, &format!("look-{}", look.theme_name()));
+        assert_eq!(rt.state.page, Page::Home, "{}", rt.state.notice);
+        assert!(!rt.state.more_open);
+        assert!(rt.state.notes.is_empty());
+        assert_eq!(State::open(dir.path()).unwrap().onboarding.look(), look);
+    }
 }

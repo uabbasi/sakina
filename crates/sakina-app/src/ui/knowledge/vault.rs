@@ -1,5 +1,6 @@
 //! The working vault is a projection of current records, never a graph export.
 use super::*;
+use sakina_planner::Event;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +22,7 @@ pub(in crate::ui) struct Map {
     ranked: Vec<usize>,
     imports: HashMap<usize, (String, i64, bool)>,
     mail: HashMap<String, u32>,
+    phone_events: Vec<Event>,
     plot: Mutex<Option<(PlotKey, overview::Layout)>>,
 }
 impl Map {
@@ -77,7 +79,7 @@ impl Map {
             }
         }
     }
-    fn build(s: &State, mail: HashMap<String, u32>) -> Self {
+    fn build(s: &State, mail: HashMap<String, u32>, phone_events: Vec<Event>) -> Self {
         let idx = notes::index(s);
         let mut map = Self {
             mail,
@@ -248,7 +250,7 @@ impl Map {
             }
         }
         if s.enabled(Page::Sources) {
-            for event in &s.data.events {
+            for event in s.data.events.iter().chain(&phone_events) {
                 let i = map.add(
                     format!("feed:{}:{}:{}", event.source, event.id, event.start),
                     event.title.clone(),
@@ -270,6 +272,7 @@ impl Map {
                 map.edge(i, source, "Saved in", "Event");
             }
         }
+        map.phone_events = phone_events;
         map.infer(s);
         // A directory entry and its employer are a single source of evidence.
         let mut hidden = HashSet::new();
@@ -433,7 +436,31 @@ impl Map {
         overview::Layout::linked(nodes, links, self.ranked.len())
     }
 }
+// A phone calendar grant is session-only. Recheck it even on a cached graph
+// and when opening an event from history.
+fn phone_events(s: &State) -> Vec<Event> {
+    if s.demo || s.blocked || s.scripted || !s.enabled(Page::Sources) || !s.data.rhythm.calendar {
+        return vec![];
+    }
+    #[cfg(target_os = "android")]
+    {
+        s.android_calendar
+            .planning(&[], false, &s.day(), s.zone.name(), true)
+            .0
+    }
+    #[cfg(target_os = "ios")]
+    {
+        s.apple.graph_events(&s.day())
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    Vec::new()
+}
+
 fn current(s: &State) -> Arc<Map> {
+    with_events(s, phone_events(s))
+}
+
+fn with_events(s: &State, events: Vec<Event>) -> Arc<Map> {
     // Only use the already approved activity window. No message text or addresses in the graph.
     let mail = HashMap::new();
     #[cfg(target_os = "macos")]
@@ -453,10 +480,11 @@ fn current(s: &State) -> Arc<Map> {
     let mut cache = notes::index(s).graph.lock().unwrap();
     if let Some(map) = &*cache
         && map.mail == mail
+        && map.phone_events == events
     {
         return map.clone();
     }
-    let map = Arc::new(Map::build(s, mail));
+    let map = Arc::new(Map::build(s, mail, events));
     *cache = Some(map.clone());
     map
 }
@@ -503,7 +531,18 @@ fn open_record(s: &mut State, id: &str) -> Outcome {
     if let Some(target) = map.entities[i].source
         && !id.starts_with("event:")
     {
+        let origin = focus(s, &map);
+        let offset = if s.knowledge.search.text.trim().is_empty()
+            && map.entities[origin].links.contains(&(i, "Linked from"))
+        {
+            map.entities[origin]
+                .source
+                .and_then(|to| notes::reference_offset(s, target, to))
+        } else {
+            None
+        };
         notes::open(s, target)?;
+        s.notebook.anchor = offset.filter(|&at| at > 0);
     } else if map.action(i).is_some() {
         if map.entities[i].kind == "Task" {
             s.navigate(Page::Tasks);
@@ -573,8 +612,9 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 .into_iter()
                 .find(|(_, e)| e.id == key)
         });
+        let phone = phone_events(s);
         let event = local.as_ref().map(|(_, e)| e).or_else(|| {
-            s.data.events.iter().find(|e| {
+            s.data.events.iter().chain(&phone).find(|e| {
                 s.enabled(Page::Sources) && format!("feed:{}:{}:{}", e.source, e.id, e.start) == *id
             })
         });
@@ -890,6 +930,17 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 name.clone(),
             )
         };
+        let action = map.action(j);
+        let row_key = if action.is_some() {
+            format!("open-link-{pos}")
+        } else {
+            format!("vault-link-{pos}")
+        };
+        let description = if let Some(action) = action {
+            format!("{action} · {title} · {label}")
+        } else {
+            format!("{label} {title}")
+        };
         let mut entry = row().w_full().center_y().child(
             controls::pressable(
                 col()
@@ -900,13 +951,15 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                     .padding(7.)
                     .radius(7.)
                     .hover(t.tint)
-                    .key(format!("vault-link-{pos}")),
-                format!("{label} {title}"),
+                    .key(row_key),
+                description,
             )
             .child(t.small(label))
             .child(t.body(&title).color(t.accent).wrap_anywhere())
             .on_press(move |s: &mut State, tx: &mut Tx| {
-                if filter == "Reference" && s.knowledge.selected.is_none() {
+                if action.is_some() {
+                    open(s, tx, &key);
+                } else if filter == "Reference" && s.knowledge.selected.is_none() {
                     s.knowledge.search = Default::default();
                     s.knowledge.selected = Some(key.clone());
                     s.knowledge.more_links = 0;
@@ -917,16 +970,17 @@ pub(super) fn page(s: &State, t: Theme, width: f32) -> El {
                 }
             }),
         );
-        if let Some(action) = map.action(j) {
+        if action.is_some() && j != i {
             let id = map.keys[j].clone();
             entry = entry.child(
                 t.icon_button(
-                    format!("open-link-{pos}"),
-                    &format!("{action} · {title}"),
-                    &nav::NEXT,
+                    format!("vault-link-{pos}"),
+                    &format!("Show connections for {title}"),
+                    nav::glyph(Page::Knowledge),
                     t.accent,
                 )
-                .on_press(move |s: &mut State, tx: &mut Tx| open(s, tx, &id)),
+                .help(format!("Show connections for {title}"))
+                .on_press(move |s: &mut State, tx: &mut Tx| pick(s, tx, &id)),
             );
         }
         details = details.child(entry);
@@ -1007,6 +1061,35 @@ mod tests {
         );
     }
     #[test]
+    fn graph_backlink_opens_the_referring_paragraph_and_back_returns_to_graph() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        s.write_note("Garden", "First paragraph.\n\nPlant [[Basil]] here.")
+            .unwrap();
+        s.write_note("Basil", "A herb").unwrap();
+        s.navigate(Page::Knowledge);
+        s.knowledge.selected = Some("file:Basil.md".into());
+        let mut rt = rune::Runtime::new(s, view, (1120., 780.), rune::Env::new(true, 1.));
+        rt.frame(0.1);
+        for key in ["open-link-0", "back"] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+            if key == "open-link-0" {
+                assert_eq!(rt.state.page, Page::Notes);
+                let note = &rt.state.notes[rt.state.selected.unwrap()];
+                assert_eq!(note.path, "Garden.md");
+                assert_eq!(rt.state.notebook.anchor, note.body.find("Plant [[Basil]]"));
+            }
+        }
+        assert_eq!(rt.state.page, Page::Knowledge);
+        assert_eq!(
+            rt.state.knowledge.selected.as_deref(),
+            Some("file:Basil.md")
+        );
+    }
+    #[test]
     fn graph_opens_the_exact_task_and_restores_the_search() {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
@@ -1075,6 +1158,29 @@ mod tests {
         }
         s.set_plugin("sources", false).unwrap();
         assert!(keys.iter().all(|k| !current(&s).ids.contains_key(*k)));
+    }
+
+    #[test]
+    fn phone_calendar_refresh_and_revocation_replace_the_cached_graph() {
+        let root = tempfile::tempdir().unwrap();
+        let s = State::open(root.path()).unwrap();
+        let mut event = Event {
+            id: "first".into(),
+            title: "Practice".into(),
+            source: "Phone".into(),
+            start: 123,
+            end: None,
+            busy: true,
+            all_day: false,
+        };
+        let key = "feed:Phone:first:123";
+        let first = with_events(&s, vec![event.clone()]);
+        assert_eq!(first.entities[first.ids[key]].name, "Practice");
+        event.title = "Lesson".into();
+        let next = with_events(&s, vec![event]);
+        assert_eq!(next.entities[next.ids[key]].name, "Lesson");
+        assert!(!with_events(&s, vec![]).ids.contains_key(key));
+        assert!(s.data.events.is_empty());
     }
 
     #[test]
@@ -1179,7 +1285,7 @@ mod tests {
         }
         assert_eq!(infer::physical_place(" River Park "), Some("River Park"));
         let mail = HashMap::from([("directory only".to_string(), 2)]);
-        let with_email = Map::build(&s, mail);
+        let with_email = Map::build(&s, mail, vec![]);
         assert!(
             with_email
                 .ranked

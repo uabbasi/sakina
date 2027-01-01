@@ -19,7 +19,9 @@ use std::{
 use url::{Url, form_urlencoded};
 
 pub type Result<T> = std::result::Result<T, String>;
-const CLIENT: &str = "Choose a JSON file for a Google Desktop app OAuth client.";
+const CLIENT: &str = "Choose the JSON file for a Desktop app OAuth client. API keys and web clients cannot sign in here.";
+pub const API_DISABLED: &str =
+    "Enable this API in the same Google Cloud project as your sign-in file, then retry.";
 const BAD: &str = "Invalid response from Google.";
 const DENIED: &str =
     "Google did not grant the requested permission. Review access and connect again.";
@@ -38,14 +40,16 @@ pub enum Source {
     Calendar,
     Contacts,
     Gmail,
+    Tasks,
     Drive,
     Fitbit,
     Tiller,
 }
-pub const SOURCES: [Source; 6] = [
+pub const SOURCES: [Source; 7] = [
     Source::Calendar,
     Source::Contacts,
     Source::Gmail,
+    Source::Tasks,
     Source::Drive,
     Source::Fitbit,
     Source::Tiller,
@@ -56,9 +60,10 @@ impl Source {
             Self::Calendar => "Google Calendar",
             Self::Contacts => "Google Contacts",
             Self::Gmail => "Gmail",
+            Self::Tasks => "Google Tasks",
             Self::Drive => "Google Drive",
             Self::Fitbit => "Fitbit",
-            Self::Tiller => "Tiller",
+            Self::Tiller => "Google Sheets · Tiller",
         }
     }
     fn scope(self) -> &'static str {
@@ -66,6 +71,7 @@ impl Source {
             Self::Calendar => "https://www.googleapis.com/auth/calendar.events.owned.readonly",
             Self::Contacts => "https://www.googleapis.com/auth/contacts.readonly",
             Self::Gmail => "https://www.googleapis.com/auth/gmail.metadata",
+            Self::Tasks => "https://www.googleapis.com/auth/tasks.readonly",
             Self::Drive => "https://www.googleapis.com/auth/drive.metadata.readonly",
             Self::Fitbit => {
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly"
@@ -307,8 +313,11 @@ impl Attempt {
 fn exchange(form: Vec<(&str, &str)>) -> Result<Vec<u8>> {
     let response = agent().post(TOKEN).send_form(form).map_err(|_| OFFLINE)?;
     match response.status().as_u16() {
-        400 => Err("Google rejected the sign-in. Disconnect and sign in again.".into()),
-        401 => Err("Google rejected this app client. Check the setup and try again.".into()),
+        400 => Err("Google rejected the sign-in. Try signing in again.".into()),
+        401 => Err(
+            "Google rejected the client. Check the Desktop app registration in Google Cloud."
+                .into(),
+        ),
         _ => read(response, 65_536),
     }
 }
@@ -398,7 +407,7 @@ fn read(mut response: ureq::http::Response<ureq::Body>, limit: u64) -> Result<Ve
         403 => {
             let body = String::from_utf8_lossy(&data);
             if body.contains("SERVICE_DISABLED") {
-                Err("Enable this service in the Google Cloud project, then retry.".into())
+                Err(API_DISABLED.into())
             } else {
                 Err(DENIED.into())
             }

@@ -181,7 +181,7 @@ Use the system font. Size text with `labelled`, `font` or `display_style`, which
 - Use 4, 6, 8, 12 and 16 for gaps and padding. Cards pad 18 and space their contents 12. Controls in a row sit 8 apart. A title and its supporting line sit 6 apart.
 - Keep short fields and actions at least `controls::HEIGHT` high: 44 logical pixels, 48 on Android. Give anything that holds text a minimum height, not a fixed one. Group each note’s title and preview within one hit target.
 - On phones place search below the heading. At narrow widths compact Bookmarks and More to labeled icons. Preserve room for the first result.
-- Below 760 wide, navigation is a tab bar 56 high with a label under each icon and extra pages under More. From 760, it is a sidebar 216 wide.
+- Below 760 wide, navigation is a tab bar 56 high with a label under each icon and extra pages under More. From 760, it is a sidebar 216 wide. Keep Notes, Tasks, Learning, Health and Money in that order. Indent pages under the selected mode and pin Settings below the scrolling list.
 - Cap the width of every page. A column of text stays at 860 or narrower.
 
 Each platform keeps its own habits. The screens share values and may differ in size and placement.

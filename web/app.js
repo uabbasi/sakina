@@ -93,6 +93,20 @@ function enabled(config, id) {
   if (id === "home") return config.owner;
   return id === "settings" || config.plugins.some(plugin => plugin.id === id && plugin.enabled);
 }
+const headings = {Calm:"Notes", Pace:"Tasks", Folio:"Learning", Rhythm:"Health", Compass:"Money"};
+const sidebar = matchMedia("(min-width: 760px)");
+sidebar.addEventListener("change", () => {
+  if (current) navigation(current.config, current.route);
+});
+function switchMode(ctx, mode) {
+  if (!ctx?.config.manage_plugins || loading || writing) return;
+  if (ctx.config.mode === mode && ctx.route === "home") return;
+  if (ctx.dirty && ctx.route !== "ask") {
+    return fail(new Error("Finish your changes before switching modes."));
+  }
+  if (ctx.config.mode === mode) location.hash = "home";
+  else ctx.write("mode.set", {mode});
+}
 function navigation(config, route) {
   document.documentElement.dataset.mode=config.mode;
   const canWriteNotes = !config.read_only && enabled(config, "notes");
@@ -101,10 +115,32 @@ function navigation(config, route) {
   quickNote.textContent = noteDraft ? "Resume note" : "New note";
   const links = [];
   const primary = {Pace:"tasks", Folio:"tasks", Rhythm:"daybook", Compass:"finance"}[config.mode] || "notes";
+  const grouped = config.manage_plugins && sidebar.matches;
+  nav.classList.toggle("modes", grouped);
+  if (grouped) {
+    const children = {
+      Calm: {home:"Today", notes:"All notes"},
+      Pace: {home:"Focus", tasks:"All tasks", today:"Day plan"},
+      Folio: {home:"Study & practice", tasks:"All tasks", today:"Day plan"},
+      Rhythm: {home:"Check in", daybook:"Daybook"},
+      Compass: {home:"Monthly plan", finance:"Ledger"},
+    };
+    for (const [mode, name] of Object.entries(headings)) {
+      const active = config.mode === mode;
+      links.push(button(name, () => switchMode(current, mode), {"aria-pressed":String(active)}));
+      if (!active) continue;
+      for (const [id, label] of Object.entries(children[mode])) {
+        if (enabled(config, id)) links.push(el("a", {
+          class:"child", href:"#"+id, "aria-current":route === id ? "page" : null,
+        }, label));
+      }
+    }
+  }
   const order = ["home",primary,"today","notes","tasks"];
   const rank = id => order.includes(id) ? order.indexOf(id) : order.length;
   for (const [id, [label, , short]] of [...pages].sort(([a],[b])=>rank(a)-rank(b))) {
     if (!enabled(config, id)) continue;
+    if (grouped && ["home","notes","tasks","today","daybook","finance"].includes(id)) continue;
     links.push(el("a", {
       href: "#" + id, "aria-label": label, "aria-current": route === id ? "page" : null,
     }, short ? [el("span", {class:"long"}, label), el("span", {class:"short"}, short)] : label));
@@ -230,7 +266,10 @@ function context(route, config, snapshot) {
         const result = await api(method, params, ctx.revision);
         if (!ctx.active) return;
         ctx.dirty = false;
-        if(route==="home"){await load("home");}else if (method === "plugin.set") {
+        if (route === "home" || method === "mode.set") {
+          if (route !== "home") history.pushState(null, "", "#home");
+          await load("home");
+        } else if (method === "plugin.set") {
           await load("settings");
         } else {
           ctx.revision = result.revision;
@@ -403,18 +442,12 @@ else load(location.hash.slice(1)).then(() => { if (token) subscribe(); });
 
 function home(ctx) {
   const data = ctx.data;
-  const picker = select("mode", ["Calm", "Pace", "Folio", "Rhythm", "Compass"], data.mode, "Change mode");
+  const picker = select("mode", Object.entries(headings), data.mode, "Change mode");
   picker.addEventListener("change", () => {
-    if (ctx.dirty) {
-      picker.value = data.mode;
-      fail(new Error("Finish your changes before switching modes."));
-      return;
-    }
     const mode = picker.value;
     picker.value = data.mode;
-    ctx.write("mode.set", {mode});
+    switchMode(ctx, mode);
   });
-  const headings = {Calm:"Reflection", Pace:"Focus", Folio:"Coursework", Rhythm:"Check in", Compass:"Spending"};
   const head = box("bar", title(headings[data.mode]), ctx.config.manage_plugins && picker);
   let content;
   if (data.unavailable) content = card(p(data.unavailable));
@@ -438,8 +471,8 @@ function home(ctx) {
       });
     }
     const body = data.daily?.body || "";
-    const header = "# Day " + data.day;
-    const preview = body.split("\n",1)[0].trim() === header ? body.slice(header.length).trimStart() : body;
+    const preview = body.split("\n").map(line => line.trim())
+      .findLast(line => line && !/^#{1,6}\s/.test(line) && line !== "---");
     content = [card(heading("Today’s note"), small(day(data.now,data.zone)),
       preview && p(preview.length > 480 ? "…" + preview.slice(-480) : preview, "prose"),
       ctx.editable && actions(button(noteDraft ? "Resume note" : data.daily ? "Continue writing" : "Start writing", async () => {
@@ -449,7 +482,7 @@ function home(ctx) {
       }))),data.recent.length>0 && card(heading("Recent notes"),data.recent.map(recent)),
       data.previous && !data.recent.includes(data.previous.path) && card(heading("Look back"),recent(data.previous.path))];
   }
-  return box("stack",head,content,actions(el("a",{href:"#settings"},"Privacy and recovery")));
+  return box("stack",head,content,box("actions home-shortcut",el("a",{href:"#settings"},"Privacy and recovery")));
 }
 
 function spendingHome(ctx) {
@@ -471,8 +504,9 @@ function spendingHome(ctx) {
     card(box("bar",heading(month),ctx.editable && !edit && button(m.budget?"Edit budget":"Set budget",()=>budget(true),{id:"budget-edit"})),
       m.budget ? [
         p(dollars(m.left.replace(/^-/,""))+(over?" over budget":" left"),"clock"),
-        el("progress",{max:m.budget,value:Math.max(0,Math.min(Number(m.expense),Number(m.budget))),"aria-label":"Monthly budget used"}),
+        el("progress",{max:m.budget,value:Math.max(0,Math.min(Number(m.expense)+Number(m.reserved||0),Number(m.budget))),"aria-label":"Monthly budget used"}),
         p(dollars(m.expense)+" spent of "+dollars(m.budget)),
+        Number(m.reserved)>0 && small(dollars(m.reserved)+" reserved for bills, already deducted."),
         small(m.days_left===1?"Last day of the month":m.days_left+" days left, including today")
       ] : [p(dollars(m.expense)+" spent","clock"),small("Set a budget to track how much you have left each month.")],
       m.income!=="0" && small("Income "+dollars(m.income)),
@@ -505,14 +539,15 @@ function schoolDays(today, rows, selected, pick, adding) {
     const name = date.toLocaleDateString("en-US",{weekday:"short",timeZone:"UTC"});
     return button([name,el("strong",{},date.getUTCDate()),count>0?"•":"\u00a0"],()=>pick(iso),{
       "data-day":iso,"aria-pressed":String(selected===iso),
-      "aria-label":(adding?"Set due date to ":"Show assignments for ")+iso+" · "+count+" due"});
+      "aria-label":(adding?"Set due date to ":"Show study tasks for ")+iso+" · "+count+" due"});
   }));
 }
 
 function work(ctx) {
-  const {tasks,mode,focus,focus_task,now,zone,assignments=[],day:today}=ctx.data;
+  const {tasks,mode,focus,focus_task,paused_ms,now,zone,assignments=[],day:today}=ctx.data;
   const school=mode==="Folio";
-  const active=tasks.find(t=>t.id===focus_task && !t.done);
+  const paused=paused_ms>0;
+  const active=(focus || paused) && tasks.find(t=>t.id===focus_task && !t.done);
   const end=focus?.Work ?? focus?.Break;
   const timer=(action,id)=>ctx.write("focus.set",{action,id});
   const completed=end<=now;
@@ -522,22 +557,22 @@ function work(ctx) {
   for(const a of assignments) rows.push({...a,deadline:date.format(a.due),imported:true});
   rows.sort((a,b)=>(a.deadline||"9999").localeCompare(b.deadline||"9999"));
   const selected = ctx.state.day;
-  const links=el("a",{href:"#tasks"},"All tasks");
-  const taskInput=input("title",school?"Assignment":"Task",{required:true,pattern:".*\\S.*",maxlength:school?210:300});
-  if (school && ctx.editable && (ctx.state.adding || !rows.length)) {
+  const links=el("a",{href:"#tasks",class:"home-shortcut"},"All tasks");
+  const taskInput=input("title",school?"Study task":"Task",{required:true,pattern:".*\\S.*",maxlength:school?210:300});
+  if (school && ctx.editable && (ctx.state.adding || (!rows.length && !paused && !focus))) {
     const due = input("due","Due date",{type:"date",value:selected});
     const strip = schoolDays(today,rows,selected,iso=>{
       due.value = due.value===iso ? "" : iso;
       due.dispatchEvent(new Event("input",{bubbles:true}));
     },true);
     due.addEventListener("input",()=>[...strip.children].forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.day===due.value))));
-    return [card(heading("Add coursework"),form(values=>{
+    return [card(heading("What do you want to study?"),form(values=>{
       const course=values.get("course").trim();
-      if(course.includes(" · "))return ctx.error(new Error("Use a class name without the middle dot."));
+      if(course.includes(" · "))return ctx.error(new Error("Remove the middle dot from the subject or class name."));
       const title=(course?course+" · ":"")+values.get("title").trim()+(due.value?" due "+due.value:"");
-      ctx.write("school.add",{title},"Assignment added.");
-    },input("course","Class (optional)",{maxlength:50}),taskInput,small("Due date (optional)"),strip,due,
-    actions(submit("Add assignment"),rows.length>0 && button("Cancel",()=>{ctx.state.adding=false;ctx.dirty=false;ctx.redraw();})))),links];
+      ctx.write("school.add",{title},"Study task added.");
+    },taskInput,input("course","Subject or class (optional)",{maxlength:50}),small("Due date (optional)"),strip,due,
+    actions(submit("Add study task"),(rows.length>0 || paused || focus) && button("Cancel",()=>{ctx.state.adding=false;ctx.dirty=false;ctx.redraw();})))),links];
   }
   const groups = new Map();
   const isoAfter=n=>new Date(Date.parse(today)+86400000*n).toISOString().slice(0,10);
@@ -556,25 +591,30 @@ function work(ctx) {
     const course=parts.length>1?parts.shift():"";
     if(course)label=parts.join(" · ");
     const meta=[course,task.deadline && "Due "+formatted(task.deadline)].filter(Boolean).join(" · ");
-    return box("bar",box("compact",p(label),meta && small(meta)),ctx.editable && actions(
-      !school && !focus && button("Focus 25 min",()=>timer("start",task.id)),done(task)));
+    return box("bar",box("compact",p(label),meta && small(meta),task.next_step && small(task.next_step)),ctx.editable && actions(
+      !focus && !paused && button("Focus 25 min",()=>timer("start",task.id)),done(task)));
   }
   const pick=iso=>{ctx.state.day=iso===selected?null:iso;ctx.redraw();};
   return [
     school && card(heading(formatted(today)+" – "+formatted(isoAfter(6))),
       schoolDays(today,rows,selected,pick,false),
       small(rows.filter(t=>t.deadline>=today && t.deadline<isoAfter(7)).length+" due in the next 7 days · "+rows.filter(t=>t.deadline<today).length+" overdue"),
-      actions(ctx.editable && button("Add assignment",()=>{ctx.state.adding=true;ctx.redraw();},{id:"new-assignment"}),selected && button("All dates",()=>pick(selected)))),
-    !school && focus && card(heading(active?.title || (focus.Work?"Focus":"Break")),
+      actions(ctx.editable && button("Add study task",()=>{ctx.state.adding=true;ctx.redraw();},{id:"new-assignment"}),selected && button("All dates",()=>pick(selected)))),
+    paused && card(heading(active?.title || "Focus"),
+      active?.next_step && small(active.next_step),
+      p("Paused · "+Math.ceil(paused_ms/60000)+" min left","clock"),
+      ctx.editable && actions(button("Resume",()=>timer("resume")),button("End session",()=>timer("stop")))),
+    focus && card(heading(active?.title || (focus.Work?"Focus":"Break")),
+      active?.next_step && small(active.next_step),
       p(completed?"Session complete":Math.ceil((end-now)/60000)+" min left","clock"),
       !completed && small("Until "+time(end,zone)),
-      ctx.editable && actions(active && done(active),completed && focus.Work && button("Break 5 min",()=>timer("break")),
+      ctx.editable && actions(active && done(active), !completed && focus.Work && button("Pause",()=>timer("pause")),completed && focus.Work && button("Break 5 min",()=>timer("break")),
         button("End session",()=>timer("stop")))),
     groups.size>0 && card([...groups].map(([name,items])=>[heading(name),listing(items,renderTask,"")])),
     selected && !groups.size && p("Nothing due on this day."),
     !school && ctx.editable && card(heading("What needs doing?"),form(values=>ctx.write("tasks.add",{title:values.get("title").trim()},"Task added."),
       taskInput,small("For a deadline, end with “due "+today+"”."),submit("Add task"))),
-    !school && ctx.editable && !focus && !rows.length && button("Focus 25 min",()=>timer("start")),
+    !school && ctx.editable && !focus && !paused && !rows.length && button("Focus 25 min",()=>timer("start")),
     links];
 }
 
@@ -734,7 +774,7 @@ function startNote(ctx, note, daily = false) {
   if (!noteDraft) {
     const body = note?.body || "";
     noteDraft = {
-      path: note?.path, original: body, title: daily ? "Day " + ctx.config.day : "",
+      daily, path: note?.path, original: body, title: daily ? "Day " + ctx.config.day : "",
       body: daily && body && !body.endsWith("\n") ? body + "\n" : body,
     };
   }
@@ -750,7 +790,7 @@ function capture(ctx) {
   const draft = noteDraft;
   const conflict = draft.path && ctx.data.find(n => n.path === draft.path)?.body !== draft.original;
   const body = el("textarea", {
-    "aria-label": "Note body", name: "body", placeholder: "Write a note…", rows: 12,
+    "aria-label": "Note body", name: "body", placeholder: draft.daily ? "Start writing…" : "Write a note…", rows: 12,
     input: e => { draft.body = e.target.value; },
     keydown(event) {
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
@@ -759,7 +799,7 @@ function capture(ctx) {
       }
     },
   }, draft.body);
-  const name = !draft.path && input("title", "Note title", {
+  const name = !draft.daily && !draft.path && input("title", "Note title", {
     placeholder: "Title (optional)", value: draft.title, input: e => { draft.title = e.target.value; },
   });
   function finish() {
@@ -769,7 +809,7 @@ function capture(ctx) {
     ctx.dirty = false;
   }
   const save = () => {
-    if (conflict || body.value.trim() === "" && !draft.title.trim()) {
+    if (conflict || body.value.trim() === "" && (draft.daily || !draft.title.trim())) {
       body.focus();
       return fail(new Error("Write something before saving."));
     }
@@ -792,10 +832,11 @@ function capture(ctx) {
     finish();
     ctx.redraw();
   });
-  return box("stack", title(draft.path?.replace(/\.md$/i, "") || "New note"),
-    form(save, name, !draft.path && small("Without a title, the first line names the file."),
+  return box("stack", title(draft.daily ? "Today’s note" : draft.path?.replace(/\.md$/i, "") || "New note"),
+    form(save, name, draft.daily && small(draft.title), !draft.daily && !draft.path && small("Without a title, the first line names the file."),
       conflict && p("The original changed. Your draft is still here. Save it as a separate note to keep both.", "warning"),
       body, actions(conflict ? button("Keep as new note", () => {
+        draft.daily = false;
         draft.path = null;
         draft.title = "";
         ctx.redraw();

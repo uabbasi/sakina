@@ -26,6 +26,15 @@ fn copy_spans_paragraphs_and_uses_visible_link_text() {
 
 #[test]
 fn list_preview_reads_like_markdown() {
+    assert_eq!(
+        note_preview(
+            "**Balcony**\n\n#garden/plans #may\n\nPlant   the mint.",
+            "Balcony"
+        ),
+        "Plant the mint."
+    );
+    assert_eq!(note_preview("Balcony\n#garden", "Balcony"), "#garden");
+    assert_eq!(note_preview("Balcony", "Balcony"), "");
     let source =
         "---\ntags: [lab]\n---\n# Biology lab\n\nMeet [[Jamie Lee|Jamie]] at the **greenhouse**.";
     assert_eq!(super::preview(source), "Meet Jamie at the greenhouse.");

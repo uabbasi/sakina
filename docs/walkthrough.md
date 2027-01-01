@@ -1,6 +1,6 @@
 # Take a tour of Sakina
 
-Choose **Get started → Setup options → Explore a sample notebook** or **Take a tour** in Today or Settings. These screens show the native Rune app at phone width. Use **Next** and **Back** at the top to move through the five steps. On this page, tap a screenshot to advance. In the app you can edit the sample without connecting an account or using AI.
+Choose **Setup options → Explore a sample notebook** or **Take a tour** in Today or Settings. These screens show the native Rune app at phone width. Use **Next** and **Back** at the top to move through the five steps. On this page, tap a screenshot to advance. In the app you can edit the sample without connecting an account or using AI.
 
 ## Choose a look
 
@@ -8,7 +8,7 @@ Choose **Get started → Setup options → Explore a sample notebook** or **Take
 
 <a href="#today"><img width="345" src="looks/phone-folio.png" alt="Folio welcome with the campus illustration and Get started."></a>
 
-On desktop, the first icon hides or shows the sidebar. The folder opens **File explorer** and the magnifying glass opens **Search**. At the bottom of the sidebar, select the current theme to change the look or open **Settings**. On phones, use the bottom tabs for Today, Notes, Tasks and Graph. If **More** appears, open it to reach Settings. Select File explorer again to return to the open note. Search stays on your device even when Chat is enabled. On desktop, **Quick switch** (⌘O or Ctrl+O) opens the note finder.
+On desktop, the first icon hides or shows the sidebar. The folder opens **File explorer** and the magnifying glass opens **Search**. Select a mode in the sidebar to see its pages. Select it again to return to its starting page. **Settings** stays at the bottom. On phones, the bottom tabs follow your mode. Tap **Modes** to change modes or reach pages that don’t fit, including Settings. To see the graph in Notes mode, choose **All notes → More → Explore connections**. Select File explorer again to return to the open note. Search stays on your device even when Chat is enabled. On desktop, **Quick switch** (⌘O or Ctrl+O) opens the note finder.
 
 ## Today
 
@@ -30,7 +30,7 @@ Tap **Nadia Rahman** or **Next · Linked note** to read a study tip. Try **Edit*
 
 ## Your day in the graph
 
-On Mac, iOS or Linux, choose **Next · Graph** in the tour bar, or use **Explore** in **Settings → Sources**. **Whole graph** shows 39 items. Select a dot or label to see an excerpt and follow named connections without leaving the map. Select it again to open the note. Try the project’s **Cites** link, open the PDF at the cited page and use **Back** to return. Choose **Direct links** for a close-up. **Browse all 39** searches by name, file, type or tag. **Notes → Map** also follows links in ordinary Markdown, including on Android.
+On Mac, iOS, Android or Linux, choose **Next · Graph** in the tour bar, or use **Explore** in **Settings → Sources**. **Whole graph** shows 39 items. Select a dot or label to see an excerpt and follow named connections without leaving the map. Select it again to open the note. Try the project’s **Cites** link, open the PDF at the cited page and use **Back** to return. Choose **Direct links** for a close-up. **Browse all 39** searches by name, file, type or tag. **Notes → Map** also follows links in ordinary Markdown, including on Android.
 
 <a href="#sources"><img width="345" src="looks/phone-tour-graph.png" alt="The greenhouse project and the notes, people and sources linked to it."></a>
 

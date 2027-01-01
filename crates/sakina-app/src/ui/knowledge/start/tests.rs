@@ -23,7 +23,6 @@ fn first_thought_to_linked_day_without_an_account_or_study() {
         s.input = TextEdit::new("Sunny");
         let mut rt = Runtime::new(s, crate::ui::view, (width, 820.), Env::new(true, 1.));
         rt.frame(0.);
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-next");
         tap(&mut rt, "welcome-moment");
@@ -336,7 +335,6 @@ fn welcome_to_edited_person_and_back_needs_no_account_or_personal_graph() {
             rt.set_safe_area([59., 0., 34., 0.]);
         }
         rt.frame(0.);
-        tap(&mut rt, "welcome-start");
         tap(&mut rt, "welcome-options");
         tap(&mut rt, "welcome-look");
         tap(&mut rt, "look-Folio");

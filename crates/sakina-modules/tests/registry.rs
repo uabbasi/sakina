@@ -135,3 +135,83 @@ fn a_catalog_cannot_load_positional_cards_or_duplicate_installations() {
         assert_eq!(backend.read("modules.json").unwrap(), Some(bytes));
     }
 }
+
+#[test]
+fn publisher_packages_require_review_and_cannot_change_the_capture_destination() {
+    let source=br#"[
+        {"api":2,"version":1,"id":"net.hike.log","title":"Field notes","cards":[],"integration":{"kind":"markdown","inbox":"Trail notes"}},
+        {"api":1,"version":1,"id":"net.other.calendar","title":"Calendar","cards":[{"kind":"calendar_event","label":"Events"}]}
+    ]"#;
+    let backend = Arc::new(Memory::default());
+    let mut r = Registry::load(backend.clone()).unwrap();
+    for m in Manifest::catalog(source).unwrap() {
+        let grants = m.reads().into_iter().collect::<Vec<_>>();
+        assert!(r.install(m.clone(), &[]).is_err());
+        r.install_reviewed(m.clone(), &grants, m.integration.clone())
+            .unwrap();
+        assert!(
+            r.install_reviewed(m.clone(), &grants, m.integration.clone())
+                .is_err()
+        );
+    }
+    let mut r = Registry::load(backend.clone()).unwrap();
+    let mut m = r.active("markdown").unwrap().clone();
+    let mut second = m.clone();
+    second.id = "com.hike.log".into();
+    assert!(
+        r.install_reviewed(second, &[], m.integration.clone())
+            .is_err()
+    );
+    m.version += 1;
+    m.integration = Some(Integration::Markdown {
+        inbox: "Other".into(),
+    });
+    assert!(
+        r.install_reviewed(m.clone(), &[], m.integration.clone())
+            .is_err()
+    );
+    r.enable(&m.id, false).unwrap();
+    assert!(r.active("markdown").is_none());
+    assert!(r.requested().contains(&Kind::CalendarEvent));
+    r.uninstall(&m.id).unwrap();
+    assert_eq!(Registry::load(backend).unwrap().installed().count(), 1);
+}
+
+#[test]
+fn plugin_cannot_request_google_account_setup() {
+    let package = br#"{"api":2,"id":"net.test.google","title":"Google","version":1,"integration":{"kind":"google"},"cards":[]}"#;
+    assert!(Manifest::read(package).is_err());
+}
+
+#[test]
+fn plugin_packages_reject_unsafe_folders_unknown_fields_and_duplicate_ids() {
+    let pkg = r#"{"api":2,"version":1,"id":"net.hike.log","title":"Log","cards":[],"integration":{"kind":"markdown","inbox":"Inbox"}}"#;
+    for name in [
+        ".obsidian",
+        "../Notes",
+        "a/b",
+        "private",
+        "trash",
+        "",
+        "A:bad",
+    ] {
+        assert!(Manifest::read(pkg.replace("Inbox", name).as_bytes()).is_err());
+    }
+    assert!(Manifest::catalog(format!("[{pkg},{pkg}]").as_bytes()).is_err());
+    for fields in [
+        r#""run":"exec""#,
+        r#""url":"https://example.org""#,
+        r#""inbox":"Other""#,
+    ] {
+        assert!(
+            Manifest::read(
+                pkg.replace(
+                    r#""inbox":"Inbox""#,
+                    &format!(r#""inbox":"Inbox",{fields}"#)
+                )
+                .as_bytes()
+            )
+            .is_err()
+        );
+    }
+}

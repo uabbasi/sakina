@@ -3,7 +3,7 @@
 use super::*;
 use chrono::Offset;
 use sakina_model::{Kind, Quantity, Record, Relation, Source, Time};
-use sakina_modules::{Index, MAX_BYTES, Manifest, Registry};
+use sakina_modules::{Index, Integration, MAX_CATALOG, Manifest, Registry};
 use std::io::Read;
 
 /// Refresh consent on focus, navigation and the regular workspace tick.
@@ -16,7 +16,9 @@ pub(crate) fn refresh(s: &mut State) {
         return;
     }
     s.module_draft = None;
+    let previous = s.vault_plugin_enabled();
     s.modules = next;
+    plugins::sync(s, previous);
 }
 
 fn event_time(s: &State, event: &sakina_planner::Event) -> Outcome<Time> {
@@ -252,73 +254,129 @@ pub(super) fn today(s: &State, t: Theme, mut c: El) -> El {
     }
     c
 }
+fn describe(m: &Manifest) -> String {
+    match &m.integration {
+        Some(Integration::Markdown { inbox }) => format!(
+            "Use a Markdown folder you choose for notes and tasks. Save quick notes as separate files in {inbox}/. Folder sharing and sync apply."
+        ),
+        None => "Show counts on Today. No record text is shared.".into(),
+    }
+}
+
+pub(crate) fn edit(s: &mut State, change: impl FnOnce(&mut Registry) -> Outcome) -> Outcome {
+    if s.blocked || s.demo || s.scripted {
+        return Err("Open your own workspace to manage plugins.".into());
+    }
+    let previous = s.vault_plugin_enabled();
+    change(s.modules.as_mut().ok_or("Plugin list unavailable")?)?;
+    plugins::sync(s, previous);
+    s.refresh()
+}
+
+fn open_notebook(s: &mut State, tx: &mut Tx) -> Outcome {
+    s.settings = Settings::Notebook;
+    s.panel.detail = true;
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+    Ok(())
+}
+
 pub(super) fn settings(s: &State, t: Theme) -> El {
-    let mut c = t.card().child(t.heading("Local modules"));
+    let mut c = t.card().child(t.heading("Community plugins"));
     let Some(registry) = &s.modules else {
-        return c.child(t.small("Module catalog unavailable. No module has access."));
+        return c.child(t.small("Can’t read installed plugins. Check modules.json."));
     };
-    if let Some(draft) = &s.module_draft {
-        c=c.child(t.body(format!("{}  ·  v{}",draft.title,draft.version))).child(t.small(&draft.id))
-            .child(t.small("This version will show these counts on Today, including after you change folders. It receives no record text or network access."));
-        for card in &draft.cards {
-            c = c.child(t.body(format!("{:?}   ·   {}", card.kind, card.label)));
+    if let Some(m) = &s.module_draft {
+        c=c.child(t.body(format!("{} · v{}",m.title,m.version))).child(t.small(&m.id))
+          .child(t.body(describe(m))).child(t.small("Check the publisher before installing. Names and IDs are self-reported. Plugins run no code and receive no credentials."));
+        for card in &m.cards {
+            c = c.child(t.body(format!("Today count · {:?} · {}", card.kind, card.label)));
         }
-        return c
-            .child(t.button("allow-module", "Allow counts and install", |s| {
-                let m = s.module_draft.take().ok_or("Choose a module")?;
-                let grants = m.reads();
-                s.modules
-                    .as_mut()
-                    .ok_or("Catalog unavailable")?
-                    .install(m, &grants.into_iter().collect::<Vec<_>>())
-            }))
-            .child(t.button("no-module", "Cancel", |s| {
+        if m.integration.is_some() && cfg!(target_os = "android") {
+            c = c.child(t.small("This integration isn’t supported on this device."));
+        } else {
+            c = c.child(t.action("allow-module", "Install plugin", |s, tx| {
+                let m = s.module_draft.clone().ok_or("Choose a plugin")?;
+                let grants = m.reads().into_iter().collect::<Vec<_>>();
+                let capability = m.integration.clone();
+                let setup = capability.is_some();
+                let name = m.title.clone();
+                edit(s, |r| r.install_reviewed(m, &grants, capability))?;
                 s.module_draft = None;
+                s.plugin_browser = Default::default();
+                s.notice = format!("{name} installed.");
+                if setup && plugins::markdown(s).is_some() {
+                    open_notebook(s, tx)?;
+                }
                 Ok(())
             }));
+        }
+        return c.child(t.button("no-module", "Cancel", |s| {
+            s.module_draft = None;
+            Ok(())
+        }));
     }
+    c = c.child(t.small(
+        "Browse GitHub, paste a public HTTPS link or open a JSON file. Review each plugin before installing.",
+    ));
+    c = plugins::browse(c, s, t);
     for (i, item) in registry.installed().enumerate() {
-        let id = item.manifest.id.clone();
+        let m = &item.manifest;
+        let id = m.id.clone();
         let on = item.enabled;
+        let bound = s
+            .data
+            .vault_plugin
+            .as_ref()
+            .is_some_and(|(name, _)| name == &id);
         c = c
-            .child(t.body(format!(
-                "{}  ·  v{}",
-                item.manifest.title, item.manifest.version
-            )))
-            .child(t.small(format!("{}   ·   {:?}", id, item.manifest.reads())))
-            .child(t.button(
-                format!("module-{i}"),
-                if on { "Disable" } else { "Enable" },
-                move |s| {
-                    s.modules
-                        .as_mut()
-                        .ok_or("Catalog unavailable")?
-                        .enable(&id, !on)
-                },
-            ));
+            .child(t.body(format!("{} · v{}", m.title, m.version)))
+            .child(t.small(format!("{} · {}", id, describe(m))));
+        if on && m.integration.is_some() {
+            if cfg!(target_os = "android") {
+                c = c.child(t.small("Unavailable on this device."));
+            } else if plugins::markdown(s).is_some() {
+                c = c.child(t.action(
+                    format!("setup-{i}"),
+                    format!("{} settings", m.title),
+                    open_notebook,
+                ));
+            } else {
+                c = c.child(t.small("Paused. Turn on Notes below."));
+            }
+        }
+        c = c.child(t.button(
+            format!("module-{i}"),
+            if on { "Disable" } else { "Enable" },
+            move |s| {
+                if on && bound {
+                    if has_draft(s) || s.notebook.editing() {
+                        return Err("Finish your draft before pausing the vault.".into());
+                    }
+                    notes::recovery::available(s)?;
+                }
+                edit(s, |r| r.enable(&id, !on))
+            },
+        ));
         if !on {
-            let id = item.manifest.id.clone();
-            c = c.child(t.button(
-                format!("remove-module-{i}"),
-                "Remove module and grants",
-                move |s| {
-                    s.modules
-                        .as_mut()
-                        .ok_or("Catalog unavailable")?
-                        .uninstall(&id)
-                },
-            ));
+            if bound {
+                c = c.child(t.action(
+                    "detach-notebook",
+                    "Choose another notebook before removing",
+                    open_notebook,
+                ));
+            } else {
+                let id = m.id.clone();
+                c = c.child(
+                    t.button(format!("remove-module-{i}"), "Remove plugin", move |s| {
+                        edit(s, |r| r.uninstall(&id))
+                    }),
+                );
+            }
         }
     }
-    c.child(t.button("module-sample", "Review example module", |s| {
-        s.module_draft = Some(Manifest::read(include_bytes!(
-            "../../../../examples/modules/week-in-review.json"
-        ))?);
-        Ok(())
-    }))
-    .child(t.action("pick-module", "Choose module JSON", |_, tx| {
-        tx.pick_file(FileDialogOptions::default(), |s: &mut State, file, _| {
-            if s.demo || s.page != Page::Settings {
+    c.child(t.action("pick-module", "Choose plugin file", |_, tx| {
+        tx.pick_file(FileDialogOptions::default(), |s: &mut State, file, tx| {
+            if s.demo || s.page != Page::Settings || s.settings != Settings::Pages {
                 return;
             }
             s.module_draft = None;
@@ -329,10 +387,17 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
                 let mut bytes = Vec::new();
                 f.reader()
                     .map_err(message)?
-                    .take(MAX_BYTES as u64 + 1)
+                    .take(MAX_CATALOG as u64 + 1)
                     .read_to_end(&mut bytes)
                     .map_err(message)?;
-                s.module_draft = Some(Manifest::read(&bytes)?);
+                let mut packages = Manifest::packages(&bytes)?;
+                s.plugin_browser = Default::default();
+                if packages.len() == 1 {
+                    s.module_draft = packages.pop();
+                } else {
+                    s.plugin_browser.list = packages;
+                }
+                tx.scroll_to_instant(scroll_key(s), 0., 0.);
                 Ok(())
             })();
             if let Err(error) = result {

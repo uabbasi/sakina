@@ -18,7 +18,7 @@ use std::time::Duration;
 pub(super) use matching::match_names;
 pub(super) use people::people;
 #[cfg(target_os = "macos")]
-pub(super) use views::calendar_status;
+pub(super) use views::{calendar_shortcut, calendar_status};
 #[cfg(target_os = "macos")]
 pub(crate) mod mac;
 #[cfg(target_os = "macos")]

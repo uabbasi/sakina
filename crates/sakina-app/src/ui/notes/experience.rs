@@ -58,7 +58,8 @@ impl Extension {
     }
 
     pub(super) fn shown(self, s: &State) -> bool {
-        let default = matches!(self, Self::Task | Self::Coursework);
+        let default = matches!(self, Self::Task | Self::Coursework)
+            || (self == Self::Timer && s.onboarding.look() == Look::Folio);
         self.available(s) && (default != s.onboarding.flipped(self))
     }
 
@@ -121,7 +122,7 @@ pub(in crate::ui) fn tools(s: &State, t: Theme) -> El {
             );
         } else {
             choices = choices.child(
-                t.small(format!("{name} · off in Settings → Pages"))
+                t.small(format!("{name} · off in Settings → Plugins"))
                     .wrap()
                     .w_full(),
             );
@@ -136,45 +137,39 @@ pub(in crate::ui) fn tools(s: &State, t: Theme) -> El {
 
 pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
     let mut page = col().key("home").w_full().max_w(760.).gap(16.);
-    let mut head = row()
-        .w_full()
-        .center_y()
-        .gap(8.)
-        .flex_wrap()
-        .child(t.heading(t.look.label()));
-    if !s.demo {
-        head = head.child(
-            t.button(
-                "change-mode",
-                if s.library.choosing_experience {
-                    "Done"
-                } else {
-                    "Change mode"
-                },
-                |s| {
-                    s.library.choosing_experience = !s.library.choosing_experience;
-                    Ok(())
-                },
-            )
-            .fill(t.bg),
-        );
+    if let Some(path) = &s.notebook.replying {
+        return page.child(revisit::reply(s, t, path));
     }
+    let mut head = row().w_full().center_y().gap(8.).flex_wrap().child(
+        labelled(
+            match t.look {
+                Look::Still => "Today",
+                Look::Pace => "Tasks",
+                Look::Folio => "Learning",
+                Look::Rhythm => "Health",
+                Look::Compass => "Money",
+            },
+            21.,
+            650.,
+            t.ink,
+        )
+        .role("heading")
+        .level(1),
+    );
     let notes = s.enabled(Page::Notes) && (s.demo || s.vault_ready());
     if notes && t.look == Look::Still {
-        head = head
-            .child(el().grow(1.))
-            .child(t.action("home-note", "New note", new_note));
+        head = head.child(el().grow(1.));
+        #[cfg(target_os = "macos")]
+        if wide && quick::allowed(s) {
+            head = head.child(
+                t.action("paste-article", "Paste article link", quick::paste_article)
+                    .fill(t.bg)
+                    .help("Review a copied URL before saving its text to Inbox"),
+            );
+        }
+        head = head.child(t.primary("home-note", "New note", new_note));
     }
     page = page.child(head);
-    if s.library.choosing_experience && !s.demo {
-        page = page.child(
-            t.card()
-                .key("experience-choices")
-                .child(look::looks(t, false))
-                .child(t.body(t.look.purpose()))
-                .child(tools(s, t)),
-        );
-    }
     if notes && t.look == Look::Still && s.library.saved.pending {
         page = page.child(t.action("resume-draft", "Review unsaved note", |s, tx| {
             nav::select(s, tx, Page::Notes);
@@ -205,19 +200,51 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
     } else {
         match t.look {
             Look::Still if notes => {
-                page = page.child(daily_row(s, t, wide)).child(moment::today(s, t));
+                page = page.child(daily_row(s, t, wide));
+                page = reader::inbox_link(page, s, t);
+                #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
+                if !s.library.quick.is_empty() {
+                    page = page.child(t.action(
+                        "local-inbox",
+                        format!("Quick notes in Inbox · {}", s.library.quick.len()),
+                        |s, tx| {
+                            nav::select(s, tx, Page::Notes);
+                            tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                            Ok(())
+                        },
+                    ));
+                }
+                page = revisit::due(page, s, t);
+                if !moment::collapsed(s) {
+                    page = page.child(moment::today(s, t));
+                }
                 let current = daily_index(s, &daily_title(s));
                 let recent = recent_notes(s, current, 4);
-                let mut shelf = t.card().child(t.heading("Recent notes"));
+                let mut shelf = t.card().child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .flex_wrap()
+                        .justify_between()
+                        .child(t.heading("Recent notes").w(0.).grow(1.))
+                        .child(
+                            t.action("all-notes", "All notes", |s, tx| {
+                                nav::select(s, tx, Page::Notes);
+                                Ok(())
+                            })
+                            .fill(t.card),
+                        ),
+                );
                 let mut count = 0;
                 for &i in recent.iter().filter(|&&i| Some(i) != current).take(3) {
                     if let Some(n) = s.visible_notes().nth(i) {
-                        shelf =
-                            shelf.child(result_row(s, t, n).key(format!("recent-{i}")).on_press(
+                        shelf = shelf.child(
+                            result_row(s, t, n, i).key(format!("recent-{i}")).on_press(
                                 move |s: &mut State| {
                                     s.notice = open(s, i).err().unwrap_or_default();
                                 },
-                            ));
+                            ),
+                        );
                         count += 1;
                     }
                 }
@@ -228,7 +255,11 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
                 if let Some((i, n)) = s
                     .visible_notes()
                     .enumerate()
-                    .filter(|(_, n)| n.path.starts_with("Day ") && n.path != today)
+                    .filter(|(_, n)| {
+                        n.path.starts_with("Day ")
+                            && n.path != today
+                            && !revisit::scheduled(s, &n.path)
+                    })
                     .max_by_key(|(_, n)| n.modified)
                     && !recent
                         .iter()
@@ -246,32 +277,7 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
             Look::Still => page = page.child(t.small("Check your notes folder in Settings.")),
             Look::Pace | Look::Folio => page = page.child(work(s, t, t.look == Look::Folio)),
             Look::Rhythm => {
-                if s.data.journal.settings.mood_enabled {
-                    page = page
-                        .child(daybook::week(s, t))
-                        .child(daybook::check_in(s, t));
-                    let log = &s.data.journal.mood;
-                    if let Some(entry) = log
-                        .entries
-                        .iter()
-                        .max_by_key(|v| (&v.date, v.minute_of_day))
-                    {
-                        let mood = log
-                            .moods
-                            .iter()
-                            .find(|m| m.uid == entry.mood_uid)
-                            .map_or("Recorded", |m| m.name.as_str());
-                        page =
-                            page.child(t.small(format!("Last check-in · {} · {mood}", entry.date)));
-                    }
-                } else {
-                    page = page.child(
-                        t.card()
-                            .child(t.heading("How are you feeling?"))
-                            .child(t.small("Keep moods and activities in your private Daybook."))
-                            .child(t.button("enable-mood", "Turn on check-ins", daybook::enable)),
-                    );
-                }
+                page = page.child(daybook::health(s, t));
                 if let Some(f) = s.data.journal.active_fast() {
                     let elapsed = f.elapsed_seconds(s.now).max(0);
                     let goal = f.target_seconds.max(1);
@@ -322,7 +328,11 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
                 ))
             }
         }
-        if Extension::Timer.shown(s) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(related) = google::related(s, t) {
+            page = page.child(related);
+        }
+        if t.look == Look::Still && Extension::Timer.shown(s) {
             page = page.child(t.card().child(pace(s, t)));
         }
         let mut actions = row().key("shortcuts").w_full().flex_wrap().gap(6.);
@@ -354,29 +364,117 @@ pub(in crate::ui) fn home(s: &State, t: Theme, wide: bool) -> El {
             page = page.child(actions);
         }
     }
-    page.child(
-        row().key("privacy").child(
-            t.action("home-privacy", "Privacy and recovery", |s, tx| {
-                nav::select(s, tx, Page::Settings);
-                if s.page == Page::Settings {
-                    s.settings = Settings::Privacy;
-                    s.panel.detail = true;
-                }
-                Ok(())
-            })
-            .fill(t.bg),
-        ),
-    )
+    page
 }
 
+pub(super) mod learning;
+pub(crate) use learning::Question;
 #[derive(Default)]
 pub(crate) struct School {
+    practice: learning::Practice,
+    step: Option<StepDraft>,
     pub(crate) course: TextEdit,
     adding: bool,
     day: Option<chrono::NaiveDate>,
 }
 
+struct StepDraft {
+    id: String,
+    title: String,
+    original: (String, String),
+    step: TextEdit,
+    day: TextEdit,
+}
+
+fn save_step(s: &mut State, tx: &mut Tx) -> Outcome {
+    let draft = s.school.step.as_ref().ok_or("Open the task first.")?;
+    let day = draft.day.text.trim();
+    let next = draft.step.text.trim();
+    if next.is_empty() && !day.is_empty() {
+        return Err("Write a next step or clear the work date.".into());
+    }
+    if !day.is_empty() && day.parse::<chrono::NaiveDate>().is_err() {
+        return Err("Enter a work date as YYYY-MM-DD.".into());
+    }
+    let text = std::str::from_utf8(s.task_bytes.as_deref().unwrap_or_default()).map_err(message)?;
+    let current = sakina_planner::work_plans(text)
+        .find(|v| v.0 == draft.id)
+        .map(|(_, d, v)| (d, v))
+        .unwrap_or_default();
+    if current != (draft.original.0.as_str(), draft.original.1.as_str())
+        || !s
+            .tasks
+            .iter()
+            .any(|v| v.id == draft.id && v.title == draft.title && !v.done)
+    {
+        return Err("The task changed. Copy your step before reopening it.".into());
+    }
+    let updated = sakina_planner::plan_task(text, &draft.id, day, next).map_err(message)?;
+    s.save_tasks(updated)?;
+    s.school.step = None;
+    tx.blur();
+    Ok(())
+}
+
 fn work(s: &State, t: Theme, school: bool) -> El {
+    if let Some(draft) = &s.school.step {
+        return t
+            .card()
+            .child(t.heading(&draft.title).wrap_anywhere())
+            .child(
+                t.field(&draft.step, "next-step", "Next step")
+                    .on_edit(|s: &mut State| &mut s.school.step.as_mut().unwrap().step),
+            )
+            .child(
+                t.field(&draft.day, "work-day", "Work date (optional)")
+                    .placeholder("Work date · YYYY-MM-DD", t.quiet)
+                    .on_edit(|s: &mut State| &mut s.school.step.as_mut().unwrap().day),
+            )
+            .child(t.small("Your deadline stays the same. Clear both fields to remove this plan."))
+            .child(
+                row()
+                    .w_full()
+                    .flex_wrap()
+                    .gap(6.)
+                    .child(t.primary("save-step", "Save plan", save_step))
+                    .child(t.action("cancel-step", "Cancel", |s, tx| {
+                        s.school.step = None;
+                        tx.blur();
+                        Ok(())
+                    })),
+            );
+    }
+    let plans: std::collections::HashMap<_, _> = sakina_planner::work_plans(
+        std::str::from_utf8(s.task_bytes.as_deref().unwrap_or_default()).unwrap_or_default(),
+    )
+    .map(|(id, date, step)| (id, (date, step)))
+    .collect();
+    let plan_button = |i: usize| {
+        let task = &s.tasks[i];
+        let (date, step) = plans.get(task.id.as_str()).copied().unwrap_or_default();
+        let label = if step.is_empty() {
+            "Plan next step".into()
+        } else if date.is_empty() {
+            format!("Next · {step}")
+        } else {
+            format!("Work on {date} · {step}")
+        };
+        let id = task.id.clone();
+        let title = task.title.clone();
+        let original = (date.to_owned(), step.to_owned());
+        t.action(format!("plan-task-{i}"), label, move |s, tx| {
+            s.school.step = Some(StepDraft {
+                id: id.clone(),
+                title: title.clone(),
+                step: TextEdit::new(&original.1),
+                day: TextEdit::new(&original.0),
+                original: original.clone(),
+            });
+            tx.focus("next-step", true);
+            Ok(())
+        })
+        .fill(t.card)
+    };
     use sakina_modules::experience::SCHOOL;
     let mut list = TaskList::new(s, false);
     let today = chrono::DateTime::from_timestamp_millis(s.now)
@@ -405,7 +503,7 @@ fn work(s: &State, t: Theme, school: bool) -> El {
             !school || task.title.starts_with(SCHOOL) || (task.source == "Canvas" && coursework)
         })
         .collect();
-    let adding = s.school.adding || order.is_empty();
+    let adding = s.school.adding;
     let selected_day = s
         .school
         .day
@@ -416,26 +514,59 @@ fn work(s: &State, t: Theme, school: bool) -> El {
         .focus_task
         .as_ref()
         .and_then(|id| list.items.iter().position(|v| v.id == *id && !v.done));
-    if !school && let Some(focus) = s.data.focus {
+    let session_open = s.data.focus.is_some() || s.data.paused_ms.is_some();
+    if session_open {
         let mut session = t.card();
         if let Some(i) = active {
             session = session.child(task_row(t, &list, i));
         }
-        let remaining = (focus.end() - s.now + 59_999) / 60_000;
+        let paused = s.data.paused_ms;
+        let remaining = (paused
+            .unwrap_or_else(|| s.data.focus.unwrap().end() - s.now)
+            .max(0)
+            + 59_999)
+            / 60_000;
+        if paused.is_some() {
+            session = session.child(t.small("Paused"));
+        }
         if remaining > 0 {
             session = session.child(
                 t.look
                     .display(format!("{remaining} min left"), 36., t.accent),
             );
         }
-        c = c.child(session.child(pace(s, t)));
+        session = session.child(pace(s, t));
+        if let Some(i) = active.filter(|i| *i < s.tasks.len() && !s.demo) {
+            session = session.child(plan_button(i));
+        }
+        c = c.child(session.key("current-session"));
     }
+    c = with_undo(c, s, t);
     let mut capture = t.card().child(t.heading(if school {
-        "Add coursework"
+        "What do you want to study?"
     } else {
-        "What needs doing?"
+        "What do you want to get done?"
     }));
     if school {
+        if !adding {
+            c = c.child(learning::view(s, t, today));
+            if order.is_empty() && !session_open {
+                let actions = row().flex_wrap().gap(6.).child(t.action(
+                    "new-assignment",
+                    "Add study task",
+                    |s, tx| {
+                        s.school.adding = true;
+                        tx.focus("input", true);
+                        Ok(())
+                    },
+                ));
+                c = c.child(actions);
+                if Extension::Timer.shown(s) {
+                    c = c.child(pace(s, t));
+                }
+                return c;
+            }
+        }
         let mut dates = row().w_full().gap(3.);
         let deadlines: Vec<_> = order
             .iter()
@@ -460,7 +591,7 @@ fn work(s: &State, t: Theme, school: bool) -> El {
                     if adding {
                         "Set due date to"
                     } else {
-                        "Show assignments for"
+                        "Show study tasks for"
                     },
                     day.format("%A, %B %-d")
                 ),
@@ -492,9 +623,9 @@ fn work(s: &State, t: Theme, school: bool) -> El {
                 .count();
             let late = deadlines.iter().filter(|&&d| d < today).count();
             week = week.child(t.small(format!("{n} due in the next 7 days · {late} overdue")));
-            let mut line = row().flex_wrap().gap(8.).child(t.primary(
+            let mut line = row().flex_wrap().gap(8.).child(t.action(
                 "new-assignment",
-                "Add assignment",
+                "Add study task",
                 move |s, _| {
                     s.school.adding = true;
                     if let Some(day) = selected_day {
@@ -515,26 +646,32 @@ fn work(s: &State, t: Theme, school: bool) -> El {
             c = c.child(week.child(line));
         } else {
             capture = capture
+                .child(t.input(s, "Study task"))
                 .child(
-                    t.field(&s.school.course, "course-name", "Class")
-                        .placeholder("Class (optional)", t.quiet)
-                        .on_edit(|s: &mut State| &mut s.school.course),
+                    t.field(
+                        &s.school.course,
+                        "course-name",
+                        "Subject or class (optional)",
+                    )
+                    .placeholder("Subject or class (optional)", t.quiet)
+                    .on_edit(|s: &mut State| &mut s.school.course),
                 )
-                .child(t.input(s, "Assignment"))
                 .child(t.small("Due date (optional)"))
                 .child(dates)
                 .child(controls::field_action(
                     t.field(&s.body, "assignment-date", "Due date")
                         .placeholder("YYYY-MM-DD", t.quiet)
                         .on_edit(|s: &mut State| &mut s.body),
-                    t.button("home-add", "Add assignment", |s| {
+                    t.action("home-add", "Add study task", |s, tx| {
                         let title = s.input.text.trim();
                         if title.is_empty() {
-                            return Err("Enter an assignment.".into());
+                            return Err("Enter a study task.".into());
                         }
                         let course = s.school.course.text.trim();
                         if course.contains(" · ") {
-                            return Err("Use a class name without the middle dot.".into());
+                            return Err(
+                                "Remove the middle dot from the subject or class name.".into()
+                            );
                         }
                         let mut assignment = if course.is_empty() {
                             format!("{SCHOOL}{title}")
@@ -557,28 +694,67 @@ fn work(s: &State, t: Theme, school: bool) -> El {
                             return Err(e);
                         }
                         s.body = TextEdit::default();
-                        s.school = Default::default();
+                        s.school.adding = false;
+                        s.school.course = TextEdit::default();
+                        tx.blur();
+                        tx.instant();
+                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+                        s.school.day = None;
                         Ok(())
                     }),
                 ));
-            if !order.is_empty() {
-                capture = capture.child(
-                    t.button("cancel-assignment", "Cancel", |s| {
-                        s.input = TextEdit::default();
-                        s.body = TextEdit::default();
-                        s.school = Default::default();
-                        Ok(())
-                    })
-                    .fill(t.card),
-                );
-            }
+            capture = capture.child(
+                t.button("cancel-assignment", "Cancel", |s| {
+                    s.input = TextEdit::default();
+                    s.body = TextEdit::default();
+                    s.school.adding = false;
+                    s.school.course = TextEdit::default();
+                    s.school.day = None;
+                    Ok(())
+                })
+                .fill(t.card),
+            );
             return c.child(capture);
         }
     } else {
-        capture = capture.child(controls::field_action(
-            t.input(s, "Task"),
-            t.button("home-add", "Add task", capture_task),
-        ));
+        let can_start = !session_open
+            && Extension::Task.shown(s)
+            && destinations::primary(s, sakina_model::Kind::Task).is_none_or(|id| id == "sakina");
+        capture = capture.child(t.input(s, "Task").on_submit(|s: &mut State, tx| {
+            if s.input.text.trim().is_empty() {
+                tx.blur();
+                return;
+            }
+            s.notice = capture_task(s).err().unwrap_or_default();
+        }));
+        let mut actions = row().w_full().flex_wrap().gap(8.);
+        if can_start {
+            actions = actions.child(t.primary("start-task", "Start 25 min", |s, tx| {
+                let id = uuid::Uuid::new_v4().to_string();
+                s.edit_task_with_id(None, id.clone())?;
+                tx.blur();
+                s.update(|d, now| {
+                    d.focus_task = Some(id);
+                    d.focus = Some(Focus::start(now));
+                    Ok(())
+                })
+                .map_err(|e| format!("Task saved. Couldn’t start the timer. {e}"))
+            }));
+        }
+        capture = capture.child(
+            actions.child(
+                t.button(
+                    "home-add",
+                    if can_start {
+                        "Save for later"
+                    } else {
+                        "Add task"
+                    },
+                    capture_task,
+                )
+                .fill(if can_start { t.card } else { t.tint }),
+            ),
+        );
         if let Some(label) = destinations::hint(s, sakina_model::Kind::Task) {
             capture = capture.child(t.small(label));
         }
@@ -588,7 +764,7 @@ fn work(s: &State, t: Theme, school: bool) -> El {
     let mut count = 0;
     for i in order {
         let task = &list.items[i];
-        if !school && active == Some(i) && s.data.focus.is_some() {
+        if active == Some(i) && session_open {
             continue;
         }
         let date = task_date(s, task);
@@ -608,42 +784,51 @@ fn work(s: &State, t: Theme, school: bool) -> El {
             rows = rows.child(t.heading(&label));
             group = label;
         }
-        let mut item = col().w_full().child(task_row(t, &list, i));
-        if !school && Extension::Task.shown(s) && s.data.focus.is_none() {
+        let item = col().w_full().child(task_row(t, &list, i));
+        let mut actions = row().w_full().flex_wrap().gap(4.);
+        if (Extension::Timer.shown(s) || Extension::Task.shown(s)) && !session_open {
             let id = task.id.clone();
-            item = item.child(row().child(t.button(
-                format!("focus-task-{i}"),
-                "Focus 25 min",
-                move |s| {
-                    s.update(|d, now| {
-                        d.focus_task = Some(id.clone());
-                        d.focus = Some(Focus::start(now));
-                        Ok(())
-                    })
-                },
-            )));
+            actions =
+                actions.child(
+                    t.button(format!("focus-task-{i}"), "Focus 25 min", move |s| {
+                        s.update(|d, now| {
+                            d.focus_task = Some(id.clone());
+                            d.focus = Some(Focus::start(now));
+                            Ok(())
+                        })
+                    }),
+                );
         }
-        rows = rows.child(item);
+        if i < s.tasks.len() && !s.demo {
+            actions = actions.child(plan_button(i));
+        }
+        rows = rows.child(item.child(actions));
         count += 1;
         if !school && count == if Extension::Priorities.shown(s) { 3 } else { 5 } {
             break;
         }
     }
-    if count > 0 {
-        c = c.child(rows);
-    }
-    if school {
-        if count == 0 {
-            c = c.child(t.body("Nothing due on this day."));
-        }
-    } else {
+    if !school {
         c = c.child(capture);
     }
-    if !school && s.data.focus.is_none() && (count == 0 || !Extension::Task.shown(s)) {
-        c = c.child(t.card().child(pace(s, t)));
+    if count > 0 {
+        c = c.child(rows);
+    } else if school && active.is_none() {
+        c = c.child(t.body("Nothing due on this day."));
     }
-    c.child(t.action("manage-tasks", "All tasks", |s, tx| {
-        nav::select(s, tx, Page::Tasks);
-        Ok(())
-    }))
+    if (!school || Extension::Timer.shown(s)) && !session_open && count == 0 {
+        c = c.child(
+            row().child(
+                t.button("focus-start", "Start timer without a task", |s| {
+                    s.update(|d, now| {
+                        d.focus_task = None;
+                        d.focus = Some(Focus::start(now));
+                        Ok(())
+                    })
+                })
+                .fill(t.bg),
+            ),
+        );
+    }
+    c
 }

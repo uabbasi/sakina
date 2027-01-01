@@ -35,6 +35,14 @@ fn inline(node: Node<'_, '_>, safe: &mut bool, depth: usize) -> String {
     }
     if matches!(tag, "td" | "th" | "li")
         && node.descendants().skip(1).any(|n| {
+            // Notes can wrap the entire bullet in a single paragraph.
+            if tag == "li"
+                && matches!(n.tag_name().name(), "p" | "div")
+                && node.first_child() == Some(n)
+                && node.last_child() == Some(n)
+            {
+                return false;
+            }
             matches!(
                 n.tag_name().name(),
                 "br" | "ul" | "ol" | "table" | "p" | "div"
@@ -181,6 +189,7 @@ pub(super) fn read(n: NativeNote) -> (Item, String) {
             kind: "Notes".into(),
             id: n.id,
             title: n.title,
+            modified: n.modified,
             html: safe.then_some(n.html),
             files: n.files,
             writable: true,
@@ -252,8 +261,27 @@ Two"
     }
 
     #[test]
+    fn single_paragraph_bullets_can_be_edited_without_flattening_lists() {
+        let (item, body) = read(NativeNote {
+            html: "<ul><li><div>First</div></li><li><p>Buy <b>tea</b></p></li></ul>".into(),
+            ..Default::default()
+        });
+        assert!(item.html.is_some());
+        assert_eq!(body, "- First\n- Buy **tea**");
+        assert!(
+            html(&body)
+                .unwrap()
+                .contains("<li>Buy <strong>tea</strong></li>")
+        );
+    }
+
+    #[test]
     fn native_features_block_lossy_replacement() {
         for n in [
+            NativeNote {
+                html: "<ul><li><div>One</div><div>Two</div></li></ul>".into(),
+                ..Default::default()
+            },
             NativeNote {
                 html: "<div>- this is literal</div>".into(),
                 ..Default::default()

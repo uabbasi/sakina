@@ -88,11 +88,52 @@ impl Request {
 #[derive(Deserialize, Default)]
 pub struct NativeNote {
     pub shared: bool,
+    pub modified: Option<i64>,
     pub id: String,
     pub title: String,
     pub text: String,
     pub html: String,
     pub files: Vec<(String, String)>,
+}
+
+/// Call on the browser host’s main thread. None opens the original.
+pub fn note_action(item: &Item, replacement: Option<&str>) -> Result<()> {
+    use std::ffi::{CString, c_char};
+    unsafe extern "C" {
+        fn sakina_note_action(
+            id: *const c_char,
+            original: *const c_char,
+            replacement: *const c_char,
+        ) -> bool;
+    }
+    if item.kind != "Notes" || item.id.is_empty() {
+        return Err("Choose an Apple note.");
+    }
+    let (prior, next) = if let Some(next) = replacement {
+        let prior = item
+            .html
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .ok_or("Edit this note in Apple Notes.")?;
+        if next.trim().is_empty() || next.len() > 4 * 1024 * 1024 {
+            return Err("Check the note text and size.");
+        }
+        (prior, next)
+    } else {
+        ("", "")
+    };
+    let [id, old, new] = [item.id.as_str(), prior, next].map(CString::new);
+    let (id, old, new) = (
+        id.map_err(|_| READ_FAILED)?,
+        old.map_err(|_| READ_FAILED)?,
+        new.map_err(|_| READ_FAILED)?,
+    );
+    // SAFETY: all strings are terminated and live through this synchronous call.
+    if unsafe { sakina_note_action(id.as_ptr(), old.as_ptr(), new.as_ptr()) } {
+        Ok(())
+    } else {
+        Err("Apple Notes couldn’t complete that action. Refresh and check the original.")
+    }
 }
 
 pub fn export_attachment(note: &str, file: &str, destination: &std::path::Path) -> Result<()> {

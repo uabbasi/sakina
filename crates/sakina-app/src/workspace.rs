@@ -31,6 +31,10 @@ pub type Outcome<T = ()> = Result<T, String>;
 pub struct Data {
     #[serde(default)]
     pub focus_task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) questions: Vec<crate::ui::notes::experience::Question>,
     #[serde(default)]
     pub focus: Option<sakina_modules::experience::Focus>,
     #[serde(default)]
@@ -43,6 +47,14 @@ pub struct Data {
     pub chatgpt: Option<PlanChoice>,
     pub(crate) version: u32,
     pub journal: Journal,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) movements: Vec<crate::ui::daybook::Movement>,
+    // Previous builds wrote both keys even on fresh installs. Accept JSON null
+    // only. A real import location must never silently fall back to local Notes.
+    #[serde(default, skip_serializing, rename = "android_import")]
+    _android_import: (),
+    #[serde(default, skip_serializing, rename = "apple_notes")]
+    _apple_notes: (),
     #[serde(default)]
     pub ai: sakina_assistant::Preferences,
     #[serde(default)]
@@ -95,6 +107,11 @@ pub struct Data {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub match_device: bool,
     pub vault: Option<PathBuf>,
+    // A new connection gets a new ID, even when a previous vault is reselected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_inbox: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_plugin: Option<(String, String)>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[serde(default)]
     vault_bookmark: Option<Bookmark>,
@@ -115,17 +132,22 @@ impl Default for Data {
     fn default() -> Self {
         Self {
             version: 1,
+            _android_import: (),
+            _apple_notes: (),
             ai: Default::default(),
             ai_revision: 0,
             chatgpt: None,
             focus: None,
             focus_task: None,
+            paused_ms: None,
+            questions: vec![],
             quick_key: None,
             quick_key_off: false,
             voice_hints: 0,
             smart_recipient: None,
             sources: Default::default(),
             journal: Journal::fresh(),
+            movements: vec![],
             finance: Finance::default(),
             choices: Choices::default(),
             events: vec![],
@@ -149,6 +171,8 @@ impl Default for Data {
             light: false,
             match_device: true,
             vault: None,
+            vault_inbox: None,
+            vault_plugin: None,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             vault_bookmark: None,
         }
@@ -162,7 +186,7 @@ pub enum Page {
     Today,
     Tasks,
     Notes,
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     Knowledge,
     Ask,
     Search,
@@ -185,7 +209,7 @@ impl Page {
             Self::Daybook => "daybook",
             Self::Finance => "finance",
             Self::Sources => "sources",
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             Self::Knowledge => "knowledge",
             Self::Settings => "settings",
         }
@@ -199,12 +223,16 @@ pub(crate) struct Navigation {
     pub back: Vec<Visit>,
     pub forward: Vec<Visit>,
     task_input: String,
+    focus_input: TextEdit,
+    study_input: TextEdit,
+    study_due: TextEdit,
     pub completed: Option<String>,
     pub task_limit: usize,
     pub record: Option<String>,
 }
 
 pub(crate) struct Visit {
+    pub look: crate::ui::look::Look,
     pub guide: bool,
     pub page: Page,
     note: Option<String>,
@@ -216,6 +244,7 @@ impl Visit {
     fn current(s: &State) -> Self {
         Self {
             page: s.page,
+            look: s.onboarding.look(),
             guide: s.navigation.guide.is_some(),
             record: s.navigation.record.clone(),
             note: if s.page == Page::Notes {
@@ -234,6 +263,8 @@ impl Visit {
     }
 }
 pub struct State {
+    #[cfg(target_os = "macos")]
+    pub(crate) browser: Option<crate::browser::Session>,
     #[cfg(any(target_os = "macos", test))]
     pub quick_recording: bool,
     pub(crate) navigation: Navigation,
@@ -260,12 +291,13 @@ pub struct State {
     pub google: crate::ui::google::Session,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub coach: crate::ui::coach::Session,
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     pub knowledge: crate::ui::knowledge::Session,
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     pub conversations: crate::ui::conversations::Session,
     pub modules: Option<sakina_modules::Registry>,
     pub module_draft: Option<sakina_modules::Manifest>,
+    pub plugin_browser: crate::ui::plugins::Browser,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub chatgpt: crate::ui::chatgpt::Session,
     pub assistant: crate::ui::assistant::Session,
@@ -363,8 +395,10 @@ impl State {
         }
         false
     }
-    fn empty(root: PathBuf) -> Self {
+    pub(crate) fn empty(root: PathBuf) -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            browser: None,
             root,
             onboarding: Default::default(),
             moment: Default::default(),
@@ -382,15 +416,16 @@ impl State {
             features: Ok(Features::default()),
             modules: None,
             module_draft: None,
+            plugin_browser: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             phone: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             google: Default::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             coach: Default::default(),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             knowledge: Default::default(),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             conversations: Default::default(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             chatgpt: Default::default(),
@@ -561,7 +596,7 @@ impl State {
     fn with_storage(root: &Path, storage: Arc<dyn Storage>) -> Outcome<Self> {
         Self::with_providers(root, storage, Arc::new(LocalNotes))
     }
-    #[cfg(all(test, any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+    #[cfg(all(test, unix))]
     pub(crate) fn reopen(&self) -> Outcome<Self> {
         Self::with_providers(
             &self.root,
@@ -594,7 +629,13 @@ impl State {
         s.pilot = crate::ui::pilot::Session::load(s.storage.as_ref());
         s.raw = s.storage.read(FILE).map_err(message)?;
         if let Some(raw) = &s.raw {
-            s.data = serde_json::from_slice(raw).map_err(message)?;
+            s.data = serde_json::from_slice(raw).map_err(|e| {
+                if e.is_data() {
+                    "This version of Sakina can’t read some workspace settings. Open the workspace with the version that saved it.".to_owned()
+                } else {
+                    format!("Check workspace.json near line {}, column {}.", e.line(), e.column())
+                }
+            })?;
             use sakina_model::Kind;
             for (kind, apple) in [
                 (Kind::Note, s.data.new_apple_notes),
@@ -609,6 +650,7 @@ impl State {
                 return Err("Unsupported workspace version".into());
             }
         }
+        s.features = Features::load(s.storage.as_ref());
         if let Err(e) = s.load_vault() {
             s.notice = format!("Notes could not be opened. Choose a folder in Settings. {e}");
         }
@@ -636,11 +678,14 @@ impl State {
         notes
     }
     pub(crate) fn set_notes(&mut self, notes: Vec<Note>) {
+        self.change_notes(|current| *current = notes);
+    }
+    pub(crate) fn change_notes(&mut self, edit: impl FnOnce(&mut Vec<Note>)) {
         crate::ui::notes::watch::invalidate(self);
         // A position names another note once the list changes. Follow the path.
         let open = self.selected.and_then(|i| self.visible_notes().nth(i));
         let open = open.map(|n| n.path.clone());
-        self.notes = notes;
+        edit(&mut self.notes);
         self.selected = open.and_then(|p| self.visible_notes().position(|n| n.path == p));
         self.notebook.clear_search();
         self.note_index.take();
@@ -699,6 +744,10 @@ impl State {
         Ok(())
     }
     fn load_vault(&mut self) -> Outcome {
+        if self.data.vault_inbox.is_some() && !self.vault_plugin_enabled() {
+            self.tasks_unavailable = true;
+            return Ok(());
+        }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if self.data.vault.is_some() && self.vault_scope.is_none() {
             let grant = self
@@ -733,11 +782,47 @@ impl State {
     }
     #[cfg(any(not(target_os = "android"), test))]
     pub fn switch_folder(&mut self, path: Option<PathBuf>) -> Outcome {
+        self.switch_notebook(path, false)
+    }
+
+    #[cfg(any(not(target_os = "android"), test))]
+    pub(crate) fn switch_notebook(&mut self, path: Option<PathBuf>, inbox: bool) -> Outcome {
         unlocked()?;
         if self.demo {
             return Err("Leave the example day to select a folder.".into());
         }
-        if self.vault_ready() && path == self.data.vault {
+        if crate::ui::has_draft(self) || self.notebook.editing() {
+            return Err("Finish your draft before changing notebooks.".into());
+        }
+        crate::ui::notes::recovery::available(self)?;
+        let same = path == self.data.vault;
+        let inbox = inbox && path.is_some();
+        let binding = self.markdown_binding();
+        if inbox
+            && (binding.is_none()
+                || !self.plugin_current()
+                || !Features::load(self.storage.as_ref())
+                    .is_ok_and(|f| f.enabled(Page::Notes.key())))
+        {
+            return Err("Install or enable a Markdown plugin in Settings → Plugins first.".into());
+        }
+        let configure = |d: &mut Data| {
+            d.vault_inbox = inbox.then(Uuid::new_v4);
+            d.vault_plugin = if inbox { binding.clone() } else { None };
+            if inbox {
+                d.new_apple_notes = false;
+                d.primary.remove(&sakina_model::Kind::Note);
+            }
+        };
+        if same && self.vault_ready() {
+            if inbox != self.data.vault_inbox.is_some() {
+                self.update(|d, _| {
+                    configure(d);
+                    Ok(())
+                })?;
+                #[cfg(target_os = "ios")]
+                crate::ui::notes::inbox::refresh(self);
+            }
             return Ok(());
         }
         let mut next = Self::empty(self.root.clone());
@@ -750,27 +835,52 @@ impl State {
             next.data.vault_bookmark = Some(scope.bookmark().clone());
             next.vault_scope = Some(scope);
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         if let Some(path) = &next.data.vault {
             self.knowledge.check_notes(path)?;
         }
         next.load_vault()?;
         self.update(|d, _| {
-            d.vault = next.data.vault;
+            d.vault = next.data.vault.take();
+            configure(d);
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
-                d.vault_bookmark = next.data.vault_bookmark;
+                d.vault_bookmark = next.data.vault_bookmark.take();
             }
             d.choices = Choices::default();
             Ok(())
         })?;
-        // Only now: a folder that fails to load leaves the old one shared.
+        // A folder that fails to load leaves the old one shared.
+        self.adopt_notebook(next);
+        self.refresh()
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn resume_or_pause_vault(&mut self, active: bool) {
+        if active {
+            if let Err(e) = self.load_vault() {
+                self.notice = format!(
+                    "Couldn’t reopen your notebook. Choose the vault again in Settings → Notes. {e}"
+                );
+                return;
+            }
+            crate::ui::notes::recovery::load(self);
+            #[cfg(any(target_os = "macos", target_os = "ios", test))]
+            crate::ui::notes::inbox::refresh(self);
+        } else {
+            self.adopt_notebook(Self::empty(self.root.clone()));
+        }
+    }
+
+    #[cfg(any(not(target_os = "android"), test))]
+    fn adopt_notebook(&mut self, next: Self) {
+        crate::ui::invalidate_graph(self);
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             self.phone = Default::default();
             self.coach = Default::default();
         }
-        self.tasks_unavailable = false;
+        self.tasks_unavailable = next.vault_io.is_none();
         self.tasks = next.tasks;
         self.set_notes(next.notes);
         self.task_bytes = next.task_bytes;
@@ -788,7 +898,8 @@ impl State {
         self.assistant = Default::default();
         self.backup = Default::default();
         self.selected = None;
-        self.refresh()
+        #[cfg(any(target_os = "macos", target_os = "ios", test))]
+        crate::ui::notes::inbox::refresh(self);
     }
     pub fn example(&mut self) {
         let mut s = Self::empty(self.root.clone());
@@ -892,13 +1003,14 @@ impl State {
             }
         }
         crate::ui::modules::refresh(self);
+        self.refresh_plugins();
         if self.vault_ready()
             && let Err(e) = self.fresh_tasks()
         {
             self.notice = format!("Tasks unavailable. {e}");
         }
         self.now = now();
-        if let Err(e) = self.refresh() {
+        if let Err(e) = self.refresh_plan() {
             self.notice = e;
         }
     }
@@ -909,7 +1021,7 @@ impl State {
                 .any(|p| self.enabled(p));
         }
         if page == Page::Search {
-            return self.enabled(Page::Notes);
+            return self.enabled(Page::Home) || self.enabled(Page::Sources);
         }
         matches!(page, Page::Settings | Page::Welcome)
             || self.features.as_ref().is_ok_and(|f| f.enabled(page.key()))
@@ -918,13 +1030,15 @@ impl State {
     fn refresh_plugins(&mut self) {
         let tasks_enabled = self.enabled(Page::Tasks);
         let sources_enabled = self.enabled(Page::Sources);
+        let previous = self.vault_plugin_enabled();
         self.features = Features::load(self.storage.as_ref());
+        crate::ui::plugins::sync(self, previous);
         if tasks_enabled != self.enabled(Page::Tasks)
             || sources_enabled != self.enabled(Page::Sources)
         {
             crate::ui::invalidate_graph(self);
         }
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         if !self.enabled(Page::Sources) || !self.enabled(Page::Knowledge) {
             self.conversations = Default::default();
             if !self.enabled(Page::Knowledge) {
@@ -975,8 +1089,14 @@ impl State {
         if !self.demo {
             unlocked()?;
         }
-        let result = match &mut self.features {
-            Ok(features) => features.set(self.storage.as_ref(), id, enabled),
+        if !enabled && self.inbox_route().is_some() && id == Page::Notes.key() {
+            if crate::ui::has_draft(self) || self.notebook.editing() {
+                return Err("Finish your draft before pausing the vault.".into());
+            }
+            crate::ui::notes::recovery::available(self)?;
+        }
+        let result = match &self.features {
+            Ok(features) => features.clone().set(self.storage.as_ref(), id, enabled),
             Err(error) => Err(error.clone()),
         };
         // A stale toggle should show the latest selection and surface the
@@ -1036,6 +1156,10 @@ impl State {
 
     pub fn refresh(&mut self) -> Outcome {
         self.refresh_plugins();
+        self.refresh_plan()
+    }
+
+    fn refresh_plan(&mut self) -> Outcome {
         if self.data.align_day(self.now, self.zone)? {
             self.opened_prep = None;
         }
@@ -1109,6 +1233,9 @@ impl State {
         if self.demo {
             return Err("Example tasks stay in memory.".into());
         }
+        if self.data.vault_inbox.is_some() {
+            self.current_notes_folder()?;
+        }
         let tasks = planner::parse_tasks(&text).map_err(message)?;
         self.vault_io
             .as_ref()
@@ -1123,10 +1250,12 @@ impl State {
         self.refresh()
     }
     pub fn edit_task(&mut self, toggle: Option<usize>) -> Outcome {
+        self.edit_task_with_id(toggle, Uuid::new_v4().to_string())
+    }
+    pub(crate) fn edit_task_with_id(&mut self, toggle: Option<usize>, id: String) -> Outcome {
         if self.tasks_unavailable || toggle.is_some_and(|i| i >= self.tasks.len()) {
             return Err("Tasks changed. Check the file and reload local data.".into());
         }
-        let id = Uuid::new_v4().to_string();
         if self.demo {
             let title = self.input.text.trim();
             if let Some(i) = toggle {
@@ -1157,6 +1286,18 @@ impl State {
         }
         if toggle.is_none() {
             self.input = TextEdit::default();
+        } else if self
+            .data
+            .focus_task
+            .as_ref()
+            .is_some_and(|id| self.tasks.iter().any(|task| task.done && task.id == *id))
+        {
+            self.update(|d, _| {
+                d.focus_task = None;
+                d.paused_ms = None;
+                d.focus = None;
+                Ok(())
+            })?;
         }
         self.refresh()?;
         self.measure(crate::study::Event::FirstUse);
@@ -1168,7 +1309,11 @@ impl State {
             return Err("Open your notes before saving.".into());
         }
         if self.storage.read(FILE).map_err(message)? != self.raw
-            || !Features::load(self.storage.as_ref()).is_ok_and(|f| f.enabled(Page::Notes.key()))
+            || !Features::load(self.storage.as_ref()).is_ok_and(|f| {
+                f.enabled(Page::Notes.key())
+                    && (self.data.vault_inbox.is_none()
+                        || (self.vault_plugin_enabled() && self.plugin_current()))
+            })
         {
             return Err("Your settings changed. Copy your draft and reload the folder.".into());
         }
@@ -1255,8 +1400,30 @@ impl State {
         self.enter(page);
     }
 
-    pub(crate) fn remember(&mut self) {
+    pub(crate) fn open_mode(&mut self, look: crate::ui::look::Look) -> Outcome {
         let here = Visit::current(self);
+        if self.demo {
+            if self.page == Page::Home {
+                self.swap_home_draft(self.onboarding.look());
+                self.swap_home_draft(look);
+            }
+            self.onboarding.show_look(look);
+        } else {
+            crate::ui::onboarding::choose(self, look)?;
+            if self.onboarding.look() != look {
+                return Err("Reopen Sakina to change modes.".into());
+            }
+            self.remember_visit(here);
+        }
+        self.enter(Page::Home);
+        Ok(())
+    }
+
+    pub(crate) fn remember(&mut self) {
+        self.remember_visit(Visit::current(self));
+    }
+
+    fn remember_visit(&mut self, here: Visit) {
         if self.navigation.back.len() == 32 {
             self.navigation.back.remove(0);
         }
@@ -1275,6 +1442,18 @@ impl State {
         let Some(target) = from.pop() else { return };
         if !self.enabled(target.page) {
             self.notice = "That page is turned off in Settings.".into();
+            return;
+        }
+        if target.look != here.look
+            && let Err(error) = crate::ui::onboarding::choose(self, target.look)
+        {
+            let nav = &mut self.navigation;
+            if forward {
+                nav.forward.push(target);
+            } else {
+                nav.back.push(target);
+            }
+            self.notice = error;
             return;
         }
         if forward {
@@ -1299,10 +1478,26 @@ impl State {
         }
     }
 
+    // Swap on both exit and entry. The inactive form owns its text and selection.
+    pub(crate) fn swap_home_draft(&mut self, look: crate::ui::look::Look) {
+        use crate::ui::look::Look;
+        match look {
+            Look::Pace => std::mem::swap(&mut self.input, &mut self.navigation.focus_input),
+            Look::Folio => {
+                std::mem::swap(&mut self.input, &mut self.navigation.study_input);
+                std::mem::swap(&mut self.body, &mut self.navigation.study_due);
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn enter(&mut self, page: Page) {
         self.navigation.guide = None;
         self.navigation.completed = None;
         self.navigation.record = None;
+        if self.panel.from.unwrap_or(self.page) == Page::Home {
+            self.swap_home_draft(self.onboarding.look());
+        }
         if self.page == Page::Tasks {
             self.navigation.task_input = std::mem::take(&mut self.input.text);
         }
@@ -1321,7 +1516,7 @@ impl State {
         self.backup.leave_settings();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.phone.cancel_review();
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         {
             self.knowledge.cancel_edit();
             self.conversations.leave();
@@ -1354,11 +1549,14 @@ impl State {
             TextEdit::default()
         };
         self.body = TextEdit::default();
+        if page == Page::Home {
+            self.swap_home_draft(self.onboarding.look());
+        }
         self.preview = None;
         self.selected = None;
         self.notebook = Default::default();
         self.markdown_editor.reset();
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         if page == Page::Knowledge {
             crate::ui::knowledge::refresh(self);
         }
@@ -1387,6 +1585,11 @@ impl PrivateHistory {
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 impl Storage for PrivateHistory {
     fn read(&self, key: &str) -> std::io::Result<Option<Vec<u8>>> {
+        // A missing grant needs no private directory. Still require backup
+        // exclusion before reading any bytes or writing a new record.
+        if !self.0.try_exists()? || !Folder::open(&self.0)?.contains(key)? {
+            return Ok(None);
+        }
         self.folder()?.read(key)
     }
     fn replace(&self, key: &str, expected: Option<&[u8]>, new: &[u8]) -> std::io::Result<()> {
@@ -1397,6 +1600,54 @@ impl Storage for PrivateHistory {
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+
+    #[test]
+    fn empty_retired_import_fields_open_without_rewriting_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let mut data = serde_json::to_value(Data::default()).unwrap();
+        data["android_import"] = serde_json::Value::Null;
+        data["apple_notes"] = serde_json::Value::Null;
+        data["voice_hints"] = 2.into();
+        let original = serde_json::to_vec(&data).unwrap();
+        std::fs::write(&path, &original).unwrap();
+        let mut s = State::launch_personal(dir.path()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(s.data.voice_hints, 2);
+        s.update(|d, _| {
+            d.voice_hints = 3;
+            Ok(())
+        })
+        .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("android_import").is_none() && saved.get("apple_notes").is_none());
+        assert_eq!(State::open(dir.path()).unwrap().data.voice_hints, 3);
+    }
+
+    #[test]
+    fn populated_import_locations_and_unknown_fields_still_block_opening() {
+        for (key, value) in [
+            ("android_import", serde_json::json!({"folder": "Archive"})),
+            ("apple_notes", serde_json::json!("Archive")),
+            ("future_setting", serde_json::Value::Null),
+        ] {
+            let mut data = serde_json::to_value(Data::default()).unwrap();
+            data[key] = value;
+            assert!(serde_json::from_slice::<Data>(&serde_json::to_vec(&data).unwrap()).is_err());
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn missing_grant_does_not_require_backup_exclusion() {
+        let root = tempfile::tempdir().unwrap();
+        let history = PrivateHistory(root.path().join("Activity"));
+        assert_eq!(history.read("daybook-folder.json").unwrap(), None);
+        assert!(!history.0.exists());
+        std::fs::create_dir(&history.0).unwrap();
+        assert_eq!(history.read("daybook-folder.json").unwrap(), None);
+    }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[test]
     fn apple_vault_requires_the_saved_grant_on_reload() {

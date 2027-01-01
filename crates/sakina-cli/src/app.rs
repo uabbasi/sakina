@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub struct Options {
     pub workspace: Option<PathBuf>,
     pub port: Option<u16>,
+    pub rune_dir: Option<PathBuf>,
     pub allow: Option<String>,
     pub read_only: bool,
     pub revision: Option<String>,
@@ -75,8 +76,10 @@ impl Options {
             (Some(_), None) | (None, Some(Source::Example)) => None,
             _ => return Err("Choose --workspace DIR [--vault DIR] or --example.".into()),
         };
-        if (self.port.is_some() || self.allow.is_some()) && words != ["serve"] {
-            return Err("Use --port and --allow only with serve.".into());
+        if (self.port.is_some() || self.allow.is_some() || self.rune_dir.is_some())
+            && words != ["serve"]
+        {
+            return Err("Use --port, --allow and --rune-dir only with serve.".into());
         }
         if self.discard_short && words != ["daybook", "stop"] {
             return Err("Use --discard-short only with daybook stop.".into());
@@ -91,9 +94,10 @@ impl Options {
             ["mode", name] => Write("mode.set", json!({"mode":name})),
             ["daily", body] => Write("daily", json!({"body":body})),
             ["focus", "start", id] => Write("focus.set", json!({"action":"start","id":id})),
-            ["focus", action @ ("start" | "break" | "stop")] => {
-                Write("focus.set", json!({"action":action}))
-            }
+            [
+                "focus",
+                action @ ("start" | "pause" | "resume" | "break" | "stop"),
+            ] => Write("focus.set", json!({"action":action})),
             ["assignment", title] => Write("school.add", json!({"title":title})),
             ["budget", amount] => Write("finance.budget", json!({"amount":amount})),
             ["expense", category, amount] => Write(
@@ -199,7 +203,7 @@ impl App {
                     service
                 };
                 let port = options.port.unwrap_or(0);
-                sakina_web::serve(service, port, json_mode)?;
+                sakina_web::serve(service, port, json_mode, options.rune_dir.as_deref())?;
                 // The server emits its startup line and blocks until shutdown.
                 return Ok(Output::new(
                     "serve",

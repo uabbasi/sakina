@@ -1,3 +1,14 @@
+pub fn mode_label(mode: &str) -> &str {
+    match mode {
+        "Calm" => "Notes",
+        "Pace" => "Tasks",
+        "Folio" => "Learning",
+        "Rhythm" => "Health",
+        "Compass" => "Money",
+        other => other,
+    }
+}
+
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Focus {
     Work(i64),

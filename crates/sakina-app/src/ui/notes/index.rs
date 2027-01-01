@@ -5,10 +5,11 @@ use std::{collections::HashMap, sync::OnceLock};
 
 #[derive(Default)]
 pub(crate) struct Index {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     pub(in crate::ui) graph: std::sync::Mutex<Option<std::sync::Arc<knowledge::vault::Map>>>,
     pub(in crate::ui) rows: Vec<std::sync::Arc<Row>>,
     incoming: Vec<OnceLock<Vec<usize>>>,
+    pub(super) connections: Vec<OnceLock<Vec<connections::Passage>>>,
     pub(super) tasks: OnceLock<Vec<agenda::Item>>,
     prep: std::sync::Mutex<Option<(String, Vec<sakina_planner::Passage>)>>,
     targets: HashMap<String, Option<usize>>,
@@ -152,6 +153,7 @@ impl Index {
                     .or_insert(Some(i));
             }
             index.incoming.push(OnceLock::new());
+            index.connections.push(OnceLock::new());
             for alias in &row.aliases {
                 let key = format!("{}.md", alias.trim_end_matches(".md"));
                 index

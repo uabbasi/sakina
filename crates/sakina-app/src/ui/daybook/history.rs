@@ -35,12 +35,15 @@ fn matches(s: &State, e: &Entry) -> bool {
     if s.daybook.favorites && !e.favorite {
         return false;
     }
-    let term = s.daybook.filter.text.trim().to_lowercase();
+    matches_term(s, e, &s.daybook.filter.text.trim().to_lowercase())
+}
+
+pub(super) fn matches_term(s: &State, e: &Entry, term: &str) -> bool {
     if term.is_empty() {
         return true;
     }
     let h = &s.data.journal.mood;
-    let has = |text: &str| text.to_lowercase().contains(&term);
+    let has = |text: &str| text.to_lowercase().contains(term);
     has(&e.date)
         || has(&e.note_title)
         || has(&note::plain(&e.note_html))

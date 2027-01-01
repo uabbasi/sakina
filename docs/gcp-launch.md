@@ -2,6 +2,22 @@
 
 **Decision** — Invite only. One person owns one private workspace. No sharing, public signup, organization switcher or automatic upload from a device. Start with Google sign-in and a new, empty Sakina workspace. Google login grants no access to Google data. The beta needs to work on a second device without a running Mac.
 
+## Future hosting options
+
+The current browser build runs locally. No cloud project or billing account is required.
+
+For a future dedicated option, the customer would own the Google Cloud project, permissions, data and cloud bill. Sakina would supply an installer, updates and removal instructions. The installer would show costs and resources before deployment and leave existing local data alone until the owner chooses to transfer it. No installer or cloud service ships in this preview.
+
+## Client and hosting direction
+
+Keep desktop and mobile clients native. Run Rune WebAssembly in browsers. Each client owns its navigation, editor selection and drafts. Share workspace operations, content, settings, source identity and conflict rules through Rust. The [first browser trial](application-services.md#rune-in-the-browser) uses the local service. Native code still has direct storage paths. Before adding hosted writes, extract the common note operations and run the same permission, revision, conflict, retry and deletion tests against each storage implementation.
+
+For the managed beta, start with shared stateless compute and a private workspace per user. Offer managed integration setup separately from the choice of infrastructure. Keep app credentials on the server and scope each user’s grants and refresh tokens to that workspace. A user must be able to see, disconnect and revoke each grant. Keep device-only sources on the device unless the owner explicitly chooses to sync. Define offline behavior before making hosted data authoritative.
+
+A dedicated deployment can reduce the impact of a tenant isolation bug if it also has its own [service identity](https://cloud.google.com/run/docs/securing/service-identity), restricted storage and scoped secrets. It increases provisioning, upgrades, monitoring and recovery work. A managed server that can decrypt the data still has access. Protecting content from the operator would require a separate client-side encryption design and limits on server search and integrations.
+
+Avoid an always-on VM per user for the first release. A dedicated [Cloud Run service can scale to zero](https://cloud.google.com/run/docs/about-instance-autoscaling), but instances are replaceable. State must survive replacement. Check [regional service quotas](https://cloud.google.com/run/quotas) and measure cold start, idle storage, background sync and the cost of restoring one workspace before offering dedicated hosting.
+
 ## What works now
 
 Tested the compiled CLI with disposable example data in headless Chrome. No personal workspace or cloud resources used.

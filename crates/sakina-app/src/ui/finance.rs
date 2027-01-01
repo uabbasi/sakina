@@ -1,4 +1,5 @@
 use super::*;
+mod plan;
 pub(crate) use sakina_finance::example;
 use sakina_finance::{Balance, Finance, Kind, Money, Rank, Snapshot, Sort, transactions_csv};
 use std::{
@@ -16,6 +17,8 @@ enum Lens {
 #[derive(Default)]
 pub(crate) struct View {
     pub(super) budget_input: Option<TextEdit>,
+    plan: plan::Draft,
+    released: Vec<sakina_finance::Bill>,
     category_input: TextEdit,
     amount_input: TextEdit,
     lens: Lens,
@@ -35,6 +38,13 @@ pub(crate) struct View {
     tiller: bool,
 }
 const INTERVAL: Duration = Duration::from_millis(160);
+impl View {
+    pub(crate) fn imported(&mut self, paid: Vec<sakina_finance::Bill>) {
+        self.plan.undo = None;
+        self.released = paid;
+    }
+}
+
 pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let Some((due, last)) = s.finance_view.playing else {
         return false;
@@ -774,7 +784,7 @@ fn month_summary(s: &State, t: Theme, f: &Finance) -> El {
             .grow(1.)
             .min_w(138.),
     );
-    if s.finance_view.budget_input.is_none() {
+    if s.finance_view.budget_input.is_none() && !s.finance_view.plan.reserving {
         head = head.child(
             t.button(
                 "budget-edit",
@@ -795,19 +805,32 @@ fn month_summary(s: &State, t: Theme, f: &Finance) -> El {
     }
     let mut panel = t.card().key("monthly-spending").child(head);
     if let (Some(left), Some(budget)) = (m.left, m.budget) {
+        let reserved = m.reserved;
         let label = if left < Money::ZERO {
-            "over budget"
+            "over plan"
         } else {
-            "left"
+            if reserved > Money::ZERO {
+                "left after bills"
+            } else {
+                "left in plan"
+            }
         };
-        let used = (m.expense.cents() as f64 / budget.cents() as f64).clamp(0., 1.);
+        let used = ((m.expense + reserved).cents() as f64 / budget.cents() as f64).clamp(0., 1.);
         panel = panel
             .child(
                 t.look
                     .display(format!("{} {label}", left.abs()), 32., t.accent),
             )
             .child(controls::meter(t, (used * 1000.).round() as usize, 1000))
-            .child(t.body(format!("{} spent of {budget}", m.expense)))
+            .child(t.body(format!(
+                "{budget} limit − {} recorded{}",
+                m.expense,
+                if reserved > Money::ZERO {
+                    format!(" − {reserved} reserved")
+                } else {
+                    String::new()
+                }
+            )))
             .child(t.small(if m.days_left == 1 {
                 "Last day of the month".into()
             } else {
@@ -815,8 +838,14 @@ fn month_summary(s: &State, t: Theme, f: &Finance) -> El {
             }));
     } else {
         panel = panel
-            .child(t.look.display(format!("{} spent", m.expense), 32., t.ink))
-            .child(t.small("Set a budget to track how much you have left each month."));
+            .child(
+                t.look
+                    .display(format!("{} recorded", m.expense), 32., t.ink),
+            )
+            .child(t.small("Includes only expenses and refunds in this workspace."));
+    }
+    if (m.budget.is_some() || m.reserved > Money::ZERO) && s.finance_view.budget_input.is_none() {
+        panel = panel.child(plan::bills(s, t, &m.month));
     }
     if m.income != Money::ZERO {
         panel = panel.child(t.small(format!(
@@ -831,7 +860,9 @@ fn month_summary(s: &State, t: Theme, f: &Finance) -> El {
             .w_full()
             .flex_wrap()
             .gap(6.)
-            .child(t.primary("save-budget", "Save budget", |s, _| {
+            .child(t.primary("save-budget", "Save budget", |s, tx| {
+                tx.instant();
+                tx.blur();
                 let amount = s.finance_view.budget_input.as_ref().unwrap().text.clone();
                 if amount == "off" {
                     return Err("Use Remove limit to clear your budget.".into());
@@ -847,7 +878,7 @@ fn month_summary(s: &State, t: Theme, f: &Finance) -> El {
                 })
                 .fill(t.card),
             );
-        if m.budget.is_some() {
+        if m.budget.is_some() && m.reserved == Money::ZERO {
             actions = actions.child(
                 t.button("clear-budget", "Remove limit", |s| {
                     s.update(|d, _| d.finance.set_budget("off"))?;
@@ -942,45 +973,65 @@ fn categories(s: &State, t: Theme, f: &Finance) -> El {
     panel
 }
 
+fn release_receipt(s: &State, t: Theme, c: El) -> El {
+    if s.finance_view.released.is_empty() {
+        return c;
+    }
+    let names = s
+        .finance_view
+        .released
+        .iter()
+        .map(|b| b.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    c.child(
+        t.card()
+            .child(
+                t.body(format!("No longer reserved · {names}"))
+                    .wrap_anywhere(),
+            )
+            .child(t.small("Restoring the reservations keeps the recorded expenses."))
+            .child(t.button("undo-release", "Restore reservations", |s| {
+                let bills = s.finance_view.released.clone();
+                s.update(|d, _| {
+                    if bills.iter().any(|b| d.finance.bills.contains(b)) {
+                        return Err("Review the reservations already in your plan.".into());
+                    }
+                    d.finance.bills.extend(bills);
+                    Ok(())
+                })?;
+                s.finance_view.released.clear();
+                Ok(())
+            })),
+    )
+}
+
 pub(super) fn home(s: &State, t: Theme, show_balances: bool, show_holdings: bool) -> El {
     let f = book(s);
     let mut c = col().w_full().gap(12.);
     if std::ptr::eq(f, &s.data.finance) {
-        c = c.child(month_summary(s, t, f)).child(categories(s, t, f));
-        if s.finance_view.budget_input.is_none() {
-            c = c.child(
-                t.card()
-                    .child(t.heading("Record an expense"))
-                    .child(
-                        t.field(
-                            &s.finance_view.category_input,
-                            "expense-category",
-                            "Category",
-                        )
-                        .placeholder("Category", t.quiet)
-                        .on_edit(|s: &mut State| &mut s.finance_view.category_input),
-                    )
-                    .child(controls::field_action(
-                        t.field(
-                            &s.finance_view.amount_input,
-                            "expense-amount",
-                            "Amount in USD",
-                        )
-                        .placeholder("USD", t.quiet)
-                        .on_edit(|s: &mut State| &mut s.finance_view.amount_input),
-                        t.primary("expense-add", "Add expense", |s, _| {
-                            let category = s.finance_view.category_input.text.clone();
-                            let amount = s.finance_view.amount_input.text.clone();
-                            let day = s.day();
-                            s.update(|d, _| d.finance.record_expense(&day, &category, &amount))?;
-                            s.finance_view = View::default();
-                            s.month = Some(day[..7].into());
-                            s.input = TextEdit::default();
-                            s.notice = "Expense recorded.".into();
+        c = release_receipt(s, t, c);
+        let empty = f.monthly_budget.is_none() && f.transactions.is_empty();
+        if s.finance_view.budget_input.is_some() {
+            return c.child(month_summary(s, t, f));
+        }
+        if !empty {
+            c = c.child(month_summary(s, t, f));
+        }
+        if !s.finance_view.plan.reserving {
+            c = plan::entry(c, s, t);
+            if empty {
+                c = c.child(
+                    row().child(
+                        t.button("budget-edit", "Set a monthly limit", |s| {
+                            s.finance_view.budget_input = Some(TextEdit::default());
                             Ok(())
-                        }),
-                    )),
-            );
+                        })
+                        .fill(t.bg),
+                    ),
+                );
+            }
+            c = c.child(categories(s, t, f));
         }
     } else {
         c = c.child(spending(s, t, f));
@@ -992,10 +1043,13 @@ pub(super) fn home(s: &State, t: Theme, show_balances: bool, show_holdings: bool
         c = c.child(portfolio(s, t, f));
     }
     c.child(
-        t.action("open-finance", "Accounts and statements", |s, tx| {
-            nav::select(s, tx, Page::Finance);
-            Ok(())
-        }),
+        row().child(
+            t.action("open-finance", "Accounts and statements", |s, tx| {
+                nav::select(s, tx, Page::Finance);
+                Ok(())
+            })
+            .fill(t.bg),
+        ),
     )
 }
 pub(super) fn book(s: &State) -> &Finance {
@@ -1008,6 +1062,33 @@ pub(super) fn book(s: &State) -> &Finance {
     }
     &s.data.finance
 }
+pub(super) fn search(s: &State, t: Theme, query: &str) -> Option<El> {
+    let f = book(s);
+    if !f.transactions.iter().any(|row| {
+        [&row.description, &row.category, &row.account]
+            .iter()
+            .any(|field| field.to_lowercase().contains(query))
+    }) {
+        return None;
+    }
+    Some(t.action(
+        "find-transactions",
+        "View matching transactions",
+        |s, tx| {
+            let query = s.input.text.clone();
+            nav::select(s, tx, Page::Finance);
+            if s.page == Page::Finance {
+                s.finance_view.all_months = true;
+                s.finance_view.category = None;
+                s.finance_view.extra = 0;
+                s.input = TextEdit::new(query);
+                tx.scroll_into_view("input");
+            }
+            Ok(())
+        },
+    ))
+}
+
 pub(super) fn overview(s: &State, t: Theme) -> El {
     let f = book(s);
     let mut c = col().gap(14.).w_full().child(t.heading(if s.demo {
@@ -1041,6 +1122,9 @@ pub(super) fn overview(s: &State, t: Theme) -> El {
         if s.finance_view.tiller {
             c = c.child(t.small(format!("Selected workbook · {}", workbook.title)))
         }
+    }
+    if std::ptr::eq(f, &s.data.finance) {
+        c = release_receipt(s, t, c);
     }
     c = c.child(spending(s, t, f)).child(balances(s, t, f));
     if !f.positions.is_empty() {

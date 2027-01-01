@@ -19,7 +19,9 @@ Two questions remain open.
 
 ## Product Purpose
 
-Sakina gives each person a starting point for the work they care about. Only Calm starts with writing. The other four modes start with a task, assignment, check-in or expense. A useful first session should require no account or service connection. On a return visit people should recognize the work they saved.
+Sakina gives each person a starting point for the work they care about. Use Notes, Tasks, Learning, Health and Money as the five visible names. Keep Calm, Pace, Folio, Rhythm and Compass as internal theme names. Only Notes starts with writing. The other four modes start with a task, study plan, check-in or expense. A useful first session should require no account or service connection. On a return visit people should recognize the work they saved.
+
+**Every experience must earn its first 30 seconds.** From first launch, someone new to Sakina should recognize where to start, do something useful with their own information and understand the result without instruction. [Test each mode separately](docs/product/README.md#the-first-30-seconds). In Compass, even one purchase is enough to start.
 
 ## Positioning
 
@@ -27,25 +29,35 @@ Quick capture and a lasting personal library belong together. The inbox gives pe
 
 Writing, search and planning work on the device with no account and no language model. The person chooses what may leave the device. An answer about a note shows the passage behind it.
 
+Each mode must be useful with no downloads. Google and Apple are built-in connections on supported devices. People opt in to each service. Community plugins add optional workflows such as routing quick notes to an Obsidian vault. Removing a plugin must leave the person's files usable. See [what ships with Sakina](docs/modules.md#what-ships-with-sakina).
+
 When convenience conflicts with privacy, privacy wins.
 
 ## Operating Context
 
-- One Rust app draws the same screens on Mac, iPhone, Android and Linux. A smaller web app runs locally or through a private connection to a Mac.
+- One Rust app draws the same screens on Mac, iPhone, Android and Linux. On a Mac, opening Sakina in the browser adds a view of the running app. The same workspace, settings and approved connections apply in both windows.
 - Notes are Markdown files in a folder the person chooses, which may be an existing Obsidian vault.
 - Calendar, Reminders, Contacts, mail, courses, boards and bank files are optional sources, each with its own permission.
 
 ### Five ways into one workspace
 
+Read the [five product specs](docs/product/README.md) for the proposed workflows, interaction details and acceptance tests. The table below describes the current starting points.
+
 People can settle into one preferred experience and switch whenever they choose. All five share notes, tasks, calendar and search. On [platforms with a knowledge graph](docs/platforms.md), they share that graph too. Each starts with one main action and a small set of optional tools.
 
-| Experience | What the person wants to do | Where they start |
+| Experience | What success feels like | Where they start today |
 | --- | --- | --- |
-| Calm | Reflect on what matters and live with purpose | Write in today’s note |
-| Pace | Make progress on a task | Choose a task and start a 25-minute focus session |
-| Folio | Keep track of questions and coursework | See the school week and what’s due across classes |
-| Rhythm | Notice patterns in habits and mood | Check in with Daybook |
-| Compass | Understand where money went | See what’s left this month and trace spending to transactions |
+| Calm | I can pick up an idea I cared about and see how my thinking changed. | Write in today’s note |
+| Pace | Even after an interruption, I know the next step and can finish it. | Choose a task and start a focus session |
+| Folio | I can answer a question I missed last time and check my reasoning. | Plan what to study, with an optional subject and due date |
+| Rhythm | I can keep a physical or mental health routine that fits my life, even after a break. | Check in with Daybook |
+| Compass | I know what’s left after commitments and can explain the amount. | See this month’s budget and trace spending to transactions |
+
+### What the shared workspace should do
+
+Each experience must deliver its [defining outcome](docs/first-week.md#test-each-experience-with-ai-off) with AI off, using records someone can enter locally. Coaching can start with a question the person saved, a date they chose or a comparison with their own history. They can always inspect the source, correct it or stop.
+
+Connecting two parts of Sakina should save a step or improve a decision. A student can reserve time for an assignment in Folio and resume that same task in Pace. A workout can occupy a calendar slot while sets, mood and health history stay private in Rhythm. Link to the original record, respect its permissions and avoid making a second copy. No one should have to change modes to finish.
 
 ## Capabilities and Constraints
 

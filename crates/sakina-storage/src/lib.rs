@@ -60,7 +60,7 @@ impl Drop for WriteLock {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Document {
     pub path: String,
     pub modified: i64,
@@ -199,6 +199,17 @@ pub fn protect_new_file(_: &cap_std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
+pub fn valid_inbox(name: &str) -> bool {
+    (1..=48).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && !name.ends_with(' ')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" _-".contains(&b))
+        && !excluded_directory(&name.to_ascii_lowercase())
+        && check(name).is_ok()
+}
+
 pub fn excluded_directory(lower: &str) -> bool {
     matches!(
         lower,
@@ -287,6 +298,14 @@ impl Folder {
             }
         }
         Ok(names)
+    }
+    pub fn contains(&self, name: &str) -> io::Result<bool> {
+        check(name)?;
+        match self.0.symlink_metadata(name) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
     }
     pub fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
         self.read_bounded(name, limit(name))
@@ -782,6 +801,26 @@ pub trait Vault: Send + Sync {
     fn backup_notes(&self) -> io::Result<Vec<Document>>;
     fn create_note(&self, title: &str, body: &str) -> io::Result<()>;
     fn create_markdown(&self, title: &str, text: &str) -> io::Result<()>;
+    /// Store a single capture without replacing a note on retry.
+    fn save_inbox(&self, _dir: &str, _id: Uuid, _text: &str) -> io::Result<String> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            "This notebook has no writable Inbox.",
+        ))
+    }
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    fn file_inbox(
+        &self,
+        _dir: &str,
+        _path: &str,
+        _expected: &str,
+        _folder: &str,
+    ) -> io::Result<String> {
+        Err(Error::new(
+            ErrorKind::Unsupported,
+            "This notebook cannot move notes.",
+        ))
+    }
     /// Replace the exact UTF-8 source returned by notes(), including line endings.
     fn edit_note(&self, _path: &str, _expected: &str, _new: &str) -> io::Result<()> {
         Err(Error::new(
@@ -937,6 +976,94 @@ impl Vault for Folder {
     fn create_markdown(&self, title: &str, text: &str) -> io::Result<()> {
         Folder::create_markdown(self, title, text)
     }
+    fn save_inbox(&self, dir: &str, id: Uuid, text: &str) -> io::Result<String> {
+        if !valid_inbox(dir) || text.trim().is_empty() || text.len() > LIMIT || text.contains('\0')
+        {
+            return Err(invalid());
+        }
+        let title = capture_title(text, std::iter::empty(), "Quick note");
+        let name = format!(
+            "{} - {}.md",
+            title.chars().take(48).collect::<String>(),
+            &id.simple().to_string()[..16]
+        );
+        let _lock = self.write_lock()?;
+        let inbox = self.child(dir, true)?;
+        let bytes = text.as_bytes();
+        match inbox.read(&name)? {
+            Some(prior) if prior != bytes => return Err(conflict()),
+            Some(_) => (),
+            None => {
+                // Count file sizes without reading every note on the quick-capture path.
+                let mut entries = self.1.entries;
+                let mut remaining = self.1.bytes as u64;
+                self.walk(
+                    "",
+                    0,
+                    &mut entries,
+                    Scan::Index,
+                    &mut |_, _, leaf, stamp| {
+                        if markdown_file(leaf) {
+                            remaining = remaining.saturating_sub(stamp.size);
+                        }
+                    },
+                )?;
+                if entries == 0 || bytes.len() as u64 > remaining {
+                    return Err(Error::other("Inbox would exceed the notebook limit."));
+                }
+                inbox.create_export(&name, bytes)?;
+                #[cfg(unix)]
+                inbox.0.open(".")?.sync_all()?;
+            }
+        }
+        if self.child(dir, false)?.read(&name)?.as_deref() != Some(bytes) {
+            return Err(conflict());
+        }
+        Ok(format!("{dir}/{name}"))
+    }
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    fn file_inbox(
+        &self,
+        dir: &str,
+        path: &str,
+        expected: &str,
+        folder: &str,
+    ) -> io::Result<String> {
+        use rustix::fs::{RenameFlags, renameat_with};
+        if !valid_inbox(dir) {
+            return Err(invalid());
+        }
+        let leaf = path
+            .strip_prefix(&format!("{dir}/"))
+            .filter(|n| markdown_file(n))
+            .ok_or_else(invalid)?;
+        check(leaf)?;
+        let _lock = self.write_lock()?;
+        let inbox = self.child(dir, false)?;
+        let mut dest = None;
+        if !folder.is_empty() {
+            for (depth, part) in folder.split('/').enumerate() {
+                if depth >= 16
+                    || excluded_directory(&part.to_lowercase())
+                    || (depth == 0 && part.eq_ignore_ascii_case(dir))
+                {
+                    return Err(invalid());
+                }
+                dest = Some(dest.as_ref().unwrap_or(self).child(part, false)?);
+            }
+        }
+        let target = dest.as_ref().unwrap_or(self);
+        if inbox.read(leaf)?.as_deref() != Some(expected.as_bytes()) {
+            return Err(conflict());
+        }
+        renameat_with(&inbox.0, leaf, &target.0, leaf, RenameFlags::NOREPLACE)?;
+        Ok(if folder.is_empty() {
+            leaf.into()
+        } else {
+            format!("{folder}/{leaf}")
+        })
+    }
+
     fn edit_note(&self, path: &str, expected: &str, new: &str) -> io::Result<()> {
         // All growth competes for one vault-wide limit. For a nested edit
         // take the root lock first, then the leaf lock in replace_checked.

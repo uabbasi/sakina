@@ -58,7 +58,13 @@ private func notesScript(_ library: Bool) -> String {
                     if errNum is in {-1743, -1744, -10004, -1712, -600} then error number errNum
                     set issueCode to errNum
                 end try
-                set end of rowsFound to {noteKey, noteTitle, noteText, noteHTML, filesFound, isSharedNote, issueCode}
+                set editedAt to missing value
+                try
+                    set editedAt to modification date of itemRef
+                on error number errNum
+                    if errNum is in {-1743, -1744, -10004, -1712, -600} then error number errNum
+                end try
+                set end of rowsFound to {noteKey, noteTitle, noteText, noteHTML, filesFound, isSharedNote, issueCode, editedAt}
             end if
         on error number errNum
             if errNum is in {-1743, -1744, -10004, -1712, -600} then error number errNum
@@ -120,7 +126,7 @@ public func sakinaNotesRead(_ output: UnsafeMutablePointer<UInt8>, _ capacity: I
         var remaining = capacity
         for i in 0..<reply.numberOfItems {
             guard let item = reply.atIndex(i + 1) else { return -90004 }
-            guard item.numberOfItems == (library ? 7 : 3),
+            guard item.numberOfItems == (library ? 8 : 3),
                   let id = item.atIndex(1)?.stringValue, !id.isEmpty,
                   let title = item.atIndex(2)?.stringValue,
                   let body = item.atIndex(3)?.stringValue else {
@@ -160,7 +166,8 @@ public func sakinaNotesRead(_ output: UnsafeMutablePointer<UInt8>, _ capacity: I
                 }
                 // Never replace a note when the attachment/share check was incomplete.
                 records.rows.append(NativeNote(id:id, title:title, text:body, html:html, files:names,
-                                               shared:issue != 0 || (item.atIndex(6)?.booleanValue ?? true)))
+                                               shared:issue != 0 || (item.atIndex(6)?.booleanValue ?? true),
+                                               modified:item.atIndex(8)?.dateValue.map(milliseconds)))
             } else {
                 rows.append([title,body])
             }
@@ -183,6 +190,7 @@ private struct NativeNote: Encodable {
     let id, title, text, html: String
     let files: [[String]]
     let shared:Bool
+    let modified: Int64?
 }
 
 func createNote(_ html: String) -> Bool {
@@ -242,6 +250,17 @@ private func runNoteScript(_ script: NSAppleScript, _ values: [String]) -> Bool 
     var error: NSDictionary?
     _ = script.executeAppleEvent(event, error: &error)
     return error == nil
+}
+
+// The browser host runs without the desktop event loop. Use the same
+// identity, permission and original-HTML checks as the desktop editor.
+@_cdecl("sakina_note_action")
+public func sakinaNoteAction(_ id: UnsafePointer<CChar>, _ original: UnsafePointer<CChar>,
+                             _ replacement: UnsafePointer<CChar>) -> Bool {
+    autoreleasepool {
+        noteAction(String(cString:id), original:String(cString:original),
+                   replacement:String(cString:replacement))
+    }
 }
 
 @_cdecl("sakina_attachment")

@@ -21,6 +21,24 @@ final class Smoke: XCTestCase {
         button.tap()
     }
 
+    @MainActor func testLocalModes() {
+        let app = XCUIApplication(bundleIdentifier: "org.sakina.workspace.iphone.rune")
+        continueAfterFailure = false
+        app.launch()
+        if app.buttons["welcome-skip"].waitForExistence(timeout: 5) {
+            app.buttons["welcome-skip"].tap()
+        }
+        for mode in ["Pace", "Folio", "Rhythm", "Compass", "Calm"] {
+            let menu = app.buttons["nav-more"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 5))
+            menu.tap()
+            let choice = app.buttons["look-" + mode]
+            XCTAssertTrue(choice.waitForExistence(timeout: 3))
+            choice.tap()
+            XCTAssertTrue(choice.waitForNonExistence(timeout: 3))
+        }
+    }
+
     @MainActor func testTourReachesEditablePerson() {
         let app = launchExample()
         for key in ["sample-people", "sample-look", "knowledge-jot"] {

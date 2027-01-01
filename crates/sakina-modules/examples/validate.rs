@@ -1,4 +1,4 @@
-use sakina_modules::{MAX_BYTES, Manifest};
+use sakina_modules::Manifest;
 use std::{env, fs::File, io::Read, process::ExitCode};
 
 fn run() -> Result<(), String> {
@@ -9,10 +9,21 @@ fn run() -> Result<(), String> {
     for path in files {
         let mut bytes = Vec::new();
         File::open(path)
-            .and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+            .and_then(|f| {
+                f.take(sakina_modules::MAX_CATALOG as u64 + 1)
+                    .read_to_end(&mut bytes)
+            })
             .map_err(|e| e.to_string())?;
-        let m = Manifest::read(&bytes)?;
-        println!("{} v{} requests {:?}", m.id, m.version, m.reads());
+        let list = Manifest::packages(&bytes)?;
+        for m in list {
+            println!(
+                "{} v{} integration {:?}, counts {:?}",
+                m.id,
+                m.version,
+                m.integration,
+                m.reads()
+            );
+        }
     }
     Ok(())
 }

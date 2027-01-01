@@ -10,12 +10,13 @@ Usage
 
 Workspace
   serve [--port PORT]       Run the local browser app on 127.0.0.1 (default random port)
+  serve --rune-dir DIR      Serve a trusted Rune WebAssembly build
   serve --allow ID,ID       Limit plugins for this session, include dependencies
   home                      Open the current mode
-  mode calm|pace|folio|rhythm|compass
+  mode notes|tasks|learning|health|money
   daily TEXT                Append to today's Markdown note
-  focus start [TASK_ID] | focus stop | focus break
-  assignment TITLE          Add schoolwork, optionally ending in due YYYY-MM-DD
+  focus start [TASK_ID] | focus pause | focus resume | focus stop | focus break
+  assignment TITLE          Add a study task, optionally ending in due YYYY-MM-DD
   budget USD|off            Set or remove the monthly spending limit
   expense CATEGORY USD      Record a local expense
   privacy                   Review access and recovery
@@ -155,6 +156,7 @@ pub fn parse(raw: Vec<OsString>, env_vault: Option<OsString>) -> Result<Action, 
             Some("--version" | "-V") => return Ok(Action::Version),
             Some("--json") => (),
             Some("--workspace") => once(&mut app.workspace, value()?.into())?,
+            Some("--rune-dir") => once(&mut app.rune_dir, value()?.into())?,
             Some("--allow") => {
                 let list = args
                     .next()

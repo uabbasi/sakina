@@ -115,6 +115,10 @@ pub(crate) fn status(s: &State) -> Status {
 }
 
 fn open_connections(s: &mut State, tx: &mut Tx) -> Outcome {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if status(s) == Status::RefreshGoogle && google::available(s) {
+        return google::open_calendar(s, tx);
+    }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if status(s) != Status::RefreshGoogle && !s.data.apple_calendar_scoped {
         return apple::connect(s, tx);
@@ -257,7 +261,7 @@ pub(super) fn view(s: &State, t: Theme) -> El {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", test))]
         Status::Loading => c = c.child(t.small("Updating today’s schedule…")),
         Status::Missing if !s.enabled(Page::Sources) => {
-            c = c.child(t.small("To connect a calendar, turn on Sources in Settings → Pages."));
+            c = c.child(t.small("To connect a calendar, turn on Sources in Settings → Plugins."));
         }
         Status::Missing => {
             c = c.child(t.small("Connect a calendar to find time around your events."));

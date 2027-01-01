@@ -1,15 +1,16 @@
+use super::notes::clip;
 use super::*;
 use rune::Shortcut;
 mod panel;
 
 #[cfg(target_os = "macos")]
-pub(crate) use panel::{attach, sync};
+pub(crate) use panel::{attach, paste_article, sync};
 
 pub(crate) fn allowed(s: &State) -> bool {
     !s.demo && !s.blocked && !s.scripted && s.enabled(Page::Notes)
 }
 
-pub(crate) fn save(folder: &std::path::Path, text: &str) -> Outcome<String> {
+fn save(folder: &std::path::Path, text: &str, route: Option<uuid::Uuid>) -> Outcome<String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("Write something first.".into());
@@ -20,7 +21,11 @@ pub(crate) fn save(folder: &std::path::Path, text: &str) -> Outcome<String> {
     if text.contains('\0') {
         return Err("Use plain text only.".into());
     }
-    let name = format!("{}.md", uuid::Uuid::new_v4());
+    let id = uuid::Uuid::new_v4();
+    let name = match route {
+        Some(route) => format!("{route}_{id}.md"),
+        None => format!("{id}.md"),
+    };
     std::fs::create_dir_all(folder).map_err(message)?;
     sakina_storage::Folder::open(folder)
         .and_then(|dir| dir.replace(&name, None, text.as_bytes()))
@@ -139,8 +144,13 @@ pub(super) fn settings(s: &State, t: Theme) -> El {
     }
     let current = label(&key(s));
     let off = s.data.quick_key_off;
+    let target = if s.inbox_route().is_some() {
+        &format!("your vault’s {}/ folder", s.inbox_dir())
+    } else {
+        "the Notes inbox"
+    };
     card=card.child(t.body(if off {format!("Shortcut off · {current}")} else {
-        format!("Press {current} in any app to save a thought to the Notes inbox. It works while Sakina is running.")
+        format!("Press {current} in any app to save a thought to {target}. It works while Sakina is running.")
     }));
     card.child(
         row()
@@ -279,11 +289,45 @@ mod capture_tests {
     use std::fs;
 
     #[test]
+    fn vault_inbox_shortcut_stages_and_files_only_with_a_current_connection() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = State::open(root.path()).unwrap();
+        let vault = s.vault();
+        crate::ui::plugins::install_fixture(&mut s);
+        let binding = s.markdown_binding();
+        let route = uuid::Uuid::new_v4();
+        s.update(|d, _| {
+            d.vault = Some(vault.clone());
+            d.vault_inbox = Some(route);
+            d.vault_plugin = binding;
+            Ok(())
+        })
+        .unwrap();
+        let folder = root.path().join("QuickNotes");
+        let name = save(&folder, "First #garden", Some(route)).unwrap();
+        notes::inbox::refresh(&mut s);
+        assert!(!folder.join(&name).exists());
+        assert_eq!(s.notes.len(), 1);
+        assert_eq!(s.notes[0].body, "First #garden");
+        let mut second = State::open(root.path()).unwrap();
+        second
+            .update(|d, _| {
+                d.vault_inbox = None;
+                Ok(())
+            })
+            .unwrap();
+        let name = save(&folder, "Stay here", Some(route)).unwrap();
+        notes::inbox::refresh(&mut s);
+        assert_eq!(s.notes.len(), 1);
+        assert!(folder.join(name).exists());
+    }
+
+    #[test]
     fn save_writes_one_uuid_markdown_file_the_inbox_shows() {
         let root = tempfile::tempdir().unwrap();
         let mut s = State::open(root.path()).unwrap();
         let folder = s.root.join("QuickNotes");
-        let name = save(&folder, "  call dentist \n").unwrap();
+        let name = save(&folder, "  call dentist \n", None).unwrap();
         assert!(uuid::Uuid::try_parse(name.strip_suffix(".md").unwrap()).is_ok());
         assert_eq!(
             fs::read_to_string(folder.join(&name)).unwrap(),
@@ -308,15 +352,18 @@ mod capture_tests {
     fn save_counts_bytes_after_trimming_and_refuses_blank_long_and_nul() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path();
-        assert!(save(folder, " \n\t ").is_err());
-        assert!(save(folder, &"a".repeat(65_536)).is_ok());
+        assert!(save(folder, " \n\t ", None).is_err());
+        assert!(save(folder, &"a".repeat(65_536), None).is_ok());
         assert_eq!(
-            save(folder, &"a".repeat(65_537)).unwrap_err(),
+            save(folder, &"a".repeat(65_537), None).unwrap_err(),
             "Too long for a quick note. Shorten it, or write it in Notes."
         );
-        assert!(save(folder, &"é".repeat(32_769)).is_err());
-        assert!(save(folder, &format!(" {} ", "a".repeat(65_536))).is_ok());
-        assert_eq!(save(folder, "a\0b").unwrap_err(), "Use plain text only.");
+        assert!(save(folder, &"é".repeat(32_769), None).is_err());
+        assert!(save(folder, &format!(" {} ", "a".repeat(65_536)), None).is_ok());
+        assert_eq!(
+            save(folder, "a\0b", None).unwrap_err(),
+            "Use plain text only."
+        );
         assert_eq!(
             sakina_storage::Folder::open(folder)
                 .unwrap()

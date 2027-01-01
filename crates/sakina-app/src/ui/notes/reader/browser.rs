@@ -811,7 +811,9 @@ impl Reader {
         if ids.is_empty() && files.is_empty() {
             list = list.child(
                 t.body(if query.is_empty() {
-                    "No notes here."
+                    if self.local && self.folder.strip_suffix('/')==Some(s.inbox_dir()) && s.inbox_route().is_some() {
+                        "Your capture folder is empty. Save a quick note or leave a new note untitled to put it here."
+                    } else { "No notes here." }
                 } else {
                     "No matches here."
                 })
@@ -964,6 +966,38 @@ impl Reader {
         list.children(file_rows)
     }
 
+    fn active(&self, s: &State) -> Option<usize> {
+        self.selected.or_else(|| {
+            let ids = self.results(s);
+            ids.get(self.cursor).or(ids.first()).copied()
+        })
+    }
+
+    fn can_open(&self, s: &State) -> bool {
+        self.local
+            && !self.from_editor
+            && !s.library.saved.pending
+            && (!has_draft(s) || blank(s))
+            && s.panel.from.is_none()
+    }
+
+    pub(in crate::ui::notes) fn open_active(s: &mut State, tx: &mut Tx) -> Outcome {
+        let i = s
+            .library
+            .reader
+            .as_ref()
+            .filter(|r| r.can_open(s))
+            .and_then(|r| r.active(s))
+            .ok_or("Reopen the note from your library.")?;
+        if blank(s) {
+            finish(s)?;
+        }
+        close(s, tx);
+        jump(s, i)?;
+        tx.scroll_to_instant(scroll_key(s), 0., 0.);
+        Ok(())
+    }
+
     fn document(&self, s: &State, t: Theme, note: Option<usize>, width: f32) -> El {
         let mut page = scroll(scroll_id(note, self.section, self.anchor))
             .on_scroll_offset_state(|s: &mut State, pos, tx| {
@@ -998,30 +1032,10 @@ impl Reader {
                 .min_h(52.)
                 .child(icon(&nav::FILES, 16.).color(t.quiet))
                 .child(crumbs(t, dir, "path").w(0.).grow(1.));
-            if self.local
-                && !s.library.saved.pending
-                && (!has_draft(s) || blank(s))
-                && s.panel.from.is_none()
-            {
-                let path = path.to_owned();
+            if self.can_open(s) {
                 bar = bar.child(
-                    t.action("reader-open", "Open note", move |s, tx| {
-                        if s.library.saved.pending || (has_draft(s) && !blank(s)) {
-                            return Err("Save your draft first.".into());
-                        }
-                        if blank(s) {
-                            finish(s)?;
-                        }
-                        let i = s
-                            .visible_notes()
-                            .position(|n| n.path == path)
-                            .ok_or("Note unavailable.")?;
-                        close(s, tx);
-                        jump(s, i)?;
-                        tx.scroll_to_instant(scroll_key(s), 0., 0.);
-                        Ok(())
-                    })
-                    .min_h(controls::TOOL_SIZE),
+                    t.action("reader-open", "Open note", Self::open_active)
+                        .min_h(controls::TOOL_SIZE),
                 );
             }
             panel = panel.child(bar.border_sides([0., 0., 1., 0.], t.line));
@@ -1063,14 +1077,18 @@ impl Reader {
                 page = page.child(t.small(date));
                 chunk = text;
             }
+            let edit_start = note
+                .filter(|&i| self.can_open(s) && can_edit_text(s, i))
+                .map(|i| index(s).rows[i].start + part.bytes.end - chunk.len());
             page = page.child(if part.plain {
-                t.body(chunk).wrap_anywhere().selectable(true)
+                markdown::plain_text(t, chunk, edit_start)
             } else {
                 markdown::document(
                     t,
                     chunk,
                     markdown::Actions {
                         origin: path,
+                        edit_start,
                         catalog: self.idx(s).map(AsRef::as_ref),
                         library_images: (!s.demo).then_some(&self.images),
                         max_width: (width - 52.).max(1.),
@@ -1144,8 +1162,8 @@ impl Reader {
         let mut body=scroll("edit-vault-review").grow(1.).px(22.).pt(24.).gap(14.)
             .child(t.heading("Use this vault for editing?"))
             .child(t.body(root.display().to_string()).wrap_anywhere())
-            .child(t.body("Sakina will remember this folder as your working notebook. Saving edits changes the original Markdown files. New notes and Sakina Tasks.md go here."))
-            .child(t.small("Notes in this folder become available to search, tasks, backups and any assistant you enable. Extra preview folders stay excluded. Change folders later in Settings → Notes."));
+            .child(t.body("Edit the original Markdown files here. New notes and Sakina Tasks.md go in this vault."))
+            .child(t.small("Search, tasks, backups and your enabled assistant can use these notes. Preview-only folders stay excluded."));
         if s.library.saved.pending || (has_draft(s) && !blank(s)) {
             body = body
                 .child(t.body("Save or review your current draft before switching notebooks."))
@@ -1157,11 +1175,15 @@ impl Reader {
                     Ok(())
                 }));
         } else {
-            body = body.child(t.action(
-                "confirm-edit-vault",
-                "Use as working notebook",
-                Self::enable_editing,
-            ));
+            if let Some((_, folder)) = s.markdown_binding() {
+                body=body.child(t.small(format!("Each quick or untitled note becomes a file in {folder}/. Anyone sharing the vault can see it.")))
+                    .child(t.action("confirm-vault-inbox",format!("Use vault and {folder}"), |s, tx| Self::enable_editing(s, tx, true)));
+            }
+            body = body.child(
+                t.action("confirm-edit-vault", "Use as Markdown folder", |s, tx| {
+                    Self::enable_editing(s, tx, false)
+                }),
+            );
         }
         body.child(
             t.button("cancel-edit-vault", "Keep read-only", |s| {
@@ -1173,7 +1195,7 @@ impl Reader {
     }
 
     #[cfg(not(target_os = "android"))]
-    fn enable_editing(s: &mut State, tx: &mut Tx) -> Outcome {
+    fn enable_editing(s: &mut State, tx: &mut Tx, inbox: bool) -> Outcome {
         if s.blocked || s.demo || s.scripted || !s.enabled(Page::Notes) || s.preview.is_some() {
             return Err("Return to your notebook first.".into());
         }
@@ -1201,7 +1223,7 @@ impl Reader {
         if blank(s) {
             finish(s)?;
         }
-        s.switch_folder(Some(root))?;
+        s.switch_notebook(Some(root), inbox)?;
         close(s, tx);
         s.navigate(Page::Notes);
         if !s.library.saved.pending {
@@ -1342,6 +1364,7 @@ impl Reader {
             return panel.child(row().w_full().min_h(0.).grow(1.).center().child(content));
         }
         let empty = !cfg!(target_os = "android")
+            && self.folder.is_empty()
             && self.local
             && !s.demo
             && !s.scripted
@@ -1406,7 +1429,7 @@ impl Reader {
                 } else if small {
                     "Read only"
                 } else if self.draft_vault {
-                    "Obsidian vault  ·  Read only"
+                    "Markdown folder  ·  Read only"
                 } else if self.book.folder.is_some() {
                     "Vault  ·  Read only"
                 } else {
@@ -1502,10 +1525,7 @@ impl Reader {
                     .child(prompt),
             );
         }
-        let ids = self.results(s);
-        let active = self
-            .selected
-            .or_else(|| ids.get(self.cursor).or(ids.first()).copied());
+        let active = self.active(s);
         let mut layout = row().key("library-panes").w_full().min_h(0.).grow(1.);
         let sidebar_width = (width * 0.2).clamp(190., 284.);
         if folders {

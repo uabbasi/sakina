@@ -1,7 +1,7 @@
 //! A graph folder is an explicit, session-only choice. Never add it to Data,
 //! the notes vault, a backup or a phone grant. Chat requires explicit selection.
 use super::*;
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use sakina_assistant::camel::{Privacy, agent::SelectedNote};
 use sakina_graph::{Change, Choice, Graph, Note, Preview as GraphPreview, RELATIONS};
 use std::{
@@ -110,7 +110,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(super) fn search_for_chat(&self, query: &str) -> Option<SelectedNote> {
         let folder = self.folder.as_ref().filter(|f| f.example.is_none())?;
         folder.verify().ok()?;
@@ -145,6 +145,7 @@ impl Session {
             Privacy::Sensitive,
         ))
     }
+    #[cfg(not(target_os = "android"))]
     pub(crate) fn check_notes(&self, notes: &Path) -> Outcome {
         if let Some(folder) = &self.folder {
             separate(&folder.path, notes)?;

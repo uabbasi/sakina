@@ -22,6 +22,7 @@ pub(crate) struct Session {
     #[cfg(any(target_os = "android", test))]
     pub(super) drive: drive::Session,
     file: file::Panel,
+    pub(super) opened: std::collections::BTreeMap<&'static str, i64>,
     address: TextEdit,
     listing: Option<Arc<Listing>>,
     review: Option<Snapshot>,
@@ -44,6 +45,7 @@ impl Session {
     }
     pub(crate) fn leave_settings(&mut self) {
         *self = Self {
+            opened: std::mem::take(&mut self.opened),
             remote: self.remote.take(),
             folder: self.folder.take(),
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -65,6 +67,7 @@ impl Drop for Pending {
 }
 
 enum Reply {
+    Records(file::Records),
     SaveFile(Vec<u8>),
     Notes(Vec<sakina_planner::Note>),
     Checked(Listing),
@@ -156,10 +159,27 @@ fn accept(s: &mut State, reply: Reply) -> Outcome {
     s.backup.status.clear();
     s.backup.additional_copies = 0;
     match reply {
+        Reply::Records(records) => {
+            if !s.enabled(records.page()) {
+                return Err("Enable this section in Settings before opening its backup.".into());
+            }
+            let name = match &records {
+                file::Records::Tasks(_) => "Local tasks",
+                file::Records::Questions(_) => "Practice questions",
+                file::Records::Movement(_) => "Movement",
+                file::Records::Money(_) => "Local finances",
+            };
+            s.backup.opened.insert(name, s.now);
+            s.backup.file.records = Some(records);
+        }
         Reply::Notes(notes) => {
             if !s.enabled(Page::Notes) {
                 return Err("Enable Notes before opening this backup.".into());
             }
+            if notes.is_empty() {
+                return Err("No notes in this backup.".into());
+            }
+            s.backup.opened.insert("Notes", s.now);
             s.backup.file.notes = notes;
         }
         Reply::SaveFile(_) => return Err("Choose a destination for the backup.".into()),
@@ -178,6 +198,7 @@ fn accept(s: &mut State, reply: Reply) -> Outcome {
         }
         Reply::Download(bytes) => {
             s.preview(FileKind::Journal, &bytes)?;
+            s.backup.opened.insert("Daybook", s.now);
             s.notice = "Review the Daybook changes before saving.".into();
         }
     }
@@ -205,7 +226,9 @@ fn manual_poll(s: &mut State, tx: &mut Tx) -> bool {
     };
     s.backup.pending = None;
     if let Err(error) = result.and_then(|r| {
-        if matches!(r, Reply::SaveFile(_) | Reply::Notes(_)) && s.settings != Settings::Data {
+        if matches!(r, Reply::SaveFile(_) | Reply::Notes(_) | Reply::Records(_))
+            && s.settings != Settings::Data
+        {
             return Err("Return to Data to reopen your backup.".into());
         }
         if let Reply::SaveFile(bytes) = r {

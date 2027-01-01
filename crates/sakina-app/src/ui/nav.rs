@@ -2,11 +2,7 @@
 use super::*;
 use rune::{Icon, icon, rule};
 
-const HAS_GRAPH: bool = cfg!(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "linux"
-));
+const HAS_GRAPH: bool = cfg!(unix);
 pub(super) const EXAMPLE: &str = if HAS_GRAPH {
     "Take a tour"
 } else {
@@ -34,10 +30,6 @@ symbol!(
     r#"<path d="M2 7V6a2 2 0 0 1 2-2h5l2.5 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7ZM2 10h20"/>"#
 );
 symbol!(
-    THEME,
-    r#"<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>"#
-);
-symbol!(
     SEARCH,
     r#"<circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>"#
 );
@@ -45,7 +37,7 @@ symbol!(
     CHAT,
     r#"<path d="M5.2 17.1C3.6 15.6 2.5 13.8 2.5 11.5a9.5 8.5 0 1 1 7 8.2L4 21zM8 10h8m-8 4h5"/>"#
 );
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+#[cfg(unix)]
 symbol!(
     GRAPH,
     r#"<circle cx="6" cy="6" r="2.5"/><circle cx="19" cy="6" r="2"/><circle cx="13" cy="13" r="3"/><circle cx="5" cy="19" r="2"/><path d="M8 8l3 3m4-0.5 2.5-3m-7 7.5-4 3"/>"#
@@ -78,6 +70,7 @@ symbol!(
     MORE,
     r#"<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>"#
 );
+symbol!(DOWN, r#"<path d="m5 9 7 7 7-7"/>"#);
 symbol!(PREV, r#"<path d="M15 5l-7 7 7 7"/>"#);
 symbol!(NEXT, r#"<path d="M9 5l7 7-7 7"/>"#);
 
@@ -107,6 +100,8 @@ pub(super) fn settings_icon(section: Settings, t: Theme, selected: bool) -> El {
         Settings::Day => &TODAY,
         #[cfg(target_os = "macos")]
         Settings::Apple => &MAC,
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        Settings::Google => &PLUG,
         Settings::Sources => &FILES,
         Settings::Connections => &PLUG,
         Settings::Pages => &SIDEBAR,
@@ -130,13 +125,13 @@ pub(super) fn close_panel(t: Theme) -> El {
 }
 
 controls::symbol!(HOME, r#"<path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3z"/>"#);
-fn glyph(page: Page) -> &'static Icon {
+pub(super) fn glyph(page: Page) -> &'static Icon {
     match page {
         Page::Home => &HOME,
         Page::Today => &TODAY,
         Page::Search => &SEARCH,
         Page::Ask => &CHAT,
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         Page::Knowledge => &GRAPH,
         Page::Daybook => &DAYBOOK,
         Page::Tasks => &TASKS,
@@ -198,84 +193,212 @@ pub(super) fn content_width(s: &State, width: f32) -> f32 {
     }
 }
 
-pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
-    let links = pages
-        .iter()
-        .filter(|(page, _)| *page != Page::Settings)
-        .map(|&(page, name)| {
-            let selected = page == current(s);
-            let color = if selected { t.accent } else { t.quiet };
-            t.button_row(format!("nav-{}", page.key()), name)
-                .w_full()
-                .min_h(if cfg!(target_os = "macos") { 36. } else { 44. })
-                .gap(12.)
-                .px(12.)
-                .center_y()
-                .radius(10.)
-                .fill(if selected { t.tint } else { t.bg })
-                .hover(t.tint)
-                .child(icon(glyph(page), 20.).color(color))
-                .child(
-                    labelled(name, 15., if selected { 650. } else { 480. }, color)
-                        .w(0.)
-                        .grow(1.)
-                        .wrap(),
-                )
-                .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
-        });
-    let settings = tool(
-        t,
-        "nav-settings",
-        "Settings",
-        &SETTINGS,
-        current(s) == Page::Settings,
-        |s, tx| select(s, tx, Page::Settings),
-    );
-    let theme = t
-        .button_row("nav-theme", &format!("Experience, {}", t.look.label()))
-        .help("Change experience")
+#[derive(Clone, Copy)]
+pub(super) enum Destination {
+    Page(Page),
+    Mode(Look),
+}
+
+impl Destination {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Page(p) => page_name(p),
+            Self::Mode(look) => look.label(),
+        }
+    }
+}
+
+pub(super) fn switch_mode(s: &mut State, tx: &mut Tx, look: Look) {
+    s.more_open = false;
+    if look == s.onboarding.look() {
+        select(s, tx, Page::Home);
+        return;
+    }
+    if s.preview.is_some() {
+        s.notice = "Finish or cancel the import first.".into();
+        return;
+    } else if has_draft(s) {
+        if s.page == Page::Notes && s.notebook.editing() {
+            s.notebook.leaving_for = Some(Destination::Mode(look));
+            tx.blur();
+            s.notice = notes::request_close(s).err().unwrap_or_default();
+        } else {
+            s.notice = "Save or cancel your edit before switching modes.".into();
+            return;
+        }
+    } else {
+        tx.blur();
+        s.tick();
+        if let Err(error) = s.open_mode(look) {
+            s.notice = error;
+            return;
+        }
+    }
+    tx.instant();
+    tx.scroll_to_instant(scroll_key(s), 0., 0.);
+}
+
+fn side_link(t: Theme, page: Page, label: &'static str, selected: bool, nested: bool) -> El {
+    let color = if selected { t.accent } else { t.quiet };
+    let mut link = t
+        .button_row(
+            format!("nav-{}", page.key()),
+            &if selected {
+                format!("{label}, selected")
+            } else {
+                label.into()
+            },
+        )
+        .w_full()
+        .min_h(if cfg!(target_os = "macos") { 36. } else { 44. })
+        .gap(10.)
+        .px(12.)
         .center_y()
-        .min_h(40.)
-        .px(10.)
-        .gap(8.)
-        .radius(8.)
-        .hover(t.card)
-        .press(t.tint)
-        .child(icon(&THEME, 17.).color(t.quiet))
-        .child(labelled(t.look.label(), 14., 520., t.quiet))
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            select(s, tx, Page::Settings);
-            if s.page == Page::Settings && s.preview.is_none() {
-                s.panel.detail = true;
-                s.settings = Settings::General;
-                s.onboarding.choosing = !s.demo && !s.onboarding.damaged();
-                tx.scroll_to_instant(scroll_key(s), 0., 0.);
+        .radius(10.)
+        .fill(if selected { t.tint } else { t.bg })
+        .hover(t.card);
+    if nested {
+        link = link.pl(42.);
+    } else {
+        link = link.child(icon(glyph(page), 19.).color(color));
+    }
+    link.child(
+        labelled(
+            label,
+            if nested { 14. } else { 15. },
+            if selected { 650. } else { 500. },
+            color,
+        )
+        .w(0.)
+        .grow(1.)
+        .wrap(),
+    )
+    .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page))
+}
+
+pub(super) fn sidebar(s: &State, t: Theme, pages: &[Item]) -> El {
+    let mut links = col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .gap(3.)
+        .scroll(ScrollSpec::default());
+    for look in Look::ALL {
+        let active = look == t.look;
+        let label = look.label();
+        let ink = if active { t.accent } else { t.ink };
+        let mut mode = t
+            .button_row(
+                format!("mode-{}", look.theme_name()),
+                &if active {
+                    format!("{label} mode, selected")
+                } else {
+                    format!("Switch to {label}")
+                },
+            )
+            .w_full()
+            .center_y()
+            .min_h(if cfg!(target_os = "macos") { 40. } else { 44. })
+            .px(12.)
+            .gap(10.)
+            .radius(10.)
+            .hover(t.card)
+            .press(t.tint)
+            .child(icon(look.glyph(), 20.).color(look.palette(t.light).accent))
+            .child(
+                labelled(label, 16., if active { 690. } else { 540. }, ink)
+                    .w(0.)
+                    .grow(1.)
+                    .wrap(),
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| switch_mode(s, tx, look));
+        if active {
+            mode = mode.child(icon(&DOWN, 16.).color(ink));
+        }
+        links = links.child(mode);
+        if !active {
+            continue;
+        }
+        let destinations: &[Item] = match look {
+            Look::Still => &[(Page::Home, "Today"), (Page::Notes, "All notes")],
+            Look::Pace => &[
+                (Page::Home, "Focus"),
+                (Page::Tasks, "All tasks"),
+                (Page::Today, "Day plan"),
+            ],
+            Look::Folio => &[
+                (Page::Home, "Study & practice"),
+                (Page::Tasks, "All tasks"),
+                (Page::Today, "Day plan"),
+            ],
+            Look::Rhythm => &[(Page::Home, "Check in"), (Page::Daybook, "Daybook")],
+            Look::Compass => &[(Page::Home, "Monthly plan"), (Page::Finance, "Ledger")],
+        };
+        for &(page, name) in destinations {
+            if s.enabled(page) {
+                links = links.child(side_link(t, page, name, current(s) == page, true));
             }
-        });
+        }
+    }
+    let mut divider = true;
+    for &(page, name) in pages {
+        if matches!(
+            page,
+            Page::Home
+                | Page::Today
+                | Page::Notes
+                | Page::Tasks
+                | Page::Daybook
+                | Page::Finance
+                | Page::Settings
+        ) {
+            continue;
+        }
+        if divider {
+            links = links.child(el().w_full().h(1.).fill(t.line));
+            divider = false;
+        }
+        links = links.child(side_link(t, page, name, current(s) == page, false));
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if google::available(s) {
+        links = links.child(
+            t.button_row("nav-google", "Google connections")
+                .w_full()
+                .min_h(40.)
+                .center_y()
+                .gap(10.)
+                .px(12.)
+                .radius(10.)
+                .hover(t.card)
+                .child(icon(&PLUG, 19.).color(t.quiet))
+                .child(labelled("Google", 15., 500., t.quiet))
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    if let Err(e) = google::open_settings(s, tx) {
+                        s.notice = e;
+                    }
+                }),
+        );
+    }
     col()
         .key("sidebar")
         .w(SIDEBAR_WIDTH)
         .h_full()
         .pl(18.)
         .pt(8.)
+        .child(links)
         .child(
             col()
                 .w_full()
-                .grow(1.)
-                .min_h(0.)
-                .gap(4.)
-                .scroll(ScrollSpec::default())
-                .children(links),
-        )
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .pt(6.)
+                .py(6.)
                 .border_sides([0.5, 0., 0., 0.], t.line)
-                .child(theme)
-                .child(settings),
+                .child(side_link(
+                    t,
+                    Page::Settings,
+                    "Settings",
+                    current(s) == Page::Settings,
+                    false,
+                )),
         )
 }
 
@@ -333,7 +456,7 @@ fn page_back(s: &mut State, tx: &mut Tx) {
 fn page_forward(s: &mut State, tx: &mut Tx) {
     revisit(s, tx, true);
 }
-fn search(s: &mut State, tx: &mut Tx) {
+pub(super) fn search(s: &mut State, tx: &mut Tx) {
     select(s, tx, Page::Search);
     if s.page == Page::Search {
         tx.focus("input", true);
@@ -341,7 +464,7 @@ fn search(s: &mut State, tx: &mut Tx) {
     }
 }
 
-pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
+pub(super) fn header(s: &State, t: Theme, compact: bool, width: f32) -> El {
     let height = if cfg!(target_os = "macos") {
         38.
     } else {
@@ -363,20 +486,51 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
             .preserve_focus_on_press(true),
         );
     }
-    if s.enabled(Page::Notes) {
-        let searching = s.page == Page::Search;
-        header = header
-            .child(tool(
+    if s.enabled(Page::Search) {
+        if s.enabled(Page::Notes)
+            && (t.look != Look::Still || s.page != Page::Notes || has_draft(s))
+        {
+            header = header.child(tool(
                 t,
                 "files",
                 "Browse library",
                 &FILES,
                 notes::files_open(s),
                 notes::toggle_files,
-            ))
-            .child(tool(t, "nav-search", "Search", &SEARCH, searching, search));
+            ));
+        }
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘K"
+        } else {
+            "Ctrl+K"
+        };
+        let search_button = if width >= 940. {
+            t.button_row("nav-search", "Search everything")
+                .min_h(height - 4.)
+                .px(11.)
+                .gap(9.)
+                .center_y()
+                .radius(9.)
+                .fill(t.card)
+                .hover(t.tint)
+                .child(icon(&SEARCH, 17.).color(t.quiet))
+                .child(labelled("Search everything", 14., 520., t.ink))
+                .child(labelled(shortcut, 12., 480., t.quiet).pl(16.))
+                .on_press(search)
+        } else {
+            tool(
+                t,
+                "nav-search",
+                "Search everything",
+                &SEARCH,
+                s.page == Page::Search,
+                search,
+            )
+        };
+        header = header.child(search_button);
     }
     if !s.demo
+        && !(t.look == Look::Still && s.page == Page::Notes && notes::can_go_back(s))
         && !has_draft(s)
         && s.preview.is_none()
         && s.map.is_none()
@@ -393,7 +547,11 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
                 let target = if visit.guide {
                     "Guide"
                 } else {
-                    page_name(visit.page)
+                    if visit.page == Page::Home {
+                        visit.look.label()
+                    } else {
+                        page_name(visit.page)
+                    }
                 };
                 let hint = format!("{name} to {target}");
                 header = header.child(
@@ -420,7 +578,14 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     if let Some(status) = notes::focus_status(s, t) {
         header = header.child(status);
     }
-    if notes::can_capture(s) && (s.page != Page::Notes || s.selected.is_some()) && !s.demo {
+    if notes::can_capture(s)
+        && (s.page != Page::Notes || s.selected.is_some())
+        && !(s.page == Page::Home
+            && t.look == Look::Still
+            && s.enabled(Page::Notes)
+            && s.vault_ready())
+        && !s.demo
+    {
         let hint = if cfg!(target_os = "macos") {
             "New note (⌘N)"
         } else if cfg!(target_os = "linux") {
@@ -436,13 +601,6 @@ pub(super) fn header(s: &State, t: Theme, compact: bool) -> El {
     }
     if s.demo {
         header = header.child(link(t, "personal", EXIT, exit_sample));
-    } else if s.onboarding.first_note && notes::blank(s) {
-        header = header.child(link(
-            t,
-            "welcome-options",
-            "Setup options",
-            onboarding::setup_options,
-        ));
     } else if s.page == Page::Today && !s.moment.has_draft() && s.preview.is_none() {
         header = header.child(link(t, "example", EXAMPLE, onboarding::take_tour));
     }
@@ -461,16 +619,14 @@ pub(super) struct Tabs {
 impl Tabs {
     pub(super) fn new(pages: &[Item]) -> Self {
         let mut primary = pages.to_vec();
-        let more = if primary.len() > 5 {
-            primary.split_off(4)
-        } else {
-            vec![]
-        };
+        // Reserve a place for the mode picker even in the smallest notebook.
+        let mut more = primary.split_off(primary.len().min(4));
+        more.sort_by_key(|(page, _)| *page != Page::Settings);
         Self { primary, more }
     }
 
     pub(super) fn open(&self, s: &State) -> bool {
-        !self.more.is_empty() && s.more_open
+        s.more_open
     }
 
     pub(super) fn bar(&self, s: &State, t: Theme) -> El {
@@ -482,7 +638,7 @@ impl Tabs {
             .px(4.)
             .border_sides([0.5, 0., 0., 0.], t.line);
         for &(page, name) in &self.primary {
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             let name = if page == Page::Knowledge {
                 "Graph"
             } else {
@@ -490,15 +646,12 @@ impl Tabs {
             };
             bar = bar.child(tab(t, Some(page), name, !open && current(s) == page));
         }
-        if !self.more.is_empty() {
-            bar = bar.child(tab(
-                t,
-                None,
-                "More",
-                open || self.more.iter().any(|(p, _)| *p == current(s)),
-            ));
-        }
-        bar
+        bar.child(tab(
+            t,
+            None,
+            "Modes",
+            open || self.more.iter().any(|(p, _)| *p == current(s)),
+        ))
     }
 
     pub(super) fn menu(&self, s: &State, t: Theme) -> El {
@@ -520,12 +673,13 @@ impl Tabs {
                     .w_full()
                     .center_y()
                     .justify_between()
-                    .child(labelled("More", 27., 640., t.ink))
+                    .child(labelled("Modes", 27., 640., t.ink))
                     .child(link(t, "nav-close", "Close", |s| {
                         s.more_open = false;
                         Ok(())
                     })),
-            );
+            )
+            .child(look::looks(t, false));
         for &(page, name) in &self.more {
             let active = page == current(s);
             list = list.child(rule(0.5, t.line).w_full()).child(
@@ -548,6 +702,9 @@ impl Tabs {
                     .child(icon(&NEXT, 16.).color(t.quiet))
                     .on_press(move |s: &mut State, tx: &mut Tx| select(s, tx, page)),
             );
+        }
+        if !s.demo {
+            list = list.child(notes::experience::tools(s, t).pt(16.));
         }
         list
     }
@@ -614,7 +771,7 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         }
     } else if s.page != page && has_draft(s) {
         if s.page == Page::Notes && s.notebook.editing() {
-            s.notebook.leaving_for = Some(page);
+            s.notebook.leaving_for = Some(Destination::Page(page));
             s.notice = notes::request_close(s).err().unwrap_or_default();
             tx.scroll_to_instant(scroll_key(s), 0., 0.);
         } else {
@@ -629,10 +786,20 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         }
         return;
     }
+    if page == Page::Notes
+        && s.page == page
+        && s.onboarding.look() == Look::Still
+        && !has_draft(s)
+        && s.preview.is_none()
+        && !s.library.saved.pending
+    {
+        s.enter(Page::Notes);
+        return;
+    }
     if page == Page::Today {
         s.onboarding.tour_step = 1;
     }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(unix)]
     if page == Page::Knowledge
         && s.demo
         && (!s.knowledge.attached() || (s.page == Page::Today && s.onboarding.tour_step == 2))
@@ -646,7 +813,7 @@ pub(super) fn select(s: &mut State, tx: &mut Tx, page: Page) {
         return;
     }
     if s.page != page {
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         if page == Page::Knowledge {
             knowledge::leave_export(s);
         }
@@ -665,7 +832,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tabs_fill_a_missing_graph_slot_and_do_not_hide_a_single_page_behind_more() {
+    fn tabs_reserve_room_for_modes_even_without_a_graph() {
         let mut pages = PAGES.to_vec();
         pages.retain(|(page, _)| {
             page.key() != "knowledge"
@@ -675,16 +842,10 @@ mod tests {
                 )
         });
         let tabs = Tabs::new(&pages);
-        assert!(tabs.more.is_empty());
+        assert_eq!(tabs.more, [(Page::Settings, "Settings")]);
         assert_eq!(
             tabs.primary.iter().map(|p| p.0).collect::<Vec<_>>(),
-            [
-                Page::Home,
-                Page::Notes,
-                Page::Today,
-                Page::Tasks,
-                Page::Settings
-            ]
+            [Page::Home, Page::Notes, Page::Today, Page::Tasks]
         );
         let only_settings = Tabs::new(&[(Page::Settings, "Settings")]);
         assert_eq!(only_settings.primary, [(Page::Settings, "Settings")]);

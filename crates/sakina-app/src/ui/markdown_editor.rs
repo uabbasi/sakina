@@ -302,7 +302,7 @@ impl Field {
         let mode = t
             .action(
                 "md-preview",
-                if tools.preview { "Write" } else { "Read" },
+                if tools.preview { "Write" } else { "Preview" },
                 move |s, tx| {
                     let tools = (self.access)(s).1;
                     tools.preview = !tools.preview;
@@ -531,7 +531,7 @@ impl Field {
         panel
     }
 
-    #[cfg(any(test, target_os = "macos", target_os = "ios", target_os = "linux"))]
+    #[cfg(any(test, unix))]
     pub(super) fn view<'a>(
         self,
         t: Theme,
@@ -629,7 +629,14 @@ impl Field {
             .document(edit, markdown::type_style(t, 0))
             .key(self.key)
             .label("Note body")
-            .placeholder("Start writing, or type / for commands", t.quiet)
+            .placeholder(
+                if self.key == "body" {
+                    "Start writing…"
+                } else {
+                    "Start writing, or type / for commands"
+                },
+                t.quiet,
+            )
             .min_h(height)
             .smart_quotes(false)
             .smart_dashes(false)
@@ -644,6 +651,9 @@ impl Field {
                     return true;
                 }
                 self.key(s, ev, tx)
+                    || (ev.key == Key::Escape
+                        && notes::can_go_back(s)
+                        && notes::shortcut(s, ev, tx))
             })
             .on_submit(move |s: &mut State, tx| self.save(s, tx));
         let (field, links) = markdown::live(field, edit, t, actions);

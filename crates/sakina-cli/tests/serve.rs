@@ -19,38 +19,10 @@ impl Drop for Host {
 #[test]
 fn json_server_announces_a_private_loopback_url_and_enforces_grants() {
     let workspace = tempfile::tempdir().unwrap();
-    let mut host = Host(
-        Command::new(env!("CARGO_BIN_EXE_sakina"))
-            .env_remove("SAKINA_VAULT")
-            .arg("--workspace")
-            .arg(workspace.path())
-            .args(["--json", "serve", "--read-only", "--allow", "tasks"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let stdout = host.0.stdout.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(stdout).read_line(&mut line);
-        let _ = tx.send(line);
-    });
+    let (_server, addr, token) = start(workspace.path(), &["--read-only", "--allow", "tasks"]);
+    let address = addr.to_string();
+    let host = address.as_str();
     let wait = Duration::from_secs(10);
-    let line = rx.recv_timeout(wait).expect("Missing server startup line");
-    let startup: Value = serde_json::from_str(&line).unwrap();
-    assert_eq!(startup["version"], 1);
-    let url = startup["url"].as_str().unwrap();
-    let host = url
-        .strip_prefix("http://")
-        .unwrap()
-        .split('/')
-        .next()
-        .unwrap();
-    let addr: SocketAddr = host.parse().unwrap();
-    assert_eq!(addr.ip().to_string(), "127.0.0.1");
-    assert_ne!(addr.port(), 0);
-    let token = url.split_once("#token=").unwrap().1;
     let send = |from: &str, payload: Value| {
         let mut socket = TcpStream::connect_timeout(&addr, wait).unwrap();
         socket.set_read_timeout(Some(wait)).unwrap();
@@ -108,4 +80,137 @@ fn json_server_announces_a_private_loopback_url_and_enforces_grants() {
     assert!(call(json!({"method":"finance"}))["error"].is_string());
     assert!(call(json!({"method":"tasks.add","params":{"title":"No write"},"revision":settings["revision"]}))["error"].is_string());
     assert_eq!(std::fs::read_dir(workspace.path()).unwrap().count(), 0);
+}
+
+fn start(workspace: &std::path::Path, args: &[&str]) -> (Host, SocketAddr, String) {
+    launch(workspace, args, false)
+}
+fn launch(workspace: &std::path::Path, args: &[&str], desktop: bool) -> (Host, SocketAddr, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sakina"));
+    cmd.env_remove("SAKINA_DESKTOP_SESSION");
+    if desktop {
+        cmd.env("SAKINA_DESKTOP_SESSION", "1").stdin(Stdio::piped());
+    }
+    let mut host = Host(
+        cmd.env_remove("SAKINA_VAULT")
+            .arg("--workspace")
+            .arg(workspace)
+            .args(["--json", "serve"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let stdout = host.0.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    let wait = Duration::from_secs(10);
+    let line = rx.recv_timeout(wait).expect("Missing server startup line");
+    let startup: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(startup["version"], 1);
+    let url = startup["url"].as_str().unwrap();
+    let address = url
+        .strip_prefix("http://")
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    let addr: SocketAddr = address.parse().unwrap();
+    assert_eq!(addr.ip().to_string(), "127.0.0.1");
+    assert_ne!(addr.port(), 0);
+    let token = url.split_once("#token=").unwrap().1;
+    (host, addr, token.to_owned())
+}
+
+#[test]
+fn rune_serves_only_the_client_and_scoped_workspace_api() {
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("client.js"), "test module").unwrap();
+    std::fs::write(dir.path().join("sakina_bg.wasm"), "test wasm").unwrap();
+    std::fs::write(dir.path().join("private.txt"), "secret").unwrap();
+    let (_server, addr, token) = start(
+        workspace.path(),
+        &["--rune-dir", dir.path().to_str().unwrap()],
+    );
+    let request = |method: &str, path: &str, key: &str, body: &str| {
+        let mut socket = TcpStream::connect(addr).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        write!(socket,"{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut response = String::new();
+        socket.read_to_string(&mut response).unwrap();
+        response
+    };
+    let page = request("GET", "/", "", "");
+    assert!(page.contains("'wasm-unsafe-eval'") && page.contains("/client.js"));
+    let wasm = request("GET", "/sakina_bg.wasm", "", "");
+    assert!(wasm.contains("application/wasm") && wasm.ends_with("test wasm"));
+    for path in ["/private.txt", "/app.js", "/../private.txt"] {
+        assert!(request("GET", path, "", "").starts_with("HTTP/1.1 404"));
+    }
+    for mode in ["Pace", "Folio", "Rhythm", "Compass"] {
+        let body = serde_json::json!({"method":"home","params":{"mode":mode}}).to_string();
+        let res = request("POST", "/api", &token, &body);
+        assert!(res.starts_with("HTTP/1.1 200") && res.contains(&format!(r#""mode":"{mode}""#)));
+    }
+    assert!(request("POST", "/api", &token, r#"{"method":"home"}"#).contains(r#""mode":"Calm""#));
+    assert!(
+        request(
+            "POST",
+            "/api",
+            &token,
+            r#"{"method":"home","params":{"mode":"unknown"}}"#
+        )
+        .starts_with("HTTP/1.1 409")
+    );
+    let notes = r#"{"method":"notes"}"#;
+    assert!(request("POST", "/api", "missing", notes).starts_with("HTTP/1.1 401"));
+    assert!(request("POST", "/api", &token, notes).starts_with("HTTP/1.1 200"));
+    assert!(request("POST", "/api", &token, r#"{"method":"finance"}"#).starts_with("HTTP/1.1 409"));
+}
+
+#[test]
+fn desktop_quit_keeps_the_browser_alive_but_stop_revokes_access() {
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("client.js"), "test module").unwrap();
+    std::fs::write(dir.path().join("sakina_bg.wasm"), "test wasm").unwrap();
+    let args = [
+        "--rune-dir",
+        dir.path().to_str().unwrap(),
+        "--allow",
+        "notes",
+    ];
+    let (mut orphan, addr, token) = launch(workspace.path(), &args, true);
+    drop(orphan.0.stdin.take());
+    for (method, status) in [("ping", 200), ("home", 409), ("notes", 200)] {
+        let mut socket = TcpStream::connect(addr).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let body=json!({"method":method,"params":if method=="home"{json!({"mode":"Compass"})}else{json!({})}}).to_string();
+        write!(socket,"POST /api HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut response = String::new();
+        socket.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+        if method == "ping" {
+            assert!(response.contains(r#""desktop":true"#));
+        }
+    }
+    let (mut stopped, _, _) = launch(workspace.path(), &args, true);
+    stopped.0.stdin.take().unwrap().write_all(b"q").unwrap();
+    for _ in 0..100 {
+        if let Some(status) = stopped.0.try_wait().unwrap() {
+            assert!(status.success());
+            return;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    panic!("Desktop stop timed out");
 }

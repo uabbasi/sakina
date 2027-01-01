@@ -85,6 +85,7 @@ pub struct Spending {
     pub income: Money,
     pub budget: Option<Money>,
     pub left: Option<Money>,
+    pub reserved: Money,
     pub days_left: i64,
 }
 
@@ -103,12 +104,20 @@ impl Finance {
             .with_day(1)
             .unwrap()
             .checked_add_months(Months::new(1));
+        let reserved = self
+            .bills
+            .iter()
+            .filter(|b| b.month == month)
+            .fold(Money::ZERO, |sum, b| sum + b.amount);
         Spending {
             month,
+            reserved,
             expense,
             income,
             budget: self.monthly_budget,
-            left: self.monthly_budget.map(|budget| budget - expense),
+            left: self
+                .monthly_budget
+                .map(|budget| budget - expense - reserved),
             days_left: next.map_or(0, |n| (n - today).num_days()),
         }
     }

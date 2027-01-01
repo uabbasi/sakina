@@ -62,10 +62,19 @@ use std::collections::HashSet;
 pub struct Finance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_budget: Option<Money>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bills: Vec<Bill>,
     pub transactions: Vec<Transaction>,
     pub balances: Vec<Balance>,
     pub positions: Vec<Position>,
     pub lots: Vec<Lot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bill {
+    pub month: String,
+    pub name: String,
+    pub amount: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

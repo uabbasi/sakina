@@ -99,6 +99,29 @@ nav a:focus-visible { outline-offset: -2px; }
 nav a:not([aria-current]):hover { color: var(--ink); background-color: var(--card); }
 nav .long { white-space: nowrap; font-size: 14px; }
 nav .short { display: none; }
+nav.modes { height: calc(100dvh - 64px); }
+nav.modes button {
+  flex: none;
+  justify-content: space-between;
+  color: var(--ink);
+  background: transparent;
+  font-size: 16px;
+}
+nav.modes button:hover { background: var(--card); }
+nav.modes button[aria-pressed="true"] { color: var(--accent); }
+nav.modes button[aria-pressed="true"]::after {
+  content:"";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+nav.modes .child { padding-left: 30px; font-size: 14px; }
+nav.modes + .workspace .home-shortcut { display: none; }
+nav.modes a[href="#settings"] { margin-top: auto; position: sticky; bottom: 0; background-color: var(--bg); }
+nav.modes a[href="#settings"][aria-current] { background-color: var(--tint); }
+@media (min-width: 760px) { select[name="mode"] { display: none; } }
 .workspace { grid-column: 2; padding: 18px 32px 50px; }
 nav[hidden] + .workspace { grid-column: 1 / -1; max-width: 640px; width: 100%; justify-self: center; }
 main, .stack, .card, form, .list, .compact, .intro, .notices { display: flex; flex-direction: column; }

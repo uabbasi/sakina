@@ -1,3 +1,8 @@
+// This isolated fixture omits Bridge.swift and its EventKit dependencies.
+func milliseconds(_ date: Date) -> Int64 {
+    Int64((date.timeIntervalSince1970 * 1000).rounded())
+}
+
 // Compile against Notes, then run only an in-memory list of AppleScript records.
 for library in [true, false] {
     let source = notesScript(library)

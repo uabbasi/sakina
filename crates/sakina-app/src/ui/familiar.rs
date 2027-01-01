@@ -247,6 +247,7 @@ fn combine<'a>(
 }
 
 pub(super) fn has_activity(s: &State) -> bool {
+    #[cfg(not(target_os = "android"))]
     let day = s.day();
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if s.data.apple_calendar
@@ -255,7 +256,7 @@ pub(super) fn has_activity(s: &State) -> bool {
     {
         return true;
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     if s.google
         .interactions(&day, s.zone)
         .iter()
@@ -281,12 +282,12 @@ pub(super) fn people(s: &State) -> Vec<Person> {
     };
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let apple = &[];
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "android"))]
     let (google, names, owners): (&[Interaction], _, _) =
         (&[], std::iter::empty(), std::iter::empty());
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let google = s.google.interactions(&day, s.zone);
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let names = s
         .google
         .contacts()
@@ -301,7 +302,7 @@ pub(super) fn people(s: &State) -> Vec<Person> {
     }));
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let names = names.chain(s.apple.matched_names());
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let owners = s.google.owner_addresses(&day, s.zone).iter();
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let owners = owners.chain(if s.data.apple_calendar && s.data.rhythm.calendar {

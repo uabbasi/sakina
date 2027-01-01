@@ -38,7 +38,26 @@ pub(super) fn view(s: &State, t: Theme) -> El {
         .child(t.card_header(&nav::FILES, "Files and backups"))
         .child(t.body(location))
 .child(t.small("Open a Markdown note’s version history to review up to 10 earlier edits on this device. History isn’t a backup."))
-.child(t.small("Notebook backups cover Markdown text. Back up attachments, Inbox captures, drafts, tasks and Apple originals separately. Daybook has its own backup."));
+.child(t.small("Back up each section separately in Data. These times show when you last opened a backup since launching Sakina. New edits may be missing."));
+    for (label, page) in [
+        ("Notes", Page::Notes),
+        ("Local tasks", Page::Tasks),
+        ("Practice questions", Page::Tasks),
+        ("Daybook", Page::Daybook),
+        ("Movement", Page::Daybook),
+        ("Local finances", Page::Finance),
+    ] {
+        if s.enabled(page) {
+            let status = s
+                .backup
+                .opened
+                .get(label)
+                .map(|&at| s.display(at, "%b %-d, %H:%M"))
+                .unwrap_or_else(|| "Not checked".into());
+            files = files.child(t.small(format!("{label} · {status}")));
+        }
+    }
+    files=files.child(t.small("Automatic Daybook copies cover journal history only. Keep separate copies of attachments, drafts and connected originals."));
     if s.enabled(Page::Notes) && s.vault_ready() {
         files=files.child(t.small(s.vault().display().to_string()).wrap_anywhere().selectable(true))
           .child(t.small("Markdown is readable by apps with folder access. A synced folder may copy files to other devices."));
@@ -89,7 +108,7 @@ pub(super) fn view(s: &State, t: Theme) -> El {
     let actions = t
         .card_footer()
         .child(link(t, "Connections", Settings::Connections))
-        .child(link(t, "Pages", Settings::Pages));
+        .child(link(t, "Plugins", Settings::Pages));
     #[cfg(target_os = "macos")]
     let actions = actions.child(link(t, "Apple", Settings::Apple));
     #[cfg(any(target_os = "macos", target_os = "linux"))]

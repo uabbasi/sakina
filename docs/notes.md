@@ -1,6 +1,16 @@
 # Write a note, plan a day
 
-Choose **Get started** and start writing in Notes. The title is optional. Your new notebook starts locally without a language model. In an existing workspace, choose **Use without AI** in Settings. Today, local Search, Notes and Tasks work without a language model. Search uses a small offline model to recognize related ideas. The features below are in the native Rune preview.
+On Welcome choose **Notes · Write in today’s note**. Type directly into today’s page. When you pause, **Saved** confirms the text reached the Markdown file named `Day YYYY-MM-DD.md`. An empty page creates no file. Choose **Done** to read the note. On **Today**, **Continue** opens at the end. **Edit** in today’s Markdown note uses the same automatic saving. **New note** starts a separate file with an optional title.
+
+If another device changed the file, Sakina keeps a recovery draft on this device and leaves the other version alone. Check the draft before trying to save again. A note in Apple Notes still uses **Save**. No AI or account is required for local writing.
+
+## Revisit a line
+
+In the native app, choose Notes as your mode. Open a saved Markdown note and choose **Revisit**. Choose a line, then one of the next seven days. If there’s only one line, choose the day directly. You can change the date or remove it in the original note. Each note has one revisit date on this device.
+
+On that day or the next time you open Notes Home, choose **Open original**, **Later**, **Dismiss** or **Write back**. Dismiss leaves the text intact. If the line changed, choose it again in the original. Sakina never substitutes a different sentence.
+
+**Save reply and link** adds your reply and a link to the original in today’s Markdown file in the same folder. Check who can read the folder first. Use **Open reflection** in the original note to return to the reply, even after scheduling another reminder. The link works without Sakina. Revisit dates stay on this device.
 
 ## A daily list
 
@@ -27,13 +37,13 @@ Use 📅 for a due date or ⏳ for a scheduled date. End the line with a date an
 
 ## A notebook you can take with you
 
-Open **Notes** (look in **More** if it’s missing from the phone bar). Search by title or text, open a note and choose **Edit**. A new note takes its filename and first heading from its title. Leave **Untitled** alone to use the date instead. If that name is taken, Sakina adds a number. Type `[[` to find another note. Tab accepts the first suggestion. Use a folder path such as `[[Classes/Biology]]` to distinguish two notes with the same name.
+Open **All notes** or **Notes**. Search by title or text, open a local note and tap the text to edit. A new note takes its filename and first heading from its title. Leave the title blank to use the first line instead. If that name is taken, Sakina adds a number. Type `[[` to find another note. Tab accepts the first suggestion. Use a folder path such as `[[Classes/Biology]]` to distinguish two notes with the same name.
 
 ![A native editor with the source of a packing list](looks/writing.jpg)
 
-While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Read** for the formatted document. Click a checkbox in the editor to toggle the task. Undo restores the original Markdown. In long notes the editor limits formatting near the cursor and can show the raw checkbox syntax. Choose **•••** for split preview, find and replace, undo, redo, numbered lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save** before leaving. On a keyboard use Command on Mac or Control on other desktops.
+While writing, move the caret to a line to see its Markdown. Nearby lines show emphasis, headings, inline code and note links. Use **Preview** for the formatted document. Click a checkbox in the editor to toggle the task. Undo restores the original Markdown. In long notes the editor limits formatting near the cursor and can show the raw checkbox syntax. Choose **•••** for split preview, find and replace, undo, redo, numbered lists, quotes and code. A wide window puts the preview beside your draft. Choose **Save** before leaving. On a keyboard use Command on Mac or Control on other desktops.
 
-Click or tap a note link while writing, in **Read**, or in split preview. The linked note opens read-only above your draft. Follow another link to go deeper. Use the back and forward arrows to retrace your steps or **Return to draft** to go straight back to your writing. In a long draft, move the caret near a link to activate its formatting.
+Click or tap a note link while writing, in **Preview**, or in split preview. The linked note opens read-only above your draft. Follow another link to go deeper. Use the back and forward arrows to retrace your steps or **Return to draft** to go straight back to your writing. In a long draft, move the caret near a link to activate its formatting.
 
 If a draft links to a note outside this notebook, choose **Find in vault · Read only** and select the folder on desktop or iOS. Sakina tries the missing link again and uses that folder for other missing note links in this draft. While this draft is open, the folder icon opens the same read-only vault. Inside Library, press **⌘O** or **Ctrl+O** to search. Your original notebook is still the save destination. Choose **Disconnect** to release the folder, or save or discard the draft. The folder selection ends when Sakina quits.
 
@@ -65,9 +75,28 @@ Where supported, the system spellchecker underlines possible mistakes after you 
 
 You can open these files in a Markdown editor such as Obsidian. In Today, Notes or Search, Sakina checks the folder about every four seconds and on focus. It compares modification times and sizes, reads changed files and drops removed ones. Checks pause while you edit. Use **Refresh** to reread Markdown immediately. If the file changed while you were writing, copy your draft before cancelling and reopening the note. Sakina checks the original text before replacing a file. Selecting a web link opens it in your browser. Remote images require a separate tap. The reader breaks notes larger than 128 KiB into sections. Use **Next** and **Previous** to move through them. Oversized Markdown blocks appear as selectable source. Editing, finding and saving still use the whole document.
 
+### Use an Obsidian vault
+
+On desktop or iPhone, open **Settings → Plugins**. Choose [the Obsidian package](../plugins/packages/obsidian.json) using **Choose plugin file** or paste a direct link with **From link…**. Review the capture destination, select **Install plugin**, then **Connect vault**. Select the vault root, one level above `Inbox/`. Sakina uses your original files for editing, search, links and backlinks. There’s nothing to install in Obsidian.
+
+The plugin requires Notes. Disabling it pauses vault access and leaves quick notes captured while paused on this device. **Settings → Notes → Choose Markdown folder** works independently.
+
+- **Capture.** On Mac, press **⌘'** and Return. On iPhone, run **Save quick note** and open Sakina to finish filing. Each capture becomes a separate Markdown file in `Inbox/`. Sakina creates the folder on first save. Quick notes saved before connecting stay on the device unless you choose **File**.
+- **Write.** In the editor, a new untitled Markdown note also goes to Inbox. Named notes and daily notes stay at the root. The vault becomes the default for new notes. Your previous notebook stays where it was.
+- **Sort.** Open **Inbox** in Notes. On Mac, iPhone and Linux, open a capture and choose **Move out of Inbox…**. Enter an existing folder such as `Projects/Garden` or leave it blank for the vault root. Moving keeps the filename. Links with the old folder path, bookmarks and history may still refer to the old location. You can also sort in Obsidian. Sakina checks for changes on focus and while browsing.
+- **Disconnect.** Choose **Keep folder without quick capture** to keep editing this vault with manual filing. **Use app folder** switches back to Sakina’s own notebook. Neither action deletes files.
+
+The vault’s sharing and sync rules apply. Hidden, private, deleted and other excluded folders stay outside the working index. If a quick capture can’t be filed, its local copy stays in Notes. Sakina retries for the same connection. After switching vaults, review the destination before filing it manually.
+
 ### Quick notes
 
 **Mac.** While Sakina is running, press **⌘'** (Command and apostrophe) from any app. Type a thought or press the mic button or your Mac’s dictation key. **Return** saves it to the inbox. **Shift+Return** adds a line. **Esc** hides the box and keeps the text for next time, until you quit.
+
+**Save a link or article.** Paste one public HTTPS link into the body of a new local note. **Save** keeps the link without visiting the site. **Get article** contacts the displayed site and inserts the article text and source link as Markdown. Review it and tap **Save**. If you’re offline or the site blocks reading, keep the link and try again by editing the saved note.
+
+**Save an article on Mac.** In Notes mode, copy an article URL and choose **Paste article link** on Today, or paste it into **⌘'**. Review the address. **Save article** (⌘Return) fetches the public HTTPS page and saves its title, original address and readable text as Markdown in Inbox. Return alone saves just the link without fetching. A page that requires sign-in, redirects, needs JavaScript or exceeds the size limit may yield only the link or a partial article. The clipper does not use your browser session. Check your vault’s sharing settings before filing personal links.
+
+**Dictate on Mac.** In Quick note press the microphone. Allow Microphone and Speech Recognition if prompted. Wait for **Listening on this Mac**, speak, then press Stop to insert the text or Return to save. The mic stops on leaving the panel or after one minute. Sakina requires on-device recognition for this button. If it is unavailable in your language, use the keyboard dictation key or type.
 
 Closing the main window leaves the shortcut active. Click Sakina’s Dock icon to reopen the window. **⌘Q** quits Sakina and releases the shortcut. To change it or turn it off, go to **Settings → Notes → Quick note shortcut**. Choose **Change** and press the keys you want. If macOS reports a conflict, Sakina turns the shortcut off so you can choose another.
 
@@ -80,11 +109,11 @@ Closing the main window leaves the shortcut active. Click Sakina’s Dock icon t
 
 The voice tip appears the first three times. Your device handles dictation. Android requests offline recognition, but the speech service may use the network.
 
-**Filing.** Open **Notes** to see the five newest inbox previews. Captures stay on this device, outside search and the assistant, until you add them. **Add** opens the daily note for the capture date with the text filed under its time. With two or more captures, **Add all to their days** files the entire inbox in time order and keeps you on the list. If filing stops, the notice tells you how many were added. The remaining captures stay in the inbox.
+**Filing without a connected Inbox.** Open **Notes** to see the five newest inbox previews. Captures stay on this device, outside search and the assistant, until you add them. **Add** opens the daily note for the capture date with the text filed under its time. With two or more captures, **Add all to their days** files the entire inbox in time order and keeps you on the list. If filing stops, the notice tells you how many were added. The remaining captures stay in the inbox.
 
 ### Settings
 
-Choose **Settings** at the bottom of the sidebar. On a phone, tap **Settings** or **More → Settings** in the bottom bar. On a phone, open a section and use the back arrow to return to the list. Close with **×** or Escape to return to your work. Save drafts before changing folders or importing data.
+Choose **Settings** at the bottom of the sidebar. On a phone, tap **Settings** or **Modes → Settings** in the bottom bar. On a phone, open a section and use the back arrow to return to the list. Close with **×** or Escape to return to your work. Save drafts before changing folders or importing data.
 
 In **Settings → Today**, the morning brief shows its current local time. Enter a new time in 24-hour format and choose **Set time** or press Return. Your open note or task stays intact.
 
@@ -92,7 +121,7 @@ In **Settings → Today**, the morning brief shows its current local time. Enter
 
 Select a phrase and choose **••• → Highlight** to wrap it in `==`. Use **Strike** for `~~old text~~`. The editor reveals the markers on the active line. Highlights work within a single run of plain text. Code and escaped markers stay literal. Return continues quotes, lists and checkboxes. Shift-Return inserts a hard line break.
 
-Try this in a new note, then switch to **Read** or split preview.
+Try this in a new note, then switch to **Preview** or split preview.
 
 ```markdown
 > [!tip] First light
@@ -116,7 +145,7 @@ Choose **••• → Table** for a two-column table. To start with data, selec
 
 Choose **Read → Edit table**. Tap a cell to type, then use the toolbar to add, move or delete rows and columns, change alignment or sort by the selected column. Swipe sideways for more actions on a phone. **Done** returns to your draft. **Save** writes the note. Editing a cell normalizes the table spacing. Use Markdown for large, irregular or nested tables. The grid accepts up to 400 cells including the separator row and 64 KiB of source.
 
-Use **Read** or **Split preview** to see the grid. A colon at either end of a column separator sets alignment. Scroll sideways over a wide table or drag its bottom scrollbar. Vertical scrolling still moves through the note. The source and preview scroll independently. Scrollbars appear when content overflows. Page Up and Page Down also work on long pages.
+Use **Preview** or **Split preview** to see the grid. A colon at either end of a column separator sets alignment. Scroll sideways over a wide table or drag its bottom scrollbar. Vertical scrolling still moves through the note. The source and preview scroll independently. Scrollbars appear when content overflows. Page Up and Page Down also work on long pages.
 
 Footnotes are numbered by first appearance. In a saved note, click a reference to move to its definition in the displayed section. For code, put a language name such as `rust` or `python` after the opening fence. The native reader highlights recognized languages on blocks up to 32 KiB and 2,048 tokens. Larger blocks and unknown languages keep their plain code styling.
 
@@ -140,17 +169,19 @@ SAKINA_COMMONMARK_SPEC=/path/to/spec.json cargo test --locked -p sakina-app --li
 
 ### Getting around
 
-Select the **folder icon** in the top bar to browse the library. On a wide screen, folders, matches and the selected note appear side by side. On a narrow screen, open the sidebar, choose a folder, then tap **Show results**. **Back** returns from a preview. Scroll through the results or use **Attachments** to jump to the files below the notes. Use **Up** for the parent folder. **All notes** goes to the root and clears the search. Pinned and recent folders last until you close the library.
+In Notes mode, **Today** opens your writing space. **All notes** holds search, **New checklist**, **Tags** and **Bookmarks**. Back leaves an untouched checklist immediately. Tags are ranked by the number of notes and then by recency. Select a tag for exact matches, and use Back to retrace your steps. From a saved Markdown note, choose **Bookmark** to keep it in the list.
+
+Select **All notes → More → Browse files** or the **folder icon** on Today to browse the library. On a wide screen, folders, matches and the selected note appear side by side. On a narrow screen, open the sidebar, choose a folder, then tap **Show results**. **Back** returns from a preview. Scroll through the results or use **Attachments** to jump to the files below the notes. Use **Up** for the parent folder. **All notes** goes to the root and clears the search. Pinned and recent folders last until you close the library.
 
 In a vault preview, local PNG, JPEG and WebP embeds such as `![[Pasted image 123.png]]` load as you scroll. Select a picture to open it. If two images have the same filename, specify the folder in the link. The preview does not fetch remote images.
 
 Switch from **Folders** to **Tags** to browse all tags in the current folder and its subfolders. Expand a group to see its nested tags or type part of a name in **Filter tags** to search across groups. A number next to a tag counts notes, even when a note uses that tag more than once.
 
-Press **⌘O** on Mac or **Ctrl+O** on other desktops to focus search. Try a folder name and part of a title together, such as “orchard review”. Results show the folder or, for reading notes, an author and rating when available. Hover over a result for its full path. A body match adds one line of context. Tags and neighboring properties stay out of that excerpt. Select a folder to narrow results or **Entire vault** to broaden them. Use the arrow keys to preview notes. **Open note** takes you to a working note. [Open Obsidian vault](onboarding.md#preview-your-notes) opens a separate read-only preview.
+Press **⌘O** on Mac or **Ctrl+O** on other desktops to focus search. Try a folder name and part of a title together, such as “orchard review”. Results show the folder or, for reading notes, an author and rating when available. Hover over a result for its full path. A body match adds one line of context. Tags and neighboring properties stay out of that excerpt. Select a folder to narrow results or **Entire vault** to broaden them. Use the arrow keys to preview notes. **Open note** takes you to a working note. [Preview vault without editing](onboarding.md#preview-your-notes) opens a separate read-only preview.
 
-Open notes stay in tabs for this session, up to 24. Switch tabs by title or close the current tab with ×. **Bookmark** keeps a path in **Bookmarks** across restarts. After a rename you may need to bookmark the new path. **Commands** filters actions for the current view.
+Bookmarks remember the file path across restarts. After a rename you may need to bookmark the new path. On desktop, **⌘P** or **Ctrl+P** opens the command palette. Other modes also show recently opened notes as tabs.
 
-In a saved note, select **Properties** to expand the fields or select a tag to find related notes. **Map** shows resolved wiki links and backlinks. Select a neighbor to follow it, **Back** to retrace your steps or the center to read the note.
+In a saved note, select **Properties** to expand the fields or select a tag to find related notes. Notes mode shows up to two related passages, prioritizing notes that link here, then notes with at least two shared tags. Select a title to jump to the link or open the related note. **More → Show links to this note** opens its map. Use **More → Explore connections** for the full graph where available. Select a neighbor to follow it, **Back** to retrace your steps or the center to read the note.
 
 Put YAML properties between lines of three dashes at the top of a file. Edit them in the source. For example, add `aliases: [Garden]` and `tags: [biology, fieldwork]` to a note with a heading named **Mint**. Search for `#fieldwork` or follow `[[Garden#Mint]]`. Use `[[#Mint]]` in the same note. Aliases must be unique.
 

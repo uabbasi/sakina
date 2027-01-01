@@ -4,6 +4,14 @@
 
 Can someone get something useful done before granting access, see their day come together after connecting a calendar, and later find a reason to return? These time targets are product hypotheses. The study measures actions. Only the person can say whether the experience felt delightful or useful.
 
+## First use in each mode
+
+Use the [30-second task for each experience](product/README.md#the-first-30-seconds) to judge first use. Include the time to choose a mode. Test Compass with no bank connection, budget or transaction history. Verify that the person can tell a recorded expense from money left to spend. Report each mode separately.
+
+## What the existing setup report measures
+
+The report below measures exploration after study consent. It cannot establish that someone completed the first-use task.
+
 | Time after joining | What someone can do | Evidence in the report |
 | --- | --- | --- |
 | 30 seconds | [Try another look](looks.md), [take the tour](walkthrough.md) or go straight to setup. | At least one of `look_preview`, `sample_opened` or `connect`. The study omits the chosen look. |
@@ -15,6 +23,22 @@ Time starts at study consent. A person can explore before joining. The 30-second
 
 Each window has its own measure. To understand the sequence, look at the actions and their first time ranges too. Someone can discover the graph after skipping the journal.
 
+## Test each experience with AI off
+
+These are proposed product tests. The setup report above cannot tell us whether someone succeeded. Use a fictional workspace, a first visit and a return visit with the app restarted. Turn off AI and network access. Start with no connected accounts. Let participants use their preferred mode throughout.
+
+| Mode | First visit | On return, what counts as success? |
+| --- | --- | --- |
+| Calm | Write “I want to make time for drawing.” Choose Friday to revisit it. | On Friday, find the exact thought without searching, add a reflection and reopen both from the original note. Dismissal leaves the note intact. |
+| Pace | Pick the second task, write the next step and start work. Interrupt the session. | Resume that step without retyping it. Let the timer expire. Only an explicit check marks the original task done, including in any linked plan. |
+| Folio | Make a question from a passage you read. Miss it once. Close the app. | Find the same question due for review, attempt it before revealing the passage and explain the answer. Count correct unaided recalls separately from reviews completed. |
+| Rhythm | Pick a walk or a strength routine. Log 20 minutes or two sets of eight, then optionally record how it felt. | After a week away, see the previous effort beside the new entry, adapt it and save once. Verify the weekly activity count changes once. Rest and missed days leave the history intact. |
+| Compass | Set a $120 limit, record $77.75 of spending and reserve $20 for a bill. | Explain why $42.25 remains in the budget and $22.25 is uncommitted. Match the payment to the bill. The uncommitted amount stays $22.25. Open the records behind both totals. |
+
+For each mode report unaided successes out of attempts, time to resume, and where people retyped information or needed help. Ask what they could now do or decide. Record no private content. A duplicate, a change to an unrelated record or a privacy leak fails the test even if the person finished.
+
+Repeat on iPhone with large text and VoiceOver. Check the keyboard, a cancelled edit, interruption and a back swipe. The person should return to the same item, date and scroll position. Check the equivalent paths on Android, desktop, web and CLI with the same example data.
+
 ## Why these paths
 
 A person can want relief from a busy day, a quiet place to think and a reminder to reach out to a friend, all in one week. Let their next action express what they need. Ask no personality questions and assign no roles or inferred relationships. This design takes a cue from [Ryan and Deci's work on autonomy, competence and relatedness](https://pubmed.ncbi.nlm.nih.gov/11392867/). The assistant offers choices, shows the result immediately and lets the person decide which connections matter.
@@ -24,7 +48,7 @@ Pair a tiny action with a familiar cue such as opening Today before the first ap
 ## Pilot with 10 to 20 volunteers
 
 1. Pick a single build and write down the three targets before starting. Include people who normally plan their day, journal and do neither. Keep separate cohorts in separate directories. Reports deliberately omit build and device details.
-2. Before writing anything, choose **Get started → Setup options → Help improve setup · Optional**. Choose **Join and keep my report here** for a local study. Participation is optional. Counts start at consent. A moderator can separately time launch to consent with a stopwatch, with permission. Do not collect screen recordings, names, note contents or credentials.
+2. Before writing anything, choose **Setup options → Help improve setup · Optional**. Choose **Join and keep my report here** for a local study. Participation is optional. Counts start at consent. A moderator can separately time launch to consent with a stopwatch, with permission. Do not collect screen recordings, names, note contents or credentials.
 3. Let the participant explore unaided. For a moderated session, ask afterward what they expected to happen, which moment helped, what felt intrusive and what they would open tomorrow. Record friction by step. Avoid asking them to reveal what they wrote.
 4. After 15 minutes, and again after eight days if willing, use **Settings → Setup study → Review my report → Save a copy of this report**. Share only that reviewed JSON file privately with the study operator. Give each file a unique filename. Never request the workspace, the internal study file or the Markdown folder.
 5. Store the files privately outside source control. Analyze them locally with Cargo. This path needs no server, model or paid service.

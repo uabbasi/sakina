@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod browser;
 mod study;
 #[cfg(test)]
 mod tests;
@@ -10,6 +12,13 @@ use ui::view;
 use workspace::*;
 
 pub fn start() {
+    #[cfg(target_os = "macos")]
+    if std::env::args().nth(1).as_deref() == Some("--browser-server") {
+        if let Err(reason) = browser::serve() {
+            eprintln!("{reason}");
+        }
+        return;
+    }
     let app = App::new(AppSpec {
         poll: Some(|s: &mut State, clock, tx| {
             #[cfg(target_os = "ios")]
@@ -27,22 +36,24 @@ pub fn start() {
                     return locked;
                 }
             }
-            let atlas = ui::notes::reader::poll(s, tx)
+            let atlas = ui::plugins::poll(s, tx)
+                | ui::notes::reader::poll(s, tx)
                 | ui::notes::recovery::poll(s, tx)
                 | ui::finance::poll(s, tx)
                 | ui::notes::watch::poll(s, tx);
             let atlas = atlas
                 | ui::notes::meaning::poll(s, tx)
                 | ui::notes::attachment::poll(s, tx)
-                | ui::notes::media::poll(s, tx);
+                | ui::notes::media::poll(s, tx)
+                | ui::notes::clip::poll(s, tx);
             #[cfg(target_os = "macos")]
-            let atlas = atlas | ui::quick::sync(s);
+            let atlas = atlas | ui::quick::sync(s) | browser::poll(s, tx);
             if s.demo || s.blocked {
                 return atlas;
             }
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             let conversations = ui::conversations::poll(s, tx);
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             let atlas = atlas | conversations;
             let current = chrono::Utc::now().timestamp_millis();
             tx.wake_at_unix((current / 60000 + 1) * 60000);
@@ -91,11 +102,7 @@ pub fn start() {
             }),
             ("writing", ui::notes::scene),
             ("library", ui::notes::reader::scene),
-            ("home-still", |s| {
-                s.example();
-                s.onboarding.show_look(ui::look::Look::Still);
-                s.navigate(Page::Home);
-            }),
+            ("home-still", ui::notes::return_scene),
             ("home-pace", |s| {
                 s.example();
                 s.data.focus = Some(sakina_modules::experience::Focus::start(s.now));
@@ -137,15 +144,15 @@ pub fn start() {
             ("folio", ui::onboarding::folio),
             ("launch-day", ui::onboarding::launch_day),
             ("campus", ui::onboarding::campus),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             ("knowledge", ui::knowledge::scene),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             ("people", ui::familiar::scene),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             ("tour-day", ui::knowledge::tour_day),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             ("tour-person", ui::knowledge::tour_person),
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             ("tour-graph", ui::sample::tour_graph),
             ("tour-sources", ui::sample::tour_sources),
         ],
@@ -167,7 +174,7 @@ pub fn start() {
         }
         // The recovery copy below keeps an open note. Nothing keeps these.
         let unsaved = s.moment.has_draft();
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+        #[cfg(unix)]
         let unsaved = unsaved || s.knowledge.writing_note();
         if unsaved {
             s.notice = "Save or discard your draft before quitting.".into();
@@ -202,7 +209,7 @@ pub fn start() {
             ui::conversations::refocus(s);
             #[cfg(target_os = "macos")]
             ui::apple::mac::refocus(s);
-            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
+            #[cfg(unix)]
             if s.page == Page::Knowledge {
                 ui::knowledge::refresh(s);
             }
@@ -239,7 +246,7 @@ pub fn start() {
     let app = {
         let mut app = app.keep_running();
         ui::quick::attach(&mut app);
-        app
+        browser::attach(app)
     };
     app.run();
 }

@@ -11,7 +11,7 @@ mod tests;
 #[derive(Default)]
 pub(crate) struct Session {
     editing: bool,
-    draft: TextEdit,
+    pub(super) draft: TextEdit,
     reflecting_on: Option<String>,
 }
 

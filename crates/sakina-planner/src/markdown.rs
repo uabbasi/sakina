@@ -205,3 +205,95 @@ pub fn complete(text: &str, id: &str, done: bool) -> Result<String, Error> {
     }
     Ok(result)
 }
+
+/// Optional continuation lines in the task file, keyed by the same stable ID.
+/// Ignore unrelated Markdown and fenced examples.
+pub fn work_plans(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    static PLAN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^  Next(?: on (\d{4}-\d{2}-\d{2}))?: (.+) <!-- sakina-step:([0-9a-f-]{36}) -->$",
+        )
+        .unwrap()
+    });
+    let mut fence = Fence::default();
+    text.split(BREAK).filter_map(move |line| {
+        if fence.skip(line) || !line.starts_with("  Next") {
+            return None;
+        }
+        let m = PLAN.captures(line)?;
+        Some((
+            m.get(3)?.as_str(),
+            m.get(1).map_or("", |v| v.as_str()),
+            m.get(2)?.as_str(),
+        ))
+    })
+}
+
+pub fn plan_task(text: &str, id: &str, day: &str, step: &str) -> Result<String, Error> {
+    let id = identifier(id)?;
+    let (_, at) = Document::read(text)?
+        .rows
+        .into_iter()
+        .find(|(task, _)| task.id == id && !task.done)
+        .ok_or(Error::Missing)?;
+    let mut result = text.to_owned();
+    let end = at + text[at..].find(BREAK).unwrap_or(text.len() - at);
+    let newline = if text[end..].starts_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let marker = format!("<!-- sakina-step:{id} -->");
+    let mut through = end;
+    if text.contains(&marker) {
+        let tail = text[end..].strip_prefix(newline).ok_or(Error::Conflict)?;
+        let line = tail.split(BREAK).next().ok_or(Error::Conflict)?;
+        if text.matches(&marker).count() != 1 || !work_plans(line).any(|(key, _, _)| key == id) {
+            return Err(Error::Conflict);
+        }
+        through += newline.len() + line.len();
+    }
+    let replacement = if step.trim().is_empty() && day.is_empty() {
+        String::new()
+    } else {
+        let step = validate(step)?;
+        if step.contains("<!--") {
+            return Err(Error::InvalidTitle);
+        }
+        let when = if day.is_empty() {
+            String::new()
+        } else {
+            let day = day
+                .parse::<chrono::NaiveDate>()
+                .map_err(|_| Error::InvalidTitle)?;
+            if !(1000..=9999).contains(&chrono::Datelike::year(&day)) {
+                return Err(Error::InvalidTitle);
+            }
+            format!(" on {day}")
+        };
+        format!("{newline}  Next{when}: {step} {marker}")
+    };
+    result.replace_range(end..through, &replacement);
+    if result.len() > LIMIT {
+        return Err(Error::TooLarge);
+    }
+    Ok(result)
+}
+
+#[test]
+fn work_plan_preserves_deadline_identity_and_nearby_markdown() {
+    let id = "00000000-0000-0000-0000-000000000123";
+    let title = "School · Biology due 2027-05-11";
+    let text = format!("- [ ] {title} <!-- sakina-task:{id} -->\r\n  Keep this.\r\n");
+    let planned = plan_task(&text, id, "2027-05-06", "Sketch diagram").unwrap();
+    assert_eq!(parse_tasks(&planned).unwrap(), parse_tasks(&text).unwrap());
+    assert_eq!(
+        work_plans(&planned).next(),
+        Some((id, "2027-05-06", "Sketch diagram"))
+    );
+    let edited = plan_task(&planned, id, "", "Read chapter").unwrap();
+    assert_eq!(plan_task(&edited, id, "", "").unwrap(), text);
+    assert!(plan_task(&text, id, "2027-02-30", "Read").is_err());
+    assert!(plan_task(&text, id, "", "Line\n- [ ] other").is_err());
+    assert!(plan_task(&planned.replace("  Next", "  Edited"), id, "", "").is_err());
+}

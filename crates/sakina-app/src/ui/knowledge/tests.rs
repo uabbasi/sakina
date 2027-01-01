@@ -1,6 +1,6 @@
 use super::*;
 use rune::{Env, Key, KeyEvent, Runtime};
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use sakina_assistant::camel::{Privacy, agent::Read};
 use tempfile::tempdir;
 
@@ -123,8 +123,9 @@ fn one_library_graph_without_a_picker_or_sample() {
 fn returning_to_the_graph_leaves_a_markdown_export_behind() {
     let (_app, folder, s) = setup();
     let mut rt = runtime(s);
-    tap(&mut rt, "nav-today");
-    tap(&mut rt, "nav-knowledge");
+    tap(&mut rt, "nav-notes");
+    tap(&mut rt, "commands");
+    tap(&mut rt, "explore-connections");
     assert!(!rt.state.knowledge.attached());
     assert!(rt.find("graph-notes").is_some());
     assert!(folder.path().exists());
@@ -417,7 +418,7 @@ fn missing_default_notes_does_not_block_an_independent_graph_or_offer_bad_links(
 }
 
 #[test]
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
     let (_app, dir, mut s) = setup();
     fs::write(
@@ -464,7 +465,7 @@ fn explicit_chat_lookup_reopens_the_source_and_skips_pending_and_history() {
 }
 
 #[test]
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn graph_passages_inherit_restricted_body_and_hidden_properties() {
     let (_app, dir, s) = setup();
     let path = dir.path().join("Workshop.md");
@@ -486,7 +487,7 @@ fn graph_passages_inherit_restricted_body_and_hidden_properties() {
 }
 
 #[test]
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn identical_graph_passages_do_not_share_a_pin_between_folders() {
     let (_app, one, mut s) = setup();
     let two = tempdir().unwrap();
@@ -507,7 +508,7 @@ fn identical_graph_passages_do_not_share_a_pin_between_folders() {
 }
 
 #[test]
-#[cfg(not(target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn fictional_graph_does_not_enter_a_personal_conversation() {
     let dir = tempdir().unwrap();
     let mut s = State::open(dir.path()).unwrap();
@@ -809,7 +810,7 @@ fn tab_changes_and_unavailable_folders_cannot_discard_the_draft() {
     tap(&mut rt, "knowledge-new-note");
     type_into(&mut rt, "knowledge-title", "A draft");
     type_into(&mut rt, "knowledge-body", "Keep this text");
-    tap(&mut rt, "nav-today");
+    tap(&mut rt, "nav-home");
     assert_eq!(rt.state.page, Page::Knowledge);
     tap(&mut rt, "knowledge-preview");
     tap(&mut rt, "nav-notes");
@@ -823,8 +824,8 @@ fn tab_changes_and_unavailable_folders_cannot_discard_the_draft() {
     assert!(rt.find("knowledge-save").is_none());
     assert_eq!(rt.state.knowledge.input.text, "# A draft\n\nKeep this text");
     tap(&mut rt, "knowledge-back");
-    tap(&mut rt, "nav-today");
-    assert_eq!(rt.state.page, Page::Today);
+    tap(&mut rt, "nav-home");
+    assert_eq!(rt.state.page, Page::Home);
 }
 
 #[test]

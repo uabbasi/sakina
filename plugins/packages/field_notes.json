@@ -1,0 +1,11 @@
+{
+  "api": 2,
+  "id": "org.example.field_notes",
+  "version": 1,
+  "title": "Field notes",
+  "integration": {
+    "kind": "markdown",
+    "inbox": "Field Notes"
+  },
+  "cards": []
+}

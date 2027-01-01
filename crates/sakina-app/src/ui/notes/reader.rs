@@ -180,6 +180,29 @@ pub(crate) fn scene(s: &mut State) {
     show(s, &mut Tx::default());
 }
 
+pub(super) fn inbox_link(page: El, s: &State, t: Theme) -> El {
+    if s.inbox_route().is_none() || !s.vault_ready() || s.demo {
+        return page;
+    }
+    let prefix = format!("{}/", s.inbox_dir());
+    let count = s
+        .notes
+        .iter()
+        .filter(|n| n.path.starts_with(&prefix))
+        .count();
+    page.child(t.action(
+        "vault-inbox",
+        format!("{} · {count}", s.inbox_dir()),
+        move |s, tx| {
+            show(s, tx);
+            if let Some(reader) = s.library.reader.as_mut() {
+                reader.folder = prefix.clone();
+            }
+            Ok(())
+        },
+    ))
+}
+
 pub(super) fn show_tags(s: &mut State, tx: &mut Tx) -> Outcome {
     show(s, tx);
     if let Some(reader) = s.library.reader.as_mut() {
@@ -425,6 +448,10 @@ impl Reader {
             let mut folders = BTreeMap::new();
             let notes = if let Some(idx) = self.idx(s) {
                 let mut found = idx.browse(query, &self.folder.to_lowercase());
+                let only_notes = self.local && s.onboarding.look() == Look::Still;
+                if only_notes {
+                    found.retain(|&i| is_note(s, i));
+                }
                 if !self.folder.is_empty() {
                     found.retain(|&i| {
                         self.note(s, i)
@@ -442,6 +469,9 @@ impl Reader {
                 }
                 if self.tags_open {
                     for (i, row) in idx.rows.iter().enumerate() {
+                        if only_notes && !is_note(s, i) {
+                            continue;
+                        }
                         if !self.folder.is_empty()
                             && !self
                                 .note(s, i)
@@ -619,7 +649,7 @@ fn picker(t: Theme, for_link: bool) -> El {
     let (key, label) = if for_link {
         ("find-vault-link", "Find in vault · Read only")
     } else {
-        ("preview-vault", "Open Obsidian vault")
+        ("preview-vault", "Preview vault without editing")
     };
     t.action(key, label, move |s, tx| {
         let page = s.page;
@@ -705,19 +735,13 @@ pub(in crate::ui) fn apple_selection(s: &State, t: Theme) -> El {
 }
 
 pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "android", target_os = "ios")),
+        allow(unused_mut)
+    )]
     let mut c = col().w_full().gap(12.);
     if s.demo || s.scripted || !s.enabled(Page::Notes) {
         return c;
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let info = "Browse notes, PDFs and images without changing your vault. Close the preview to forget the folder.";
-        c = c.child(
-            t.card()
-                .child(t.heading("Obsidian"))
-                .child(t.small(info))
-                .child(choose(t)),
-        );
     }
     #[cfg(target_os = "macos")]
     {
@@ -1470,6 +1494,38 @@ mod tests {
         assert_eq!(rt.state.selected, Some(1));
     }
     #[test]
+    fn vault_inbox_link_opens_just_the_working_inbox() {
+        for (size, page) in [((320., 568.), Page::Notes), ((1120., 780.), Page::Home)] {
+            let root = tempdir().unwrap();
+            let mut s = State::open(root.path()).unwrap();
+            s.data.vault = Some(s.vault());
+            crate::ui::plugins::install_fixture(&mut s);
+            s.data.vault_plugin = s.markdown_binding();
+            s.data.vault_inbox = Some(uuid::Uuid::new_v4());
+            s.set_notes(vec![
+                Note {
+                    path: "Inbox/Weekend.md".into(),
+                    body: "Buy tea".into(),
+                    modified: 2,
+                },
+                Note {
+                    path: "Other.md".into(),
+                    body: "Unrelated".into(),
+                    modified: 1,
+                },
+            ]);
+            s.navigate(page);
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.));
+            tap(&mut rt, "vault-inbox");
+            let r = rt.state.library.reader.as_ref().unwrap();
+            assert!(r.local);
+            assert_eq!(r.results(&rt.state).as_slice(), &[0]);
+            tap(&mut rt, "reader-item-0");
+            assert_eq!(rt.state.library.reader.as_ref().unwrap().selected, Some(0));
+        }
+    }
+
+    #[test]
     fn inbox_back_and_large_nested_tag_catalog() {
         for size in [(320., 568.), (1120., 780.)] {
             let root = tempdir().unwrap();
@@ -1564,6 +1620,7 @@ mod tests {
             let file = vault_dir.path().join("Map.md");
             std::fs::write(&file, "Original").unwrap();
             let mut s = State::open(dir.path()).unwrap();
+            crate::ui::plugins::install_fixture(&mut s);
             let original = s.vault();
             s.library.reader = Some(Reader {
                 book: vault(vault_dir.path()).unwrap(),
@@ -1577,7 +1634,15 @@ mod tests {
             tap(&mut rt, "cancel-edit-vault");
             assert_eq!(rt.state.vault(), original);
             tap(&mut rt, "edit-vault");
-            tap(&mut rt, "confirm-edit-vault");
+            let use_inbox = size.0 >= 960.;
+            tap(
+                &mut rt,
+                if use_inbox {
+                    "confirm-vault-inbox"
+                } else {
+                    "confirm-edit-vault"
+                },
+            );
             assert!(rt.state.library.reader.is_none(), "{}", rt.state.notice);
             assert!(rt.state.notebook.editing());
             assert_eq!(rt.state.body.text, "Original");
@@ -1587,6 +1652,8 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "Revision");
             rt.state.reload().unwrap();
             assert_eq!(rt.state.notes[0].body, "Revision");
+            assert_eq!(rt.state.data.vault_inbox.is_some(), use_inbox);
+            assert!(!vault_dir.path().join("Inbox").exists());
         }
     }
 }

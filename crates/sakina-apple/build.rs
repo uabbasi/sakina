@@ -21,6 +21,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/Vault.swift");
     println!("cargo:rerun-if-changed=src/Contacts.swift");
     println!("cargo:rerun-if-changed=src/Bookmarks.swift");
+    println!("cargo:rerun-if-changed=src/Voice.swift");
     println!("cargo:rerun-if-changed=src/Timer.swift");
     println!("cargo:rerun-if-changed=../../Widgets/TimerState.swift");
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
@@ -68,6 +69,7 @@ fn main() {
             "src/Contacts.swift",
             "src/Bookmarks.swift",
             "src/Timer.swift",
+            "src/Voice.swift",
             "../../Widgets/TimerState.swift",
             "-o",
         ])
@@ -85,5 +87,7 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=Contacts");
     if sdk == "macosx" {
         println!("cargo:rustc-link-lib=framework=Carbon");
+        println!("cargo:rustc-link-lib=framework=Speech");
+        println!("cargo:rustc-link-lib=framework=AVFoundation");
     }
 }

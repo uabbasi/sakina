@@ -101,7 +101,7 @@ import AppIntents
 
 struct SaveQuickNote: AppIntent {
     static var title: LocalizedStringResource = "Save quick note"
-    static var description = IntentDescription("Save text in Sakina’s local inbox without opening the notebook.")
+    static var description = IntentDescription("Capture text on this device. If you connected a vault Inbox, Sakina files it the next time you open the app.")
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     @Parameter(title: "Text") var text: String
 
@@ -118,8 +118,14 @@ struct SaveQuickNote: AppIntent {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try inbox.setResourceValues(values)
-        let file = inbox.appendingPathComponent(UUID().uuidString + ".md")
+        let marker = group.appendingPathComponent("quick-note-route")
+        let route = (try? String(contentsOf: marker, encoding: .utf8)).flatMap { UUID(uuidString: $0) }
+        let prefix = route.map { $0.uuidString + "_" } ?? ""
+        let file = inbox.appendingPathComponent(prefix + UUID().uuidString + ".md")
         try Data(text.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+        if route != nil {
+            return .result(dialog: "Saved on this iPhone. Open Sakina to file it in your vault Inbox.")
+        }
         return .result(dialog: "Saved in Sakina’s inbox on this iPhone.")
     }
 }
