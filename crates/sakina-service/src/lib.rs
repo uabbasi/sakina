@@ -32,6 +32,70 @@ const EXTERNAL: &str =
 const STALE: &str = "The workspace changed. Refresh before saving.";
 const DENIED: &str = "This action is unavailable with the current permissions.";
 
+struct Route {
+    method: &'static str,
+    plugin: &'static str,
+    write: bool,
+    owner_only: bool,
+}
+
+const ROUTES: &[Route] = &[
+    Route {
+        method: "settings",
+        plugin: "",
+        write: false,
+        owner_only: false,
+    },
+    Route {
+        method: "home",
+        plugin: "",
+        write: false,
+        owner_only: true,
+    },
+    Route {
+        method: "notes.history",
+        plugin: "notes",
+        write: false,
+        owner_only: true,
+    },
+    Route {
+        method: "finance.expense",
+        plugin: "finance",
+        write: true,
+        owner_only: true,
+    },
+    Route {
+        method: "finance.budget",
+        plugin: "finance",
+        write: true,
+        owner_only: true,
+    },
+    Route {
+        method: "focus.set",
+        plugin: "tasks",
+        write: true,
+        owner_only: true,
+    },
+    Route {
+        method: "school.add",
+        plugin: "tasks",
+        write: true,
+        owner_only: true,
+    },
+    Route {
+        method: "mode.set",
+        plugin: "",
+        write: true,
+        owner_only: true,
+    },
+    Route {
+        method: "plugin.set",
+        plugin: "",
+        write: true,
+        owner_only: true,
+    },
+];
+
 pub(crate) struct Workspace {
     pub data: Value,
     pub tasks: Option<Vec<u8>>,
@@ -174,6 +238,27 @@ impl Service {
     }
     fn can_manage(&self) -> bool {
         !self.read_only && self.allow.is_none()
+    }
+    fn authorize_method(&self, method: &str) -> Result<(&'static str, bool)> {
+        if let Some(route) = ROUTES.iter().find(|r| r.method == method) {
+            let permitted = if route.owner_only {
+                if route.write {
+                    self.can_manage()
+                } else {
+                    self.allow.is_none()
+                }
+            } else {
+                true
+            };
+            return if permitted {
+                Ok((route.plugin, route.write))
+            } else {
+                Err(DENIED.into())
+            };
+        }
+        operation(method)
+            .map(|(p, write)| (p.id, write))
+            .ok_or_else(|| DENIED.into())
     }
 
     fn snapshot(&self) -> Result<Snapshot> {
@@ -448,17 +533,7 @@ impl Service {
             return self.apple_notes.ok_or(DENIED)?(&self.folder, method, &params);
         }
         let _guard = self.lock.lock().map_err(|_| "Workspace busy.")?;
-        let (plugin, write) = match method {
-            "settings" => ("", false),
-            "home" if self.allow.is_none() => ("", false),
-            "notes.history" if self.allow.is_none() => ("notes", false),
-            "finance.expense" | "finance.budget" if self.can_manage() => ("finance", true),
-            "focus.set" | "school.add" if self.can_manage() => ("tasks", true),
-            "mode.set" | "plugin.set" if self.can_manage() => ("", true),
-            _ => operation(method)
-                .map(|(p, write)| (p.id, write))
-                .ok_or(DENIED)?,
-        };
+        let (plugin, write) = self.authorize_method(method)?;
         if !plugin.is_empty() && !self.authorized(plugin) {
             return Err(DENIED.into());
         }

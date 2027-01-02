@@ -1,6 +1,5 @@
 use super::*;
-
-const MODES: [&str; 5] = ["Calm", "Pace", "Folio", "Rhythm", "Compass"];
+use sakina_modules::experience::{MODES, mode as find_mode};
 
 pub(super) fn mode(s: &Snapshot) -> &'static str {
     let profile = s
@@ -9,17 +8,16 @@ pub(super) fn mode(s: &Snapshot) -> &'static str {
         .and_then(|b| serde_json::from_slice::<Value>(b).ok())
         .unwrap_or_default();
     MODES
-        .into_iter()
-        .find(|m| profile["look"] == *m)
-        .unwrap_or("Calm")
+        .iter()
+        .find(|m| profile["look"] == m.id)
+        .map_or("Calm", |m| m.id)
 }
 
 impl Service {
     pub(super) fn set_mode(&self, s: &Snapshot, p: &Value) -> Result<()> {
         let name = p["mode"].as_str().ok_or("Choose a mode.")?;
-        let name = MODES
-            .into_iter()
-            .find(|m| m.eq_ignore_ascii_case(name) || mode_label(m).eq_ignore_ascii_case(name))
+        let name = find_mode(name)
+            .map(|m| m.id)
             .ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
         let mut profile = match &s.profile {
             Some(bytes) => serde_json::from_slice(bytes)
@@ -41,13 +39,17 @@ impl Service {
 
     pub(super) fn home(&self, s: &mut Snapshot, params: &Value) -> Result<Value> {
         // A tab can browse another mode without changing the workspace default.
-        let mode = match params.get("mode") {
-            None => mode(s),
-            Some(value) => MODES
-                .into_iter()
-                .find(|m| value == *m)
+        let selected = match params.get("mode") {
+            None => MODES
+                .iter()
+                .find(|m| m.id == mode(s))
+                .expect("default mode exists"),
+            Some(value) => value
+                .as_str()
+                .and_then(|id| MODES.iter().find(|m| m.id == id))
                 .ok_or("Unknown mode.")?,
         };
+        let mode = selected.id;
         let today = s
             .work
             .zone
@@ -55,12 +57,7 @@ impl Service {
             .unwrap()
             .date_naive();
         let day = today.to_string();
-        let plugin = match mode {
-            "Pace" | "Folio" => "tasks",
-            "Rhythm" => "daybook",
-            "Compass" => "finance",
-            _ => "notes",
-        };
+        let plugin = selected.plugin;
         let mut out = json!({"mode":mode,"day":day,"zone":s.work.zone.name(),"plugin":plugin,"now":s.work.now});
         if self.check_access(s, plugin).is_err() {
             out["unavailable"] = json!(format!(

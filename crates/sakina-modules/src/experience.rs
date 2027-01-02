@@ -1,12 +1,45 @@
-pub fn mode_label(mode: &str) -> &str {
-    match mode {
-        "Calm" => "Notes",
-        "Pace" => "Tasks",
-        "Folio" => "Learning",
-        "Rhythm" => "Health",
-        "Compass" => "Money",
-        other => other,
-    }
+pub struct Mode {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub plugin: &'static str,
+}
+
+pub const MODES: [Mode; 5] = [
+    Mode {
+        id: "Calm",
+        label: "Notes",
+        plugin: "notes",
+    },
+    Mode {
+        id: "Pace",
+        label: "Tasks",
+        plugin: "tasks",
+    },
+    Mode {
+        id: "Folio",
+        label: "Learning",
+        plugin: "tasks",
+    },
+    Mode {
+        id: "Rhythm",
+        label: "Health",
+        plugin: "daybook",
+    },
+    Mode {
+        id: "Compass",
+        label: "Money",
+        plugin: "finance",
+    },
+];
+
+pub fn mode(name: &str) -> Option<&'static Mode> {
+    MODES
+        .iter()
+        .find(|m| m.id.eq_ignore_ascii_case(name) || m.label.eq_ignore_ascii_case(name))
+}
+
+pub fn mode_label(id: &str) -> &str {
+    MODES.iter().find(|m| m.id == id).map_or(id, |m| m.label)
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
