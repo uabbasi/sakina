@@ -16,8 +16,7 @@ pub(super) fn mode(s: &Snapshot) -> &'static str {
 impl Service {
     pub(super) fn set_mode(&self, s: &Snapshot, p: &Value) -> Result<()> {
         let name = p["mode"].as_str().ok_or("Choose a mode.")?;
-        let selected =
-            find_mode(name).ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
+        let selected = find_mode(name).ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
         let mut profile = match &s.profile {
             Some(bytes) => serde_json::from_slice(bytes)
                 .map_err(|_| "Check welcome.json before switching modes.")?,
