@@ -2,6 +2,9 @@
 // objects here and return value records to Rust using the request ID.
 import Foundation
 import EventKit
+import OSLog
+
+private let bridgeLog = Logger(subsystem: "org.sakina.workspace.rune", category: "Bridge")
 #if os(iOS)
 import UIKit
 
@@ -240,7 +243,13 @@ public func start(_ id: UInt64, _ bytes: UnsafePointer<UInt8>, _ count: Int, _ d
         jobs[id] = Task { @MainActor in
             defer { jobs[id] = nil }
             guard !Task.isCancelled else { return }
-            let data = try? await read(input)
+            let data: Data?
+            do {
+                data = try await read(input)
+            } catch {
+                bridgeLog.error("Request \(input.kind.rawValue, privacy: .public) failed: \(String(describing: type(of: error)), privacy: .public)")
+                data = nil
+            }
             if !Task.isCancelled { respond(id, data, delivery) }
         }
     }

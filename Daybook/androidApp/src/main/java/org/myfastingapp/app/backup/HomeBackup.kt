@@ -27,6 +27,7 @@ import io.abbasi.daybook.mood.backup.lists
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -69,6 +70,8 @@ class HomeBackup(
 
     /** The copy [download] last fetched and its install, when that file names no platform: a file from elsewhere. */
     @Volatile private var fromElsewhere: Pair<ImportedBackup, String>? = null
+    // Best-effort scope for fire-and-forget post-import cleanup calls.
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val state: Flow<BackupState> = store.data.map { it.backupState() }.distinctUntilChanged()
 
@@ -145,7 +148,7 @@ class HomeBackup(
      * Off Bring back's path and best effort: if it fails the row just stays, and bringing it back again changes nothing.
      */
     private fun moveAside(install: String) {
-        CoroutineScope(Dispatchers.IO).launch {
+        cleanupScope.launch {
             runCatching { client(archiving = true).archive(install) }
                 .onSuccess { if (it != 200) Log.w(TAG, "the home server answered $it to moving $install out of Restore") }
                 .onFailure { Log.w(TAG, "couldn't move $install out of Restore", it) }

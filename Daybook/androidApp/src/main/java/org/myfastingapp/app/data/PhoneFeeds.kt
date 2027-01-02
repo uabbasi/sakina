@@ -217,6 +217,7 @@ internal fun readHeadlines(xml: String): List<Headline> {
     val document = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
         isExpandEntityReferences = false
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
     }.newDocumentBuilder().parse(InputSource(StringReader(xml)))
     val root = document.documentElement.localName
     require(root in listOf("rss", "feed", "RDF"))

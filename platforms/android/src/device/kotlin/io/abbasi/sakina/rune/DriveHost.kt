@@ -18,6 +18,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Tasks
+import java.lang.ref.WeakReference
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -120,12 +121,13 @@ internal object DriveHost {
 
     @Synchronized fun start(activity: Activity?, id: String, request: String, bytes: ByteArray?): Boolean {
         if (current != null || activity == null) return false
+        val context = activity.applicationContext
+        val activityRef = WeakReference(activity)
         val ticket = Ticket(id)
         current = ticket
         executor.execute {
-            val context = activity.applicationContext
             val reply = try {
-                run(activity, ticket, JSONObject(request), bytes)
+                run(context, activityRef, ticket, JSONObject(request), bytes)
             } catch (e: DriveRefusal) {
                 JSONObject().put("error", e.reason)
             } catch (_: Exception) {
@@ -154,8 +156,13 @@ internal object DriveHost {
         ticket.resolved.cancel(false)
     }
 
-    private fun run(activity: Activity, ticket: Ticket, command: JSONObject, bytes: ByteArray?): JSONObject {
-        val context = activity.applicationContext
+    private fun run(
+        context: Context,
+        activityRef: WeakReference<Activity>,
+        ticket: Ticket,
+        command: JSONObject,
+        bytes: ByteArray?,
+    ): JSONObject {
         val prefs = context.drivePrefs()
         val reply = JSONObject()
         val op = command.getString("op")
@@ -167,13 +174,18 @@ internal object DriveHost {
             check(grant.isEmpty())
             val account = session(context, ::valid) { pending ->
                 ticket.consent = pending
-                activity.runOnUiThread {
-                    if (valid() && !activity.isFinishing && !activity.isDestroyed) {
-                        try {
-                            activity.startActivity(Intent(activity, DriveConsentActivity::class.java)
-                                .putExtra("ticket", ticket.id))
-                        } catch (_: Exception) { ticket.resolved.cancel(false) }
-                    } else ticket.resolved.cancel(false)
+                val activity = activityRef.get()
+                if (activity != null) {
+                    activity.runOnUiThread {
+                        if (valid() && !activity.isFinishing && !activity.isDestroyed) {
+                            try {
+                                activity.startActivity(Intent(activity, DriveConsentActivity::class.java)
+                                    .putExtra("ticket", ticket.id))
+                            } catch (_: Exception) { ticket.resolved.cancel(false) }
+                        } else ticket.resolved.cancel(false)
+                    }
+                } else {
+                    ticket.resolved.cancel(false)
                 }
                 ticket.resolved.get(180, TimeUnit.SECONDS)
             }.account()
