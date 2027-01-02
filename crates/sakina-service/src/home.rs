@@ -7,18 +7,17 @@ pub(super) fn mode(s: &Snapshot) -> &'static str {
         .as_deref()
         .and_then(|b| serde_json::from_slice::<Value>(b).ok())
         .unwrap_or_default();
-    MODES
-        .iter()
-        .find(|m| profile["look"] == m.id)
+    profile["look"]
+        .as_str()
+        .and_then(find_mode)
         .map_or("Calm", |m| m.id)
 }
 
 impl Service {
     pub(super) fn set_mode(&self, s: &Snapshot, p: &Value) -> Result<()> {
         let name = p["mode"].as_str().ok_or("Choose a mode.")?;
-        let name = find_mode(name)
-            .map(|m| m.id)
-            .ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
+        let selected =
+            find_mode(name).ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
         let mut profile = match &s.profile {
             Some(bytes) => serde_json::from_slice(bytes)
                 .map_err(|_| "Check welcome.json before switching modes.")?,
@@ -27,7 +26,7 @@ impl Service {
         if !profile.is_object() {
             return Err("Check welcome.json before switching modes.".into());
         }
-        profile["look"] = json!(if name == "Calm" { "Still" } else { name });
+        profile["look"] = json!(selected.legacy_look);
         self.folder
             .replace(
                 "welcome.json",
