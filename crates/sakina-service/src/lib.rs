@@ -180,6 +180,9 @@ fn check_backend(root: &Path) -> Result<()> {
 fn io(e: std::io::Error) -> String {
     e.to_string()
 }
+pub(crate) fn local_time(zone: Tz, ms: i64) -> Option<chrono::DateTime<Tz>> {
+    zone.timestamp_millis_opt(ms).single()
+}
 fn hash_field(h: &mut Sha256, bytes: &[u8]) {
     h.update((bytes.len() as u64).to_be_bytes());
     h.update(bytes);
@@ -353,7 +356,7 @@ impl Service {
         hash_field(&mut digest, self.root.path.as_os_str().as_encoded_bytes());
         hash_field(
             &mut digest,
-            zone.timestamp_millis_opt(now)
+            local_time(zone, now)
                 .unwrap()
                 .date_naive()
                 .to_string()
@@ -450,7 +453,7 @@ impl Service {
         } else {
             s.work.data["light"].as_bool()
         };
-        json!({"mode":home::mode(s),"light":light,"apple_notes":self.apple_enabled() && self.enabled(&s.features,"notes"),"owner":self.allow.is_none(),"version":1,"day":s.work.zone.timestamp_millis_opt(s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
+        json!({"mode":home::mode(s),"light":light,"apple_notes":self.apple_enabled() && self.enabled(&s.features,"notes"),"owner":self.allow.is_none(),"version":1,"day":local_time(s.work.zone, s.work.now).unwrap().date_naive().to_string(),"zone":s.work.zone.name(),"plugins":plugins,"example":self.sample.is_some(),"graph":s.graph.is_some(),"read_only":self.read_only,"manage_plugins":self.can_manage()})
     }
 
     fn check_access(&self, s: &Snapshot, plugin: &str) -> Result<()> {

@@ -450,9 +450,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/knowledge.js" => Some((JS_MIME, include_bytes!("../../../web/knowledge.js"))),
         "/daybook.webp" => Some((
             "image/webp",
-            include_bytes!(
-                "../../sakina-ui-core/art/mist_mountains.webp"
-            ),
+            include_bytes!("../../sakina-ui-core/art/mist_mountains.webp"),
         )),
         "/moonlake.jpg" => Some((
             "image/jpeg",

@@ -1,5 +1,5 @@
 import { el, box, title, heading, small, p, card, actions, button, submit, form, input,
-  field, select, tabs, time, dateTime, listing } from "./ui.js";
+  field, select, tabs, time, dateTime, isoDayFormat, listing } from "./ui.js";
 
 const hour = 3_600_000;
 const poundsPerKg = 2.2046226218487757;
@@ -22,7 +22,7 @@ function draft(ctx, method, factory) {
 }
 
 export function week(data) {
-  const local = new Intl.DateTimeFormat("sv-SE", {timeZone:data.zone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const local = isoDayFormat(data.zone);
   const monday = new Date(data.day);
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
   const marks = new Map((data.fasts || []).map(f => [local.format(f.start), f.end == null ? "active" : "done"]));
@@ -178,7 +178,7 @@ function goals(ctx) {
 }
 function trends({fasts, weights, entries, zone, day}) {
   // Compare local civil days, including daylight-saving transitions.
-  const clock = new Intl.DateTimeFormat("sv-SE", {timeZone: zone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const clock = isoDayFormat(zone);
   const first = new Date(Date.parse(day) - 29 * 86_400_000).toISOString().slice(0, 10);
   const recent = at => {
     const date = clock.format(at);

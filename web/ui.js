@@ -54,6 +54,9 @@ export function when(ms, zone, options) {
 export const time = (ms, zone) => when(ms, zone, { hour: "numeric", minute: "2-digit" });
 export const day = (ms, zone) => when(ms, zone, { month: "short", day: "numeric", year: "numeric" });
 export const dateTime = (ms, zone) => ms == null ? "" : day(ms, zone) + "  ·  " + time(ms, zone);
+export const isoDayFormat = zone => new Intl.DateTimeFormat("sv-SE", {
+  timeZone: zone || undefined, year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 // Keep a large ledger or graph from mounting thousands of DOM rows at once.
 export function listing(rows, render, empty, className = "list", size = 50) {

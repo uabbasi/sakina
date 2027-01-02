@@ -1,5 +1,5 @@
 import { el, box, title, heading, small, p, card, actions, button, submit, form, input,
-  field, select, tabs, item, when, day, time, dateTime, listing } from "./ui.js";
+  field, select, tabs, item, when, day, time, dateTime, isoDayFormat, listing } from "./ui.js";
 import { knowledge } from "./knowledge.js";
 import { guide } from "./guide.js";
 import { daybook, checkIn, entries, week, duration } from "./daybook.js";
@@ -553,7 +553,7 @@ function work(ctx) {
   const completed=end<=now;
   const rows=tasks.filter(task=>!task.done && task!==active);
   const done=task=>button("Done",()=>ctx.write("tasks.set",{id:task.id,done:true},"Completed."),{"aria-label":"Complete "+task.title});
-  const date = new Intl.DateTimeFormat("sv-SE",{timeZone:zone});
+  const date = isoDayFormat(zone);
   for(const a of assignments) rows.push({...a,deadline:date.format(a.due),imported:true});
   rows.sort((a,b)=>(a.deadline||"9999").localeCompare(b.deadline||"9999"));
   const selected = ctx.state.day;

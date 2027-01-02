@@ -16,8 +16,7 @@ pub(super) fn mode(s: &Snapshot) -> &'static str {
 impl Service {
     pub(super) fn set_mode(&self, s: &Snapshot, p: &Value) -> Result<()> {
         let name = p["mode"].as_str().ok_or("Choose a mode.")?;
-        let selected =
-            find_mode(name).ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
+        let selected = find_mode(name).ok_or("Choose Notes, Tasks, Learning, Health or Money.")?;
         let mut profile = match &s.profile {
             Some(bytes) => serde_json::from_slice(bytes)
                 .map_err(|_| "Check welcome.json before switching modes.")?,
@@ -49,12 +48,7 @@ impl Service {
                 .ok_or("Unknown mode.")?,
         };
         let mode = selected.id;
-        let today = s
-            .work
-            .zone
-            .timestamp_millis_opt(s.work.now)
-            .unwrap()
-            .date_naive();
+        let today = local_time(s.work.zone, s.work.now).unwrap().date_naive();
         let day = today.to_string();
         let plugin = selected.plugin;
         let mut out = json!({"mode":mode,"day":day,"zone":s.work.zone.name(),"plugin":plugin,"now":s.work.now});
@@ -83,10 +77,7 @@ impl Service {
                             a["due"].as_i64().is_some_and(|due| {
                                 due >= s.work.now
                                     || (a["all_day"] == true
-                                        && s.work
-                                            .zone
-                                            .timestamp_millis_opt(due)
-                                            .single()
+                                        && local_time(s.work.zone, due)
                                             .is_some_and(|dt| dt.date_naive().to_string() == day))
                             })
                         });
@@ -186,11 +177,7 @@ impl Service {
                     .take(12)
                     .filter_map(|fast| {
                         let mut row = fast.clone();
-                        let at = s
-                            .work
-                            .zone
-                            .timestamp_millis_opt(fast["start"].as_i64()?)
-                            .single()?;
+                        let at = local_time(s.work.zone, fast["start"].as_i64()?)?;
                         row["date"] = json!(at.date_naive().to_string());
                         row["time"] = json!(at.format("%H:%M").to_string());
                         Some(row)
