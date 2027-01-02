@@ -3,7 +3,7 @@ use sakina_daybook::*;
 const IMPORT_MS: i64 = 1_790_000_000_000;
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!(
-        "{}/../../Daybook/server/testdata/daylio/{name}",
+        "{}/testdata/daylio/{name}",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()

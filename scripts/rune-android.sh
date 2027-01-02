@@ -58,7 +58,7 @@ fi
 mkdir -p "$stage/jni/$abi" "$stage/res/mipmap-xxxhdpi"
 cp "$lib" "$stage/jni/$abi/"
 cp platforms/mac/icon/icon-256@1x.png "$stage/res/mipmap-xxxhdpi/sakina.png"
-Daybook/gradlew --max-workers=2 -p platforms/android -PruneHost="$rune_host" -Pstaging="$stage" "${tasks[@]}"
+platforms/android/gradlew --max-workers=2 -p platforms/android -PruneHost="$rune_host" -Pstaging="$stage" "${tasks[@]}"
 apk=platforms/android/build/outputs/apk/debug/sakina-rune-debug.apk
 cargo run --quiet --locked -p sakina-tools --bin android -- verify "$apk" "$tools" "$abi" "$mode"
 if [[ "$mode" == "--timer-tests" ]]; then

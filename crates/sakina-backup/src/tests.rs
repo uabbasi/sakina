@@ -9,7 +9,7 @@ const LOGIN: &str = "first@example.test";
 const ID: Uuid = Uuid::from_u128(0x11111111111141118111111111111111);
 const BOUND: &str = r#"{"login":"first@example.test","installs":[],"accountBoundUploads":true}"#;
 const LEGACY: &str = r#"{"login":"first@example.test","installs":[]}"#;
-const SAMPLE: &[u8] = include_bytes!("../../../Daybook/server/testdata/backup-v4.json");
+const SAMPLE: &[u8] = include_bytes!("../../sakina-daybook/testdata/backup-v4.json");
 static ACTIVE: AtomicBool = AtomicBool::new(true);
 
 #[test]
@@ -61,7 +61,7 @@ fn real_receiver_stores_exact_rust_export_and_restores_both_fixtures() {
         .journal;
     let bytes = journal.backup(100, "linux").unwrap();
     listing.upload(ID, &bytes, &ACTIVE).unwrap();
-    let v3 = include_bytes!("../../../Daybook/server/testdata/backup-v3.json");
+    let v3 = include_bytes!("../../sakina-daybook/testdata/backup-v3.json");
     std::fs::write(
         data.join(LOGIN)
             .join(ID.to_string())

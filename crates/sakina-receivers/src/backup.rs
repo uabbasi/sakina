@@ -328,7 +328,7 @@ impl Store {
 mod tests {
     use super::*;
     const ID: &str = "abcdefff-0000-4000-8888-123456789012";
-    const V4: &[u8] = include_bytes!("../../../Daybook/server/testdata/backup-v4.json");
+    const V4: &[u8] = include_bytes!("../../sakina-daybook/testdata/backup-v4.json");
     #[test]
     fn identity_bound_upload_and_preservation() {
         let temp = tempfile::tempdir().unwrap();

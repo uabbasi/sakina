@@ -2,7 +2,7 @@
 // original path data and coordinate system on every Rune target.
 fn main() {
     use std::{fs, path::PathBuf};
-    let dir = "../../Daybook/shared/src/commonMain/composeResources/drawable";
+    let dir = "art/icons";
     println!("cargo:rerun-if-changed={dir}");
     let mut icons = Vec::new();
     for file in fs::read_dir(dir).unwrap() {

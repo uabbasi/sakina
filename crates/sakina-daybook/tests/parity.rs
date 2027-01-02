@@ -2,8 +2,8 @@ use sakina_daybook::*;
 
 const NOW: i64 = 1_792_000_000_000;
 const HR: i64 = 3_600_000;
-const V3: &[u8] = include_bytes!("../../../Daybook/server/testdata/backup-v3.json");
-const V4: &[u8] = include_bytes!("../../../Daybook/server/testdata/backup-v4.json");
+const V3: &[u8] = include_bytes!("../testdata/backup-v3.json");
+const V4: &[u8] = include_bytes!("../testdata/backup-v4.json");
 
 #[test]
 fn reads_published_android_backups_and_round_trips() {

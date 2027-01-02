@@ -451,7 +451,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/daybook.webp" => Some((
             "image/webp",
             include_bytes!(
-                "../../../Daybook/androidApp/src/main/res/drawable-nodpi/mist_mountains.webp"
+                "../../sakina-ui-core/art/mist_mountains.webp"
             ),
         )),
         "/moonlake.jpg" => Some((

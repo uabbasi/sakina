@@ -12,7 +12,7 @@ pub const PHASES: [(i64, i64, &str); 5] = [
 
 pub static MIST: LazyLock<Pixels> = LazyLock::new(|| {
     let mut image = image::load_from_memory(include_bytes!(
-        "../../../Daybook/androidApp/src/main/res/drawable-nodpi/mist_mountains.webp"
+        "../art/mist_mountains.webp"
     ))
     .expect("Daybook landscape")
     .into_rgba8();

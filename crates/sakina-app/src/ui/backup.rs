@@ -424,7 +424,7 @@ fn server(s: &State, t: Theme) -> El {
 mod tests {
     use super::*;
 
-    const SAMPLE: &[u8] = include_bytes!("../../../../Daybook/server/testdata/backup-v4.json");
+    const SAMPLE: &[u8] = include_bytes!("../../../sakina-daybook/testdata/backup-v4.json");
 
     #[test]
     fn rune_cancel_leaves_a_download_out_of_storage() {

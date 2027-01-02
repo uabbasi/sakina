@@ -75,7 +75,7 @@ fn imports_are_reviewed_and_never_implicitly_applied() {
     let mut s = State::open(dir.path()).unwrap();
     s.preview(
         FileKind::Journal,
-        include_bytes!("../../../Daybook/server/testdata/backup-v4.json"),
+        include_bytes!("../../sakina-daybook/testdata/backup-v4.json"),
     )
     .unwrap();
     assert!(s.data.journal.sessions.is_empty());

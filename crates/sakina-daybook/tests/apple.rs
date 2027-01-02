@@ -10,7 +10,7 @@ fn questionable_saved_data_is_rejected() {
     }
     good["settings"]["newerFeature"] = true.into();
     assert!(decode(&serde_json::to_vec(&good).unwrap()).is_err());
-    let broken = include_bytes!("../../../Daybook/server/testdata/backup-v4.json");
+    let broken = include_bytes!("../testdata/backup-v4.json");
     assert!(decode(broken).is_err());
     let import = Journal::read_backup(broken).unwrap();
     let summary = import.preview(&Journal::fresh(), NOW);
