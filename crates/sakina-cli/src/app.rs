@@ -38,6 +38,7 @@ pub fn is_command(word: &str) -> bool {
             | "focus"
             | "daily"
             | "assignment"
+            | "budget"
             | "expense"
             | "privacy"
             | "history"

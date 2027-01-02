@@ -11,11 +11,9 @@ pub const PHASES: [(i64, i64, &str); 5] = [
 ];
 
 pub static MIST: LazyLock<Pixels> = LazyLock::new(|| {
-    let mut image = image::load_from_memory(include_bytes!(
-        "../art/mist_mountains.webp"
-    ))
-    .expect("Daybook landscape")
-    .into_rgba8();
+    let mut image = image::load_from_memory(include_bytes!("../art/mist_mountains.webp"))
+        .expect("Daybook landscape")
+        .into_rgba8();
     // Daybook fades the lower 65% of the ridges into white.
     let last = (image.height() - 1) as f32;
     for (_, y, pixel) in image.enumerate_pixels_mut() {
