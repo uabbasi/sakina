@@ -1,8 +1,10 @@
 //! Optional in-memory sampling, separate from the normal sign-in previews.
 //! Only requested sources are read. Never expand a list or resolve an address.
-use super::{BAD, DENIED, Reader, Result, Source, TimeValue, clean, decode, endpoint, identifier};
-use chrono::{DateTime, Days, NaiveDate, TimeZone};
-use chrono_tz::{GapInfo, Tz};
+use super::{
+    BAD, DENIED, Reader, Result, Source, TimeValue, clean, decode, endpoint, identifier, midnight,
+};
+use chrono::{DateTime, Days, NaiveDate};
+use chrono_tz::Tz;
 use mailparse::{MailAddr, MailAddrList};
 use serde::Deserialize;
 use std::{
@@ -167,15 +169,7 @@ fn interaction(
 }
 
 fn calendar_url(window: &Window) -> Result<Url> {
-    // Calendar needs an instant. Use the first occurrence of a repeated
-    // midnight, or the first valid instant after a local clock gap.
-    let zone = window.now.timezone();
-    let midnight = window.min.and_hms_opt(0, 0, 0).ok_or(BAD)?;
-    let first = zone
-        .from_local_datetime(&midnight)
-        .earliest()
-        .or_else(|| GapInfo::new(&midnight, &zone)?.end)
-        .ok_or(BAD)?;
+    let first = midnight(window.min, window.now.timezone())?;
     // Calendar ignores milliseconds and timeMax is exclusive. Recheck exact
     // starts locally, including events ending within but starting before this range.
     let exclusive = window.now + chrono::Duration::seconds(1);

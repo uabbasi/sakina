@@ -1,6 +1,6 @@
 use super::{BAD, DENIED, EXPIRED, Grant, OFFLINE, Result, Source, agent, identifier, read};
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone};
-use chrono_tz::Tz;
+use chrono_tz::{GapInfo, Tz};
 use sakina_finance::tiller::{self, Sheet, Workbook};
 use serde::Deserialize;
 use serde_json::json;
@@ -538,9 +538,13 @@ impl TimeValue {
         }
     }
 }
+// Some zones change their clocks at midnight. Use the first occurrence of
+// a repeated midnight, or the first valid instant after a skipped one.
 fn midnight(day: NaiveDate, tz: Tz) -> Result<DateTime<Tz>> {
-    tz.from_local_datetime(&day.and_hms_opt(0, 0, 0).ok_or(BAD)?)
-        .single()
+    let midnight = day.and_hms_opt(0, 0, 0).ok_or(BAD)?;
+    tz.from_local_datetime(&midnight)
+        .earliest()
+        .or_else(|| GapInfo::new(&midnight, &tz)?.end)
         .ok_or_else(|| BAD.into())
 }
 
@@ -674,6 +678,30 @@ mod tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn calendar_reads_days_whose_midnight_is_skipped_or_repeated() {
+        use chrono_tz::America::{Havana, Sao_Paulo};
+        // São Paulo skipped 00:00 on 2018-11-04. Havana repeated it on 2025-11-02.
+        for (zone, (y, m, d), first, hours) in [
+            (Sao_Paulo, (2018, 11, 4), "2018-11-04T01:00:00-02:00", 23),
+            (Havana, (2025, 11, 2), "2025-11-02T00:00:00-04:00", 25),
+        ] {
+            let day = NaiveDate::from_ymd_opt(y, m, d).unwrap();
+            let next = day.succ_opt().unwrap();
+            let events = calendar(day, zone, |u| {
+                let query = u.query_pairs().collect::<std::collections::HashMap<_, _>>();
+                assert_eq!(query["timeMin"], first);
+                Ok(format!(
+                    r#"{{"items":[{{"id":"1","start":{{"date":"{day}"}},"end":{{"date":"{next}"}}}}]}}"#
+                )
+                .into_bytes())
+            })
+            .unwrap();
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].end.unwrap() - events[0].start, hours * 3_600_000);
+        }
     }
 
     #[test]

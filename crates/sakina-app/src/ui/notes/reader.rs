@@ -734,6 +734,11 @@ pub(in crate::ui) fn apple_selection(s: &State, t: Theme) -> El {
         .child(t.small("macOS may ask for Automation access to control Notes. Sakina only reads selected text and titles. Attachments stay in Notes."))
 }
 
+// Only Apple and Android hosts add a card here, so the theme is unused elsewhere.
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "android", target_os = "ios")),
+    allow(unused_variables)
+)]
 pub(in crate::ui) fn settings(s: &State, t: Theme) -> El {
     #[cfg_attr(
         not(any(target_os = "macos", target_os = "android", target_os = "ios")),
