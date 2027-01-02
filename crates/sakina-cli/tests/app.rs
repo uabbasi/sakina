@@ -64,6 +64,13 @@ fn example_has_all_app_views_and_retains_markdown_notes_command() {
 }
 
 #[test]
+fn example_accepts_the_money_commands_without_a_workspace_flag() {
+    for cmd in [&["budget", "40"][..], &["expense", "Travel", "4.50"]] {
+        ok(cli().args(["--example"]).args(cmd).output().unwrap());
+    }
+}
+
+#[test]
 fn usage_errors_never_select_a_workspace_or_start_a_server() {
     for words in [
         &["tasks"][..],
