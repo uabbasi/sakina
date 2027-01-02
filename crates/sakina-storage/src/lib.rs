@@ -486,7 +486,18 @@ impl Folder {
             // before scanning could silently displace a later sorted note.
             let mut entries = self.1.entries;
             let mut bytes = self.1.bytes;
-            self.visit(Scan::Index, &mut entries, &mut bytes, &mut drop)?;
+            // Metadata-only check avoids reading and UTF-8 decoding every note in the folder.
+            self.walk(
+                "",
+                0,
+                &mut entries,
+                Scan::Index,
+                &mut |_, _, name, stamp| {
+                    if markdown_file(name) && stamp.size <= bytes as u64 {
+                        bytes -= stamp.size as usize;
+                    }
+                },
+            )?;
             if entries == 0 || text.len() > bytes {
                 return Err(Error::other(
                     "This note would exceed the folder's reading limit. Choose a smaller folder.",

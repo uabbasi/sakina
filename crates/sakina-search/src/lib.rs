@@ -153,4 +153,16 @@ mod tests {
             assert!(score(answer) > score(other), "{question}");
         }
     }
+
+    #[test]
+    fn complete_word_handles_length_exact_and_missing_prefixes() {
+        assert_eq!(complete_word(""), None);
+        assert_eq!(complete_word("ca"), None);
+        assert_eq!(complete_word("cat"), None); // exact vocabulary match
+        assert_eq!(complete_word("zzzzqqq"), None);
+        assert_eq!(complete_word("123"), None);
+        let suggestion = complete_word("compu").unwrap();
+        assert!(suggestion.starts_with("compu") && suggestion != "compu");
+        assert!(suggestion.bytes().all(|b| b.is_ascii_lowercase()));
+    }
 }

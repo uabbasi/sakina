@@ -7,7 +7,7 @@ use std::{
     io::{self, ErrorKind, Read, Write},
     net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
     sync::{
-        Arc, Weak,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -22,6 +22,8 @@ const LIMIT: usize = 1024 * 1024;
 const MAX_STREAMS: usize = 4;
 const MAX_CONNECTIONS: usize = 64;
 const PATIENCE: Duration = Duration::from_secs(30);
+const REVISION_INTERVAL: Duration = Duration::from_secs(2);
+const JS_MIME: &str = "text/javascript; charset=utf-8";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +42,7 @@ struct Host {
     token: String,
     streams: AtomicUsize,
     service: Service,
+    revision: Mutex<(String, Option<Instant>)>,
     rune: Option<Rune>,
     heartbeat: Option<std::sync::mpsc::SyncSender<()>>,
 }
@@ -80,6 +83,7 @@ pub fn serve(
         address: address.to_string(),
         token: Uuid::new_v4().simple().to_string(),
         service,
+        revision: Mutex::new((String::new(), None)),
         streams: AtomicUsize::new(0),
         rune,
     });
@@ -100,7 +104,8 @@ pub fn serve(
         });
         let stop = stopping.clone();
         thread::spawn(move || {
-            // A byte means Stop. EOF means the native app quit.
+            // A byte means Stop. EOF is ignored so closing the pipe on normal quit
+            // leaves the browser running until the heartbeat times out.
             if io::stdin().read_exact(&mut [0]).is_ok() {
                 stop.store(true, Ordering::Release);
                 let _ = TcpStream::connect(address);
@@ -247,7 +252,8 @@ fn send_with_policy(
         409 => "Conflict",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
-        _ => "Too Many Requests",
+        429 => "Too Many Requests",
+        _ => "Error",
     };
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
@@ -323,7 +329,7 @@ impl Host {
                         )?;
                     }
                     "/favicon.ico" => send(w, 200, "image/x-icon", &[])?,
-                    "/client.js" => send(w, 200, "text/javascript", &site.js)?,
+                    "/client.js" => send(w, 200, JS_MIME, &site.js)?,
                     "/sakina_bg.wasm" => send(w, 200, "application/wasm", &site.wasm)?,
                     _ => return error(w, 404, "Unknown request."),
                 }
@@ -377,9 +383,29 @@ impl Host {
             .service
             .call(&cmd.method, cmd.params, cmd.revision.as_deref())
         {
-            Ok(value) => reply(w, 200, value).map(|()| false),
+            Ok(value) => {
+                if let Ok(mut cache) = self.revision.lock() {
+                    cache.1 = None;
+                }
+                reply(w, 200, value).map(|()| false)
+            }
             Err(message) => error(w, 409, &message),
         }
+    }
+
+    fn current_revision(&self) -> String {
+        let mut cache = self.revision.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = cache.1
+            && at.elapsed() < REVISION_INTERVAL
+        {
+            return cache.0.clone();
+        }
+        let rev = self
+            .service
+            .revision()
+            .unwrap_or_else(|_| "unavailable".into());
+        *cache = (rev.clone(), Some(Instant::now()));
+        rev
     }
 
     fn events(host: &Weak<Self>, w: &mut TcpStream) -> io::Result<()> {
@@ -389,10 +415,9 @@ impl Host {
         )?;
         let mut previous = String::new();
         loop {
-            let Some(rev) = host.upgrade().map(|h| h.service.revision()) else {
+            let Some(rev) = host.upgrade().map(|h| h.current_revision()) else {
                 return Ok(());
             };
-            let rev = rev.unwrap_or_else(|_| "unavailable".into());
             let data = if previous == rev {
                 ": keepalive\n\n".into()
             } else {
@@ -400,12 +425,11 @@ impl Host {
                 format!("data: {}\n\n", json!({"revision":previous}))
             };
             w.write_all(data.as_bytes())?;
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(REVISION_INTERVAL);
         }
     }
 }
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
-    const JS: &str = "text/javascript; charset=utf-8";
     match path {
         "/" | "/index.html" => Some((
             "text/html; charset=utf-8",
@@ -415,15 +439,15 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/css; charset=utf-8",
             include_bytes!("../../../web/style.css"),
         )),
-        "/app.js" => Some((JS, include_bytes!("../../../web/app.js"))),
-        "/guide.js" => Some((JS, include_bytes!("../../../web/guide.js"))),
+        "/app.js" => Some((JS_MIME, include_bytes!("../../../web/app.js"))),
+        "/guide.js" => Some((JS_MIME, include_bytes!("../../../web/guide.js"))),
         "/guide.jpg" => Some((
             "image/jpeg",
             include_bytes!("../../sakina-app/art/pace.jpg"),
         )),
-        "/ui.js" => Some((JS, include_bytes!("../../../web/ui.js"))),
-        "/daybook.js" => Some((JS, include_bytes!("../../../web/daybook.js"))),
-        "/knowledge.js" => Some((JS, include_bytes!("../../../web/knowledge.js"))),
+        "/ui.js" => Some((JS_MIME, include_bytes!("../../../web/ui.js"))),
+        "/daybook.js" => Some((JS_MIME, include_bytes!("../../../web/daybook.js"))),
+        "/knowledge.js" => Some((JS_MIME, include_bytes!("../../../web/knowledge.js"))),
         "/daybook.webp" => Some((
             "image/webp",
             include_bytes!(
@@ -439,5 +463,182 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             include_bytes!("../../sakina-app/art/dawn-meadow.jpg"),
         )),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_host() -> Host {
+        Host {
+            address: "127.0.0.1:4000".into(),
+            token: "secret-token".into(),
+            streams: AtomicUsize::new(0),
+            service: Service::example(false).unwrap(),
+            revision: Mutex::new((String::new(), None)),
+            rune: None,
+            heartbeat: None,
+        }
+    }
+
+    fn req(method: &str, path: &str, headers: Vec<(&str, &str)>, body: &[u8]) -> Request {
+        Request {
+            method: method.into(),
+            path: path.into(),
+            headers: headers
+                .into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect(),
+            body: body.to_vec(),
+        }
+    }
+
+    fn call(host: &Host, r: Request) -> (String, bool) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client = TcpStream::connect(addr).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let events = host.handle(r, &mut server).unwrap();
+        drop(server);
+        let mut out = String::new();
+        client.read_to_string(&mut out).unwrap();
+        (out, events)
+    }
+
+    #[test]
+    fn duplicate_headers_are_neutralized() {
+        let r = req(
+            "POST",
+            "/api",
+            vec![
+                ("Host", "127.0.0.1:4000"),
+                ("Host", "evil.example"),
+                ("Authorization", "Bearer secret-token"),
+                ("Authorization", "Bearer secret-token"),
+            ],
+            b"",
+        );
+        assert_eq!(header(&r, "Host"), Some(""));
+        assert_eq!(header(&r, "Authorization"), Some(""));
+        assert!(!local(&r, "127.0.0.1:4000"));
+    }
+
+    #[test]
+    fn handle_enforces_origin_auth_type_size_and_rune_allowlist() {
+        let host = test_host();
+        let (resp, _) = call(&host, req("GET", "/", vec![("Host", "evil.example")], b""));
+        assert!(resp.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+
+        let (resp, _) = call(
+            &host,
+            req(
+                "POST",
+                "/api",
+                vec![
+                    ("Host", "127.0.0.1:4000"),
+                    ("Origin", "http://evil.example"),
+                ],
+                b"",
+            ),
+        );
+        assert!(resp.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+
+        let (resp, _) = call(
+            &host,
+            req(
+                "POST",
+                "/api",
+                vec![("Host", "127.0.0.1:4000"), ("Sec-Fetch-Site", "cross-site")],
+                b"",
+            ),
+        );
+        assert!(resp.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+
+        let (resp, _) = call(
+            &host,
+            req(
+                "POST",
+                "/api",
+                vec![
+                    ("Host", "127.0.0.1:4000"),
+                    ("Authorization", "Bearer wrong"),
+                ],
+                b"",
+            ),
+        );
+        assert!(resp.starts_with("HTTP/1.1 401 Unauthorized\r\n"));
+
+        let (resp, _) = call(
+            &host,
+            req(
+                "POST",
+                "/api",
+                vec![
+                    ("Host", "127.0.0.1:4000"),
+                    ("Authorization", "Bearer secret-token"),
+                    ("Content-Type", "text/plain"),
+                ],
+                b"{}",
+            ),
+        );
+        assert!(resp.starts_with("HTTP/1.1 415 Unsupported Media Type\r\n"));
+
+        let too_big = (LIMIT + 1).to_string();
+        let (resp, _) = call(
+            &host,
+            req(
+                "POST",
+                "/api",
+                vec![
+                    ("Host", "127.0.0.1:4000"),
+                    ("Authorization", "Bearer secret-token"),
+                    ("Content-Type", "application/json"),
+                    ("Content-Length", &too_big),
+                ],
+                b"",
+            ),
+        );
+        assert!(resp.starts_with("HTTP/1.1 413 Content Too Large\r\n"));
+
+        let rune_host = Host {
+            rune: Some(Rune {
+                js: b"console.log(1)".to_vec(),
+                wasm: vec![],
+            }),
+            ..test_host()
+        };
+        let (resp, _) = call(
+            &rune_host,
+            req("GET", "/client.js", vec![("Host", "127.0.0.1:4000")], b""),
+        );
+        assert!(resp.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(resp.contains("Content-Type: text/javascript; charset=utf-8\r\n"));
+
+        let body = br#"{"method":"plugin.set","params":{"id":"notes","enabled":false}}"#;
+        let len = body.len().to_string();
+        let (resp, _) = call(
+            &rune_host,
+            req(
+                "POST",
+                "/api",
+                vec![
+                    ("Host", "127.0.0.1:4000"),
+                    ("Authorization", "Bearer secret-token"),
+                    ("Content-Type", "application/json"),
+                    ("Content-Length", &len),
+                ],
+                body,
+            ),
+        );
+        assert!(resp.starts_with("HTTP/1.1 409 Conflict\r\n"));
+    }
+
+    #[test]
+    fn current_revision_caches_for_event_streams() {
+        let host = test_host();
+        let first = host.current_revision();
+        assert!(!first.is_empty());
+        assert_eq!(host.current_revision(), first);
     }
 }
