@@ -18,6 +18,8 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
     rt.frame(0.02);
 }
 
+// The shared service is only linked on Mac and Linux.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn web_cli_and_native_resume_the_same_work() {
     use serde_json::json;
@@ -1103,6 +1105,8 @@ fn without_ai_survives_revisiting_setup_and_respects_disabled_today() {
     assert!(rt.take_url_requests().is_empty());
 }
 
+// The shared service is only linked on Mac and Linux.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn focus_pause_survives_restart_and_completion_has_undo() {
     let dir = tempdir().unwrap();
@@ -1221,6 +1225,8 @@ fn health_records_a_walk_without_inventing_a_mood_and_reopens_for_edits() {
     assert_eq!(rt.state.page, Page::Daybook);
 }
 
+// The shared service is only linked on Mac and Linux.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn money_records_once_and_payment_replaces_its_reservation() {
     fn enter(rt: &mut Runtime<State>, key: &str, value: &str) {
